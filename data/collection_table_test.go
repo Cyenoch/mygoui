@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/Cyenoch/mygoui/data"
+	"github.com/Cyenoch/mygoui/internal/style"
 	"github.com/Cyenoch/mygoui/theme"
 	"github.com/egoist/mygo/ui"
 )
@@ -699,4 +700,781 @@ func TestTableInsertionKeepsKeyedSelection(t *testing.T) {
 	if !(zulu.Y < beta.Y) {
 		t.Fatalf("inserted row not first: zulu=%v beta=%v", zulu, beta)
 	}
+}
+
+func hasTableInk(img *image.RGBA, r ui.Rect, want ui.Color, tol uint8) bool {
+	for y := int(r.Y); y < int(r.Y+r.H); y++ {
+		for x := int(r.X); x < int(r.X+r.W); x++ {
+			if tablePixelNear(img, x, y, want, tol) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// TestTableUnfocusedSelectionKeepsContrastAndCardBoundary checks that when a
+// table loses keyboard focus, primary selected cells switch to SurfacePressed
+// with legible Foreground ink, while TableSecondary derives a Card-based muted
+// fill paired with CardForeground and keeps native fills off its card corners.
+func TestTableUnfocusedSelectionKeepsContrastAndCardBoundary(t *testing.T) {
+	rows := fileRows()
+
+	t.Run("primary cell selection unfocused", func(t *testing.T) {
+		st := &data.TableState{Selection: data.TableSelection{Mode: data.TableSelectionMultiple, Row: -1}}
+		st.List.CellSelect = true
+		o := fileTable(rows, st, nil)
+		var colors theme.Palette
+		var surfacePressed ui.Color
+		tt := ui.NewTester(func(c *ui.Context) {
+			theme.ApplyMode(c, false)
+			colors = theme.Colors(c)
+			surfacePressed = c.Theme().SurfacePressed
+			ui.Column(c).Fill().Padding(20).Gap(8).Background(colors.Background).Children(func() {
+				ui.Button(c, "Blur")
+				data.Table(c, o).Grow(1)
+			})
+		}, 520, 320)
+		tt.Frame()
+		if err := tt.Click("Gamma"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Move(2, 2)
+		tt.Frame()
+		table, _ := tt.Find("Files")
+		row, _ := tt.Find("Gamma")
+		focusedImg := tt.Image()
+		wantTablePixel(t, focusedImg, int(table.X)+100, int(row.Y+row.H/2), colors.Primary, "focused selected cell")
+		if !hasTableInk(focusedImg, row, colors.PrimaryForeground, 20) {
+			t.Fatal("focused selected cell is missing PrimaryForeground ink")
+		}
+
+		if err := tt.Click("Blur"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Move(2, 2)
+		tt.Frame()
+		if tt.Focused("Files") {
+			t.Fatal("table kept focus after clicking Blur")
+		}
+		unfocusedImg := tt.Image()
+		wantTablePixel(t, unfocusedImg, int(table.X)+100, int(row.Y+row.H/2), surfacePressed, "unfocused selected cell")
+		if tablePixelNear(unfocusedImg, int(table.X)+100, int(row.Y+row.H/2), colors.Primary, 6) {
+			t.Fatal("unfocused selected cell kept Primary fill")
+		}
+		if !hasTableInk(unfocusedImg, row, colors.Foreground, 20) {
+			t.Fatal("unfocused selected cell lost legible Foreground ink")
+		}
+	})
+
+	t.Run("secondary unfocused row selection keeps card boundary", func(t *testing.T) {
+		outer := ui.RGB(180, 200, 220)
+		st := &data.TableState{Selection: data.TableSelection{Mode: data.TableSelectionSingle, Row: 2}}
+		o := fileTable(rows, st, nil)
+		o.Variant = data.TableSecondary
+		tt := ui.NewTester(func(c *ui.Context) {
+			theme.ApplyMode(c, false)
+			ui.Column(c).Fill().Padding(20).Background(outer).Children(func() {
+				data.Table(c, o).Height(153)
+			})
+		}, 440, 220)
+		tt.Move(2, 2)
+		tt.Frame()
+		table, _ := tt.Find("Files")
+		img := tt.Image()
+		wantTablePixel(t, img, int(table.X)+1, int(table.Y+table.H)-2, outer, "bottom-left corner")
+		wantTablePixel(t, img, int(table.X+table.W)-2, int(table.Y+table.H)-2, outer, "bottom-right corner")
+	})
+
+	t.Run("secondary cell selection unfocused", func(t *testing.T) {
+		outer := ui.RGB(180, 200, 220)
+		st := &data.TableState{Selection: data.TableSelection{Mode: data.TableSelectionMultiple, Row: -1}}
+		st.List.CellSelect = true
+		o := fileTable(rows, st, nil)
+		o.Variant = data.TableSecondary
+		var colors theme.Palette
+		tt := ui.NewTester(func(c *ui.Context) {
+			theme.ApplyMode(c, false)
+			colors = theme.Colors(c)
+			ui.Column(c).Fill().Padding(20).Gap(8).Background(outer).Children(func() {
+				ui.Button(c, "Blur")
+				data.Table(c, o).Height(153)
+			})
+		}, 440, 280)
+		tt.Frame()
+		if err := tt.Click("Gamma"); err != nil {
+			t.Fatal(err)
+		}
+		if err := tt.Click("Blur"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Move(2, 2)
+		tt.Frame()
+		if tt.Focused("Files") {
+			t.Fatal("secondary table kept focus after clicking Blur")
+		}
+		table, _ := tt.Find("Files")
+		row, _ := tt.Find("Gamma")
+		img := tt.Image()
+		wantTablePixel(t, img, int(table.X)+1, int(table.Y+table.H)-2, outer, "bottom-left corner")
+		wantTablePixel(t, img, int(table.X+table.W)-2, int(table.Y+table.H)-2, outer, "bottom-right corner")
+		wantFill := colors.Card.Mix(colors.CardForeground, 0.08)
+		wantTablePixel(t, img, int(table.X)+100, int(row.Y+row.H/2), wantFill, "unfocused secondary selected cell")
+		if !hasTableInk(img, row, colors.CardForeground, 20) {
+			t.Fatal("unfocused secondary selected cell lost legible CardForeground ink")
+		}
+	})
+}
+
+func TestTableSecondaryDraggedHeaderKeepsOpaqueBackground(t *testing.T) {
+	cases := []struct {
+		name         string
+		cols         []string
+		dragCol      int
+		dragDelta    float32
+		overlapRange func(col1Start int, draggedHead ui.Rect) (xLo, xHi, blankX int)
+	}{
+		{
+			name:      "right to left",
+			cols:      []string{"HeaderTitleColA", "B", "Note"},
+			dragCol:   1,
+			dragDelta: -60,
+			overlapRange: func(col1Start int, draggedHead ui.Rect) (int, int, int) {
+				// Column 1 shifts left into [col1Start-60, col1Start]; its text sits near the
+				// left edge, leaving its trailing box over column 0's trailing glyphs.
+				return col1Start - 50 + int(draggedHead.W) + 12, col1Start - 4, col1Start - 15
+			},
+		},
+		{
+			name:      "left to right",
+			cols:      []string{"A", "HeaderTitleColB", "Note"},
+			dragCol:   0,
+			dragDelta: 60,
+			overlapRange: func(col1Start int, _ ui.Rect) (int, int, int) {
+				// Column 0 shifts right into [table.X+60, col1Start+60]; its "A" stays left
+				// of col1Start, leaving its trailing box over column 1's leading glyphs.
+				return col1Start + 10, col1Start + 56, col1Start + 4
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			st := &data.TableState{}
+			cell := func(text string) func(*ui.Context, data.TableCell) ui.Element {
+				return func(c *ui.Context, _ data.TableCell) ui.Element { return ui.Text(c, text) }
+			}
+			o := data.TableOptions{
+				Label:   "Files",
+				Variant: data.TableSecondary,
+				Columns: []data.TableColumnOptions{
+					{ID: "c0", Header: tc.cols[0], Width: 140, Resizable: true, Cell: cell("Row")},
+					{ID: "c1", Header: tc.cols[1], Width: 140, Resizable: true, Cell: cell("Text")},
+					{ID: "c2", Header: tc.cols[2], Resizable: true, Cell: cell("More")},
+				},
+				Rows:  3,
+				State: st,
+			}
+			var colors theme.Palette
+			var surfacePressed ui.Color
+			tt := ui.NewTester(func(c *ui.Context) {
+				theme.ApplyMode(c, false)
+				colors = theme.Colors(c)
+				surfacePressed = c.Theme().SurfacePressed
+				ui.Column(c).Fill().Padding(20).Background(colors.Background).Children(func() {
+					data.Table(c, o).Height(153)
+				})
+			}, 480, 220)
+			tt.Frame()
+
+			table, ok := tt.Find("Files")
+			if !ok {
+				t.Fatal("table missing")
+			}
+			draggedHead, ok := tt.Find(tc.cols[tc.dragCol])
+			if !ok {
+				t.Fatalf("dragged header %q missing: %v", tc.cols[tc.dragCol], tt.Texts())
+			}
+			otherHead, ok := tt.Find(tc.cols[1-tc.dragCol])
+			if !ok {
+				t.Fatalf("adjacent header %q missing: %v", tc.cols[1-tc.dragCol], tt.Texts())
+			}
+			before := tt.Image()
+			col0Start := int(table.X)
+			col1Start := col0Start + 140
+
+			pressY := draggedHead.Y + draggedHead.H/2
+			pressX := float32(col0Start+tc.dragCol*140) + 70
+			tt.Press(pressX, pressY)
+			tt.Move(pressX+tc.dragDelta, pressY)
+			during := tt.Image()
+
+			dragOverlay := ui.RGBA(surfacePressed.R, surfacePressed.G, surfacePressed.B, 0.9)
+			wantOverBlank := dragOverlay.Over(colors.Background)
+			xLo, xHi, blankX := tc.overlapRange(col1Start, draggedHead)
+			checkedInk := 0
+			yLo, yHi := int(otherHead.Y), int(otherHead.Y+otherHead.H)
+			for y := yLo; y < yHi; y++ {
+				for x := xLo; x < xHi; x++ {
+					if tablePixelNear(before, x, y, colors.Muted, 30) {
+						checkedInk++
+						if tablePixelNear(during, x, y, colors.Muted, 20) {
+							t.Fatalf("dragged header left underlying text ink visible at (%d, %d): got %v", x, y, during.RGBAAt(x, y))
+						}
+					}
+				}
+			}
+			if checkedInk == 0 {
+				t.Fatalf("failed to sample any underlying header ink pixels in [%d, %d); otherHead=%v", xLo, xHi, otherHead)
+			}
+			wantTablePixel(t, during, blankX, int(table.Y)+3, wantOverBlank, "dragged header background fill")
+			tt.Release(pressX+tc.dragDelta, pressY)
+		})
+	}
+}
+
+func TestTableSecondaryCustomCellsStyleNoDoublePaintOrCornerBleed(t *testing.T) {
+	outer := ui.RGB(180, 200, 220)
+	cellFill := ui.RGBA(20, 120, 220, 0.5)
+	cellText := ui.RGB(250, 240, 60)
+	rowFill := ui.RGBA(60, 180, 90, 0.25)
+	stripeFill := ui.RGBA(220, 80, 80, 0.25)
+
+	t.Run("focused and unfocused last-row cell", func(t *testing.T) {
+		rows := fileRows()
+		st := &data.TableState{Selection: data.TableSelection{Mode: data.TableSelectionMultiple, Row: -1}}
+		st.List.CellSelect = true
+		wantStyle := ui.CellsStyle{
+			Row:      rowFill,
+			Cell:     cellFill,
+			CellText: cellText,
+			Stripe:   stripeFill,
+		}
+		st.CellsStyle = wantStyle
+		o := fileTable(rows, st, nil)
+		o.Variant = data.TableSecondary
+
+		var colors theme.Palette
+		tt := ui.NewTester(func(c *ui.Context) {
+			theme.ApplyMode(c, false)
+			colors = theme.Colors(c)
+			ui.Column(c).Fill().Padding(20).Gap(8).Background(outer).Children(func() {
+				ui.Button(c, "Blur")
+				data.Table(c, o).Height(153)
+			})
+		}, 440, 280)
+		tt.Frame()
+		if st.CellsStyle != wantStyle {
+			t.Fatalf("initial build corrupted CellsStyle: got %+v, want %+v", st.CellsStyle, wantStyle)
+		}
+
+		if err := tt.Click("Gamma"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Move(2, 2)
+		tt.Frame()
+		if st.CellsStyle != wantStyle {
+			t.Fatalf("focused build corrupted CellsStyle: got %+v, want %+v", st.CellsStyle, wantStyle)
+		}
+
+		wantRow := rowFill.Over(colors.Card)
+		wantSingle := cellFill.Over(wantRow)
+		wantDouble := cellFill.Over(wantSingle)
+		table, _ := tt.Find("Files")
+		row, _ := tt.Find("Gamma")
+		name, _ := tt.Find("Name")
+		alpha, _ := tt.Find("Alpha")
+
+		focusedImg := tt.Image()
+		sampleX, sampleY := int(table.X)+100, int(row.Y+row.H/2)
+		wantTablePixel(t, focusedImg, sampleX, sampleY, wantSingle, "focused custom CellsStyle single composite")
+		if tablePixelNear(focusedImg, sampleX, sampleY, wantDouble, 15) {
+			t.Fatalf("focused custom cell was double-painted: got %v, double=%v", focusedImg.RGBAAt(sampleX, sampleY), wantDouble)
+		}
+		// Unselected cell in chosen row paints clipped Row tint over Card.
+		wantTablePixel(t, focusedImg, int(table.X+table.W)-70, sampleY, wantRow, "chosen row unselected cell fill")
+		if !hasTableInk(focusedImg, row, cellText, 20) {
+			t.Fatal("focused custom cell is missing custom CellText ink")
+		}
+		// Cursor border uses custom CellText inside the card boundary when focused.
+		borderX := int(name.X + name.W/2)
+		foundBorder := false
+		for y := int(row.Y) - 12; y < int(row.Y); y++ {
+			if tablePixelNear(focusedImg, borderX, y, cellText, 4) {
+				foundBorder = true
+				break
+			}
+		}
+		if !foundBorder {
+			t.Fatalf("focused custom cursor border %v not visible above row=%v at x=%d", cellText, row, borderX)
+		}
+		wantTablePixel(t, focusedImg, int(table.X)+1, int(table.Y+table.H)-2, outer, "focused bottom-left corner")
+		wantTablePixel(t, focusedImg, int(table.X+table.W)-2, int(table.Y+table.H)-2, outer, "focused bottom-right corner")
+		// Unselected odd row (index 1, Alpha) uses clipped Stripe fill.
+		wantTablePixel(t, focusedImg, int(table.X)+100, int(alpha.Y+alpha.H/2), stripeFill.Over(colors.Card), "striped row fill")
+
+		if err := tt.Click("Blur"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Move(2, 2)
+		tt.Frame()
+		if tt.Focused("Files") {
+			t.Fatal("secondary table kept focus after clicking Blur")
+		}
+		if st.CellsStyle != wantStyle {
+			t.Fatalf("unfocused build corrupted CellsStyle: got %+v, want %+v", st.CellsStyle, wantStyle)
+		}
+		unfocusedImg := tt.Image()
+		wantTablePixel(t, unfocusedImg, sampleX, sampleY, wantSingle, "unfocused custom CellsStyle single composite")
+		if tablePixelNear(unfocusedImg, sampleX, sampleY, wantDouble, 15) {
+			t.Fatalf("unfocused custom cell was double-painted: got %v, double=%v", unfocusedImg.RGBAAt(sampleX, sampleY), wantDouble)
+		}
+		if !hasTableInk(unfocusedImg, row, cellText, 20) {
+			t.Fatal("unfocused custom cell lost custom CellText ink")
+		}
+		for y := int(row.Y) - 12; y < int(row.Y); y++ {
+			if tablePixelNear(unfocusedImg, borderX, y, cellText, 4) {
+				t.Fatalf("unfocused custom cursor border remained visible at (%d, %d)", borderX, y)
+			}
+		}
+		wantTablePixel(t, unfocusedImg, int(table.X)+1, int(table.Y+table.H)-2, outer, "unfocused bottom-left corner")
+		wantTablePixel(t, unfocusedImg, int(table.X+table.W)-2, int(table.Y+table.H)-2, outer, "unfocused bottom-right corner")
+	})
+
+	t.Run("scrolled virtualized and layout-late-built rows", func(t *testing.T) {
+		rows := make([]fileRow, 40)
+		for i := range rows {
+			rows[i] = fileRow{id: fmt.Sprintf("r%d", i), name: fmt.Sprintf("Item %02d", i), size: (i + 1) * 10}
+		}
+		st := &data.TableState{Selection: data.TableSelection{Mode: data.TableSelectionMultiple, Row: 7}}
+		st.Selection.Rows.Add("r7")
+		st.List.CellSelect = true
+		st.List.Cells = ui.ColumnRange{Anchor: "name", Cursor: "name"}
+		// First-frame compact RowHeight causes layoutList to build row 7 via f.buildLate
+		// beyond the initial estimated row budget while keeping it visible inside the card.
+		st.List.RowHeight = 20
+		wantStyle := ui.CellsStyle{Cell: cellFill, CellText: cellText}
+		st.CellsStyle = wantStyle
+		o := fileTable(rows, st, nil)
+		o.Variant = data.TableSecondary
+
+		var colors theme.Palette
+		tt := ui.NewTester(func(c *ui.Context) {
+			theme.ApplyMode(c, false)
+			colors = theme.Colors(c)
+			ui.Column(c).Fill().Padding(20).Gap(8).Background(outer).Children(func() {
+				ui.Button(c, "Blur")
+				data.Table(c, o).Height(185)
+			})
+		}, 440, 280)
+		tt.Move(2, 2)
+		tt.Frame()
+		if st.CellsStyle != wantStyle {
+			t.Fatalf("layout-late first build corrupted CellsStyle: got %+v, want %+v", st.CellsStyle, wantStyle)
+		}
+		wantSingle := cellFill.Over(colors.Card)
+		wantDouble := cellFill.Over(wantSingle)
+		table, _ := tt.Find("Files")
+		lateRow, ok := tt.Find("Item 07")
+		if !ok {
+			t.Fatalf("layout-late row Item 07 missing: %v", tt.Texts())
+		}
+		lateImg := tt.Image()
+		wantTablePixel(t, lateImg, int(table.X)+100, int(lateRow.Y+lateRow.H/2), wantSingle, "layout-late cell single composite")
+		if tablePixelNear(lateImg, int(table.X)+100, int(lateRow.Y+lateRow.H/2), wantDouble, 15) {
+			t.Fatalf("layout-late cell was double-painted: got %v, double=%v", lateImg.RGBAAt(int(table.X)+100, int(lateRow.Y+lateRow.H/2)), wantDouble)
+		}
+		wantTablePixel(t, lateImg, int(table.X)+1, int(table.Y+table.H)-2, outer, "layout-late bottom-left corner")
+
+		tt.Scroll(table.X+table.W/2, table.Y+80, 0, 5000)
+		tt.Frame()
+		if err := tt.Click("Item 39"); err != nil {
+			t.Fatal(err)
+		}
+		if err := tt.Click("Blur"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Move(2, 2)
+		tt.Frame()
+		if st.CellsStyle != wantStyle {
+			t.Fatalf("virtualized scroll corrupted CellsStyle: got %+v, want %+v", st.CellsStyle, wantStyle)
+		}
+		row, _ := tt.Find("Item 39")
+		img := tt.Image()
+		sampleX, sampleY := int(table.X)+100, int(row.Y+row.H/2)
+		wantTablePixel(t, img, sampleX, sampleY, wantSingle, "virtualized cell single composite")
+		if tablePixelNear(img, sampleX, sampleY, wantDouble, 15) {
+			t.Fatalf("virtualized cell was double-painted: got %v, double=%v", img.RGBAAt(sampleX, sampleY), wantDouble)
+		}
+		wantTablePixel(t, img, int(table.X)+1, int(table.Y+table.H)-2, outer, "virtualized bottom-left corner")
+		wantTablePixel(t, img, int(table.X+table.W)-2, int(table.Y+table.H)-2, outer, "virtualized bottom-right corner")
+	})
+}
+
+func TestTableCellsStyleCallbacksAndHiddenPreserveState(t *testing.T) {
+	initial := ui.CellsStyle{
+		Cell:     ui.RGBA(20, 120, 220, 0.5),
+		CellText: ui.RGB(250, 240, 60),
+	}
+	updated := ui.CellsStyle{
+		Cell:     ui.RGB(40, 160, 80),
+		CellText: ui.RGB(255, 255, 255),
+	}
+
+	t.Run("Footer and OnSelectionChange read and update CellsStyle", func(t *testing.T) {
+		rows := fileRows()
+		st := &data.TableState{
+			Selection:  data.TableSelection{Mode: data.TableSelectionMultiple, Row: -1},
+			CellsStyle: initial,
+		}
+		st.List.CellSelect = true
+		var footerSeen []ui.CellsStyle
+		var onChangeSeen []ui.CellsStyle
+		var nextOnSelect *ui.CellsStyle
+
+		o := fileTable(rows, st, nil)
+		o.Variant = data.TableSecondary
+		o.Footer = func(c *ui.Context) ui.Element {
+			footerSeen = append(footerSeen, st.CellsStyle)
+			return ui.Text(c, "Summary")
+		}
+		o.OnSelectionChange = func(data.TableSelection) {
+			onChangeSeen = append(onChangeSeen, st.CellsStyle)
+			if nextOnSelect != nil {
+				st.CellsStyle = *nextOnSelect
+			}
+		}
+
+		var colors theme.Palette
+		tt := ui.NewTester(func(c *ui.Context) {
+			theme.ApplyMode(c, false)
+			colors = theme.Colors(c)
+			ui.Column(c).Fill().Padding(20).Background(colors.Background).Children(func() {
+				data.Table(c, o).Height(190)
+			})
+		}, 440, 260)
+		tt.Frame()
+		if len(footerSeen) == 0 || footerSeen[len(footerSeen)-1] != initial {
+			t.Fatalf("Footer saw CellsStyle = %+v, want %+v", footerSeen, initial)
+		}
+
+		// Clearing CellsStyle inside OnSelectionChange persists without stale write-back.
+		empty := ui.CellsStyle{}
+		nextOnSelect = &empty
+		if err := tt.Click("Gamma"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Move(2, 2)
+		tt.Frame()
+		if len(onChangeSeen) != 1 || onChangeSeen[0] != initial {
+			t.Fatalf("OnSelectionChange saw CellsStyle = %+v, want [%+v]", onChangeSeen, initial)
+		}
+		if st.CellsStyle != (ui.CellsStyle{}) {
+			t.Fatalf("cleared CellsStyle inside OnSelectionChange was overwritten: got %+v", st.CellsStyle)
+		}
+		if footerSeen[len(footerSeen)-1] != (ui.CellsStyle{}) {
+			t.Fatalf("Footer after clear saw %+v, want zero", footerSeen[len(footerSeen)-1])
+		}
+		table, _ := tt.Find("Files")
+		row, _ := tt.Find("Gamma")
+		wantTablePixel(t, tt.Image(), int(table.X)+100, int(row.Y+row.H/2), colors.Primary, "cleared CellsStyle renders default Primary")
+
+		// Replacing CellsStyle inside OnSelectionChange takes effect on subsequent frame.
+		nextOnSelect = &updated
+		if err := tt.Click("Beta"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Move(2, 2)
+		tt.Frame()
+		if len(onChangeSeen) != 2 || onChangeSeen[1] != (ui.CellsStyle{}) {
+			t.Fatalf("second OnSelectionChange saw = %+v, want zero", onChangeSeen)
+		}
+		if st.CellsStyle != updated {
+			t.Fatalf("updated CellsStyle = %+v, want %+v", st.CellsStyle, updated)
+		}
+		beta, _ := tt.Find("Beta")
+		wantTablePixel(t, tt.Image(), int(table.X)+100, int(beta.Y+beta.H/2), updated.Cell, "updated CellsStyle renders new fill")
+	})
+
+	t.Run("Hidden table preserves CellsStyle", func(t *testing.T) {
+		rows := fileRows()
+		st := &data.TableState{
+			Selection:  data.TableSelection{Mode: data.TableSelectionMultiple, Row: -1},
+			CellsStyle: initial,
+		}
+		st.List.CellSelect = true
+		var footerSeen ui.CellsStyle
+		o := fileTable(rows, st, nil)
+		o.Variant = data.TableSecondary
+		o.Footer = func(c *ui.Context) ui.Element {
+			footerSeen = st.CellsStyle
+			return ui.Text(c, "Hidden footer")
+		}
+		tt := ui.NewTester(func(c *ui.Context) {
+			theme.ApplyMode(c, false)
+			data.Table(c, o).Hidden(true)
+		}, 440, 260)
+		tt.Frame()
+		if st.CellsStyle != initial {
+			t.Fatalf("Hidden table cleared st.CellsStyle: got %+v, want %+v", st.CellsStyle, initial)
+		}
+		if footerSeen != initial {
+			t.Fatalf("Hidden table Footer saw %+v, want %+v", footerSeen, initial)
+		}
+	})
+
+	t.Run("TablePrimary forwards CellsStyle", func(t *testing.T) {
+		rows := fileRows()
+		st := &data.TableState{
+			Selection:  data.TableSelection{Mode: data.TableSelectionMultiple, Row: -1},
+			CellsStyle: updated,
+		}
+		st.List.CellSelect = true
+		o := fileTable(rows, st, nil)
+		tt := ui.NewTester(func(c *ui.Context) {
+			theme.ApplyMode(c, false)
+			ui.Column(c).Fill().Padding(20).Children(func() {
+				data.Table(c, o).Grow(1)
+			})
+		}, 440, 260)
+		tt.Frame()
+		if err := tt.Click("Gamma"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Move(2, 2)
+		tt.Frame()
+		if st.CellsStyle != updated || st.List.CellsStyle != updated {
+			t.Fatalf("TablePrimary CellsStyle mismatch: public=%+v native=%+v, want %+v", st.CellsStyle, st.List.CellsStyle, updated)
+		}
+		table, _ := tt.Find("Files")
+		row, _ := tt.Find("Gamma")
+		wantTablePixel(t, tt.Image(), int(table.X)+100, int(row.Y+row.H/2), updated.Cell, "TablePrimary custom cell fill")
+	})
+}
+
+func TestTableSecondaryUnfocusedCellContrastOnCustomDarkCardPalette(t *testing.T) {
+	darkCard := ui.RGB(24, 28, 36)
+	whiteInk := ui.RGB(250, 250, 250)
+	lightPopover := ui.RGB(245, 245, 248)
+	mutedBorder := ui.RGB(80, 86, 98)
+	defer theme.Configure(theme.Preferences{})
+	theme.Configure(theme.Preferences{
+		Palette: theme.PaletteOverrides{
+			Light: &theme.PalettePatch{
+				Card:           &darkCard,
+				CardForeground: &whiteInk,
+				Popover:        &lightPopover,
+				Border:         &mutedBorder,
+			},
+		},
+	})
+
+	rows := fileRows()
+	st := &data.TableState{Selection: data.TableSelection{Mode: data.TableSelectionMultiple, Row: -1}}
+	st.List.CellSelect = true
+	o := fileTable(rows, st, nil)
+	o.Variant = data.TableSecondary
+
+	var colors theme.Palette
+	var surfacePressed ui.Color
+	tt := ui.NewTester(func(c *ui.Context) {
+		theme.ApplyMode(c, false)
+		colors = theme.Colors(c)
+		surfacePressed = c.Theme().SurfacePressed
+		ui.Column(c).Fill().Padding(20).Gap(8).Background(colors.Background).Children(func() {
+			ui.Button(c, "Blur")
+			data.Table(c, o).Height(153)
+		})
+	}, 440, 280)
+	tt.Frame()
+	if surfacePressed.R < 200 || colors.Card != darkCard {
+		t.Fatalf("test setup did not produce light Popover SurfacePressed over dark Card: surfacePressed=%v card=%v", surfacePressed, colors.Card)
+	}
+
+	if err := tt.Click("Gamma"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("Blur"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Move(2, 2)
+	tt.Frame()
+	if tt.Focused("Files") {
+		t.Fatal("secondary table kept focus after clicking Blur")
+	}
+
+	table, _ := tt.Find("Files")
+	row, _ := tt.Find("Gamma")
+	img := tt.Image()
+	wantFill := darkCard.Mix(whiteInk, 0.08)
+	sampleX, sampleY := int(table.X)+100, int(row.Y+row.H/2)
+	wantTablePixel(t, img, sampleX, sampleY, wantFill, "dark-card unfocused secondary selected cell")
+	if tablePixelNear(img, sampleX, sampleY, surfacePressed, 40) {
+		t.Fatalf("unfocused cell used light SurfacePressed %v over dark card", surfacePressed)
+	}
+	if !hasTableInk(img, row, whiteInk, 20) {
+		t.Fatal("unfocused dark-card cell lost legible white CardForeground ink")
+	}
+}
+
+func TestTableSecondaryUnfocusedCellPreservesWCAGContrast(t *testing.T) {
+	cases := []struct {
+		name     string
+		card     ui.Color
+		ink      ui.Color
+		wantAway ui.Color
+	}{
+		{
+			name:     "opaque mid-gray card with white ink",
+			card:     ui.RGB(0x76, 0x76, 0x76),
+			ink:      ui.RGB(0xFF, 0xFF, 0xFF),
+			wantAway: ui.RGB(0, 0, 0),
+		},
+		{
+			name:     "mid-gray card with translucent dark ink",
+			card:     ui.RGB(0x84, 0x84, 0x84),
+			ink:      ui.RGBA(0, 0, 0, 0.8),
+			wantAway: ui.RGB(255, 255, 255),
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			renderedBaseInk := tc.ink.Over(tc.card)
+			if ratio := style.ContrastRatio(renderedBaseInk, tc.card); ratio < style.MinTextContrast {
+				t.Fatalf("fixture Card/CardForeground rendered contrast = %.2f, want >= %.1f", ratio, style.MinTextContrast)
+			}
+			defer theme.Configure(theme.Preferences{})
+			theme.Configure(theme.Preferences{
+				Palette: theme.PaletteOverrides{
+					Light: &theme.PalettePatch{
+						Card:           &tc.card,
+						CardForeground: &tc.ink,
+					},
+				},
+			})
+
+			rows := fileRows()
+			st := &data.TableState{Selection: data.TableSelection{Mode: data.TableSelectionMultiple, Row: -1}}
+			st.List.CellSelect = true
+			o := fileTable(rows, st, nil)
+			o.Variant = data.TableSecondary
+
+			var colors theme.Palette
+			tt := ui.NewTester(func(c *ui.Context) {
+				theme.ApplyMode(c, false)
+				colors = theme.Colors(c)
+				ui.Column(c).Fill().Padding(20).Gap(8).Background(colors.Background).Children(func() {
+					ui.Button(c, "Blur")
+					data.Table(c, o).Height(153)
+				})
+			}, 440, 280)
+			tt.Frame()
+			if err := tt.Click("Gamma"); err != nil {
+				t.Fatal(err)
+			}
+			if err := tt.Click("Blur"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Move(2, 2)
+			tt.Frame()
+			if tt.Focused("Files") {
+				t.Fatal("secondary table kept focus after clicking Blur")
+			}
+
+			table, _ := tt.Find("Files")
+			row, _ := tt.Find("Gamma")
+			img := tt.Image()
+			sampleX, sampleY := int(table.X)+100, int(row.Y+row.H/2)
+			got := img.RGBAAt(sampleX, sampleY)
+			gotColor := ui.RGB(got.R, got.G, got.B)
+			if tablePixelNear(img, sampleX, sampleY, tc.card, 4) {
+				t.Fatalf("unfocused cell fill %v is indistinguishable from Card %v", gotColor, tc.card)
+			}
+			wantFill := tc.card.Mix(tc.wantAway, 0.12)
+			wantTablePixel(t, img, sampleX, sampleY, wantFill, "adjusted unfocused selection fill")
+			renderedInk := tc.ink.Over(gotColor)
+			if ratio := style.ContrastRatio(renderedInk, gotColor); ratio < style.MinTextContrast {
+				t.Fatalf("unfocused cell rendered contrast (%v on %v) = %.2f, want >= %.1f", renderedInk, gotColor, ratio, style.MinTextContrast)
+			}
+			if !hasTableInk(img, row, renderedInk, 20) {
+				t.Fatalf("unfocused cell lost legible rendered ink %v", renderedInk)
+			}
+		})
+	}
+}
+
+func TestTableCompactRowHeightKeepsSeparatorsAndCursorBorder(t *testing.T) {
+	cellFill := ui.RGB(30, 90, 170)
+	cellText := ui.RGB(250, 240, 60)
+
+	t.Run("secondary compact row borders and separators", func(t *testing.T) {
+		rows := fileRows()
+		st := &data.TableState{
+			Selection:  data.TableSelection{Mode: data.TableSelectionMultiple, Row: -1},
+			CellsStyle: ui.CellsStyle{Cell: cellFill, CellText: cellText},
+		}
+		st.List.CellSelect = true
+		st.List.RowHeight = 20
+		o := fileTable(rows, st, nil)
+		o.Variant = data.TableSecondary
+
+		var colors theme.Palette
+		tt := ui.NewTester(func(c *ui.Context) {
+			theme.ApplyMode(c, false)
+			colors = theme.Colors(c)
+			ui.Column(c).Fill().Padding(20).Background(colors.Background).Children(func() {
+				data.Table(c, o).Height(120)
+			})
+		}, 440, 180)
+		tt.Frame()
+		if err := tt.Click("Alpha"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Move(2, 2)
+		tt.Frame()
+
+		table, _ := tt.Find("Files")
+		img := tt.Image()
+		bodyTop := int(table.Y) + int(theme.Space(8)+theme.Hairline)
+		col0X := int(table.X) + 100
+		col1X := int(table.X+table.W) - 70
+		wantSep := colors.Border.Over(colors.Card)
+
+		// Row 1 ("Alpha") is 20 DIP tall at [bodyTop+20, bodyTop+40).
+		wantTablePixel(t, img, col0X, bodyTop+20, cellText, "compact row 1 top cursor border")
+		wantTablePixel(t, img, col0X, bodyTop+39, cellText, "compact row 1 bottom cursor border")
+		wantTablePixel(t, img, col0X, bodyTop+30, cellFill, "compact row 1 interior fill")
+		// Unselected column in row 1 still renders its top row separator without clipping.
+		wantTablePixel(t, img, col1X, bodyTop+20, wantSep, "compact row 1 unselected cell separator")
+		// Row 2 ("Gamma") top separator at bodyTop+40 is visible above Card body.
+		wantTablePixel(t, img, col0X, bodyTop+40, wantSep, "compact row 2 top separator")
+		wantTablePixel(t, img, col0X, bodyTop+50, colors.Card, "compact row 2 unchosen body")
+	})
+
+	t.Run("primary compact row separators", func(t *testing.T) {
+		rows := fileRows()
+		st := &data.TableState{}
+		st.List.RowHeight = 20
+		o := fileTable(rows, st, nil)
+
+		var colors theme.Palette
+		tt := ui.NewTester(func(c *ui.Context) {
+			theme.ApplyMode(c, false)
+			colors = theme.Colors(c)
+			ui.Column(c).Fill().Padding(20).Background(colors.Background).Children(func() {
+				data.Table(c, o).Height(120)
+			})
+		}, 440, 180)
+		tt.Move(2, 2)
+		tt.Frame()
+
+		table, _ := tt.Find("Files")
+		img := tt.Image()
+		bodyTop := int(table.Y) + int(theme.Space(8)+theme.Hairline)
+		col0X := int(table.X) + 100
+		wantSep := colors.Border.Over(colors.Background)
+		wantTablePixel(t, img, col0X, bodyTop+20, wantSep, "primary compact row 1 separator")
+		wantTablePixel(t, img, col0X, bodyTop+40, wantSep, "primary compact row 2 separator")
+	})
 }

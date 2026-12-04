@@ -7,15 +7,53 @@ import (
 
 type headerGeometryKey struct{}
 
+type headerDragKey struct{}
+
+type headerDragState struct {
+	dx     float32
+	moving bool
+}
+
+// wrapHeaderCell preserves the dragged movable header's pressed fill while
+// TableSecondary clears SurfacePressed on the theme shared with body rows.
+func (tl *tableLayout) wrapHeaderCell(c *ui.Context, cols []ui.TableColumn, original *ui.Theme, prev func(ui.Element, int), dragFill ui.Color) func(ui.Element, int) {
+	return func(cell ui.Element, col int) {
+		if prev != nil {
+			cur := c.Theme()
+			c.SetTheme(original)
+			prev(cell, col)
+			c.SetTheme(cur)
+		}
+		if col < 0 || col >= len(cols) || cols[col].Fixed {
+			return
+		}
+		d := ui.Local(cell, headerDragKey{}, func() headerDragState { return headerDragState{} })
+		if dx, _, held := cell.Dragged(); held {
+			d.dx += dx
+			if !d.moving && (d.dx > 4 || d.dx < -4) {
+				d.moving = true
+			}
+			if d.moving {
+				// Keep the dragged header above adjacent columns in both drag
+				// directions without escaping the header row's stacking context.
+				cell.ZIndex(1).Draw(func(p *ui.Painter, r ui.Rect) {
+					p.Fill(r, dragFill, 0)
+				})
+			}
+			return
+		}
+		*d = headerDragState{}
+	}
+}
+
 // MyGo 0.7.1 shares header and row colors. Restore header affordances using
 // native cells' committed column geometry, without changing native input.
-func (tl *tableLayout) decorateHeader(c *ui.Context, table ui.Element) {
+func (tl *tableLayout) decorateHeader(c *ui.Context, table ui.Element, cols []ui.TableColumn) {
 	ready := ui.Local(table, headerGeometryKey{}, func() bool { return false })
 	if !*ready {
 		*ready = true
 		c.AnimationFrame()
 	}
-	cols := tl.nativeColumns()
 	x, y, over := table.PointerPosition()
 	bounds := table.LayoutBounds()
 	px := bounds.X + x

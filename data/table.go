@@ -72,8 +72,13 @@ type TableState struct {
 	// List is the native table state: its position, the widths and order the
 	// user gave the columns (List.Columns), and native additions such as cell
 	// selection and row dragging. Table sets List.Sort, List.Selected,
-	// List.Selection and List.Key on every build.
+	// List.Selection, List.Key and List.CellsStyle on every build.
 	List ui.ListState
+	// CellsStyle colors native cell selection (List.CellSelect). TablePrimary
+	// forwards it to ui.Table; TableSecondary paints it inside the rounded
+	// card and leaves List.CellsStyle zeroed so native rows do not double-paint
+	// or spill past card corners.
+	CellsStyle ui.CellsStyle
 	// Selection says whether and how rows are chosen.
 	Selection TableSelection
 	// Sort is the column the rows are sorted by. Header clicks update it;
@@ -318,13 +323,17 @@ func Table(c *ui.Context, o TableOptions) ui.Element {
 	keys := false
 	buildTable := func() {
 		original := c.Theme()
-		cellSelection := st.List.CellSelect && st.Selection.Mode == TableSelectionMultiple
+		cols := tl.nativeColumns()
+		cellSelection := !tl.skeleton && st.List.CellSelect && st.Selection.Mode == TableSelectionMultiple
+		var prevHeaderCell func(ui.Element, int)
 		if o.Variant == TableSecondary {
 			// Native row fills are square. Paint them per cell inside the card
 			// instead, preserving the toolkit's input and selection state.
 			rowTheme := *original
 			rowTheme.SurfaceHover = ui.Color{}
+			rowTheme.SurfacePressed = ui.Color{}
 			rowTheme.Accent = ui.Color{}
+			rowTheme.InactiveAccent = ui.Color{}
 			// The card already owns its top edge; the native header divider
 			// would draw a second square rule immediately above its corners.
 			rowTheme.Border = ui.Color{}
@@ -332,8 +341,10 @@ func Table(c *ui.Context, o TableOptions) ui.Element {
 				rowTheme.AccentText = ui.Color{}
 			}
 			c.SetTheme(&rowTheme)
+			prevHeaderCell = st.List.HeaderCell
+			st.List.HeaderCell = tl.wrapHeaderCell(c, cols, original, prevHeaderCell, original.SurfacePressed.Over(t.Background))
 		}
-		table = ui.Table(c, &st.List, tl.nativeColumns(), o.Rows, func(row, col int) {
+		table = ui.Table(c, &st.List, cols, o.Rows, func(row, col int) {
 			// Native rows use a transparent theme, but caller widgets keep the
 			// original theme, including when a virtualized row builds later.
 			if o.Variant == TableSecondary {
@@ -349,15 +360,10 @@ func Table(c *ui.Context, o TableOptions) ui.Element {
 			Label(o.Label).Busy(o.Loading).
 			// The native header inherits its font size; cells set theirs too.
 			FontSize(theme.Scale(c, 14))
-		if chrome != nil {
-			table.Draw(func(p *ui.Painter, r ui.Rect) {
-				tl.body = tableBody(r, true)
-				chrome(p, r)
-			})
-		}
 		if o.Variant == TableSecondary {
+			st.List.HeaderCell = prevHeaderCell
 			c.SetTheme(original)
-			tl.decorateHeader(c, table)
+			tl.decorateHeader(c, table, cols)
 			tl.focused = table.Focused()
 			_, y, _ := table.PointerPosition()
 			tl.hovered = table.Hovered()
@@ -463,8 +469,13 @@ type tableLayout struct {
 	rowOK  bool
 
 	// Row paint callbacks are built once per pass and shared by the cells.
+	cellsStyle                                              ui.CellsStyle
+	unfocusedInk                                            ui.Color
+	padX, padY                                              float32
 	paintFirst, paintRow, paintSelected, paintSelectedFirst func(p *ui.Painter, box ui.Rect)
 	paintCellSelected, paintCellSelectedFirst               func(p *ui.Painter, box ui.Rect)
+	paintCellUnfocused, paintCellUnfocusedFirst             func(p *ui.Painter, box ui.Rect)
+	paintCellRow, paintCellRowFirst, paintStripe            func(p *ui.Painter, box ui.Rect)
 	body                                                    ui.Rect
 	hovered                                                 bool
 	hoverY                                                  float32
@@ -474,7 +485,7 @@ type tableLayout struct {
 }
 
 func newTableLayout(c *ui.Context, o TableOptions, st *TableState, t theme.Palette) *tableLayout {
-	tl := &tableLayout{o: o, st: st, colors: t, actions: -1}
+	tl := &tableLayout{o: o, st: st, colors: t, actions: -1, cellsStyle: st.CellsStyle}
 	for _, co := range o.Columns {
 		id := co.ID
 		if id == "" {
@@ -503,12 +514,14 @@ func newTableLayout(c *ui.Context, o TableOptions, st *TableState, t theme.Palet
 		tl.actions = len(tl.columns)
 	}
 	tl.headers = make([]ui.Rect, len(tl.nativeColumns()))
-	// The toolkit pads every table cell by 6 DIP vertically and 10 DIP
-	// horizontally. A cell's content box is inset by that padding, so a row
-	// tint painted on the content box alone leaves seams of the native
-	// selected color between cells. Painting through Draw, which the cell
-	// does not clip to the content box, reaches the cell edges again.
-	padX, padY := float32(theme.Space(2.5)), float32(theme.Space(1.5))
+	// The toolkit pads body cells by 10 DIP horizontally, and 6 DIP vertically
+	// unless RowHeight > 0 suppresses vertical padding. A cell's content box
+	// is inset by those paddings, so painting through Draw expands back to the
+	// actual cell edges without leaving seams or clipping thin rows.
+	tl.padX = c.Theme().Space(2.5)
+	if st.List.RowHeight <= 0 {
+		tl.padY = c.Theme().Space(1.5)
+	}
 	line := t.Border
 	base := t.Background
 	if o.Variant == TableSecondary {
@@ -520,32 +533,93 @@ func newTableLayout(c *ui.Context, o TableOptions, st *TableState, t theme.Palet
 		tint = ui.RGB(255, 255, 255)
 	}
 	selected := base.Mix(tint, 0.04)
-	tl.paintFirst = tl.cellPaint(ui.Color{}, ui.Color{}, padX, padY)
-	tl.paintRow = tl.cellPaint(ui.Color{}, line, padX, padY)
-	tl.paintSelected = tl.cellPaint(selected, line, padX, padY)
-	tl.paintSelectedFirst = tl.cellPaint(selected, ui.Color{}, padX, padY)
+	tl.paintFirst = tl.cellPaint(ui.Color{}, ui.Color{}, ui.Color{})
+	tl.paintRow = tl.cellPaint(ui.Color{}, ui.Color{}, line)
+	tl.paintSelected = tl.cellPaint(ui.Color{}, selected, line)
+	tl.paintSelectedFirst = tl.cellPaint(ui.Color{}, selected, ui.Color{})
 	if o.Variant == TableSecondary {
-		tl.paintCellSelected = tl.cellPaint(c.Theme().Accent, line, padX, padY)
-		tl.paintCellSelectedFirst = tl.cellPaint(c.Theme().Accent, ui.Color{}, padX, padY)
+		cs := tl.cellsStyle
+		cellFill := c.Theme().Accent
+		// Derive the muted unfocused selection from Card while preserving at
+		// least MinTextContrast (4.5:1) with CardForeground.
+		unfocusedFill, unfocusedInk := unfocusedCardColors(t.Background, t.Card, t.CardForeground)
+		tl.unfocusedInk = unfocusedInk
+		if cs.Cell != ui.Transparent {
+			cellFill = cs.Cell
+			unfocusedFill = cs.Cell
+		}
+		tl.paintCellSelected = tl.cellPaint(cs.Row, cellFill, line)
+		tl.paintCellSelectedFirst = tl.cellPaint(cs.Row, cellFill, ui.Color{})
+		tl.paintCellUnfocused = tl.cellPaint(cs.Row, unfocusedFill, line)
+		tl.paintCellUnfocusedFirst = tl.cellPaint(cs.Row, unfocusedFill, ui.Color{})
+		if cs.Row != ui.Transparent {
+			tl.paintCellRow = tl.cellPaint(ui.Color{}, cs.Row, line)
+			tl.paintCellRowFirst = tl.cellPaint(ui.Color{}, cs.Row, ui.Color{})
+		}
+		if cs.Stripe != ui.Transparent {
+			tl.paintStripe = tl.cellPaint(ui.Color{}, cs.Stripe, line)
+		}
 	}
 	return tl
 }
 
-// cellPaint returns a cell's Draw: an optional full-cell row fill and an
-// optional separator on the row's top edge, both reaching the native cell
+func unfocusedCardColors(bg, card, ink ui.Color) (fill, text ui.Color) {
+	surface := card.Over(bg)
+	baseInk := ink.Over(surface)
+	target := min(style.MinTextContrast, style.ContrastRatio(baseInk, surface))
+	renderedContrast := func(candFill, candInk ui.Color) (face ui.Color, ratio float64) {
+		face = candFill.Over(surface)
+		return face, style.ContrastRatio(candInk.Over(face), face)
+	}
+	fill = surface.Mix(baseInk, 0.08)
+	if _, ratio := renderedContrast(fill, ink); ratio >= target {
+		return fill, ink
+	}
+	away := ui.RGB(0, 0, 0)
+	if style.Luminance(baseInk) < style.Luminance(surface) {
+		away = ui.RGB(255, 255, 255)
+	}
+	if shifted := surface.Mix(away, 0.12); shifted != surface {
+		if _, ratio := renderedContrast(shifted, ink); ratio >= target {
+			return shifted, ink
+		}
+	}
+	face, _ := renderedContrast(fill, ink)
+	strong := ui.RGB(0, 0, 0)
+	if style.Luminance(face) <= 0.179 {
+		strong = ui.RGB(255, 255, 255)
+	}
+	return fill, style.LegibleInk(baseInk, strong, face)
+}
+
+func (tl *tableLayout) cellRect(box ui.Rect) ui.Rect {
+	return ui.Rect{
+		X: box.X - tl.padX,
+		Y: box.Y - tl.padY,
+		W: box.W + 2*tl.padX,
+		H: box.H + 2*tl.padY,
+	}
+}
+
+// cellPaint returns a cell's Draw: an optional base fill (such as row tint
+// behind a translucent cell fill), an optional foreground tint, and an
+// optional separator on the row's top edge, all reaching the native cell
 // padding. The separator belongs to the lower row so that row's fill, painted
 // later, cannot cover it.
-func (tl *tableLayout) cellPaint(tint, line ui.Color, padX, padY float32) func(p *ui.Painter, box ui.Rect) {
-	if tint.A == 0 && line.A == 0 && tl.o.Variant != TableSecondary {
+func (tl *tableLayout) cellPaint(baseTint, tint, line ui.Color) func(p *ui.Painter, box ui.Rect) {
+	if baseTint.A == 0 && tint.A == 0 && line.A == 0 && tl.o.Variant != TableSecondary {
 		return nil
 	}
 	return func(p *ui.Painter, box ui.Rect) {
-		row := ui.Rect{X: box.X - padX, Y: box.Y - padY, W: box.W + 2*padX, H: box.H + 2*padY}
+		row := tl.cellRect(box)
 		fill := tint
-		if fill.A == 0 && tl.hovered && tl.hoverY >= row.Y && tl.hoverY < row.Y+row.H {
+		if baseTint.A == 0 && fill.A == 0 && tl.hovered && tl.hoverY >= row.Y && tl.hoverY < row.Y+row.H {
 			fill = tl.hoverColor
 		}
 		draw := func() {
+			if baseTint.A != 0 {
+				p.Fill(row, baseTint, 0)
+			}
 			if fill.A != 0 {
 				p.Fill(row, fill, 0)
 			}
@@ -640,8 +714,16 @@ func (tl *tableLayout) buildCell(c *ui.Context, row, col int) {
 	}
 	cellSelection := tl.st.List.CellSelect && tl.st.Selection.Mode == TableSelectionMultiple
 	cellSelected := cellSelection && tl.st.List.CellSelected(row, col)
+	cellEmphasized := cellSelected && (tl.cellsStyle.Cell != ui.Transparent || tl.st.List.Emphasized(c))
 	if cellSelected {
-		ink = t.PrimaryForeground
+		switch {
+		case tl.cellsStyle.CellText != ui.Transparent:
+			ink = tl.cellsStyle.CellText
+		case cellEmphasized:
+			ink = t.PrimaryForeground
+		case tl.o.Variant == TableSecondary:
+			ink = tl.unfocusedInk
+		}
 	}
 	cell := ui.Box(c).FillWidth().FillHeight().MinWidth(0).TextColor(ink).
 		// MyGo provides the 10 DIP horizontal padding; add 4 DIP vertically.
@@ -656,7 +738,7 @@ func (tl *tableLayout) buildCell(c *ui.Context, row, col int) {
 	if tl.o.Variant == TableSecondary && col >= 0 && col < len(tl.headers) && tl.headers[col].W == 0 {
 		bounds := cell.LayoutBounds()
 		if bounds.W > 0 {
-			tl.headers[col] = ui.Rect{X: bounds.X - theme.Space(2.5), W: bounds.W + 2*theme.Space(2.5)}
+			tl.headers[col] = ui.Rect{X: bounds.X - tl.padX, W: bounds.W + 2*tl.padX}
 		}
 	}
 	switch column := cellColumn(tl, col); column.Align {
@@ -668,9 +750,25 @@ func (tl *tableLayout) buildCell(c *ui.Context, row, col int) {
 	first := row == 0
 	switch {
 	case cellSelected && tl.o.Variant == TableSecondary && first:
-		cell.Draw(tl.paintCellSelectedFirst)
+		if cellEmphasized {
+			cell.Draw(tl.paintCellSelectedFirst)
+		} else {
+			cell.Draw(tl.paintCellUnfocusedFirst)
+		}
 	case cellSelected && tl.o.Variant == TableSecondary:
-		cell.Draw(tl.paintCellSelected)
+		if cellEmphasized {
+			cell.Draw(tl.paintCellSelected)
+		} else {
+			cell.Draw(tl.paintCellUnfocused)
+		}
+	case cellSelection && tl.o.Variant == TableSecondary && r.Selected && tl.cellsStyle.Row != ui.Transparent:
+		if first {
+			cell.Draw(tl.paintCellRowFirst)
+		} else {
+			cell.Draw(tl.paintCellRow)
+		}
+	case cellSelection && tl.o.Variant == TableSecondary && !r.Selected && tl.cellsStyle.Stripe != ui.Transparent && row%2 == 1:
+		cell.Draw(tl.paintStripe)
 	case r.Selected && first && !cellSelection:
 		cell.Draw(tl.paintSelectedFirst)
 	case r.Selected && !cellSelection:
@@ -703,17 +801,21 @@ func (tl *tableLayout) buildCell(c *ui.Context, row, col int) {
 	})
 	if tl.o.Variant == TableSecondary && cellSelection && tl.st.Selection.Row == row &&
 		tl.st.List.Cells.Cursor == cellColumn(tl, col).ID && !cell.FocusWithin() {
-		border := c.Theme().Accent
+		border := tl.cellsStyle.Cell
 		if cellSelected {
-			border = c.Theme().AccentText
+			border = tl.cellsStyle.CellText
+			if border == ui.Transparent {
+				border = c.Theme().AccentText
+			}
+		} else if border == ui.Transparent {
+			border = c.Theme().Accent
 		}
 		cell.DrawOver(func(p *ui.Painter, box ui.Rect) {
 			if !tl.focused {
 				return
 			}
 			tl.clipBody(p, func() {
-				p.Stroke(ui.Rect{X: box.X - theme.Space(2.5), Y: box.Y - theme.Space(1.5),
-					W: box.W + 2*theme.Space(2.5), H: box.H + 2*theme.Space(1.5)}, border, 0, theme.Hairline)
+				p.Stroke(tl.cellRect(box), border, 0, theme.Hairline)
 			})
 		})
 	}

@@ -193,91 +193,88 @@ func Tour(c *ui.Context, state *TourState, steps []TourStep, o TourOptions) ui.E
 			return
 		}
 
-		panel = ui.Column(c.Key(tourPanelKey{})).Absolute().Width(width).
-			Padding(theme.Space(4)).Gap(theme.Space(4)).Role(ui.RoleDialog)
-		panel = anchored.Surface(c, panel, theme.RadiusScale().LG).KeepFocus()
-		step := steps[state.Step]
-		var bounds ui.Rect
-		if step.Anchor != nil {
-			bounds = step.Anchor.Bounds(c)
-		}
-		// The placement reads the boxes the frame before laid out: while
-		// the target, the window or the panel's height moves, build again
-		// to place the panel by the boxes this frame lays out.
-		basis := tourBasis{target: bounds, w: w, h: h, panel: panel.LayoutBounds().H}
-		if basis != view.basis {
-			view.basis = basis
-			c.AnimationFrame()
-		}
-		target, side := tourPlace(step.Placement, bounds, width, basis.panel, w, h, rtl)
-		travel := ui.Animation{Duration: m.Roll, Ease: m.EaseTravel}
-		// Linear, so the two steps' opacities always add up to one.
-		crossfade := ui.Animation{Duration: m.Roll, Ease: ui.Linear, NonMotion: true}
-		p := scrim.AnimateTo(tourFadeKey{}, 1, crossfade)
-		born := !view.started
-		changed := !born && view.step != state.Step
-		if born || changed {
-			if changed {
-				view.from = view.shown
-				scrim.Jump(tourTravelKey{}, 0)
-				p = tourSwapContent(view, state.Step, p)
-				scrim.Jump(tourFadeKey{}, p)
-				p = scrim.AnimateTo(tourFadeKey{}, 1, crossfade)
-			} else {
-				// Take the focus in the next frame: the focus this one
-				// opens on is where it returns as the tour ends.
-				view.focusNext = true
+		scrim.Children(func() {
+			panel = ui.Column(c.Key(tourPanelKey{})).Absolute().Width(width).
+				Padding(theme.Space(4)).Gap(theme.Space(4)).Role(ui.RoleDialog)
+			panel = anchored.Surface(c, panel, theme.RadiusScale().LG).KeepFocus()
+			step := steps[state.Step]
+			var bounds ui.Rect
+			if step.Anchor != nil {
+				bounds = step.Anchor.Bounds(c)
+			}
+			// The placement reads the boxes the frame before laid out: while
+			// the target, the window or the panel's height moves, build again
+			// to place the panel by the boxes this frame lays out.
+			basis := tourBasis{target: bounds, w: w, h: h, panel: panel.LayoutBounds().H}
+			if basis != view.basis {
+				view.basis = basis
 				c.AnimationFrame()
 			}
-			view.started, view.step = true, state.Step
-			c.Announce(fmt.Sprintf(locale.M().StepOf, state.Step+1, len(steps)))
-			if step.Anchor != nil {
-				if e := c.Resolve(*step.Anchor); e.Valid() {
-					e.ScrollIntoView()
+			target, side := tourPlace(step.Placement, bounds, width, basis.panel, w, h, rtl)
+			travel := ui.Animation{Duration: m.Roll, Ease: m.EaseTravel}
+			// Linear, so the two steps' opacities always add up to one.
+			crossfade := ui.Animation{Duration: m.Roll, Ease: ui.Linear, NonMotion: true}
+			p := scrim.AnimateTo(tourFadeKey{}, 1, crossfade)
+			born := !view.started
+			changed := !born && view.step != state.Step
+			if born || changed {
+				if changed {
+					view.from = view.shown
+					scrim.Jump(tourTravelKey{}, 0)
+					p = tourSwapContent(view, state.Step, p)
+					scrim.Jump(tourFadeKey{}, p)
+					p = scrim.AnimateTo(tourFadeKey{}, 1, crossfade)
+				}
+				view.started, view.step = true, state.Step
+				c.Announce(fmt.Sprintf(locale.M().StepOf, state.Step+1, len(steps)))
+				if step.Anchor != nil {
+					if e := c.Resolve(*step.Anchor); e.Valid() {
+						e.ScrollIntoView()
+					}
 				}
 			}
-		}
-		if p >= 1 || view.prev >= len(steps) {
-			view.prev = -1
-		}
-		shown := target
-		if k := scrim.AnimateTo(tourTravelKey{}, 1, travel); k < 1 {
-			shown = view.from.lerp(target, k)
-		}
-		view.shown = shown
-
-		t := theme.Colors(c)
-		hole, scrimColor := shown.hole, t.Backdrop
-		radius := min(theme.RadiusScale().MD+tourPad, min(hole.W, hole.H)/2)
-		// A dark window barely darkens under the scrim, so there the hole
-		// also carries an outline.
-		var ring ui.Color
-		if c.Theme().Dark {
-			ring = t.Foreground.Alpha(0.32)
-		}
-		scrim.Draw(func(p *ui.Painter, r ui.Rect) { paintSpotlight(p, r, hole, radius, scrimColor, ring) })
-
-		panel.Left(shown.x).Top(shown.y).Label(step.Title).Description(step.Body)
-		pr := ui.Rect{X: shown.x, Y: shown.y, W: width, H: basis.panel}
-		if arrow, ok := tourArrowSide(pr, hole, side); ok {
-			along := tourArrowAlong(pr, hole, arrow)
-			panel.Draw(func(p *ui.Painter, r ui.Rect) {
-				paintOutlinedArrow(p, r, arrow, t.Popover, t.Border, along)
-			})
-		}
-		panel.Children(func() {
-			ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Start).Gap(theme.Space(2)).Children(func() {
-				tourContent(c, view, steps, state.Step, p, changed)
-				// Pull the button into the padding so its glyph lines up
-				// with the text edge.
-				mygoui.CloseButton(c, mygoui.CloseButtonOptions{Label: locale.M().Close, OnClick: skip}).
-					Margin(-theme.Space(1), 0, 0, 0).MarginEnd(-theme.Space(1))
-			})
-			focus := view.focusNext && !born
-			if focus {
-				view.focusNext = false
+			if p >= 1 || view.prev >= len(steps) {
+				view.prev = -1
 			}
-			tourFooter(c, state.Step, len(steps), back, next, focus)
+			shown := target
+			if k := scrim.AnimateTo(tourTravelKey{}, 1, travel); k < 1 {
+				shown = view.from.lerp(target, k)
+			}
+			view.shown = shown
+
+			t := theme.Colors(c)
+			hole, scrimColor := shown.hole, t.Backdrop
+			radius := min(theme.RadiusScale().MD+tourPad, min(hole.W, hole.H)/2)
+			// A dark window barely darkens under the scrim, so there the hole
+			// also carries an outline.
+			var ring ui.Color
+			if c.Theme().Dark {
+				ring = t.Foreground.Alpha(0.32)
+			}
+			scrim.Draw(func(p *ui.Painter, r ui.Rect) { paintSpotlight(p, r, hole, radius, scrimColor, ring) })
+
+			panel.Left(shown.x).Top(shown.y).Label(step.Title).Description(step.Body)
+			pr := ui.Rect{X: shown.x, Y: shown.y, W: width, H: basis.panel}
+			if arrow, ok := tourArrowSide(pr, hole, side); ok {
+				along := tourArrowAlong(pr, hole, arrow)
+				panel.Draw(func(p *ui.Painter, r ui.Rect) {
+					paintOutlinedArrow(p, r, arrow, t.Popover, t.Border, along)
+				})
+			}
+			panel.Children(func() {
+				ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Start).Gap(theme.Space(2)).Children(func() {
+					tourContent(c, view, steps, state.Step, p, changed)
+					// Pull the button into the padding so its glyph lines up
+					// with the text edge.
+					mygoui.CloseButton(c, mygoui.CloseButtonOptions{Label: locale.M().Close, OnClick: skip}).
+						Margin(-theme.Space(1), 0, 0, 0).MarginEnd(-theme.Space(1))
+				})
+				focus := born || view.focusNext
+				if view.focusNext {
+					view.focusNext = false
+				}
+				tourFooter(c, state.Step, len(steps), back, next, focus)
+			})
 		})
 	})
 	return panel

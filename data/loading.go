@@ -32,6 +32,7 @@ func (s *TableState) wireSkeleton() {
 	s.List.Selected, s.List.Selection = nil, nil
 	s.List.Sort = &s.nativeSort
 	s.List.Key, s.List.CellMenu = nil, nil
+	s.List.CellsStyle = ui.CellsStyle{}
 }
 
 // buildSkeletonCell builds a placeholder cell with the real cell's box, so

@@ -603,7 +603,8 @@ var apiTypes = map[string]apiType{
 	"data.TableState": {
 		Doc: "TableState is a table's caller-owned state: its native scroll and selection state, its sort, the columns the caller hid, and a revision for changes to the rows that a frame cannot see. Revision must change when row data, a comparator's behavior or RowDisabled changes in place. Rows appearing or disappearing are noticed without it.",
 		Fields: []apiField{
-			{Name: "List", Type: "ui.ListState", Doc: "List is the native table state: its position, the widths and order the user gave the columns (List.Columns), and native additions such as cell selection and row dragging. Table sets List.Sort, List.Selected, List.Selection and List.Key on every build."},
+			{Name: "List", Type: "ui.ListState", Doc: "List is the native table state: its position, the widths and order the user gave the columns (List.Columns), and native additions such as cell selection and row dragging. Table sets List.Sort, List.Selected, List.Selection, List.Key and List.CellsStyle on every build."},
+			{Name: "CellsStyle", Type: "ui.CellsStyle", Doc: "CellsStyle colors native cell selection (List.CellSelect). TablePrimary forwards it to ui.Table; TableSecondary paints it inside the rounded card and leaves List.CellsStyle zeroed so native rows do not double-paint or spill past card corners."},
 			{Name: "Selection", Type: "data.TableSelection", Doc: "Selection says whether and how rows are chosen."},
 			{Name: "Sort", Type: "data.TableSort", Doc: "Sort is the column the rows are sorted by. Header clicks update it; set it to sort or clear the sort from the app."},
 			{Name: "Hidden", Type: "map[string]bool", Doc: "Hidden holds the IDs of columns the caller hid, including columns that are not Hideable. Persist and restore it with the app's settings."},

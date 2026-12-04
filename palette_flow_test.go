@@ -74,11 +74,17 @@ func TestInjectedPaletteReachesComponentPaint(t *testing.T) {
 		t.Errorf("card face = %v, want the injected card %v", got, sheet)
 	}
 
-	// A selected row keeps the native selection fill, which follows the
-	// injected primary; an idle row shows the canvas and the injected hover fill.
+	// An unfocused selected row paints SurfacePressed (Accent over Popover = hover);
+	// an emphasized selected row paints the injected primary; an idle row shows
+	// the canvas and the injected hover fill.
 	apple := findRect(t, tt, "Apple")
+	if got := pixel(tt.Image(), apple.X+2, apple.Y+apple.H/2); !same(got, hover) {
+		t.Errorf("unfocused selected row = %v, want the surface pressed %v", got, hover)
+	}
+	state.List.KeepAccent = true
+	tt.Frame()
 	if got := pixel(tt.Image(), apple.X+2, apple.Y+apple.H/2); !same(got, primary) {
-		t.Errorf("selected row = %v, want the injected primary %v", got, primary)
+		t.Errorf("emphasized selected row = %v, want the injected primary %v", got, primary)
 	}
 	pear := findRect(t, tt, "Pear")
 	if got := pixel(tt.Image(), pear.X+2, pear.Y+pear.H/2); !same(got, canvas) {

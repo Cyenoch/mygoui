@@ -29,5 +29,6 @@
 // or keyboard input can briefly pass through a disabled row. OnSelectionChange
 // reports user selection changes, not remapping after a sort or insertion.
 // Native cell selection and drag selection are exposed through TableState.List;
-// cell selection requires multiple selection mode.
+// cell selection requires multiple selection mode, and TableState.CellsStyle
+// styles the cell selection across both table variants.
 package data

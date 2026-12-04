@@ -171,6 +171,11 @@ func (s *TableState) wire(o *TableOptions) {
 	} else {
 		s.List.CellMenu = nil
 	}
+	if o.Variant == TableSecondary {
+		s.List.CellsStyle = ui.CellsStyle{}
+	} else {
+		s.List.CellsStyle = s.CellsStyle
+	}
 }
 
 // afterBuild corrects a selection that landed on a disabled row and reports

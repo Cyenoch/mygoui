@@ -2,6 +2,7 @@ package overlay
 
 import (
 	"image"
+	"image/color"
 	"testing"
 
 	"github.com/Cyenoch/mygoui/theme"
@@ -9,7 +10,17 @@ import (
 )
 
 func viewerImages() []ImageViewerItem {
-	src := ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 200, 100)))
+	rgba := image.NewRGBA(image.Rect(0, 0, 200, 100))
+	for y := range 100 {
+		for x := range 200 {
+			if x < 100 {
+				rgba.SetRGBA(x, y, color.RGBA{220, 40, 40, 255})
+			} else {
+				rgba.SetRGBA(x, y, color.RGBA{40, 80, 220, 255})
+			}
+		}
+	}
+	src := ui.NewBitmap(rgba)
 	return []ImageViewerItem{{Source: src, Label: "First"}, {Source: src, Label: "Second"}}
 }
 
@@ -70,14 +81,17 @@ func TestImageViewerPansWhenZoomedAndClosesOutsideTheImage(t *testing.T) {
 		tt.Key(0, ui.KeyEqual)
 	}
 	// 200 DIPs at 506% overflow the 640 DIP window, so the image pans.
-	before, _ := tt.AccessByRole(ui.RoleImage, "First")
+	before := tt.Image().RGBAAt(300, 240)
+	if before.R <= 180 || before.B >= 80 {
+		t.Fatalf("before pan at (300, 240) = %v, want red left half", before)
+	}
 	tt.Press(320, 240)
 	tt.Move(280, 240)
 	tt.Release(280, 240)
 	tt.Frame()
-	after, _ := tt.AccessByRole(ui.RoleImage, "First")
-	if !open || after.Bounds.X >= before.Bounds.X {
-		t.Fatalf("pan: open %v, image x %v -> %v", open, before.Bounds.X, after.Bounds.X)
+	after := tt.Image().RGBAAt(300, 240)
+	if !open || after.B <= 180 || after.R >= 80 {
+		t.Fatalf("pan: open %v, pixel at (300, 240) %v -> %v, want blue right half", open, before, after)
 	}
 	tt.Key(0, ui.Key0)
 	tt.ClickAt(320, 240)

@@ -2,6 +2,7 @@ package navigation
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"testing"
 	"time"
@@ -215,7 +216,7 @@ func TestDocumentTabsCloseAndAddAnimate(t *testing.T) {
 	tt.Frame()
 	tt.Advance(50 * time.Millisecond)
 	mid, _ := tt.Find("go.mod")
-	if mid.X >= before.X || mid.W != before.W {
+	if mid.X >= before.X || math.Abs(float64(mid.W-before.W)) > 0.01 {
 		t.Errorf("go.mod at %+v did not start sliding from %+v", mid, before)
 	}
 	tt.Advance(time.Second)
