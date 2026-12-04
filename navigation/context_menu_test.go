@@ -1,6 +1,7 @@
 package navigation
 
 import (
+	"runtime"
 	"slices"
 	"testing"
 
@@ -33,6 +34,15 @@ func TestPopoverMenuKeyboardSelectionAndFocus(t *testing.T) {
 		t.Fatal("keyboard did not open the drawn menu")
 	}
 	tt.Key(0, ui.KeyDown)
+	if runtime.GOOS == "windows" {
+		// Windows drawn menus allow arrow keys onto disabled items so tooltips
+		// stay reachable, leaving Enter inert until another KeyDown advances.
+		tt.Key(0, ui.KeyEnter)
+		if !slices.Equal(selected, []string{"name"}) || calls != 0 || !tt.HasText("Date") {
+			t.Fatalf("Enter on disabled item: selection %v, callbacks %d, menu open=%v", selected, calls, tt.HasText("Date"))
+		}
+		tt.Key(0, ui.KeyDown)
+	}
 	tt.Key(0, ui.KeyEnter)
 	if !slices.Equal(selected, []string{"date"}) || calls != 2 {
 		t.Fatalf("selection %v, callbacks %d; want [date] and one callback per scope", selected, calls)
@@ -42,6 +52,9 @@ func TestPopoverMenuKeyboardSelectionAndFocus(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyContextMenu)
 	tt.Key(0, ui.KeyDown)
+	if runtime.GOOS == "windows" {
+		tt.Key(0, ui.KeyDown)
+	}
 	tt.Key(0, ui.KeyEnter)
 	if !slices.Equal(selected, []string{"date"}) || calls != 4 {
 		t.Fatalf("reselecting a single choice: selection %v, callbacks %d", selected, calls)

@@ -182,7 +182,7 @@ Also covers: SubMenu.
 | | |
 | --- | --- |
 | Role and name | A drawn in-window menu with descriptions, typed accelerators, custom shortcuts and checkable items. [T TestPopoverMenuShowsDescriptionAndShortcut] [T TestPopoverMenuAcceleratorAndCheckable] |
-| Keys | Shift+F10 and the menu key open it; Down skips disabled items; Enter chooses. [T TestPopoverMenuKeyboardSelectionAndFocus] |
+| Keys | Shift+F10 and the menu key open it; Down skips disabled items on macOS and Linux and lands on them on Windows (with Enter inert); Enter chooses enabled items. [T TestPopoverMenuKeyboardSelectionAndFocus] |
 | Pointer | A secondary click opens it; disabled items ignore clicks; submenus open on click. [T TestPopoverMenuPointerSubmenuAndDismissal] |
 | Dismissal | Escape dismisses. [T TestPopoverMenuPointerSubmenuAndDismissal] Choosing closes and returns focus to the anchor. [T TestPopoverMenuKeyboardSelectionAndFocus] |
 
