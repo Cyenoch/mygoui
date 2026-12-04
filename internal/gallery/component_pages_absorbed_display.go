@@ -62,10 +62,10 @@ func init() {
 		Description: "A caller-loaded picture with loading and failed states.",
 		Examples: []ComponentExample{
 			{Title: "Fit", Description: "Cover fills the box; contain shows the whole picture.",
-				Demo: absorbedDisplayDemo(imageFitBody)},
+				Demo: imageFitBody},
 			{Title: "States", Description: "Loading skeleton and failed fallback.",
 				Demo: absorbedDisplayDemo(imageStatesBody)},
-			{Title: "Pressable", Demo: absorbedDisplayDemo(imagePressableBody)},
+			{Title: "Pressable", Demo: func(c *ui.Context, s *State) { imagePressableBody(c, s, absorbedDisplayStateOf(s)) }},
 		},
 		Code: `mygoui.Image(c, mygoui.ImageOptions{
     Source:      photo,
@@ -121,7 +121,7 @@ func init() {
 		ID: "guidecard", Title: "GuideCard", Group: "Patterns", Order: 160,
 		Description: "A dismissible card that introduces a feature.",
 		Examples: []ComponentExample{
-			{Title: "With cover", Demo: absorbedDisplayDemo(guideCardCoverBody)},
+			{Title: "With cover", Demo: func(c *ui.Context, s *State) { guideCardCoverBody(c, s, absorbedDisplayStateOf(s)) }},
 			{Title: "Text only", Demo: absorbedDisplayDemo(guideCardTextBody)},
 		},
 		Code: `mygoui.GuideCard(c, mygoui.GuideCardOptions{
@@ -251,8 +251,8 @@ func moveSortable(items []list.SortableItem, from, to int) []list.SortableItem {
 	return slices.Insert(slices.Delete(items, from, from+1), to, item)
 }
 
-func imageFitBody(c *ui.Context, _ *absorbedDisplayState) {
-	picture := demoPictures()[1]
+func imageFitBody(c *ui.Context, s *State) {
+	picture := demoPictures(s)[1]
 	ui.Row(c).Wrap().Gap(theme.Space16).Justify(ui.Center).Children(func() {
 		mygoui.Image(c, mygoui.ImageOptions{
 			Source: picture.Source, Label: picture.Label + ", cover",
@@ -277,8 +277,8 @@ func imageStatesBody(c *ui.Context, _ *absorbedDisplayState) {
 	})
 }
 
-func imagePressableBody(c *ui.Context, st *absorbedDisplayState) {
-	picture := demoPictures()[0]
+func imagePressableBody(c *ui.Context, s *State, st *absorbedDisplayState) {
+	picture := demoPictures(s)[0]
 	ui.Column(c).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
 		mygoui.Image(c, mygoui.ImageOptions{
 			Source: picture.Source, Label: "Open " + picture.Label,
@@ -333,7 +333,7 @@ func guideCardFrame(c *ui.Context, body func()) {
 		AlignItems(ui.Stretch).Children(body)
 }
 
-func guideCardCoverBody(c *ui.Context, st *absorbedDisplayState) {
+func guideCardCoverBody(c *ui.Context, s *State, st *absorbedDisplayState) {
 	if st.guideHidden {
 		mygoui.Button(c, mygoui.ButtonOptions{
 			Label: "Show again", Variant: mygoui.ButtonOutline,
@@ -345,7 +345,7 @@ func guideCardCoverBody(c *ui.Context, st *absorbedDisplayState) {
 		mygoui.GuideCard(c, mygoui.GuideCardOptions{
 			Title:       "Meet the command palette",
 			Description: "Jump to any page without leaving the keyboard.",
-			Cover:       demoPictures()[2].Source,
+			Cover:       demoPictures(s)[2].Source,
 			Actions: func() {
 				mygoui.Button(c, mygoui.ButtonOptions{
 					Label: "Got it", Size: theme.ButtonSmall,

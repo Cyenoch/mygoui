@@ -256,8 +256,8 @@ func rateBody(c *ui.Context, value *float64, o form.RateOptions) {
 	})
 }
 
-func imageSelectSingleBody(c *ui.Context, _ *State, st *absorbedFormsState) {
-	pictures := demoPictures()
+func imageSelectSingleBody(c *ui.Context, s *State, st *absorbedFormsState) {
+	pictures := demoPictures(s)
 	items := make([]form.ImageSelectItem, len(pictures))
 	for i, p := range pictures {
 		items[i] = form.ImageSelectItem{Value: p.Label, Label: p.Label, Image: p.Source}

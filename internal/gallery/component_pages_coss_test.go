@@ -163,17 +163,14 @@ func TestDefaultSegmentedControlIsIndependent(t *testing.T) {
 func TestEveryPageRoutesThroughNativeNavigation(t *testing.T) {
 	skipInShort(t)
 	for _, width := range []int{640, 1180} {
-		// One window per width: each Tester keeps a text system of its own
-		// (MyGo 0.9.1), which on Linux holds tens of megabytes.
-		s := New()
-		tt := ui.NewTester(func(c *ui.Context) { View(c, s) }, width, 900)
 		for _, page := range Pages() {
 			t.Run(fmt.Sprintf("%d/%s", width, page.ID), func(t *testing.T) {
+				t.Parallel()
+				s := New()
 				// The sidebar belongs to component pages; the landing page has none.
 				s.Selected = "theming"
 				s.Search = page.Title
-				s.NavOpen = false
-				tt.Frame()
+				tt := ui.NewTester(func(c *ui.Context) { View(c, s) }, width, 900)
 				if width < docsCompactBelow {
 					if err := tt.Click("Toggle navigation"); err != nil {
 						t.Fatal(err)
@@ -253,6 +250,7 @@ func TestCossExamplesUseNativeInputAndCallerState(t *testing.T) {
 			return s, tt, click
 		}
 		t.Run(fmt.Sprintf("%d/frame", width), func(t *testing.T) {
+			t.Parallel()
 			s, _, click := newPage(t, "frame")
 			click("Save project")
 			if cossStateOf(s, "frame").Count != 1 {
@@ -260,6 +258,7 @@ func TestCossExamplesUseNativeInputAndCallerState(t *testing.T) {
 			}
 		})
 		t.Run(fmt.Sprintf("%d/group", width), func(t *testing.T) {
+			t.Parallel()
 			s, tt, click := newPage(t, "group")
 			click("Repository query")
 			tt.Type("mygoui")
@@ -273,6 +272,7 @@ func TestCossExamplesUseNativeInputAndCallerState(t *testing.T) {
 			}
 		})
 		t.Run(fmt.Sprintf("%d/command", width), func(t *testing.T) {
+			t.Parallel()
 			s, tt, click := newPage(t, "command")
 			click("Search actions")
 			tt.Type("new")
@@ -287,6 +287,7 @@ func TestCossExamplesUseNativeInputAndCallerState(t *testing.T) {
 			}
 		})
 		t.Run(fmt.Sprintf("%d/contextmenu", width), func(t *testing.T) {
+			t.Parallel()
 			s, tt, _ := newPage(t, "contextmenu")
 			revealContent(t, tt, s, "Document actions", float32(width), 900)
 			if err := tt.RightClick("Document actions"); err != nil {
@@ -300,6 +301,7 @@ func TestCossExamplesUseNativeInputAndCallerState(t *testing.T) {
 			}
 		})
 		t.Run(fmt.Sprintf("%d/segmentedcontrol", width), func(t *testing.T) {
+			t.Parallel()
 			s, tt, click := newPage(t, "segmentedcontrol")
 			click("Grid view")
 			if cossStateOf(s, "segmentedcontrol").Choice != 1 || !tt.HasText("Current view: Grid") {
@@ -311,6 +313,7 @@ func TestCossExamplesUseNativeInputAndCallerState(t *testing.T) {
 			}
 		})
 		t.Run(fmt.Sprintf("%d/sidebar", width), func(t *testing.T) {
+			t.Parallel()
 			s, _, click := newPage(t, "sidebar")
 			click("Projects")
 			click("Collapse workspace")
@@ -324,6 +327,7 @@ func TestCossExamplesUseNativeInputAndCallerState(t *testing.T) {
 			}
 		})
 		t.Run(fmt.Sprintf("%d/composer", width), func(t *testing.T) {
+			t.Parallel()
 			s, tt, click := newPage(t, "composer")
 			click("Message draft")
 			tt.Type("Hello")
@@ -336,6 +340,7 @@ func TestCossExamplesUseNativeInputAndCallerState(t *testing.T) {
 			}
 		})
 		t.Run(fmt.Sprintf("%d/sheet", width), func(t *testing.T) {
+			t.Parallel()
 			s, tt, click := newPage(t, "sheet")
 			click("Open right sheet")
 			if !cossStateOf(s, "sheet").Open[0] || !tt.HasText("Workspace settings") {
@@ -354,6 +359,7 @@ func TestCossExamplesUseNativeInputAndCallerState(t *testing.T) {
 			}
 		})
 		t.Run(fmt.Sprintf("%d/previewcard", width), func(t *testing.T) {
+			t.Parallel()
 			s, tt, _ := newPage(t, "previewcard")
 			r := revealContent(t, tt, s, "Ada Lovelace", float32(width), 900)
 			tt.Move(r.X+r.W/2, r.Y+r.H/2)
@@ -370,6 +376,7 @@ func TestCossExamplesUseNativeInputAndCallerState(t *testing.T) {
 			}
 		})
 		t.Run(fmt.Sprintf("%d/mask", width), func(t *testing.T) {
+			t.Parallel()
 			s, tt, click := newPage(t, "scrollfade")
 			click("Inspect build 02")
 			if cossStateOf(s, "scrollfade").Count != 2 || !tt.Focused("Inspect build 02") {

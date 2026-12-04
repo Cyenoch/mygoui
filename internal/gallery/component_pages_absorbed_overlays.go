@@ -102,7 +102,7 @@ func init() {
 		ID: "imageviewer", Title: "ImageViewer", Group: "Viewers", Order: 110,
 		Description: "A modal preview that zooms, pans and steps through images.",
 		Examples: []ComponentExample{
-			{Title: "Gallery", Demo: absorbedOverlaysDemo(imageViewerBody)},
+			{Title: "Gallery", Demo: func(c *ui.Context, s *State) { imageViewerBody(c, s, absorbedOverlaysStateOf(s)) }},
 		},
 		Code: `mygoui.Image(c, mygoui.ImageOptions{
     Source: photos[0].Source, Label: "Open preview", Width: 160,
@@ -169,8 +169,8 @@ func floatingSheetBody(c *ui.Context, st *absorbedOverlaysState) {
 	})
 }
 
-func imageViewerBody(c *ui.Context, st *absorbedOverlaysState) {
-	pictures := demoPictures()
+func imageViewerBody(c *ui.Context, s *State, st *absorbedOverlaysState) {
+	pictures := demoPictures(s)
 	images := make([]overlay.ImageViewerItem, len(pictures))
 	ui.Row(c).Wrap().Gap(theme.Space12).Justify(ui.Center).Children(func() {
 		for i, p := range pictures {
