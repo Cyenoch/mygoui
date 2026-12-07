@@ -8,6 +8,7 @@ import (
 	"github.com/Cyenoch/mygoicons/lucide"
 	"github.com/Cyenoch/mygoui"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -27,100 +28,147 @@ func TestStateChangesFadeThroughAnIntermediateFrame(t *testing.T) {
 	cases := []struct {
 		name  string
 		dark  bool
-		build func(c *ui.Context, on bool)
+		build func(on *ui.Signal[bool])
 	}{
-		{"ToggleButton selected", false, func(c *ui.Context, on bool) {
-			mygoui.ToggleButton(c, mygoui.ToggleButtonOptions{Label: "Bold", Selected: &on})
+		{"ToggleButton selected", false, func(on *ui.Signal[bool]) {
+			mygoui.ToggleButton(mygoui.ToggleButtonOptions{Label: "Bold", Selected: on})
 		}},
-		{"Tag selected", false, func(c *ui.Context, on bool) {
-			state := &mygoui.TagGroupState{Selected: map[string]bool{"a": on}}
-			mygoui.TagGroup(c, mygoui.TagGroupOptions{Selection: mygoui.TagSelectMultiple, Variant: mygoui.TagSurface, State: state},
+		{"Tag selected", false, func(on *ui.Signal[bool]) {
+			state := &mygoui.TagGroupState{}
+			ui.Effect(func() { state.SetSelected("a", on.Get()) })
+			mygoui.TagGroup(mygoui.TagGroupOptions{Selection: mygoui.TagSelectMultiple, Variant: mygoui.TagSurface, State: state},
 				[]mygoui.TagOptions{{Key: "a", Label: "Go"}})
 		}},
-		{"Chip status", false, func(c *ui.Context, on bool) {
-			status := mygoui.ColorDefault
-			if on {
-				status = mygoui.ColorDanger
-			}
-			mygoui.Chip(c, mygoui.ChipOptions{Label: "Build", Color: status, Variant: mygoui.ChipPrimary})
+		{"Chip status", false, func(on *ui.Signal[bool]) {
+			mygoui.Chip(mygoui.ChipOptions{
+				Label:   "Build",
+				Variant: mygoui.ChipPrimary,
+				ColorFunc: func() mygoui.StatusColor {
+					if on.Get() {
+						return mygoui.ColorDanger
+					}
+					return mygoui.ColorDefault
+				},
+			})
 		}},
-		{"Badge variant", false, func(c *ui.Context, on bool) {
-			variant := mygoui.BadgeSecondary
-			if on {
-				variant = mygoui.BadgeDestructive
-			}
-			mygoui.Badge(c, mygoui.BadgeOptions{Label: "3", Variant: variant})
+		{"Badge variant", false, func(on *ui.Signal[bool]) {
+			mygoui.Badge(mygoui.BadgeOptions{
+				Label: "3",
+				VariantFunc: func() mygoui.BadgeVariant {
+					if on.Get() {
+						return mygoui.BadgeDestructive
+					}
+					return mygoui.BadgeSecondary
+				},
+			})
 		}},
-		{"StatusDot status", false, func(c *ui.Context, on bool) {
-			status := mygoui.ColorDefault
-			if on {
-				status = mygoui.ColorDanger
-			}
-			mygoui.StatusDot(c, mygoui.StatusDotOptions{Status: status})
+		{"StatusDot status", false, func(on *ui.Signal[bool]) {
+			mygoui.StatusDot(mygoui.StatusDotOptions{
+				StatusFunc: func() mygoui.StatusColor {
+					if on.Get() {
+						return mygoui.ColorDanger
+					}
+					return mygoui.ColorDefault
+				},
+			})
 		}},
-		{"Sidebar item selected", false, func(c *ui.Context, on bool) {
-			selected, collapsed := "", false
-			if on {
-				selected = "home"
-			}
-			mygoui.Sidebar(c, mygoui.SidebarOptions{
-				Selected: &selected, Collapsed: &collapsed, Width: 160,
+		{"Sidebar item selected", false, func(on *ui.Signal[bool]) {
+			selected, collapsed := ui.NewSignal(""), ui.NewSignal(false)
+			ui.Effect(func() {
+				if on.Get() {
+					selected.Set("home")
+				} else {
+					selected.Set("")
+				}
+			})
+			mygoui.Sidebar(mygoui.SidebarOptions{
+				Selected: selected, Collapsed: collapsed, Width: 160,
 				Groups: []mygoui.SidebarGroupOptions{{Items: []mygoui.SidebarItemOptions{
 					{ID: "home", Label: "Home", Icon: lucide.House()},
 				}}},
 			})
 		}},
-		{"ProgressBar colour", false, func(c *ui.Context, on bool) {
-			color := mygoui.IndicatorSuccess
-			if on {
-				color = mygoui.IndicatorDanger
-			}
-			mygoui.ProgressBar(c, mygoui.ProgressOptions{Value: 60, Color: color})
+		{"ProgressBar colour", false, func(on *ui.Signal[bool]) {
+			mygoui.ProgressBar(mygoui.ProgressOptions{
+				Value: 60,
+				ColorFunc: func() mygoui.IndicatorColor {
+					if on.Get() {
+						return mygoui.IndicatorDanger
+					}
+					return mygoui.IndicatorSuccess
+				},
+			})
 		}},
-		{"Statistic delta ink", false, func(c *ui.Context, on bool) {
-			status := mygoui.ColorDefault
-			if on {
-				status = mygoui.ColorDanger
-			}
-			mygoui.Statistic(c, mygoui.StatisticOptions{Value: "9", Delta: "1", DeltaStatus: status})
+		{"Statistic delta ink", false, func(on *ui.Signal[bool]) {
+			mygoui.Statistic(mygoui.StatisticOptions{
+				Value: "9", Delta: "1",
+				DeltaStatusFunc: func() mygoui.StatusColor {
+					if on.Get() {
+						return mygoui.ColorDanger
+					}
+					return mygoui.ColorDefault
+				},
+			})
 		}},
-		{"Timeline marker status", false, func(c *ui.Context, on bool) {
-			status := mygoui.ColorDefault
-			if on {
-				status = mygoui.ColorDanger
-			}
-			mygoui.Timeline(c, mygoui.TimelineOptions{Items: []mygoui.TimelineItem{{Title: "Deploy", Status: status}}})
+		{"Timeline marker status", false, func(on *ui.Signal[bool]) {
+			mygoui.Timeline(mygoui.TimelineOptions{Items: []mygoui.TimelineItem{{
+				Title: "Deploy",
+				StatusFunc: func() mygoui.StatusColor {
+					if on.Get() {
+						return mygoui.ColorDanger
+					}
+					return mygoui.ColorDefault
+				},
+			}}})
 		}},
-		{"Button icon swap", false, func(c *ui.Context, on bool) {
-			icon := lucide.Copy()
-			if on {
-				icon = lucide.Check()
-			}
-			mygoui.Button(c, mygoui.ButtonOptions{Label: "Copy", Icon: icon, IconOnly: true, Variant: mygoui.ButtonOutline})
+		{"Button icon swap", false, func(on *ui.Signal[bool]) {
+			mygoui.Button(mygoui.ButtonOptions{
+				Label: "Copy", IconOnly: true, Variant: mygoui.ButtonOutline,
+				IconFunc: func() *ui.SVG {
+					if on.Get() {
+						return lucide.Check()
+					}
+					return lucide.Copy()
+				},
+			})
 		}},
-		{"Banner appears", false, func(c *ui.Context, on bool) {
-			if on {
-				mygoui.Banner(c, mygoui.BannerOptions{Text: "Heads up", Status: mygoui.ColorDanger})
-			}
+		{"Banner appears", false, func(on *ui.Signal[bool]) {
+			ui.Show(on, func() {
+				mygoui.Banner(mygoui.BannerOptions{Text: "Heads up", Status: mygoui.ColorDanger})
+			})
 		}},
-		{"Alert appears", false, func(c *ui.Context, on bool) {
-			if on {
-				mygoui.Alert(c, mygoui.AlertOptions{Title: "Heads up", Status: mygoui.ColorDanger})
-			}
+		{"Alert appears", false, func(on *ui.Signal[bool]) {
+			ui.Show(on, func() {
+				mygoui.Alert(mygoui.AlertOptions{Title: "Heads up", Status: mygoui.ColorDanger})
+			})
 		}},
-		{"Image arrives", false, func(c *ui.Context, on bool) {
-			o := mygoui.ImageOptions{Label: "Photo", Width: 64, Height: 64, Status: mygoui.ImageLoading}
-			if on {
-				o.Source, o.Status = source, mygoui.ImageReady
-			}
-			mygoui.Image(c, o)
+		{"Image arrives", false, func(on *ui.Signal[bool]) {
+			mygoui.Image(mygoui.ImageOptions{
+				Label: "Photo", Width: 64, Height: 64,
+				SourceFunc: func() ui.ImageSource {
+					if on.Get() {
+						return source
+					}
+					return nil
+				},
+				StatusFunc: func() mygoui.ImageStatus {
+					if on.Get() {
+						return mygoui.ImageReady
+					}
+					return mygoui.ImageLoading
+				},
+			})
 		}},
-		{"Avatar image arrives", false, func(c *ui.Context, on bool) {
-			o := mygoui.AvatarOptions{Name: "Ada Lovelace", Size: mygoui.AvatarLarge}
-			if on {
-				o.Image = source
-			}
-			mygoui.Avatar(c, o)
+		{"Avatar image arrives", false, func(on *ui.Signal[bool]) {
+			mygoui.Avatar(mygoui.AvatarOptions{
+				Name: "Ada Lovelace", Size: mygoui.AvatarLarge,
+				ImageFunc: func() ui.ImageSource {
+					if on.Get() {
+						return source
+					}
+					return nil
+				},
+			})
 		}},
 	}
 	for _, tc := range cases {
@@ -130,29 +178,28 @@ func TestStateChangesFadeThroughAnIntermediateFrame(t *testing.T) {
 				name += " reduced motion"
 			}
 			t.Run(name, func(t *testing.T) {
-				on := false
-				newTester := func(start bool) *ui.Tester {
-					on = start
-					tt := ui.NewTester(func(c *ui.Context) {
-						theme.ApplyMode(c, tc.dark)
-						ui.Column(c).Fill().Padding(24).Background(theme.Colors(c).Background).Children(func() {
-							tc.build(c, on)
+				newTester := func(start bool) (*ui.Tester, *ui.Signal[bool]) {
+					on := ui.NewSignal(start)
+					tt := ui.NewTester(func() {
+						c := ui.Current()
+						theme.ApplyMode(tc.dark)
+						ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Background(func() s.Color { return theme.ColorsFor(c).Background })).Children(func() {
+							tc.build(on)
 						})
 					}, 240, 160)
-					tt.SetPreferences(ui.Preferences{ReduceMotion: reduced, TextScale: 1})
-					return tt
+					tt.SetReduceMotion(reduced)
+					return tt, on
 				}
 				snapshot := func(tt *ui.Tester) image.RGBA {
 					img := *tt.Image()
 					img.Pix = append([]uint8(nil), img.Pix...)
 					return img
 				}
-				tt := newTester(false)
+				tt, on := newTester(false)
 				tt.Advance(time.Second)
 				off := snapshot(tt)
-				on = true
-				tt.Frame()
-				tt.Advance(75 * time.Millisecond)
+				on.Set(true)
+				tt.Advance(34 * time.Millisecond)
 				mid := snapshot(tt)
 				tt.Advance(time.Second)
 				settled := snapshot(tt)
@@ -171,15 +218,15 @@ func TestStateChangesFadeThroughAnIntermediateFrame(t *testing.T) {
 				if done := float64(colorSpan(off, mid, bx, by)) / float64(best); done < 0.05 || done > 0.95 {
 					t.Fatalf("at 75 ms the pixel (%d, %d) is %.0f%% of the way, want a frame in between", bx, by, done*100)
 				}
-				if tt.FramePending() {
+				if tt.FrameRequested() {
 					t.Fatal("the settled control keeps asking for frames")
 				}
 
-				built := newTester(true)
+				built, _ := newTester(true)
 				if d := colorSpan(settled, snapshot(built), bx, by); d > 6 {
 					t.Fatalf("built in the new state, the pixel is off by %d on the first frame", d)
 				}
-				if built.FramePending() {
+				if built.FrameRequested() {
 					t.Fatal("built in the new state, the control animates in")
 				}
 			})
@@ -193,27 +240,27 @@ func TestStateChangesFadeThroughAnIntermediateFrame(t *testing.T) {
 func TestBlocksRevealWithHeightThenSettle(t *testing.T) {
 	cases := []struct {
 		name  string
-		build func(c *ui.Context, open *bool)
+		build func(open *ui.Signal[bool])
 		// below is the text that sits under the block.
 		below string
 		// toggle flips the block.
-		toggle func(tt *ui.Tester, open *bool)
+		toggle func(tt *ui.Tester, open *ui.Signal[bool])
 	}{
-		{"Spoiler", func(c *ui.Context, open *bool) {
-			mygoui.Spoiler(c, mygoui.SpoilerOptions{Expanded: open, MaxHeight: 40}, func() {
+		{"Spoiler", func(open *ui.Signal[bool]) {
+			mygoui.Spoiler(mygoui.SpoilerOptions{Expanded: open, MaxHeight: 40}, func() {
 				for i := range 8 {
-					ui.Text(c, "line").Key(i)
+					ui.Text("line").Key(i)
 				}
 			})
-			ui.Text(c, "Below")
-		}, "Below", func(tt *ui.Tester, open *bool) { *open = true }},
-		{"Settings expander", func(c *ui.Context, open *bool) {
-			mygoui.SettingsGroup(c, mygoui.SettingsGroupOptions{Rows: []mygoui.SettingsRow{{
+			ui.Text("Below")
+		}, "Below", func(tt *ui.Tester, open *ui.Signal[bool]) { open.Set(true) }},
+		{"Settings expander", func(open *ui.Signal[bool]) {
+			mygoui.SettingsGroup(mygoui.SettingsGroupOptions{Rows: []mygoui.SettingsRow{{
 				Title: "Advanced", Expanded: open,
 				Rows: []mygoui.SettingsRow{{Title: "Proxy"}, {Title: "DNS"}},
 			}}})
-			ui.Text(c, "Below")
-		}, "Below", func(tt *ui.Tester, open *bool) { *open = true }},
+			ui.Text("Below")
+		}, "Below", func(tt *ui.Tester, open *ui.Signal[bool]) { open.Set(true) }},
 	}
 	for _, tc := range cases {
 		for _, reduced := range []bool{false, true} {
@@ -222,15 +269,15 @@ func TestBlocksRevealWithHeightThenSettle(t *testing.T) {
 				name += " reduced motion"
 			}
 			t.Run(name, func(t *testing.T) {
-				open := false
-				tt := ui.NewTester(func(c *ui.Context) {
-					theme.ApplyMode(c, false)
-					ui.Column(c).Fill().Padding(16).Gap(8).Children(func() { tc.build(c, &open) })
+				open := ui.NewSignal(false)
+				tt := ui.NewTester(func() {
+					theme.ApplyMode(false)
+					ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16), s.Gap(8)).Children(func() { tc.build(open) })
 				}, 400, 400)
-				tt.SetPreferences(ui.Preferences{ReduceMotion: reduced, TextScale: 1})
+				tt.SetReduceMotion(reduced)
 				tt.Advance(time.Second)
 				from := findRect(t, tt, tc.below).Y
-				tc.toggle(tt, &open)
+				tc.toggle(tt, open)
 				tt.Frame()
 				tt.Advance(100 * time.Millisecond)
 				mid := findRect(t, tt, tc.below).Y
@@ -246,7 +293,7 @@ func TestBlocksRevealWithHeightThenSettle(t *testing.T) {
 				} else if mid <= from+1 || mid >= to-1 {
 					t.Fatalf("after 100 ms what is below is at %v, want between %v and %v", mid, from, to)
 				}
-				if tt.FramePending() {
+				if tt.FrameRequested() {
 					t.Fatal("the settled block keeps asking for frames")
 				}
 			})

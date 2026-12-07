@@ -11,8 +11,8 @@ For work inside the mygoui repository. Paths are relative to its root.
 
 ## Rules for library code
 
-- Library paint reads `theme.Colors(c)` each build; it never reads the context theme or caches a palette per window.
-- Spacing is `theme.Space(n)`; durations, easings and effect parameters come from `theme.Motion()` and `theme.Effects()`, read in the build or paint that uses them, never in a package-level variable. Other metrics come from `theme` constants and `RadiusScale()`; scale text, line boxes and icons with `theme.Scale`.
+- Library paint and style closures capture `c := ui.Current()` at build time and read `theme.ColorsFor(c)`; never call `theme.Colors()` without a captured context inside reactive closures, and never cache a palette per window.
+- Spacing is `theme.Space(n)`; durations, easings and effect parameters come from `theme.Motion()` and `theme.Effects()`, read in the build or paint that uses them, never in a package-level variable. Other metrics come from `theme` constants and `RadiusScale()`; scale text, line boxes and icons with `theme.Scale` / `theme.ScaleFor(c, dip)`.
 - A new role gets a `Palette` field, a `PalettePatch` pointer field, values in both appearances, a row in `docs/theme.md`, and `make generate` for the gallery API table.
 - A value becomes a token when several components share it. A value one component uses, or one that disagrees with its neighbours, stays a named constant in that component's file and is listed in `docs/theme.md`. A new token gets a field in `language.go`, its default in `Default()`, a row in `docs/theme.md`, a card in `internal/gallery/theme_tokens.go` and `make generate`.
 - `Default()` must reproduce the look `DESIGN.md` records; `theme/language_test.go` pins its values.

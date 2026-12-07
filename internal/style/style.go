@@ -4,39 +4,57 @@ package style
 
 import (
 	"github.com/Cyenoch/mygoui/theme"
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // Text applies a theme type role to an element. Sizes, line boxes and letter
-// spacing all follow the host text scale, which is read once per call.
-func Text(e ui.Element, c *ui.Context, s theme.TextStyle) ui.Element {
-	family := theme.FontFamily(c)
-	if s.Mono {
-		family = theme.MonoFontFamily()
-	} else if s.Heading {
-		family = theme.HeadingFontFamily(c)
+// spacing all follow the host text scale.
+func Text(e ui.Element, s theme.TextStyle) ui.Element {
+	c := ui.Current()
+	attrs := []mygostyle.Attr{
+		mygostyle.Font(func() string {
+			if s.Mono {
+				return theme.MonoFontFamily()
+			}
+			if s.Heading {
+				return theme.HeadingFontFamily()
+			}
+			return theme.FontFamily()
+		}),
+		mygostyle.FontSize(func() float32 { return s.Size * theme.TextScaleFor(c) }),
+		mygostyle.FixedLineHeight(func() float32 { return s.LineHeight * theme.TextScaleFor(c) }),
+		mygostyle.FontWeight(mygostyle.Weight(s.Weight)),
 	}
-	scale := theme.TextScale(c)
-	e = e.Font(family).
-		FontSize(s.Size * scale).
-		FixedLineHeight(s.LineHeight * scale).
-		FontWeight(s.Weight)
 	if s.Tracking != 0 {
-		e = e.LetterSpacing(s.Tracking * s.Size * scale)
+		attrs = append(attrs, mygostyle.LetterSpacing(func() float32 {
+			return s.Tracking * s.Size * theme.TextScaleFor(c)
+		}))
 	}
-	return e
+	return e.Style(attrs...)
+}
+
+// BoxShadows converts theme shadows to native MyGo box shadows.
+func BoxShadows(shadows []theme.Shadow) []mygostyle.BoxShadow {
+	if len(shadows) == 0 {
+		return nil
+	}
+	layers := make([]mygostyle.BoxShadow, len(shadows))
+	for i, sh := range shadows {
+		layers[i] = mygostyle.BoxShadow{
+			X: sh.X, Y: sh.Y, Blur: sh.Blur, Spread: sh.Spread, Color: sh.Color, Inset: sh.Inset,
+		}
+	}
+	return layers
 }
 
 // Shadow applies zero or more native drop-shadow layers.
-func Shadow(e ui.Element, c *ui.Context, shadows []theme.Shadow) ui.Element {
-	for _, s := range shadows {
-		if s.Inset {
-			e = e.InsetShadow(s.X, s.Y, s.Blur, s.Spread, s.Color)
-		} else {
-			e = e.Shadow(s.X, s.Y, s.Blur, s.Spread, s.Color)
-		}
+func Shadow(e ui.Element, shadows []theme.Shadow) ui.Element {
+	layers := BoxShadows(shadows)
+	if len(layers) == 0 {
+		return e
 	}
-	return e
+	return e.Style(mygostyle.Shadow(layers))
 }
 
 // Disabled applies MyGo's disabled behavior: 50% opacity and no activation.
@@ -47,57 +65,66 @@ func Disabled(e ui.Element, disabled bool) ui.Element {
 	return e.Disabled(true)
 }
 
-// Background paints a rounded fill before children. It reads hover and
-// pressed while the view builds and keeps the chosen face as a value: MyGo
-// paints a retained copy of an element leaving through an
-// ElementTransition in later build passes, where an Element bound in the
-// build that made the copy has expired. A frame is rebuilt for each hover
-// or press change, so the face still follows the pointer. Zero alpha skips
-// painting. Apply Disabled before Background: the face is chosen when this
-// runs, and a disabled element reports neither hover nor press.
-func Background(e ui.Element, radius float32, normal, hover, pressed ui.Color) ui.Element {
-	fill := normal
-	switch {
-	case e.Pressed() && pressed.A != 0:
-		fill = pressed
-	case e.Hovered() && hover.A != 0:
-		fill = hover
+// Background paints a rounded fill before children using native hover and
+// pressed state styles. Zero alpha skips painting that state.
+func Background(e ui.Element, radius float32, normal, hover, pressed mygostyle.Color) ui.Element {
+	return e.Style(BackgroundAttr(radius, normal, hover, pressed))
+}
+
+// BackgroundAttr builds style attributes for a rounded background with optional
+// hover and pressed fills.
+func BackgroundAttr(radius float32, normal, hover, pressed mygostyle.Color) mygostyle.Attr {
+	attrs := []mygostyle.Attr{
+		mygostyle.Radius(radius),
+		mygostyle.Overflow(mygostyle.Clip),
+		mygostyle.Background(normal),
 	}
-	return e.Radius(radius).Clip().Background(fill)
+	if hover.A != 0 {
+		attrs = append(attrs, mygostyle.Hover(mygostyle.Background(hover)))
+	}
+	if pressed.A != 0 {
+		attrs = append(attrs, mygostyle.Pressed(mygostyle.Background(pressed)))
+	}
+	return mygostyle.Of(attrs...)
+}
+
+// DynamicBackgroundAttr binds reactive normal, hover and pressed fills without
+// reading dynamic values inside state wrappers.
+func DynamicBackgroundAttr(colors func() (normal, hover, pressed mygostyle.Color)) mygostyle.Attr {
+	return mygostyle.Dynamic(func() mygostyle.Attr {
+		normal, hover, pressed := colors()
+		attrs := []mygostyle.Attr{mygostyle.Background(normal)}
+		if hover.A != 0 {
+			attrs = append(attrs, mygostyle.Hover(mygostyle.Background(hover)))
+		}
+		if pressed.A != 0 {
+			attrs = append(attrs, mygostyle.Pressed(mygostyle.Background(pressed)))
+		}
+		return mygostyle.Of(attrs...)
+	})
+}
+
+// CornerFocusRing disables the outer ring and paints an inset focus ring along
+// the per-corner box so joined controls do not clip at shared edges.
+func CornerFocusRing(e ui.Element, corners [4]float32) ui.Element {
+	return e.FocusRing(true).FocusRingOffset(-4)
 }
 
 // CornerFill uses the native per-corner background rather than a square
-// child fill that depends on ancestor clipping. The retained exit copy keeps
-// its face without resolving a handle in a later build.
-func CornerFill(c *ui.Context, e ui.Element, gap float32, corners [4]float32,
-	normal, hover, pressed ui.Color, content, overlay func()) ui.Element {
+// child fill that depends on ancestor clipping.
+func CornerFill(e ui.Element, gap float32, corners [4]float32,
+	normal, hover, pressed mygostyle.Color, content, overlay func()) ui.Element {
 	e = Background(e, 0, normal, hover, pressed).
-		Radius(corners[0], corners[1], corners[2], corners[3]).FocusRing(false)
-	if e.FocusVisible() {
-		e.Draw(func(p *ui.Painter, r ui.Rect) { insetRing(p, r, corners) })
-	}
+		Style(mygostyle.Radius(corners[0], corners[1], corners[2], corners[3]))
+	e = CornerFocusRing(e, corners)
 	e.Children(func() {
-		layer := ui.Row(c).Gap(gap).Center().Shrink(0)
-		layer.Children(content)
+		layer := ui.Row().Style(mygostyle.Gap(gap), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.NoShrink(true))
+		if content != nil {
+			layer.Children(content)
+		}
 		if overlay != nil {
 			overlay()
 		}
 	})
 	return e
-}
-
-// insetRing draws a 2 DIP focus ring 1 DIP inside box, rounded like it.
-// Square corners take the 3 DIP rounding Painter.FocusRing adds to the radii
-// it is given, the least it can draw.
-func insetRing(p *ui.Painter, box ui.Rect, corners [4]float32) {
-	const inset = 4 // FocusRing's ring starts 3 DIP outside the rect it gets
-	if box.W < 2*inset || box.H < 2*inset {
-		return
-	}
-	var rad [4]float32
-	for i, c := range corners {
-		rad[i] = max(c-inset, 0)
-	}
-	p.FocusRing(ui.Rect{X: box.X + inset, Y: box.Y + inset,
-		W: box.W - 2*inset, H: box.H - 2*inset}, rad)
 }

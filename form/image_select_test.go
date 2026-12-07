@@ -14,49 +14,50 @@ var imageSelectItems = []ImageSelectItem{
 }
 
 func TestImageSelectSingleChoosesWithClickAndArrows(t *testing.T) {
-	value, changes := "light", 0
-	tt := ui.NewTester(func(c *ui.Context) {
-		ImageSelect(c, ImageSelectOptions{
-			AriaLabel: "Theme", Items: imageSelectItems, Value: &value,
+	value := ui.NewSignal("light")
+	changes := 0
+	tt := ui.NewTester(func() {
+		ImageSelect(ImageSelectOptions{
+			AriaLabel: "Theme", Items: imageSelectItems, Value: value,
 			OnChange: func() { changes++ },
 		})
 	}, 520, 200)
 	if err := tt.Click("Dark"); err != nil {
 		t.Fatal(err)
 	}
-	if value != "dark" || changes != 1 {
-		t.Fatalf("a click chose %q with %d changes, want dark and 1", value, changes)
+	if got := value.Peek(); got != "dark" || changes != 1 {
+		t.Fatalf("a click chose %q with %d changes, want dark and 1", got, changes)
 	}
 	tt.Key(0, ui.KeyLeft)
-	if value != "light" {
-		t.Fatalf("Left chose %q, want light", value)
+	if got := value.Peek(); got != "light" {
+		t.Fatalf("Left chose %q, want light", got)
 	}
 	if err := tt.Click("System"); err != nil {
 		t.Fatal(err)
 	}
-	if value != "light" {
-		t.Fatalf("a disabled tile chose %q", value)
+	if got := value.Peek(); got != "light" {
+		t.Fatalf("a disabled tile chose %q", got)
 	}
 }
 
 func TestImageSelectMultipleTogglesTiles(t *testing.T) {
-	values := []string{"light"}
+	values := ui.NewSignalFunc([]string{"light"}, slices.Equal)
 	changes := 0
-	tt := ui.NewTester(func(c *ui.Context) {
-		ImageSelect(c, ImageSelectOptions{
-			AriaLabel: "Themes", Items: imageSelectItems, Values: &values,
+	tt := ui.NewTester(func() {
+		ImageSelect(ImageSelectOptions{
+			AriaLabel: "Themes", Items: imageSelectItems, Values: values,
 			OnChange: func() { changes++ },
 		})
 	}, 520, 200)
 	if err := tt.Click("Dark"); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(values, []string{"light", "dark"}) {
-		t.Fatalf("a click left %v, want light and dark", values)
+	if got := values.Peek(); !slices.Equal(got, []string{"light", "dark"}) {
+		t.Fatalf("a click left %v, want light and dark", got)
 	}
 	// Space toggles the focused tile off again.
 	tt.Key(0, ui.KeySpace)
-	if !slices.Equal(values, []string{"light"}) || changes != 2 {
-		t.Fatalf("Space left %v with %d changes, want [light] and 2", values, changes)
+	if got := values.Peek(); !slices.Equal(got, []string{"light"}) || changes != 2 {
+		t.Fatalf("Space left %v with %d changes, want [light] and 2", got, changes)
 	}
 }

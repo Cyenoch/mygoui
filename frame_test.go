@@ -6,31 +6,32 @@ import (
 	"github.com/Cyenoch/mygoicons/lucide"
 	"github.com/Cyenoch/mygoui"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestVerticalGroupsMatchTheirWidestControl(t *testing.T) {
 	for _, kind := range []string{"buttons", "toggles", "mixed"} {
 		t.Run(kind, func(t *testing.T) {
-			tt := ui.NewTester(func(c *ui.Context) {
-				theme.ApplyMode(c, false)
-				ui.Column(c).Fill().Padding(20).Children(func() {
+			tt := ui.NewTester(func() {
+				theme.ApplyMode(false)
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20)).Children(func() {
 					switch kind {
 					case "buttons":
-						mygoui.ButtonGroup(c, mygoui.ButtonGroupOptions{Orientation: mygoui.GroupVertical},
+						mygoui.ButtonGroup(mygoui.ButtonGroupOptions{Orientation: mygoui.GroupVertical},
 							mygoui.ButtonOptions{Label: "A"}, mygoui.ButtonOptions{Label: "Very long item"})
 					case "toggles":
-						mygoui.ToggleButtonGroup(c, mygoui.ToggleButtonGroupOptions{Orientation: mygoui.Vertical},
+						mygoui.ToggleButtonGroup(mygoui.ToggleButtonGroupOptions{Orientation: mygoui.Vertical},
 							mygoui.ToggleButtonOptions{Label: "A", Variant: mygoui.ToggleOutline},
 							mygoui.ToggleButtonOptions{Label: "Very long item", Variant: mygoui.ToggleOutline})
 					case "mixed":
 						items := make([]mygoui.GroupItem, 0, 2)
 						for _, label := range []string{"A", "Very long item"} {
 							items = append(items, mygoui.GroupItem{Build: func(corners [4]float32) ui.Element {
-								return mygoui.Button(c, mygoui.ButtonOptions{Label: label, Corners: &corners})
+								return mygoui.Button(mygoui.ButtonOptions{Label: label, Corners: &corners})
 							}})
 						}
-						mygoui.Group(c, mygoui.GroupOptions{Orientation: mygoui.Vertical}, items...)
+						mygoui.Group(mygoui.GroupOptions{Orientation: mygoui.Vertical}, items...)
 					}
 				})
 			}, 300, 160)
@@ -49,26 +50,26 @@ func TestVerticalGroupsJoinFixedWidthAndTextControls(t *testing.T) {
 	for _, kind := range []string{"buttons", "toggles", "mixed"} {
 		t.Run(kind, func(t *testing.T) {
 			calls := 0
-			selected := false
-			tt := ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c)
-				ui.Column(c).Fill().Padding(20).Children(func() {
+			selected := ui.NewSignal(false)
+			tt := ui.NewTester(func() {
+				theme.Apply()
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20)).Children(func() {
 					switch kind {
 					case "buttons":
-						mygoui.ButtonGroup(c, mygoui.ButtonGroupOptions{Orientation: mygoui.GroupVertical},
+						mygoui.ButtonGroup(mygoui.ButtonGroupOptions{Orientation: mygoui.GroupVertical},
 							mygoui.ButtonOptions{Label: "Short", IconOnly: true, Icon: lucide.Plus(), OnClick: func() { calls++ }},
 							mygoui.ButtonOptions{Label: "Very long item"})
 					case "toggles":
-						mygoui.ToggleButtonGroup(c, mygoui.ToggleButtonGroupOptions{Orientation: mygoui.Vertical},
-							mygoui.ToggleButtonOptions{Label: "Short", Selected: &selected, Variant: mygoui.ToggleOutline, IconOnly: true, Icon: lucide.Plus(), OnChange: func(bool) { calls++ }},
+						mygoui.ToggleButtonGroup(mygoui.ToggleButtonGroupOptions{Orientation: mygoui.Vertical},
+							mygoui.ToggleButtonOptions{Label: "Short", Selected: selected, Variant: mygoui.ToggleOutline, IconOnly: true, Icon: lucide.Plus(), OnChange: func(bool) { calls++ }},
 							mygoui.ToggleButtonOptions{Label: "Very long item", Variant: mygoui.ToggleOutline})
 					case "mixed":
-						mygoui.Group(c, mygoui.GroupOptions{Orientation: mygoui.Vertical},
+						mygoui.Group(mygoui.GroupOptions{Orientation: mygoui.Vertical},
 							mygoui.GroupItem{Build: func(corners [4]float32) ui.Element {
-								return mygoui.Button(c, mygoui.ButtonOptions{Label: "Short", Corners: &corners, OnClick: func() { calls++ }}).Width(80)
+								return mygoui.Button(mygoui.ButtonOptions{Label: "Short", Corners: &corners, OnClick: func() { calls++ }}).Style(s.Width(80))
 							}},
 							mygoui.GroupItem{Build: func(corners [4]float32) ui.Element {
-								return mygoui.Button(c, mygoui.ButtonOptions{Label: "Very long item", Corners: &corners})
+								return mygoui.Button(mygoui.ButtonOptions{Label: "Very long item", Corners: &corners})
 							}})
 					}
 				})
@@ -77,7 +78,7 @@ func TestVerticalGroupsJoinFixedWidthAndTextControls(t *testing.T) {
 			if short.X != long.X || short.W != long.W || long.W >= 260 {
 				t.Fatalf("fixed-width control breaks intrinsic vertical group: short=%+v long=%+v", short, long)
 			}
-			tt.ClickAt(short.X+short.W-8, short.Y+short.H/2)
+			tt.ClickAt(ui.Point{X: short.X + short.W - 8, Y: short.Y + short.H/2})
 			if calls != 1 {
 				t.Fatal("expanded face is not interactive")
 			}
@@ -88,18 +89,18 @@ func TestVerticalGroupsJoinFixedWidthAndTextControls(t *testing.T) {
 func TestFramePanelsKeepInsetsAndIndependentActions(t *testing.T) {
 	calls := 0
 	var palette theme.Palette
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		palette = theme.Colors(c)
-		ui.Column(c).Fill().Padding(20).Background(palette.Background).Children(func() {
-			mygoui.Frame(c, mygoui.FrameOptions{Label: "Frame"}, func() {
-				mygoui.FramePanel(c, func() {
-					mygoui.Button(c, mygoui.ButtonOptions{
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		palette = theme.Colors()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Background(palette.Background)).Children(func() {
+			mygoui.Frame(mygoui.FrameOptions{Label: "Frame"}, func() {
+				mygoui.FramePanel(func() {
+					mygoui.Button(mygoui.ButtonOptions{
 						Label: "First", OnClick: func() { calls++ },
 					})
 				}).Label("First panel")
-				mygoui.FramePanel(c, func() {
-					mygoui.Button(c, mygoui.ButtonOptions{
+				mygoui.FramePanel(func() {
+					mygoui.Button(mygoui.ButtonOptions{
 						Label: "Second", OnClick: func() { calls += 10 },
 					})
 				}).Label("Second panel")
@@ -143,15 +144,15 @@ func TestFramePanelsKeepInsetsAndIndependentActions(t *testing.T) {
 }
 
 func TestFrameHeaderAndFooterKeepNativeLayout(t *testing.T) {
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		mygoui.Frame(c, mygoui.FrameOptions{}, func() {
-			mygoui.FrameHeader(c, func() {
-				mygoui.FrameTitle(c, "Settings")
-				mygoui.FrameDescription(c, "Account preferences")
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		mygoui.Frame(mygoui.FrameOptions{}, func() {
+			mygoui.FrameHeader(func() {
+				mygoui.FrameTitle("Settings")
+				mygoui.FrameDescription("Account preferences")
 			}).Label("Header")
-			mygoui.FrameFooter(c, func() {
-				mygoui.Button(c, mygoui.ButtonOptions{Label: "Apply"})
+			mygoui.FrameFooter(func() {
+				mygoui.Button(mygoui.ButtonOptions{Label: "Apply"})
 			}).Label("Footer")
 		})
 	}, 300, 180)
@@ -184,38 +185,40 @@ func TestGroupJoinsMixedControlsAndPreservesFocusAcrossReorder(t *testing.T) {
 		{name: "vertical", orientation: mygoui.Vertical},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			value := ""
-			reversed := false
+			value := ui.NewSignal("")
+			reversed := ui.NewSignal(false)
 			calls := 0
 			var supplied [3][4]float32
-			tt := ui.NewTester(func(c *ui.Context) {
-				theme.ApplyMode(c, false)
-				ui.Column(c).Fill().Padding(24).Children(func() {
-					items := []mygoui.GroupItem{
-						{Key: "start", Build: func(corners [4]float32) ui.Element {
-							supplied[0] = corners
-							return mygoui.Button(c, mygoui.ButtonOptions{
-								Label: "Start", Corners: &corners, OnClick: func() { calls++ },
-							})
-						}},
-						{Key: "query", Build: func(corners [4]float32) ui.Element {
-							supplied[1] = corners
-							return ui.TextInput(c, &value).Label("Query").Height(32).
-								Radius(corners[0], corners[1], corners[2], corners[3])
-						}},
-						{Key: "end", Build: func(corners [4]float32) ui.Element {
-							supplied[2] = corners
-							return mygoui.Button(c, mygoui.ButtonOptions{
-								Label: "End", Corners: &corners, OnClick: func() { calls += 10 },
-							})
-						}},
-					}
-					if reversed {
-						items[0], items[2] = items[2], items[0]
-					}
-					mygoui.Group(c, mygoui.GroupOptions{
+			tt := ui.NewTester(func() {
+				theme.ApplyMode(false)
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24)).Children(func() {
+					mygoui.Group(mygoui.GroupOptions{
 						Orientation: tc.orientation, FullWidth: true, Label: "Controls",
-					}, items...)
+						ItemsFunc: func() []mygoui.GroupItem {
+							items := []mygoui.GroupItem{
+								{Key: "start", Build: func(corners [4]float32) ui.Element {
+									supplied[0] = corners
+									return mygoui.Button(mygoui.ButtonOptions{
+										Label: "Start", Corners: &corners, OnClick: func() { calls++ },
+									})
+								}},
+								{Key: "query", Build: func(corners [4]float32) ui.Element {
+									supplied[1] = corners
+									return ui.TextInput(value).Label("Query").Style(s.Height(32), s.Radius(corners[0], corners[1], corners[2], corners[3]))
+								}},
+								{Key: "end", Build: func(corners [4]float32) ui.Element {
+									supplied[2] = corners
+									return mygoui.Button(mygoui.ButtonOptions{
+										Label: "End", Corners: &corners, OnClick: func() { calls += 10 },
+									})
+								}},
+							}
+							if reversed.Get() {
+								items[0], items[2] = items[2], items[0]
+							}
+							return items
+						},
+					})
 				})
 			}, 480, 200)
 			tt.SetDirection(tc.direction)
@@ -269,14 +272,14 @@ func TestGroupJoinsMixedControlsAndPreservesFocusAcrossReorder(t *testing.T) {
 				t.Fatal("Tab did not reach the native editor")
 			}
 			tt.Type("typed")
-			reversed = true
+			reversed.Set(true)
 			tt.Frame()
 			if !tt.Focused("Query") {
 				t.Fatal("keyed group reorder lost editor focus")
 			}
 			tt.Type("!")
-			if value != "typed!" {
-				t.Fatalf("editor value after reorder = %q, want typed!", value)
+			if value.Get() != "typed!" {
+				t.Fatalf("editor value after reorder = %q, want typed!", value.Get())
 			}
 			if err := tt.Click("End"); err != nil {
 				t.Fatal(err)
@@ -289,30 +292,30 @@ func TestGroupJoinsMixedControlsAndPreservesFocusAcrossReorder(t *testing.T) {
 }
 
 func TestGroupUnkeyedControlsKeepDistinctNativeIdentity(t *testing.T) {
-	var first, second bool
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		mygoui.Group(c, mygoui.GroupOptions{},
+	first, second := ui.NewSignal(false), ui.NewSignal(false)
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		mygoui.Group(mygoui.GroupOptions{},
 			mygoui.GroupItem{Build: func(corners [4]float32) ui.Element {
-				return mygoui.ToggleButton(c, mygoui.ToggleButtonOptions{
-					Label: "First", Selected: &first, Corners: &corners,
+				return mygoui.ToggleButton(mygoui.ToggleButtonOptions{
+					Label: "First", Selected: first, Corners: &corners,
 				})
 			}},
 			mygoui.GroupItem{Build: func(corners [4]float32) ui.Element {
-				return mygoui.ToggleButton(c, mygoui.ToggleButtonOptions{
-					Label: "Second", Selected: &second, Corners: &corners,
+				return mygoui.ToggleButton(mygoui.ToggleButtonOptions{
+					Label: "Second", Selected: second, Corners: &corners,
 				})
 			}},
 		)
 	}, 240, 100)
 	tt.Key(0, ui.KeyTab)
 	tt.Key(0, ui.KeySpace)
-	if !first || second || !tt.Focused("First") {
-		t.Fatalf("first activation states=%v %v focus=%v", first, second, tt.Focused("First"))
+	if !first.Get() || second.Get() || !tt.Focused("First") {
+		t.Fatalf("first activation states=%v %v focus=%v", first.Get(), second.Get(), tt.Focused("First"))
 	}
 	tt.Key(0, ui.KeyTab)
 	tt.Key(0, ui.KeySpace)
-	if !first || !second || !tt.Focused("Second") {
-		t.Fatalf("second activation states=%v %v focus=%v", first, second, tt.Focused("Second"))
+	if !first.Get() || !second.Get() || !tt.Focused("Second") {
+		t.Fatalf("second activation states=%v %v focus=%v", first.Get(), second.Get(), tt.Focused("Second"))
 	}
 }

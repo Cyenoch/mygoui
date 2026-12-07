@@ -12,11 +12,11 @@ import (
 func TestSplitButtonActsAndOffersAlternatives(t *testing.T) {
 	var saves int
 	var chosen string
-	actionDisabled := false
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		navigation.SplitButton(c, navigation.SplitButtonOptions{
-			Label: "Save", MenuLabel: "Save options", ActionDisabled: actionDisabled,
+	actionDisabled := ui.NewSignal(false)
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		navigation.SplitButton(navigation.SplitButtonOptions{
+			Label: "Save", MenuLabel: "Save options", ActionDisabledFunc: actionDisabled.Get,
 			OnClick: func() { saves++ },
 			Menu: navigation.MenuOptions{
 				Sections: []navigation.MenuSectionOptions{{Items: []navigation.MenuItemOptions{
@@ -46,7 +46,7 @@ func TestSplitButtonActsAndOffersAlternatives(t *testing.T) {
 		t.Fatalf("choice %q, menu shown %v, action ran %d times", chosen, tt.HasText("Save As…"), saves)
 	}
 
-	actionDisabled = true
+	actionDisabled.Set(true)
 	tt.Frame()
 	if err := tt.Click("Save"); err == nil && saves != 1 {
 		t.Fatal("a disabled action ran")
@@ -63,9 +63,9 @@ func TestSplitButtonActsAndOffersAlternatives(t *testing.T) {
 // the action takes no press while the arrow still opens the menu.
 func TestSplitButtonLoadingStopsActionAndKeepsMenu(t *testing.T) {
 	var saves int
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		navigation.SplitButton(c, navigation.SplitButtonOptions{
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		navigation.SplitButton(navigation.SplitButtonOptions{
 			Label: "Save", MenuLabel: "Save options", Loading: true,
 			OnClick: func() { saves++ },
 			Menu: navigation.MenuOptions{
@@ -91,12 +91,12 @@ func TestSplitButtonLoadingStopsActionAndKeepsMenu(t *testing.T) {
 }
 
 func TestSplitButtonRemembersTheAlternativeChosenLast(t *testing.T) {
-	selected := "save-copy"
+	selected := ui.NewSignal("save-copy")
 	var chosen string
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		navigation.SplitButton(c, navigation.SplitButtonOptions{
-			Label: "Save", MenuLabel: "Save options", Selected: &selected,
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		navigation.SplitButton(navigation.SplitButtonOptions{
+			Label: "Save", MenuLabel: "Save options", Selected: selected,
 			Menu: navigation.MenuOptions{
 				Sections: []navigation.MenuSectionOptions{{Items: []navigation.MenuItemOptions{
 					{Key: "save-as", Label: "Save As…"},
@@ -116,7 +116,7 @@ func TestSplitButtonRemembersTheAlternativeChosenLast(t *testing.T) {
 	if err := tt.Click("Save As…"); err != nil {
 		t.Fatal(err)
 	}
-	if selected != "save-as" || chosen != "save-as" {
-		t.Fatalf("selected %q, menu reported %q", selected, chosen)
+	if selected.Get() != "save-as" || chosen != "save-as" {
+		t.Fatalf("selected %q, menu reported %q", selected.Get(), chosen)
 	}
 }

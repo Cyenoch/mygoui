@@ -7,6 +7,7 @@ import (
 
 	"github.com/Cyenoch/mygoui/date"
 	"github.com/Cyenoch/mygoui/theme"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -14,12 +15,12 @@ var march = time.Date(2026, time.March, 15, 12, 0, 0, 0, time.UTC)
 
 func label(d time.Time) string { return d.Format("2006-01-02") }
 
-func start(t *testing.T, build func(c *ui.Context), w, h int) *ui.Tester {
+func start(t *testing.T, build func(), w, h int) *ui.Tester {
 	t.Helper()
-	return ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		ui.Column(c).Padding(20).Children(func() { build(c) })
-	}, w, h)
+	return ui.NewTester(func() {
+		theme.ApplyMode(false)
+		ui.Column().Style(style.Padding(20)).Children(func() { build() })
+	}, float32(w), float32(h))
 }
 
 // yearLabels returns the year numbers the year picker shows.
@@ -38,8 +39,8 @@ func yearLabels(tt *ui.Tester) map[int]bool {
 
 func TestCalendarYearPickerDefaultPage(t *testing.T) {
 	st := &date.CalendarState{}
-	tt := start(t, func(c *ui.Context) {
-		date.Calendar(c, date.CalendarOptions{Today: march, DayLabel: label, ShowYearPicker: true}, st)
+	tt := start(t, func() {
+		date.Calendar(date.CalendarOptions{Today: march, DayLabel: label, ShowYearPicker: true}, st)
 	}, 360, 420)
 
 	if err := tt.Click("March 2026, Choose year"); err != nil {
@@ -79,8 +80,8 @@ func TestCalendarYearPickerDefaultPage(t *testing.T) {
 
 func TestCalendarYearPickerBounds(t *testing.T) {
 	st := &date.CalendarState{}
-	tt := start(t, func(c *ui.Context) {
-		date.Calendar(c, date.CalendarOptions{
+	tt := start(t, func() {
+		date.Calendar(date.CalendarOptions{
 			Today:          time.Date(2021, time.June, 15, 12, 0, 0, 0, time.UTC),
 			Min:            time.Date(2020, time.January, 1, 0, 0, 0, 0, time.UTC),
 			Max:            time.Date(2023, time.December, 31, 0, 0, 0, 0, time.UTC),
@@ -107,8 +108,8 @@ func TestCalendarYearPickerBounds(t *testing.T) {
 
 func TestCalendarMonthNavigation(t *testing.T) {
 	st := &date.CalendarState{}
-	tt := start(t, func(c *ui.Context) {
-		date.Calendar(c, date.CalendarOptions{Today: march, DayLabel: label}, st)
+	tt := start(t, func() {
+		date.Calendar(date.CalendarOptions{Today: march, DayLabel: label}, st)
 	}, 320, 420)
 
 	if !tt.HasText("March 2026") {
@@ -137,8 +138,8 @@ func TestCalendarMonthNavigation(t *testing.T) {
 func TestCalendarSelectsDay(t *testing.T) {
 	st := &date.CalendarState{}
 	var got time.Time
-	tt := start(t, func(c *ui.Context) {
-		date.Calendar(c, date.CalendarOptions{
+	tt := start(t, func() {
+		date.Calendar(date.CalendarOptions{
 			Today:    march,
 			DayLabel: label,
 			OnChange: func(d time.Time) { got = d },
@@ -159,8 +160,8 @@ func TestCalendarSelectsDay(t *testing.T) {
 func TestCalendarRejectsDisabledDate(t *testing.T) {
 	st := &date.CalendarState{Value: time.Date(2026, time.March, 1, 0, 0, 0, 0, time.UTC)}
 	calls := 0
-	tt := start(t, func(c *ui.Context) {
-		date.Calendar(c, date.CalendarOptions{
+	tt := start(t, func() {
+		date.Calendar(date.CalendarOptions{
 			Today:         march,
 			DayLabel:      label,
 			DisabledDates: func(d time.Time) bool { return d.Day() == 10 },
@@ -189,8 +190,8 @@ func TestRangeCalendarOrdersEndpoints(t *testing.T) {
 	st := &date.RangeCalendarState{}
 	var got date.DateRange
 	calls := 0
-	tt := start(t, func(c *ui.Context) {
-		date.RangeCalendar(c, date.RangeCalendarOptions{
+	tt := start(t, func() {
+		date.RangeCalendar(date.RangeCalendarOptions{
 			Today:    march,
 			DayLabel: label,
 			OnChange: func(r date.DateRange) { got, calls = r, calls+1 },
@@ -253,8 +254,8 @@ func TestRangeCalendarStartOnlyPaintsNoBand(t *testing.T) {
 
 func TestDatePickerOpensAndCommits(t *testing.T) {
 	var value time.Time
-	tt := start(t, func(c *ui.Context) {
-		date.DatePicker(c, date.DatePickerOptions{
+	tt := start(t, func() {
+		date.DatePicker(date.DatePickerOptions{
 			Label:    "Appointment",
 			Today:    march,
 			DayLabel: label,
@@ -282,8 +283,8 @@ func TestDatePickerOpensAndCommits(t *testing.T) {
 func TestDateFieldCommitsISOAndRejectsOutOfBounds(t *testing.T) {
 	var value time.Time
 	min := time.Date(2026, time.March, 10, 0, 0, 0, 0, time.UTC)
-	tt := start(t, func(c *ui.Context) {
-		date.DateField(c, date.DateFieldOptions{
+	tt := start(t, func() {
+		date.DateField(date.DateFieldOptions{
 			Label:    "Start",
 			Min:      min,
 			Value:    &value,
@@ -314,8 +315,8 @@ func TestDateFieldCommitsISOAndRejectsOutOfBounds(t *testing.T) {
 func TestTimeFieldCommits(t *testing.T) {
 	st := &date.TimeFieldState{}
 	var got time.Time
-	tt := start(t, func(c *ui.Context) {
-		date.TimeField(c, date.TimeFieldOptions{
+	tt := start(t, func() {
+		date.TimeField(date.TimeFieldOptions{
 			Label:    "Alarm",
 			OnChange: func(v time.Time) { got = v },
 		}, st)
@@ -335,9 +336,9 @@ func TestTimeFieldCommits(t *testing.T) {
 
 func TestTimeFieldUpdatesWhenHourCycleChanges(t *testing.T) {
 	st := &date.TimeFieldState{Value: time.Date(2026, time.March, 15, 14, 30, 0, 0, time.UTC)}
-	hour12 := false
-	tt := start(t, func(c *ui.Context) {
-		date.TimeField(c, date.TimeFieldOptions{Label: "Alarm", Hour12: hour12}, st)
+	hour12 := ui.NewSignal(false)
+	tt := start(t, func() {
+		date.TimeField(date.TimeFieldOptions{Label: "Alarm", Hour12Func: hour12.Get}, st)
 	}, 320, 260)
 	if err := tt.Click("Alarm"); err != nil {
 		t.Fatal(err)
@@ -348,7 +349,7 @@ func TestTimeFieldUpdatesWhenHourCycleChanges(t *testing.T) {
 		t.Fatalf("24-hour editor copied %q", got)
 	}
 
-	hour12 = true
+	hour12.Set(true)
 	tt.Frame()
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Key(ui.Cmd, ui.KeyC)
@@ -368,7 +369,7 @@ func sampleDay(t *testing.T, tt *ui.Tester, day string, fx, fy float32) (uint8, 
 	return px.R, px.G, px.B
 }
 
-func assertColor(t *testing.T, what string, r, g, b uint8, want ui.Color) {
+func assertColor(t *testing.T, what string, r, g, b uint8, want style.Color) {
 	t.Helper()
 	if diff(r, want.R) > 3 || diff(g, want.G) > 3 || diff(b, want.B) > 3 {
 		t.Fatalf("%s = %d,%d,%d, want %d,%d,%d", what, r, g, b, want.R, want.G, want.B)
@@ -380,9 +381,9 @@ func newRangeCalendar(t *testing.T, from, to, today time.Time, disabled func(tim
 	t.Helper()
 	st := &date.RangeCalendarState{Value: date.DateRange{Start: from, End: to}}
 	var pal theme.Palette
-	tt := start(t, func(c *ui.Context) {
-		pal = theme.Colors(c)
-		date.RangeCalendar(c, date.RangeCalendarOptions{
+	tt := start(t, func() {
+		pal = theme.Colors()
+		date.RangeCalendar(date.RangeCalendarOptions{
 			Today: today, DayLabel: label, DisabledDates: disabled,
 		}, st)
 	}, 360, 480)
@@ -392,7 +393,7 @@ func newRangeCalendar(t *testing.T, from, to, today time.Time, disabled func(tim
 // assertNoFill checks that nothing paints the border of a day cell, where a
 // day, range or hover background would show. The centred number and its
 // strike stay clear of the border.
-func assertNoFill(t *testing.T, tt *ui.Tester, day string, bg ui.Color) {
+func assertNoFill(t *testing.T, tt *ui.Tester, day string, bg style.Color) {
 	t.Helper()
 	cell, ok := tt.Find(day)
 	if !ok {
@@ -454,9 +455,9 @@ func TestRangeCalendarBandRoundsAtWeekEdges(t *testing.T) {
 		End:   time.Date(2026, 3, 30, 0, 0, 0, 0, time.UTC),
 	}}
 	var pal theme.Palette
-	tt := start(t, func(c *ui.Context) {
-		pal = theme.Colors(c)
-		date.RangeCalendar(c, date.RangeCalendarOptions{Today: march, DayLabel: label}, st)
+	tt := start(t, func() {
+		pal = theme.Colors()
+		date.RangeCalendar(date.RangeCalendarOptions{Today: march, DayLabel: label}, st)
 	}, 360, 480)
 	soft := pal.Accent.Over(pal.Background)
 
@@ -494,9 +495,9 @@ func TestCalendarDisabledSelectionDoesNotPaintPrimary(t *testing.T) {
 	selected := time.Date(2026, time.March, 18, 0, 0, 0, 0, time.UTC)
 	st := &date.CalendarState{Value: selected}
 	var pal theme.Palette
-	tt := start(t, func(c *ui.Context) {
-		pal = theme.Colors(c)
-		date.Calendar(c, date.CalendarOptions{
+	tt := start(t, func() {
+		pal = theme.Colors()
+		date.Calendar(date.CalendarOptions{
 			Today: march, DayLabel: label,
 			DisabledDates: func(d time.Time) bool { return d.Equal(selected) },
 		}, st)
@@ -514,9 +515,9 @@ func TestCalendarDisabledSelectionDoesNotPaintPrimary(t *testing.T) {
 func TestDisabledCalendarMarksTodayAndCannotActivate(t *testing.T) {
 	st := &date.CalendarState{}
 	var pal theme.Palette
-	tt := start(t, func(c *ui.Context) {
-		pal = theme.Colors(c)
-		date.Calendar(c, date.CalendarOptions{
+	tt := start(t, func() {
+		pal = theme.Colors()
+		date.Calendar(date.CalendarOptions{
 			Today: march, DayLabel: label, Disabled: true,
 		}, st)
 	}, 360, 480)
@@ -539,9 +540,9 @@ func TestRangeCalendarShowsOutsideDaysInRange(t *testing.T) {
 		CalendarViewState: date.CalendarViewState{Month: from},
 	}
 	var pal theme.Palette
-	tt := start(t, func(c *ui.Context) {
-		pal = theme.Colors(c)
-		date.RangeCalendar(c, date.RangeCalendarOptions{
+	tt := start(t, func() {
+		pal = theme.Colors()
+		date.RangeCalendar(date.RangeCalendarOptions{
 			Today: from, DayLabel: label, FirstWeekday: time.Monday,
 		}, st)
 	}, 360, 480)
@@ -557,8 +558,8 @@ func TestRangeCalendarShowsOutsideDaysInRange(t *testing.T) {
 
 func TestCalendarHeaderPlacesArrowsAroundCaption(t *testing.T) {
 	st := &date.CalendarState{}
-	tt := start(t, func(c *ui.Context) {
-		date.Calendar(c, date.CalendarOptions{Today: march}, st)
+	tt := start(t, func() {
+		date.Calendar(date.CalendarOptions{Today: march}, st)
 	}, 360, 480)
 	previous, ok := tt.Find("Previous")
 	if !ok {

@@ -5,6 +5,7 @@ import (
 	"github.com/Cyenoch/mygoui/internal/fx"
 	"github.com/Cyenoch/mygoui/locale"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -27,11 +28,11 @@ type SkeletonOptions struct {
 
 // Skeleton paints a muted placeholder with a paint-only shimmer or pulse.
 // Reduced motion and high contrast keep it still.
-func Skeleton(c *ui.Context, o SkeletonOptions) ui.Element {
-	t := theme.Colors(c)
+func Skeleton(o SkeletonOptions) ui.Element {
+	c := ui.Current()
 	height := o.Height
 	if height <= 0 {
-		height = theme.Scale(c, theme.IconMD)
+		height = theme.Scale(theme.IconMD)
 	}
 	radius := o.Radius
 	if radius <= 0 {
@@ -40,41 +41,62 @@ func Skeleton(c *ui.Context, o SkeletonOptions) ui.Element {
 	if o.Circle {
 		radius = height / 2
 	}
-	e := ui.Box(c).Height(height).Shrink(0).Radius(radius).Clip().Role(ui.RoleNone)
-	if o.Width > 0 {
-		e.Width(o.Width)
-	} else {
-		e.FillWidth()
+	attrs := []s.Attr{
+		s.Height(height),
+		s.NoShrink(true),
+		s.Radius(radius),
+		s.Overflow(s.Clip),
 	}
+	if o.Width > 0 {
+		attrs = append(attrs, s.Width(o.Width))
+	} else {
+		attrs = append(attrs, s.Width(s.Fill))
+	}
+	e := ui.Box().Style(attrs...).Role(ui.RoleNone)
 	tokens := theme.Effects()
 	period := tokens.ShimmerPeriod
-	fill := t.MutedBackground
-	if o.Animation == SkeletonNone || period <= 0 || theme.ReduceMotion(c) || c.Preferences().HighContrast {
-		return e.Background(fill)
+	if o.Animation == SkeletonNone || period <= 0 {
+		return e.Style(s.Background(func() s.Color { return theme.ColorsFor(c).MutedBackground }))
 	}
+	fillMemo := ui.NewMemo(func() s.Color { return theme.ColorsFor(c).MutedBackground })
 	if o.Animation == SkeletonPulse {
+		ui.Effect(func() {
+			_ = fillMemo.Get()
+			e.Repaint()
+		})
 		// The fill loses alpha as a SkeletonGroup's content does.
 		return e.Draw(func(p *ui.Painter, r ui.Rect) {
+			fill := fillMemo.Peek()
+			if p.ReduceMotion() || p.Preferences().HighContrast {
+				p.Fill(r, fill, radius)
+				return
+			}
 			p.Fill(r, fill.Alpha(1-fx.Pulse(fx.Phase(p.Now(), period))), radius)
 			p.AnimationFrameRate(60)
 		})
 	}
-	e.Background(fill)
-	windowWidth, windowHeight := c.Size()
-	peak := tokens.ShimmerPeak
-	if c.Theme().Dark {
-		peak = tokens.ShimmerPeakDark
-	}
-	stops := []ui.GradientStop{
-		{Color: ui.Transparent, At: 0.4},
-		{Color: ui.RGBA(255, 255, 255, peak), At: 0.5},
-		{Color: ui.Transparent, At: 0.6},
-	}
+	winSize := c.Size()
+	e = e.Style(s.Background(fillMemo))
+	ui.Effect(func() {
+		_ = fillMemo.Get()
+		_ = winSize.Get()
+		e.Repaint()
+	})
 	e.DrawOver(func(p *ui.Painter, r ui.Rect) {
-		if r.W <= 0 || r.H <= 0 {
+		if r.W <= 0 || r.H <= 0 || p.ReduceMotion() || p.Preferences().HighContrast {
 			return
 		}
-		box := skeletonGradientBox(windowWidth, windowHeight, fx.Phase(p.Now(), period))
+		peak := tokens.ShimmerPeak
+		if p.Theme().Dark {
+			peak = tokens.ShimmerPeakDark
+		}
+		stops := []ui.GradientStop{
+			{Color: s.Transparent, At: 0.4},
+			{Color: s.RGBA(255, 255, 255, peak), At: 0.5},
+			{Color: s.Transparent, At: 0.6},
+		}
+		ws := winSize.Peek()
+		box := skeletonGradientBox(ws.Width, ws.Height, fx.Phase(p.Now(), period))
 		p.Clip(r, radius, func() {
 			p.FillGradient(box, ui.LinearGradient{Angle: 120, Stops: stops}, 0)
 		})
@@ -98,12 +120,12 @@ type SkeletonGroupOptions struct {
 // SkeletonNone. Without a GPU, above MyGo's 8192-pixel effect layer, under
 // reduced motion and under high contrast the group rests; embedded web
 // views do not show through it while it animates.
-func SkeletonGroup(c *ui.Context, o SkeletonGroupOptions, body func()) ui.Element {
-	e := ui.Column(c).Gap(theme.Space(2)).FillWidth().Clip().
+func SkeletonGroup(o SkeletonGroupOptions, body func()) ui.Element {
+	e := ui.Column().Style(s.Gap(theme.Space(2)), s.Width(s.Fill), s.Overflow(s.Clip)).
 		Role(ui.RoleGroup).Label(locale.M().Loading).Busy(true)
 	e.Children(body)
 	if o.Animation == SkeletonNone {
 		return e
 	}
-	return effect.Shimmer(c, e, effect.ShimmerOptions{Pulse: o.Animation == SkeletonPulse})
+	return effect.Shimmer(e, effect.ShimmerOptions{Pulse: o.Animation == SkeletonPulse})
 }

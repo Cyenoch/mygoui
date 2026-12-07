@@ -8,6 +8,7 @@ import (
 	"github.com/Cyenoch/mygoui"
 	"github.com/Cyenoch/mygoui/locale"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -36,7 +37,7 @@ type OverflowItem struct {
 	Label     string
 	Icon      *ui.SVG
 	Disabled  bool
-	Checked   *bool
+	Checked   *ui.Signal[bool]
 	Pinned    bool
 	Priority  int
 	Separator bool
@@ -62,13 +63,11 @@ type OverflowListOptions struct {
 	OnSelect func(key string)
 }
 
-// overflowState is the menu's open flag, and what the row remembers of its
-// items between builds: the full width each had, and which of them the last
-// build showed as an icon alone, whose width then says nothing of the full one.
-type overflowState struct {
-	open bool
-	full map[string]float32
-	icon map[string]bool
+// overflowPlanState holds the latest computed overflow layout across all items.
+type overflowPlanState struct {
+	modes    []overflowMode
+	hasMenu  bool
+	measured bool
 }
 
 // overflowMode is how an item shows.
@@ -84,82 +83,109 @@ const (
 // When they do not fit, the items with an icon first give up their labels,
 // then the rest move into a trailing "more" menu, or a leading one when
 // collapsing from the start.
-//
-// The row measures itself from the layout of the frame before and asks for
-// another frame when its width or an item's width changed, so a resize
-// settles in the next frame; meanwhile the row clips what does not fit
-// rather than painting past its bounds.
-func OverflowList(c *ui.Context, o OverflowListOptions) ui.Element {
-	gap := scale(c, theme.Space(1))
-	root := ui.Row(c).FillWidth().MinWidth(0).Shrink(0).AlignItems(ui.Center).Gap(gap).Clip().
+func OverflowList(o OverflowListOptions) ui.Element {
+	c := ui.Current()
+	gap := theme.ScaleFor(c, theme.Space(1))
+	root := ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true), s.Align(s.Center), s.Gap(gap), s.Overflow(s.Clip)).
 		Role(ui.RoleToolbar).FocusGroup(ui.Horizontal)
 	if o.Label != "" {
 		root.Label(o.Label)
 	}
-	st := ui.Local(root, "overflow-list", func() overflowState {
-		return overflowState{full: map[string]float32{}, icon: map[string]bool{}}
-	})
-	avail := root.LayoutBounds().W
-	root.DrawOver(func(_ *ui.Painter, r ui.Rect) { invalidateOnResize(c, avail, r.W) })
-
+	open := ui.NewSignal(false)
 	fromStart := o.Collapse == OverflowCollapseStart
+	align := mygoui.AlignEnd
+	if fromStart {
+		align = mygoui.AlignStart
+	}
+
+	rootSize := root.Size()
+	n := len(o.Items)
+	keys := make([]string, n)
+	slotSizes := make([]ui.Reader[ui.Size], n)
+	planSig := ui.NewSignalFunc(overflowPlanState{modes: make([]overflowMode, n)}, nil)
+	var more ui.Element
+	var moreSize ui.Reader[ui.Size]
+	var lastMoreW float32
+
+	makeMore := func() {
+		more = buildOverflowMore(open)
+		moreSize = more.Size()
+		moreHidden := func() bool { return !planSig.Get().hasMenu }
+		more.Hidden(moreHidden).AccessHidden(moreHidden)
+		menuPopoverFunc(more, open, func() MenuOptions {
+			return overflowMenu(o, planSig.Peek().modes)
+		}, mygoui.Placement{Align: align}, true, nil, nil, nil)
+	}
+
 	root.Children(func() {
-		var more ui.Element
 		if fromStart {
-			more = buildOverflowMore(c, st)
+			makeMore()
 		}
-		n := len(o.Items)
-		items := make([]ui.Element, n)
-		full := make([]float32, n)
-		keys := make([]string, n)
 		for i := range o.Items {
 			keys[i] = o.Items[i].key(i)
-			items[i] = buildOverflowItem(c, o, i, keys[i], st.icon[keys[i]])
-			w := items[i].LayoutBounds().W
-			if !st.icon[keys[i]] && w > 0 {
-				st.full[keys[i]] = w
-			}
-			full[i] = st.full[keys[i]]
-			items[i].DrawOver(func(_ *ui.Painter, r ui.Rect) { invalidateOnResize(c, w, r.W) })
+			idx := i
+			slotHidden := func() bool { return planSig.Get().modes[idx] == overflowInMenu }
+			slot := ui.Box().Style(s.NoShrink(true)).Key("slot-" + keys[idx]).Hidden(slotHidden).AccessHidden(slotHidden)
+			slotSizes[idx] = slot.Size()
+			it := &o.Items[idx]
+			slot.Children(func() {
+				if it.Icon != nil && it.Label != "" && !it.Separator {
+					iconOnly := ui.NewMemo(func() bool {
+						return planSig.Get().modes[idx] == overflowIcon
+					})
+					ui.Dynamic(func() {
+						buildOverflowItem(o, idx, keys[idx], iconOnly.Get())
+					})
+				} else {
+					buildOverflowItem(o, idx, keys[idx], false)
+				}
+			})
 		}
 		if !fromStart {
-			more = buildOverflowMore(c, st)
+			makeMore()
 		}
-		modes, measured := overflowPlan(o.Items, full, more.LayoutBounds().W, avail, gap, fromStart)
-		menu := false
-		for i, mode := range modes {
-			st.icon[keys[i]] = mode == overflowIcon
-			if mode == overflowInMenu {
-				items[i].Absolute().Invisible()
-				menu = menu || !o.Items[i].Separator
-			}
-		}
-		if !menu {
-			more.Absolute().Invisible()
-			if measured {
-				st.open = false
-			}
-			return
-		}
-		align := mygoui.AlignEnd
-		if fromStart {
-			align = mygoui.AlignStart
-		}
-		var m MenuOptions
-		if st.open {
-			m = overflowMenu(o, modes)
-		}
-		menuPopover(c, more, &st.open, m, mygoui.Placement{Align: align}, true)
 	})
-	return root
-}
 
-// invalidateOnResize asks for another build when a width laid out in this
-// frame differs from the one the build measured with.
-func invalidateOnResize(c *ui.Context, built, laidOut float32) {
-	if d := built - laidOut; d < -0.5 || d > 0.5 {
-		c.Invalidate()
-	}
+	lastFull := make([]float32, n)
+	lastIcon := make([]bool, n)
+	plan := ui.NewMemoFunc(func() overflowPlanState {
+		avail := rootSize.Get().Width
+		if mw := moreSize.Get().Width; mw > 0 {
+			lastMoreW = mw
+		}
+		moreW := lastMoreW
+		if moreW <= 0 {
+			moreW = theme.ScaleFor(c, theme.HeightButtonSM)
+		}
+		for i := range o.Items {
+			w := slotSizes[i].Get().Width
+			if !lastIcon[i] && w > 0 {
+				lastFull[i] = w
+			}
+		}
+		modes, measured := overflowPlan(o.Items, lastFull, moreW, avail, gap, fromStart)
+		hasMenu := false
+		for i, mode := range modes {
+			lastIcon[i] = mode == overflowIcon
+			if mode == overflowInMenu {
+				hasMenu = hasMenu || !o.Items[i].Separator
+			}
+		}
+		return overflowPlanState{modes: modes, hasMenu: hasMenu, measured: measured}
+	}, func(a, b overflowPlanState) bool {
+		return a.hasMenu == b.hasMenu && a.measured == b.measured && slices.Equal(a.modes, b.modes)
+	})
+
+	ui.WatchFunc(plan.Get, func(st, _ overflowPlanState) {
+		planSig.Set(st)
+		if st.measured && !st.hasMenu {
+			open.Set(false)
+		}
+	}, func(a, b overflowPlanState) bool {
+		return a.hasMenu == b.hasMenu && a.measured == b.measured && slices.Equal(a.modes, b.modes)
+	})
+
+	return root
 }
 
 // overflowPlan decides how each item shows in avail, from the full width of
@@ -256,23 +282,26 @@ func withSeparators(modes []overflowMode, shown, separator []bool) []overflowMod
 // buildOverflowItem builds one item of the row: a button, a toggle where it
 // has a pressed state, or a rule. The icon of an item that gave up its label
 // keeps the label for assistive technology and a tooltip.
-func buildOverflowItem(c *ui.Context, o OverflowListOptions, i int, key string, iconOnly bool) ui.Element {
+func buildOverflowItem(o OverflowListOptions, i int, key string, iconOnly bool) ui.Element {
+	c := ui.Current()
 	it := &o.Items[i]
-	c.Key(key)
 	if it.Separator {
-		return ui.Box(c).Width(hairline).Height(scale(c, theme.Space(4))).Shrink(0).
-			Margin(0, scale(c, theme.Space(1))).Background(theme.Colors(c).Border).Role(ui.RoleNone)
+		return ui.Box().Key(key).Style(
+			s.Width(hairline), s.Height(theme.ScaleFor(c, theme.Space(4))), s.NoShrink(true),
+			s.Margin(0, theme.ScaleFor(c, theme.Space(1))),
+			s.Background(func() s.Color { return theme.ColorsFor(c).Border }),
+		).Role(ui.RoleNone)
 	}
 	if it.Checked != nil {
-		return mygoui.ToggleButton(c, mygoui.ToggleButtonOptions{
+		return mygoui.ToggleButton(mygoui.ToggleButtonOptions{
 			Label: it.Label, Icon: it.Icon, Size: theme.ButtonSmall, IconOnly: iconOnly,
 			Selected: it.Checked, Disabled: it.Disabled, OnChange: func(bool) { selectOverflowItem(o, it, key) },
-		})
+		}).Key(key)
 	}
-	return mygoui.Button(c, mygoui.ButtonOptions{
+	return mygoui.Button(mygoui.ButtonOptions{
 		Label: it.Label, Icon: it.Icon, IconOnly: iconOnly, Variant: mygoui.ButtonGhost, Size: theme.ButtonSmall,
 		Disabled: it.Disabled, OnClick: func() { selectOverflowItem(o, it, key) },
-	})
+	}).Key(key)
 }
 
 func selectOverflowItem(o OverflowListOptions, it *OverflowItem, key string) {
@@ -285,14 +314,13 @@ func selectOverflowItem(o OverflowListOptions, it *OverflowItem, key string) {
 }
 
 // buildOverflowMore builds the button opening the menu of collapsed items.
-func buildOverflowMore(c *ui.Context, st *overflowState) ui.Element {
-	c.Key("overflow-more")
-	more := mygoui.Button(c, mygoui.ButtonOptions{
+func buildOverflowMore(open *ui.Signal[bool]) ui.Element {
+	more := mygoui.Button(mygoui.ButtonOptions{
 		Label: locale.M().More, Icon: lucide.Ellipsis(), IconOnly: true,
 		Variant: mygoui.ButtonGhost, Size: theme.ButtonSmall,
-		OnClick: func() { st.open = !st.open },
+		OnClick: func() { open.Set(!open.Get()) },
 	})
-	return more.Role(ui.RoleMenuButton).Expanded(st.open)
+	return more.Key("overflow-more").Role(ui.RoleMenuButton).Expanded(open)
 }
 
 // overflowMenu lists the items moved out of the row, in their order, with a
@@ -320,10 +348,10 @@ func overflowMenu(o OverflowListOptions, modes []overflowMode) MenuOptions {
 		key := it.key(i)
 		hidden = append(hidden, MenuItemOptions{
 			Key: key, Label: it.Label, Icon: it.Icon, Disabled: it.Disabled,
-			Checked: it.Checked != nil && *it.Checked, Checkable: it.Checked != nil,
+			Checked: it.Checked != nil && it.Checked.Peek(), Checkable: it.Checked != nil,
 			OnSelect: func() {
 				if it.Checked != nil {
-					*it.Checked = !*it.Checked
+					it.Checked.Set(!it.Checked.Peek())
 				}
 				if it.OnSelect != nil {
 					it.OnSelect()

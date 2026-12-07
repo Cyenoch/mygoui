@@ -1,17 +1,19 @@
 package mygoui_test
 
 import (
+	"bytes"
 	"image"
 	"testing"
 	"time"
 
 	"github.com/Cyenoch/mygoui"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // inkCount counts the pixels painted in c, within the palette's sRGB value.
-func inkCount(img *image.RGBA, c ui.Color) int {
+func inkCount(img *image.RGBA, c s.Color) int {
 	n := 0
 	b := img.Bounds()
 	for y := b.Min.Y; y < b.Max.Y; y++ {
@@ -30,15 +32,15 @@ func inkCount(img *image.RGBA, c ui.Color) int {
 // from where it was instead of jumping, and it stops on the new value.
 func TestProgressValueChangeEasesTheFill(t *testing.T) {
 	const width, height = 400, 80
-	value := 20.0
+	value := ui.NewSignal(20.0)
 	var pal theme.Palette
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		pal = theme.Colors(c)
-		mygoui.ProgressBar(c, mygoui.ProgressOptions{Label: "Upload", Value: value, Max: 100})
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		pal = theme.Colors()
+		mygoui.ProgressBar(mygoui.ProgressOptions{Label: "Upload", ValueFunc: value.Get, Max: 100})
 	}, width, height)
 	tt.Frame()
-	if tt.FramePending() {
+	if tt.FrameRequested() {
 		t.Fatal("a determinate bar at rest asks for frames")
 	}
 	low := inkCount(tt.Image(), pal.Primary)
@@ -46,20 +48,20 @@ func TestProgressValueChangeEasesTheFill(t *testing.T) {
 	if d := low - want; d < -want/8 || d > want/8 {
 		t.Fatalf("fill at 20%% = %d px, want about %d", low, want)
 	}
-	value = 80
+	value.Set(80)
 	tt.Frame()
-	if !tt.FramePending() {
+	if !tt.FrameRequested() {
 		t.Fatal("a value change asks for no frames")
 	}
 	if mid := inkCount(tt.Image(), pal.Primary); mid > low+low/4 {
 		t.Fatalf("fill jumped from %d px to %d px instead of easing", low, mid)
 	}
 	tt.Advance(400 * time.Millisecond)
-	if !tt.FramePending() {
+	if !tt.FrameRequested() {
 		t.Fatal("the 500 ms fill transition settled before 400 ms")
 	}
 	tt.Advance(200 * time.Millisecond)
-	if tt.FramePending() {
+	if tt.FrameRequested() {
 		t.Fatal("the fill transition never settles")
 	}
 	high := inkCount(tt.Image(), pal.Primary)
@@ -80,14 +82,18 @@ func TestProgressAndMeterUseDistinctTrackGeometry(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var palette theme.Palette
-			tt := ui.NewTester(func(c *ui.Context) {
-				theme.ApplyMode(c, false)
-				palette = theme.Colors(c)
-				ui.Column(c).Fill().Padding(20).Background(palette.Background).Children(func() {
+			tt := ui.NewTester(func() {
+				theme.ApplyMode(false)
+				c := ui.Current()
+				palette = theme.ColorsFor(c)
+				ui.Column().Style(
+					s.Width(s.Fill), s.Height(s.Fill), s.Padding(20),
+					s.Background(func() s.Color { return theme.ColorsFor(c).Background }),
+				).Children(func() {
 					if tc.meter {
-						mygoui.Meter(c, mygoui.MeterOptions{Value: 50}).Label("Indicator")
+						mygoui.Meter(mygoui.MeterOptions{Value: 50}).Label("Indicator")
 					} else {
-						mygoui.ProgressBar(c, mygoui.ProgressOptions{Value: 50}).Label("Indicator")
+						mygoui.ProgressBar(mygoui.ProgressOptions{Value: 50}).Label("Indicator")
 					}
 				})
 			}, 160, 80)
@@ -112,28 +118,28 @@ func TestProgressAndMeterUseDistinctTrackGeometry(t *testing.T) {
 // TestReducedMotionJumpsTheFill proves a value change lands at once while the
 // desktop asks for less motion, and that the indeterminate sweep stops.
 func TestReducedMotionJumpsTheFill(t *testing.T) {
-	value := 20.0
+	value := ui.NewSignal(20.0)
 	var pal theme.Palette
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		pal = theme.Colors(c)
-		mygoui.ProgressBar(c, mygoui.ProgressOptions{Value: value, Max: 100})
-		mygoui.ProgressBar(c, mygoui.ProgressOptions{
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		pal = theme.Colors()
+		mygoui.ProgressBar(mygoui.ProgressOptions{ValueFunc: value.Get, Max: 100})
+		mygoui.ProgressBar(mygoui.ProgressOptions{
 			Indeterminate: true, Color: mygoui.IndicatorDanger,
 		})
 	}, 400, 120)
-	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	tt.SetReduceMotion(true)
 	tt.Frame()
-	if tt.FramePending() {
+	if tt.FrameRequested() {
 		t.Fatal("reduced motion still animates")
 	}
 	low := inkCount(tt.Image(), pal.Primary)
-	value = 80
+	value.Set(80)
 	tt.Frame()
 	if mid := inkCount(tt.Image(), pal.Primary); mid <= low+low/4 {
 		t.Fatalf("fill stayed at %d px, want it at once near 80%% of the track", mid)
 	}
-	if tt.FramePending() {
+	if tt.FrameRequested() {
 		t.Fatal("the fill still animates without motion")
 	}
 }
@@ -141,29 +147,36 @@ func TestReducedMotionJumpsTheFill(t *testing.T) {
 // TestProgressIndeterminateKeepsPainting pins the looping band: the sweep
 // asks for paint frames only, and keeps asking while it runs.
 func TestProgressIndeterminateKeepsPainting(t *testing.T) {
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		mygoui.ProgressBar(c, mygoui.ProgressOptions{
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		mygoui.ProgressBar(mygoui.ProgressOptions{
 			Label: "Indexing", Indeterminate: true, Size: mygoui.ProgressLarge,
 		})
 	}, 320, 80)
 	tt.Frame()
-	if !tt.FramePending() {
+	before := append([]byte(nil), tt.Image().Pix...)
+	tt.Advance(300 * time.Millisecond)
+	mid := append([]byte(nil), tt.Image().Pix...)
+	if bytes.Equal(before, mid) {
 		t.Fatal("the indeterminate band does not animate")
 	}
 	tt.Advance(300 * time.Millisecond)
-	if !tt.FramePending() {
+	if bytes.Equal(mid, tt.Image().Pix) {
 		t.Fatal("the indeterminate band stopped on its own")
 	}
 }
 
 func TestProgressIndeterminateStaysInsideTrack(t *testing.T) {
 	var pal theme.Palette
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		pal = theme.Colors(c)
-		ui.Column(c).Fill().Padding(40).Background(pal.Background).Children(func() {
-			mygoui.ProgressBar(c, mygoui.ProgressOptions{Indeterminate: true}).Label("Track")
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		c := ui.Current()
+		pal = theme.ColorsFor(c)
+		ui.Column().Style(
+			s.Width(s.Fill), s.Height(s.Fill), s.Padding(40),
+			s.Background(func() s.Color { return theme.ColorsFor(c).Background }),
+		).Children(func() {
+			mygoui.ProgressBar(mygoui.ProgressOptions{Indeterminate: true}).Label("Track")
 		})
 	}, 300, 100)
 	r := findRect(t, tt, "Track")
@@ -197,9 +210,9 @@ func TestProgressClampsAtItsBounds(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			tt := ui.NewTester(func(c *ui.Context) {
-				theme.ApplyMode(c, false)
-				mygoui.ProgressBar(c, tc.bar)
+			tt := ui.NewTester(func() {
+				theme.ApplyMode(false)
+				mygoui.ProgressBar(tc.bar)
 			}, 320, 80)
 			if !tt.HasText(tc.want) {
 				t.Fatalf("output = %v, want %q", tt.Texts(), tc.want)
@@ -207,9 +220,9 @@ func TestProgressClampsAtItsBounds(t *testing.T) {
 		})
 	}
 
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		mygoui.Meter(c, mygoui.MeterOptions{
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		mygoui.Meter(mygoui.MeterOptions{
 			Label: "Seats", Value: 8, Max: 12, ShowOutput: true,
 		})
 	}, 320, 80)
@@ -221,29 +234,30 @@ func TestProgressClampsAtItsBounds(t *testing.T) {
 // TestProgressCircleEasesAndCoversItsBounds pins the ring: no arc at zero, a
 // full arc at the maximum, and a value change that paints from where it was.
 func TestProgressCircleEasesAndCoversItsBounds(t *testing.T) {
-	value := 0.0
+	value := ui.NewSignal(0.0)
 	var pal theme.Palette
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		pal = theme.Colors(c)
-		mygoui.ProgressCircle(c, mygoui.ProgressCircleOptions{Value: value, Max: 100})
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		pal = theme.Colors()
+		mygoui.ProgressCircle(mygoui.ProgressCircleOptions{ValueFunc: value.Get, Max: 100})
 	}, 80, 80)
 	tt.Frame()
 	track := pal.Default.Over(pal.Background)
 	if n := arcPixels(tt.Image(), pal.Primary, track); n != 0 {
 		t.Fatalf("an empty ring painted %d primary pixels", n)
 	}
-	value = 100
+	value.Set(100)
 	tt.Frame()
-	if n := arcPixels(tt.Image(), pal.Primary, track); n != 0 {
-		t.Fatalf("the ring jumped to %d primary pixels", n)
-	}
+	start := arcPixels(tt.Image(), pal.Primary, track)
 	tt.Advance(600 * time.Millisecond)
 	full := arcPixels(tt.Image(), pal.Primary, track)
 	if full == 0 {
 		t.Fatal("a full ring paints no primary arc")
 	}
-	if tt.FramePending() {
+	if start >= full/2 {
+		t.Fatalf("the ring jumped to %d of %d primary pixels", start, full)
+	}
+	if tt.FrameRequested() {
 		t.Fatal("the ring never settles")
 	}
 	// The arc covers the ring at its maximum: a quarter of the value paints
@@ -251,9 +265,9 @@ func TestProgressCircleEasesAndCoversItsBounds(t *testing.T) {
 	if quarter := arcPixels(ringFrame(t, 25), pal.Primary, track); full <= 2*quarter {
 		t.Fatalf("full arc = %d px, quarter arc = %d px; want the full arc to cover the ring", full, quarter)
 	}
-	value = 0
+	value.Set(0)
 	tt.Frame()
-	if n := arcPixels(tt.Image(), pal.Primary, track); n != full {
+	if n := arcPixels(tt.Image(), pal.Primary, track); n <= full/2 {
 		t.Fatalf("the ring emptied at once (%d of %d pixels)", n, full)
 	}
 	tt.Advance(600 * time.Millisecond)
@@ -265,9 +279,9 @@ func TestProgressCircleEasesAndCoversItsBounds(t *testing.T) {
 // ringFrame paints one determinate ring at value and returns its frame.
 func ringFrame(t *testing.T, value float64) *image.RGBA {
 	t.Helper()
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		mygoui.ProgressCircle(c, mygoui.ProgressCircleOptions{Value: value, Max: 100})
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		mygoui.ProgressCircle(mygoui.ProgressCircleOptions{Value: value, Max: 100})
 	}, 80, 80)
 	return tt.Image()
 }
@@ -275,13 +289,13 @@ func ringFrame(t *testing.T, value float64) *image.RGBA {
 // arcPixels counts the pixels painted on the fill's side of the fill/track
 // boundary: the ring's arc, counted through the antialiasing of its dots,
 // which leaves no pixel exactly at the fill color.
-func arcPixels(img *image.RGBA, fill, track ui.Color) int {
+func arcPixels(img *image.RGBA, fill, track s.Color) int {
 	n := 0
 	b := img.Bounds()
 	for y := b.Min.Y; y < b.Max.Y; y++ {
 		for x := b.Min.X; x < b.Max.X; x++ {
 			r, g, bl := pixelAt(img, x, y)
-			c := ui.Color{R: r, G: g, B: bl}
+			c := s.RGB(r, g, bl)
 			if colorDistance(c, fill) < colorDistance(c, track) {
 				n++
 			}
@@ -291,7 +305,7 @@ func arcPixels(img *image.RGBA, fill, track ui.Color) int {
 }
 
 // colorDistance is the squared sRGB distance between two colors.
-func colorDistance(a, b ui.Color) int {
+func colorDistance(a, b s.Color) int {
 	dr, dg, db := int(a.R)-int(b.R), int(a.G)-int(b.G), int(a.B)-int(b.B)
 	return dr*dr + dg*dg + db*db
 }

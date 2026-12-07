@@ -1,6 +1,7 @@
 package gallery
 
 import (
+	"slices"
 	"strconv"
 
 	"github.com/Cyenoch/mygoicons/lucide"
@@ -9,6 +10,7 @@ import (
 	"github.com/Cyenoch/mygoui/list"
 	"github.com/Cyenoch/mygoui/navigation"
 	"github.com/Cyenoch/mygoui/theme"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -20,22 +22,22 @@ type treeMenusState struct {
 	files           []list.TreeNode
 	fileTree        list.TreeState
 	checkTree       list.TreeState
-	checked         int
+	checked         *ui.Signal[int]
 	catalog         []list.TreeNode
 	catalogTree     list.TreeState
 	guideTree       list.TreeState
-	lazy            []list.TreeNode
+	lazy            *ui.Signal[[]list.TreeNode]
 	lazyTree        list.TreeState
-	lazyLoading     bool
-	lastFileAction  string
-	menubarOpen     string
-	lastCommand     string
-	lastSplitAction string
-	lastOverflow    string
-	overflowBold    bool
-	splitChoice     string
-	overflowItalic  bool
-	splitLoading    bool
+	lazyLoading     *ui.Signal[bool]
+	lastFileAction  *ui.Signal[string]
+	menubarOpen     *ui.Signal[string]
+	lastCommand     *ui.Signal[string]
+	lastSplitAction *ui.Signal[string]
+	lastOverflow    *ui.Signal[string]
+	overflowBold    *ui.Signal[bool]
+	splitChoice     *ui.Signal[string]
+	overflowItalic  *ui.Signal[bool]
+	splitLoading    *ui.Signal[bool]
 }
 
 func treeMenusStateOf(s *State) *treeMenusState {
@@ -44,21 +46,31 @@ func treeMenusStateOf(s *State) *treeMenusState {
 		st.ready = true
 		st.files = treeDemoFiles()
 		st.fileTree.SetExpanded("src", true)
-		st.fileTree.Selected.Add("src/main.go")
+		st.fileTree.Selected().Add("src/main.go")
 		st.guideTree.SetExpanded("src", true)
 		st.guideTree.SetExpanded("src/ui", true)
-		st.lazy = []list.TreeNode{{Key: "remote", Label: "remote", Icon: lucide.Folder(), Lazy: true}}
+		st.lazy = ui.NewSignalFunc([]list.TreeNode{{Key: "remote", Label: "remote", Icon: lucide.Folder(), Lazy: true}}, func(_, _ []list.TreeNode) bool { return false })
+		st.lazyLoading = ui.NewSignal(false)
 		st.checkTree.SetExpanded("src", true)
 		st.checkTree.SetChecked("src/main.go", true)
-		st.checked = 1
+		st.checked = ui.NewSignal(1)
 		st.catalog = treeDemoCatalog(40, 250)
 		st.catalogTree.SetExpanded("Group 1", true)
+		st.lastFileAction = ui.NewSignal("")
+		st.menubarOpen = ui.NewSignal("")
+		st.lastCommand = ui.NewSignal("")
+		st.lastSplitAction = ui.NewSignal("")
+		st.lastOverflow = ui.NewSignal("")
+		st.overflowBold = ui.NewSignal(false)
+		st.splitChoice = ui.NewSignal("Save")
+		st.overflowItalic = ui.NewSignal(false)
+		st.splitLoading = ui.NewSignal(false)
 	}
 	return st
 }
 
-func treeMenusDemo(body func(c *ui.Context, st *treeMenusState)) func(*ui.Context, *State) {
-	return func(c *ui.Context, s *State) { body(c, treeMenusStateOf(s)) }
+func treeMenusDemo(body func(st *treeMenusState)) func(*State) {
+	return func(s *State) { body(treeMenusStateOf(s)) }
 }
 
 func treeDemoFiles() []list.TreeNode {
@@ -97,97 +109,115 @@ func treeDemoCatalog(groups, perGroup int) []list.TreeNode {
 	return nodes
 }
 
-func treeDemoFrame(c *ui.Context, body func()) {
-	t := theme.Colors(c)
-	ui.Column(c).FillWidth().MinWidth(0).MaxWidth(theme.Scale(c, 320)).
-		Border(theme.Hairline, t.Border).Radius(theme.RadiusScale().XL).Clip().Children(body)
+func treeDemoFrame(body func()) {
+	c := ui.Current()
+	ui.Column().Style(
+		style.Width(style.Fill), style.MinWidth(0), style.MaxWidth(theme.Scale(320)),
+		style.BorderWidth(theme.Hairline),
+		style.BorderColor(func() style.Color { return theme.ColorsFor(c).Border }),
+		style.Radius(func() float32 { return theme.RadiusScale().XL }),
+		style.Overflow(style.Clip),
+	).Children(body)
 }
 
-func treeFilesBody(c *ui.Context, st *treeMenusState) {
-	ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space8).Children(func() {
-		treeDemoFrame(c, func() {
-			list.Tree(c, list.TreeOptions{
+func treeFilesBody(st *treeMenusState) {
+	ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(theme.Space8)).Children(func() {
+		treeDemoFrame(func() {
+			list.Tree(list.TreeOptions{
 				Label: "Project files", Nodes: st.files, State: &st.fileTree,
-				Selection: list.SelectionMultiple, Height: theme.Scale(c, 248),
+				Selection: list.SelectionMultiple, Height: theme.Scale(248),
 				OnContextMenu: func(key string, m *ui.Menu) {
 					for _, action := range [...]string{"Rename", "Duplicate", "Delete"} {
-						if m.Item(action).Chosen() {
-							st.lastFileAction = action + " " + key
-						}
+						action := action
+						m.Item(action).OnClick(func() {
+							st.lastFileAction.Set(action + " " + key)
+						})
 					}
 				},
 			})
 		})
-		if st.lastFileAction != "" {
-			formsMutedText(c, st.lastFileAction)
-		}
+		ui.Show(func() bool { return st.lastFileAction.Get() != "" }, func() {
+			ui.Dynamic(func() {
+				formsMutedText(st.lastFileAction.Get())
+			})
+		})
 	})
 }
 
-func treeGuidesBody(c *ui.Context, st *treeMenusState) {
-	treeDemoFrame(c, func() {
-		list.Tree(c, list.TreeOptions{
+func treeGuidesBody(st *treeMenusState) {
+	treeDemoFrame(func() {
+		list.Tree(list.TreeOptions{
 			Label: "Project files with guides", Nodes: st.files, State: &st.guideTree,
-			Selection: list.SelectionSingle, Guides: true, Height: theme.Scale(c, 248),
+			Selection: list.SelectionSingle, Guides: true, Height: theme.Scale(248),
 		})
 	})
 }
 
-func treeLazyBody(c *ui.Context, st *treeMenusState) {
-	st.lazy[0].Loading = st.lazyLoading
-	ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space8).Children(func() {
-		treeDemoFrame(c, func() {
-			list.Tree(c, list.TreeOptions{
-				Label: "Remote files", Nodes: st.lazy, State: &st.lazyTree,
-				Selection: list.SelectionSingle, MaxHeight: theme.Scale(c, 248),
+func treeLazyBody(st *treeMenusState) {
+	ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(theme.Space8)).Children(func() {
+		treeDemoFrame(func() {
+			list.Tree(list.TreeOptions{
+				Label: "Remote files",
+				NodesFunc: func() []list.TreeNode {
+					nodes := slices.Clone(st.lazy.Get())
+					if len(nodes) > 0 {
+						nodes[0].Loading = st.lazyLoading.Get()
+					}
+					return nodes
+				},
+				State: &st.lazyTree, Selection: list.SelectionSingle, MaxHeight: theme.Scale(248),
 				OnExpandedChange: func(key string, open bool) {
-					if open && key == "remote" && len(st.lazy[0].Children) == 0 {
-						st.lazyLoading = true
+					if open && key == "remote" && len(st.lazy.Peek()[0].Children) == 0 {
+						st.lazyLoading.Set(true)
 					}
 				},
 			})
 		})
-		if st.lazyLoading {
-			mygoui.Button(c, mygoui.ButtonOptions{
+		ui.Show(st.lazyLoading.Get, func() {
+			mygoui.Button(mygoui.ButtonOptions{
 				Label: "Finish loading", Variant: mygoui.ButtonSecondary, Size: theme.ButtonSmall,
 				OnClick: func() {
-					st.lazy[0].Children = []list.TreeNode{
+					nodes := slices.Clone(st.lazy.Peek())
+					nodes[0].Children = []list.TreeNode{
 						{Key: "remote/a.txt", Label: "a.txt", Icon: lucide.FileText()},
 						{Key: "remote/b.txt", Label: "b.txt", Icon: lucide.FileText()},
 					}
-					st.lazyLoading = false
-					st.lazyTree.Revision++
+					st.lazyLoading.Set(false)
+					st.lazy.Set(nodes)
+					st.lazyTree.BumpRevision()
 				},
 			})
-		}
+		})
 	})
 }
 
-func treeCheckableBody(c *ui.Context, st *treeMenusState) {
-	ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space8).Children(func() {
-		treeDemoFrame(c, func() {
-			list.Tree(c, list.TreeOptions{
+func treeCheckableBody(st *treeMenusState) {
+	ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(theme.Space8)).Children(func() {
+		treeDemoFrame(func() {
+			list.Tree(list.TreeOptions{
 				Label: "Files to export", Nodes: st.files, State: &st.checkTree,
-				Checkable: true, Height: theme.Scale(c, 248),
-				OnCheckedChange: func(keys []string) { st.checked = len(keys) },
+				Checkable: true, Height: theme.Scale(248),
+				OnCheckedChange: func(keys []string) { st.checked.Set(len(keys)) },
 			})
 		})
-		formsMutedText(c, "Checked: "+strconv.Itoa(st.checked))
+		ui.DynamicOn(st.checked.Get, func(n int) {
+			formsMutedText("Checked: " + strconv.Itoa(n))
+		})
 	})
 }
 
-func treeLargeBody(c *ui.Context, st *treeMenusState) {
-	treeDemoFrame(c, func() {
-		list.Tree(c, list.TreeOptions{
+func treeLargeBody(st *treeMenusState) {
+	treeDemoFrame(func() {
+		list.Tree(list.TreeOptions{
 			Label: "Catalog", Nodes: st.catalog, State: &st.catalogTree,
-			Selection: list.SelectionMultiple, Height: theme.Scale(c, 248),
+			Selection: list.SelectionMultiple, Height: theme.Scale(248),
 		})
 	})
 }
 
 func menubarDemoMenus(st *treeMenusState) []navigation.MenubarMenuOptions {
 	menu := func(sections ...navigation.MenuSectionOptions) navigation.MenuOptions {
-		return navigation.MenuOptions{Sections: sections, OnSelect: func(key string) { st.lastCommand = key }}
+		return navigation.MenuOptions{Sections: sections, OnSelect: func(key string) { st.lastCommand.Set(key) }}
 	}
 	return []navigation.MenubarMenuOptions{
 		{Label: "File", Mnemonic: 'F', Menu: menu(
@@ -220,14 +250,16 @@ func menubarDemoMenus(st *treeMenusState) []navigation.MenubarMenuOptions {
 	}
 }
 
-func menubarBody(c *ui.Context, st *treeMenusState) {
-	ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space12).Children(func() {
-		navigation.Menubar(c, navigation.MenubarOptions{
-			Label: "Application", Open: &st.menubarOpen, Menus: menubarDemoMenus(st),
+func menubarBody(st *treeMenusState) {
+	ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(theme.Space12)).Children(func() {
+		navigation.Menubar(navigation.MenubarOptions{
+			Label: "Application", Open: st.menubarOpen, Menus: menubarDemoMenus(st),
 		})
-		if st.lastCommand != "" {
-			formsMutedText(c, "Last command: "+st.lastCommand)
-		}
+		ui.Show(func() bool { return st.lastCommand.Get() != "" }, func() {
+			ui.Dynamic(func() {
+				formsMutedText("Last command: " + st.lastCommand.Get())
+			})
+		})
 	})
 }
 
@@ -238,63 +270,63 @@ func splitButtonDemoMenu(st *treeMenusState) navigation.MenuOptions {
 			{Label: "Save a Copy…"},
 			{Label: "Save All"},
 		}}},
-		OnSelect: func(key string) { st.lastSplitAction = key },
+		OnSelect: func(key string) { st.lastSplitAction.Set(key) },
 	}
 }
 
-func splitButtonVariantsBody(c *ui.Context, st *treeMenusState) {
-	ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space12).Children(func() {
-		ui.Row(c).Gap(theme.Space12).Wrap().AlignItems(ui.Center).Children(func() {
+func splitButtonVariantsBody(st *treeMenusState) {
+	ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(theme.Space12)).Children(func() {
+		ui.Row().Style(style.Gap(theme.Space12), style.Wrap(true), style.Align(style.Center)).Children(func() {
 			for _, variant := range []mygoui.ButtonVariant{mygoui.ButtonPrimary, mygoui.ButtonSecondary, mygoui.ButtonOutline} {
-				c.Key(int(variant))
-				navigation.SplitButton(c, navigation.SplitButtonOptions{
+				navigation.SplitButton(navigation.SplitButtonOptions{
 					Label: "Save", MenuLabel: "Save options", Variant: variant,
-					OnClick: func() { st.lastSplitAction = "Save" },
+					OnClick: func() { st.lastSplitAction.Set("Save") },
 					Menu:    splitButtonDemoMenu(st),
-				})
+				}).Key(int(variant))
 			}
 		})
-		if st.lastSplitAction != "" {
-			formsMutedText(c, "Last action: "+st.lastSplitAction)
-		}
+		ui.Show(func() bool { return st.lastSplitAction.Get() != "" }, func() {
+			ui.Dynamic(func() {
+				formsMutedText("Last action: " + st.lastSplitAction.Get())
+			})
+		})
 	})
 }
 
-func splitButtonStatesBody(c *ui.Context, st *treeMenusState) {
-	ui.Row(c).Gap(theme.Space12).Wrap().AlignItems(ui.Center).Children(func() {
-		navigation.SplitButton(c, navigation.SplitButtonOptions{
+func splitButtonStatesBody(st *treeMenusState) {
+	ui.Row().Style(style.Gap(theme.Space12), style.Wrap(true), style.Align(style.Center)).Children(func() {
+		navigation.SplitButton(navigation.SplitButtonOptions{
 			Label: "Save", MenuLabel: "Save options", Icon: lucide.Save(), Size: theme.ButtonSmall,
 			Variant: mygoui.ButtonOutline, ActionDisabled: true, Menu: splitButtonDemoMenu(st),
 		})
-		navigation.SplitButton(c, navigation.SplitButtonOptions{
+		navigation.SplitButton(navigation.SplitButtonOptions{
 			Label: "Publish", MenuLabel: "Publish options", Disabled: true, Menu: splitButtonDemoMenu(st),
 		})
 	})
 }
 
-func splitButtonRememberBody(c *ui.Context, st *treeMenusState) {
-	if st.splitChoice == "" {
-		st.splitChoice = "Save"
-	}
+func splitButtonRememberBody(st *treeMenusState) {
 	choices := []string{"Save", "Save As…", "Save a Copy…"}
 	items := make([]navigation.MenuItemOptions, len(choices))
 	for i, label := range choices {
 		items[i] = navigation.MenuItemOptions{Key: label, Label: label}
 	}
-	navigation.SplitButton(c, navigation.SplitButtonOptions{
-		Label: st.splitChoice, MenuLabel: "Save options", Variant: mygoui.ButtonOutline,
-		Selected: &st.splitChoice, OnClick: func() { st.lastSplitAction = st.splitChoice },
-		Menu: navigation.MenuOptions{Sections: []navigation.MenuSectionOptions{{Items: items}}},
+	ui.DynamicOn(st.splitChoice.Get, func(choice string) {
+		navigation.SplitButton(navigation.SplitButtonOptions{
+			Label: choice, MenuLabel: "Save options", Variant: mygoui.ButtonOutline,
+			Selected: st.splitChoice, OnClick: func() { st.lastSplitAction.Set(st.splitChoice.Peek()) },
+			Menu: navigation.MenuOptions{Sections: []navigation.MenuSectionOptions{{Items: items}}},
+		})
 	})
 }
 
-func splitButtonLoadingBody(c *ui.Context, st *treeMenusState) {
-	ui.Row(c).Gap(theme.Space12).Wrap().AlignItems(ui.Center).Children(func() {
-		navigation.SplitButton(c, navigation.SplitButtonOptions{
+func splitButtonLoadingBody(st *treeMenusState) {
+	ui.Row().Style(style.Gap(theme.Space12), style.Wrap(true), style.Align(style.Center)).Children(func() {
+		navigation.SplitButton(navigation.SplitButtonOptions{
 			Label: "Save", MenuLabel: "Save options", Icon: lucide.Save(),
-			Loading: st.splitLoading, Menu: splitButtonDemoMenu(st),
+			LoadingFunc: st.splitLoading.Get, Menu: splitButtonDemoMenu(st),
 		})
-		form.Switch(c, form.SwitchOptions{On: &st.splitLoading, Label: "Loading"})
+		form.Switch(form.SwitchOptions{On: st.splitLoading, Label: "Loading"})
 	})
 }
 
@@ -310,31 +342,34 @@ func overflowDemoItems() []navigation.OverflowItem {
 	}
 }
 
-func overflowDemo(c *ui.Context, st *treeMenusState, collapse navigation.OverflowCollapse, label string) {
-	t := theme.Colors(c)
-	ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space8).Children(func() {
+func overflowDemo(st *treeMenusState, collapse navigation.OverflowCollapse, label string) {
+	c := ui.Current()
+	ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(theme.Space8)).Children(func() {
 		for _, width := range []float32{560, 300} {
-			c.Key(int(width))
-			ui.Box(c).FillWidth().MinWidth(0).MaxWidth(theme.Scale(c, width)).
-				Padding(theme.Space4).Border(theme.Hairline, t.Border).Radius(theme.RadiusScale().XL).
-				Children(func() {
-					navigation.OverflowList(c, navigation.OverflowListOptions{
-						Label: label, Items: overflowDemoItems(), Collapse: collapse,
-						OnSelect: func(key string) { st.lastOverflow = key },
-					})
+			ui.Box().Key(int(width)).Style(
+				style.Width(style.Fill), style.MinWidth(0), style.MaxWidth(theme.Scale(width)),
+				style.Padding(theme.Space4), style.BorderWidth(theme.Hairline),
+				style.BorderColor(func() style.Color { return theme.ColorsFor(c).Border }),
+				style.Radius(func() float32 { return theme.RadiusScale().XL }),
+			).Children(func() {
+				navigation.OverflowList(navigation.OverflowListOptions{
+					Label: label, Items: overflowDemoItems(), Collapse: collapse,
+					OnSelect: func(key string) { st.lastOverflow.Set(key) },
 				})
+			})
 		}
-		if st.lastOverflow != "" {
-			formsMutedText(c, "Opened: "+st.lastOverflow)
-		}
+		ui.Show(func() bool { return st.lastOverflow.Get() != "" }, func() {
+			ui.Dynamic(func() {
+				formsMutedText("Opened: " + st.lastOverflow.Get())
+			})
+		})
 	})
 }
 
-func overflowToolbarBody(c *ui.Context, st *treeMenusState) {
-	t := theme.Colors(c)
+func overflowToolbarBody(st *treeMenusState) {
 	items := []navigation.OverflowItem{
-		{Key: "bold", Label: "Bold", Icon: lucide.Bold(), Checked: &st.overflowBold, Priority: 3},
-		{Key: "italic", Label: "Italic", Icon: lucide.Italic(), Checked: &st.overflowItalic, Priority: 3},
+		{Key: "bold", Label: "Bold", Icon: lucide.Bold(), Checked: st.overflowBold, Priority: 3},
+		{Key: "italic", Label: "Italic", Icon: lucide.Italic(), Checked: st.overflowItalic, Priority: 3},
 		{Separator: true},
 		{Key: "link", Label: "Link", Icon: lucide.Link(), Priority: 2},
 		{Key: "quote", Label: "Quote", Icon: lucide.Quote(), Priority: 1},
@@ -342,24 +377,27 @@ func overflowToolbarBody(c *ui.Context, st *treeMenusState) {
 		{Separator: true},
 		{Key: "help", Label: "Help", Icon: lucide.CircleHelp(), Pinned: true},
 	}
-	ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space8).Children(func() {
+	c := ui.Current()
+	ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(theme.Space8)).Children(func() {
 		for _, width := range []float32{560, 260} {
-			c.Key(int(width))
-			ui.Box(c).FillWidth().MinWidth(0).MaxWidth(theme.Scale(c, width)).
-				Padding(theme.Space4).Border(theme.Hairline, t.Border).Radius(theme.RadiusScale().XL).
-				Children(func() {
-					navigation.OverflowList(c, navigation.OverflowListOptions{Label: "Formatting", Items: items})
-				})
+			ui.Box().Key(int(width)).Style(
+				style.Width(style.Fill), style.MinWidth(0), style.MaxWidth(theme.Scale(width)),
+				style.Padding(theme.Space4), style.BorderWidth(theme.Hairline),
+				style.BorderColor(func() style.Color { return theme.ColorsFor(c).Border }),
+				style.Radius(func() float32 { return theme.RadiusScale().XL }),
+			).Children(func() {
+				navigation.OverflowList(navigation.OverflowListOptions{Label: "Formatting", Items: items})
+			})
 		}
 	})
 }
 
-func overflowEndBody(c *ui.Context, st *treeMenusState) {
-	overflowDemo(c, st, navigation.OverflowCollapseEnd, "Project sections")
+func overflowEndBody(st *treeMenusState) {
+	overflowDemo(st, navigation.OverflowCollapseEnd, "Project sections")
 }
 
-func overflowStartBody(c *ui.Context, st *treeMenusState) {
-	overflowDemo(c, st, navigation.OverflowCollapseStart, "Project trail")
+func overflowStartBody(st *treeMenusState) {
+	overflowDemo(st, navigation.OverflowCollapseStart, "Project trail")
 }
 
 func init() {
@@ -380,12 +418,11 @@ func init() {
 		Code: `package main
 
 import "github.com/Cyenoch/mygoui/list"
-import "github.com/egoist/mygo/ui"
 
 var files list.TreeState
 
-func tree(c *ui.Context, nodes []list.TreeNode) {
-    list.Tree(c, list.TreeOptions{
+func tree(nodes []list.TreeNode) {
+    list.Tree(list.TreeOptions{
         Label:     "Project files",
         Nodes:     nodes,
         State:     &files,
@@ -420,7 +457,7 @@ func tree(c *ui.Context, nodes []list.TreeNode) {
 			{Title: "Application menus", Description: "Left and Right switch menus; hovering another title follows an open menu. F10 or Alt focuses the bar and Alt+letter opens a menu; typing in an open menu jumps to an item; the accelerators work while the bar is shown.",
 				Demo: treeMenusDemo(menubarBody)},
 		},
-		Code: `navigation.Menubar(c, navigation.MenubarOptions{
+		Code: `navigation.Menubar(navigation.MenubarOptions{
     Label: "Application",
     Menus: []navigation.MenubarMenuOptions{
         {Label: "File", Menu: navigation.MenuOptions{
@@ -452,7 +489,7 @@ func tree(c *ui.Context, nodes []list.TreeNode) {
 			{Title: "Disabled", Description: "The action alone, or the whole control.",
 				Demo: treeMenusDemo(splitButtonStatesBody)},
 		},
-		Code: `navigation.SplitButton(c, navigation.SplitButtonOptions{
+		Code: `navigation.SplitButton(navigation.SplitButtonOptions{
     Label:     "Save",
     MenuLabel: "Save options",
     OnClick:   save,
@@ -491,7 +528,7 @@ func tree(c *ui.Context, nodes []list.TreeNode) {
 			{Title: "Checked, pinned and prioritised", Description: "Labels drop to icons first; Priority picks who goes into the menu first, Pinned never does.",
 				Demo: treeMenusDemo(overflowToolbarBody)},
 		},
-		Code: `navigation.OverflowList(c, navigation.OverflowListOptions{
+		Code: `navigation.OverflowList(navigation.OverflowListOptions{
     Label: "Project sections",
     Items: []navigation.OverflowItem{
         {Key: "overview", Label: "Overview"},

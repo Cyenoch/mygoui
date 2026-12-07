@@ -1,15 +1,16 @@
 package content
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
 )
 
-// LogLevels is a set of levels for LogViewerState.Levels: the listing
-// narrows to the levels in it. The zero set shows every level.
+// LogLevels is a set of levels for LogViewerState: the listing narrows to
+// the levels in it. The zero set shows every level.
 type LogLevels uint8
 
 // LevelSet returns the set holding levels.
@@ -41,8 +42,8 @@ func (s LogLevels) toggled(l LogLevel, on bool) LogLevels {
 }
 
 // logFilter is the index of the lines a query and a level set list, kept
-// with what it was built from, so a frame at rest scans nothing and a log
-// that grew is scanned from where the last scan stopped.
+// with what it was built from, so a log that grew is scanned from where the
+// last scan stopped.
 type logFilter struct {
 	ready    bool
 	query    string // lower case
@@ -53,77 +54,76 @@ type logFilter struct {
 }
 
 // filtering reports whether the state lists fewer lines than the log holds.
-func (s *LogViewerState) filtering() bool { return s.Query != "" || s.Levels != 0 }
-
-// count is the number of lines listed of the n the log holds.
-func (s *LogViewerState) count(n int) int {
-	if !s.filtering() {
-		return n
-	}
-	return len(s.filter.rows)
+func (s *LogViewerState) filtering() bool {
+	s.init()
+	return s.query.Get() != "" || s.levels.Get() != 0
 }
 
-// original is the index in the log of the listed line row.
-func (s *LogViewerState) original(row int) int {
-	if !s.filtering() {
-		return row
+// refresh brings the listing up to date with the state and the log's n lines,
+// updates rowsSig, and scrolls when the query or levels changed.
+func (s *LogViewerState) refresh(lineOf func(int) string, levelOf func(int) LogLevel, follow bool, n int) {
+	changed := s.sync(lineOf, levelOf, n)
+	var rows []int
+	if s.query.Peek() == "" && s.levels.Peek() == 0 {
+		rows = make([]int, n)
+		for i := range rows {
+			rows[i] = i
+		}
+	} else {
+		rows = slices.Clone(s.filter.rows)
 	}
-	return s.filter.rows[row]
-}
-
-// refresh brings the listing up to date with the state and the log's n
-// lines, takes the list to where the new listing begins when the query or
-// the levels changed it, and returns the number of lines listed.
-func (s *LogViewerState) refresh(o *LogViewerOptions, n int) int {
-	if s.sync(o, n) {
-		if o.Follow {
-			s.List.ScrollToEnd()
+	s.rowsSig.Set(rows)
+	if changed && s.el != nil {
+		if follow {
+			s.el.ScrollToEnd()
 		} else {
-			s.List.ScrollTo(0, ui.Start)
+			s.el.ScrollTo(0, style.Start)
 		}
 	}
-	return s.count(n)
 }
 
-// sync brings the index up to date with the query, the levels, the
-// revision and the n lines of the log, and reports whether the query or the
-// levels changed, which takes the list back to the start. A log that was
-// replaced or shrank is listed again in place.
-func (s *LogViewerState) sync(o *LogViewerOptions, n int) (changed bool) {
+// sync brings the index up to date with the query, the levels, the revision
+// and the n lines of the log, and reports whether the query or the levels
+// changed, which takes the list back to the start. A log that was replaced
+// or shrank is listed again in place.
+func (s *LogViewerState) sync(lineOf func(int) string, levelOf func(int) LogLevel, n int) (changed bool) {
 	f := &s.filter
-	if !s.filtering() {
+	q := s.query.Peek()
+	lvls := s.levels.Peek()
+	rev := s.rev.Peek()
+	if q == "" && lvls == 0 {
 		changed = f.ready
 		*f = logFilter{}
 		return changed
 	}
-	query := strings.ToLower(s.Query)
-	changed = !f.ready || f.levels != s.Levels || query != f.query
+	query := strings.ToLower(q)
+	changed = !f.ready || f.levels != lvls || query != f.query
 	switch {
-	case !f.ready || f.revision != s.Revision || n < f.scanned || f.levels != s.Levels ||
+	case !f.ready || f.revision != rev || n < f.scanned || f.levels != lvls ||
 		!strings.Contains(query, f.query):
 		f.rows, f.scanned = f.rows[:0], 0
 	case query != f.query:
 		// A longer query lists a subset of the lines listed so far.
 		kept := f.rows[:0]
 		for _, i := range f.rows {
-			if containsFold(o.line(i), query) {
+			if containsFold(lineOf(i), query) {
 				kept = append(kept, i)
 			}
 		}
 		f.rows = kept
 	}
-	f.ready, f.query, f.levels, f.revision = true, query, s.Levels, s.Revision
+	f.ready, f.query, f.levels, f.revision = true, query, lvls, rev
 	for i := f.scanned; i < n; i++ {
-		if s.Levels != 0 {
+		if lvls != 0 {
 			level := LogPlain
-			if o.Level != nil {
-				level = o.Level(i)
+			if levelOf != nil {
+				level = levelOf(i)
 			}
-			if !s.Levels.Shows(level) {
+			if !lvls.Shows(level) {
 				continue
 			}
 		}
-		if containsFold(o.line(i), query) {
+		if containsFold(lineOf(i), query) {
 			f.rows = append(f.rows, i)
 		}
 	}

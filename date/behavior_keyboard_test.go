@@ -15,13 +15,13 @@ import (
 func TestCalendarDayGridKeysMoveTheCursor(t *testing.T) {
 	st := &date.CalendarState{}
 	var chosen []time.Time
-	tt := start(t, func(c *ui.Context) {
-		ui.Button(c, "Before")
-		date.Calendar(c, date.CalendarOptions{
+	tt := start(t, func() {
+		ui.Button("Before")
+		date.Calendar(date.CalendarOptions{
 			Label: "Days", Today: march, DayLabel: label,
 			OnChange: func(d time.Time) { chosen = append(chosen, d) },
 		}, st)
-		ui.Button(c, "After")
+		ui.Button("After")
 	}, 360, 560)
 
 	for range 4 { // Before, Previous, Next, then the grid.
@@ -63,8 +63,8 @@ func TestCalendarDayGridKeysMoveTheCursor(t *testing.T) {
 // by one year, up and down by a row of three, and Enter returns to the heading.
 func TestCalendarYearGridArrowsMoveTheYear(t *testing.T) {
 	st := &date.CalendarState{}
-	tt := start(t, func(c *ui.Context) {
-		date.Calendar(c, date.CalendarOptions{
+	tt := start(t, func() {
+		date.Calendar(date.CalendarOptions{
 			Label: "Days", Today: march, DayLabel: label, ShowYearPicker: true,
 		}, st)
 	}, 360, 560)

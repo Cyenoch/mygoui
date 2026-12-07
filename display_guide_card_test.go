@@ -10,9 +10,9 @@ import (
 
 func TestGuideCardDismissCallsTheCaller(t *testing.T) {
 	dismissed := 0
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		mygoui.GuideCard(c, mygoui.GuideCardOptions{
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		mygoui.GuideCard(mygoui.GuideCardOptions{
 			Title: "Pin your tabs", Description: "Pinned tabs stay open.",
 			Cover:     redImage(t),
 			OnDismiss: func() { dismissed++ },

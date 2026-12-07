@@ -12,6 +12,7 @@ import (
 	"github.com/Cyenoch/mygoui/internal/style"
 	"github.com/Cyenoch/mygoui/locale"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -93,92 +94,120 @@ type HotkeyInputOptions struct {
 	OnChange    func()
 }
 
-type hotkeyRecordingKey struct{}
-
-// HotkeyInput records a keyboard shortcut into *value. A click, Enter or
+// HotkeyInput records a keyboard shortcut into value. A click, Enter or
 // Space starts recording; the next key pressed with a modifier is stored and
 // shown as key caps. Escape or leaving the control stops recording, and
 // Backspace or Delete clears a Clearable shortcut.
-func HotkeyInput(c *ui.Context, value *Hotkey, o HotkeyInputOptions) ui.Element {
-	t := theme.Colors(c)
+func HotkeyInput(value *ui.Signal[Hotkey], o HotkeyInputOptions) ui.Element {
+	c := ui.Current()
 	disabled := o.Disabled || value == nil
 	if value == nil {
-		value = &Hotkey{}
+		value = ui.NewSignal(Hotkey{})
 	}
-	row := ui.Row(c).AlignItems(ui.Center).Shrink(0).MinHeight(theme.Scale(c, 32))
+	attrs := []s.Attr{s.Align(s.Center), s.NoShrink(true), s.MinHeight(theme.Scale(32))}
 	if o.FullWidth {
-		row.FillWidth()
+		attrs = append(attrs, s.Width(s.Fill))
 	} else {
-		row.Width(theme.Scale(c, inputDefaultWidth))
+		attrs = append(attrs, s.Width(theme.Scale(inputDefaultWidth)))
 	}
-	recording := ui.Local(row, hotkeyRecordingKey{}, func() bool { return false })
+	row := ui.Row().Style(attrs...)
+	recording := ui.NewSignal(false)
 	set := func(h Hotkey) {
-		*recording = false
-		if *value == h {
+		recording.Set(false)
+		if value.Peek() == h {
 			return
 		}
-		*value = h
+		value.Set(h)
 		if o.OnChange != nil {
 			o.OnChange()
 		}
 	}
-	keys := value.Keys()
 
-	ringed := false
+	var recorder ui.Element
 	row.Children(func() {
-		recorder := ui.ButtonBase(c).Grow(1).MinWidth(0).AlignSelf(ui.Stretch).Justify(ui.Start).
-			PaddingX(theme.Space(3)).Cursor(ui.CursorPointer).FocusRing(false).
-			Label(inputAccessibleName("", o.AriaLabel, o.Placeholder)).Value(strings.Join(keys, "+"))
+		recorder = ui.ButtonBase().Style(
+			s.Grow(1),
+			s.MinWidth(0),
+			s.AlignSelf(s.Stretch),
+			s.Justify(s.Start),
+			s.Padding(0, theme.Space(3), 0, theme.Space(3)),
+			s.Cursor(s.CursorPointer),
+		).FocusRing(false).
+			Label(inputAccessibleName("", o.AriaLabel, o.Placeholder)).
+			Value(func() string { return strings.Join(value.Get().Keys(), "+") })
 		if !disabled {
-			if !recorder.Focused() {
-				*recording = false
-			}
-			recorder.OnClick(func() { *recording = !*recording })
-			recorder.HandleInput(func(ev ui.InputEvent) bool {
-				if ev.Kind != ui.InputKeyDown {
-					return false
-				}
+			recorder.OnFocusLeave(func() { recording.Set(false) })
+			recorder.OnClick(func() { recording.Set(!recording.Peek()) })
+			recorder.OnKey(func(ev ui.KeyEvent) bool {
 				clears := ev.Mods == 0 && (ev.Key == ui.KeyBackspace || ev.Key == ui.KeyDelete)
 				switch {
 				case clears && o.Clearable:
 					set(Hotkey{})
-				case !*recording || ev.Key == ui.KeyTab:
+				case !recording.Peek() || ev.Key == ui.KeyTab:
 					return false
 				case ev.Mods == 0 && ev.Key == ui.KeyEscape:
-					*recording = false
+					recording.Set(false)
 				case ev.Mods != 0 && hotkeyKeyName(ev.Key) != "":
 					set(Hotkey{Mods: ev.Mods, Key: ev.Key})
 				}
 				return true
 			})
 		}
-		recorder.Role(ui.RoleToggleButton).Checked(*recording)
-		// The ring marks recording, not mere focus: a focused recorder
-		// still lets Tab, Enter and Space through.
-		ringed = *recording || recorder.FocusVisible()
+		recorder.Role(ui.RoleToggleButton).Checked(recording)
+		fade := motion.Progress(recording.Get)
 		recorder.Children(func() {
-			if len(keys) == 0 {
-				fieldText(ui.Text(c, o.Placeholder), c).TextColor(t.FieldPlaceholder).SingleLine().MinWidth(0)
-				return
-			}
-			caps := mygoui.KbdGroup(c, mygoui.KbdOptions{Keys: keys}).AlignSelf(ui.Center)
-			caps.Opacity(1 - 0.5*motion.Progress(recorder, "recording", *recording))
+			ui.Dynamic(func() {
+				keys := value.Get().Keys()
+				if len(keys) == 0 {
+					fieldText(ui.Text(o.Placeholder)).Style(
+						s.TextColor(func() s.Color { return theme.ColorsFor(c).FieldPlaceholder }),
+						s.SingleLine(true),
+						s.MinWidth(0),
+					)
+					return
+				}
+				mygoui.KbdGroup(mygoui.KbdOptions{Keys: keys}).Style(
+					s.AlignSelf(s.Center),
+					ui.LiveOpacity(func() float32 { return 1 - 0.5*fade.Get() }),
+				)
+			})
 		})
-		if o.Clearable && len(keys) > 0 && !disabled {
-			hotkeyClear(c, func() { set(Hotkey{}) })
+		if o.Clearable && !disabled {
+			ui.Show(func() bool { return len(value.Get().Keys()) > 0 }, func() {
+				hotkeyClear(c, func() { set(Hotkey{}) })
+			})
 		}
 	})
-	return formstyle.SurfaceFocused(row, c, ringed, false, disabled)
+	return formstyle.SurfaceFocusedFunc(
+		row,
+		// The ring marks recording, not mere focus: a focused recorder
+		// still lets Tab, Enter and Space through.
+		func() bool { return recording.Get() || recorder.FocusVisible() },
+		func() bool { return false },
+		func() bool { return disabled },
+	)
 }
 
 // hotkeyClear is the trailing button that removes the shortcut.
 func hotkeyClear(c *ui.Context, clear func()) {
-	t := theme.Colors(c)
-	b := ui.ButtonBase(c).Size(theme.Scale(c, theme.Space(5)), theme.Scale(c, theme.Space(5))).
-		Center().Shrink(0).Padding(0).MarginEnd(theme.Space(2)).
-		Label(locale.M().Clear).Tooltip(locale.M().Clear).TextColor(t.FieldPlaceholder)
-	b = style.Background(b, theme.RadiusScale().SM, ui.Transparent, t.Accent, t.Accent)
+	size := theme.Scale(theme.Space(5))
+	b := ui.ButtonBase().Style(
+		s.Width(size),
+		s.Height(size),
+		s.Align(s.Center),
+		s.Justify(s.Center),
+		s.NoShrink(true),
+		s.Padding(0),
+		s.MarginEnd(theme.Space(2)),
+		s.Radius(theme.RadiusScale().SM),
+		s.TextColor(func() s.Color { return theme.ColorsFor(c).FieldPlaceholder }),
+	).Label(locale.M().Clear).Tooltip(locale.M().Clear)
+	b = b.Style(s.Radius(theme.RadiusScale().SM), s.Overflow(s.Clip), style.DynamicBackgroundAttr(func() (normal, hover, pressed s.Color) {
+		acc := theme.ColorsFor(c).Accent
+		return s.Transparent, acc, acc
+	}))
 	b.OnClick(clear).Children(func() {
-		ui.Icon(c, lucide.X()).Size(theme.Scale(c, theme.IconXS), theme.Scale(c, theme.IconXS)).Shrink(0)
+		xs := theme.Scale(theme.IconXS)
+		ui.Icon(lucide.X()).Style(s.Width(xs), s.Height(xs), s.NoShrink(true))
 	})
 }

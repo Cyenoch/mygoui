@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -19,7 +20,7 @@ func colorHoverNear(got, want uint8) bool {
 	return d >= -3 && d <= 3
 }
 
-func wantColorHoverPixel(t *testing.T, img *image.RGBA, x, y int, c ui.Color, what string) {
+func wantColorHoverPixel(t *testing.T, img *image.RGBA, x, y int, c s.Color, what string) {
 	t.Helper()
 	r, g, b := colorHoverPixel(img, x, y)
 	if !colorHoverNear(r, c.R) || !colorHoverNear(g, c.G) || !colorHoverNear(b, c.B) {
@@ -33,13 +34,12 @@ func wantColorHoverPixel(t *testing.T, img *image.RGBA, x, y int, c ui.Color, wh
 func TestColorAreaThumbPressed(t *testing.T) {
 	var colors theme.Palette
 	state := &ColorState{}
-	state.Set(ui.RGB(128, 64, 32))
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		colors = theme.Colors(c)
-		ui.Column(c).FillWidth().FillHeight().Padding(24).
-			Background(colors.Background).Children(func() {
-			ColorArea(c, ColorAreaOptions{Label: "Fill", State: state, Size: 200})
+	state.Set(s.RGB(128, 64, 32))
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		colors = theme.Colors()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Background(colors.Background)).Children(func() {
+			ColorArea(ColorAreaOptions{Label: "Fill", State: state, Size: 200})
 		})
 	}, 300, 300)
 
@@ -49,11 +49,11 @@ func TestColorAreaThumbPressed(t *testing.T) {
 	}
 	cx := area.X + area.W*float32(state.Saturation())
 	cy := area.Y + area.H*float32(1-state.Brightness())
-	// 8 DIP from the centre is outside the 16 DIP resting thumb and inside
-	// the 20 DIP pressed one.
-	x, y := int(cx)+8, int(cy)
+	// 9 DIP from the centre is outside the 16 DIP resting thumb (and its first
+	// 16 ms step on press) and inside the 20 DIP pressed white ring [7, 10).
+	x, y := int(cx)+9, int(cy)
 	beforeR, beforeG, beforeB := colorHoverPixel(tt.Image(), x, y)
-	white := ui.RGB(255, 255, 255)
+	white := s.RGB(255, 255, 255)
 	if colorHoverNear(beforeR, white.R) && colorHoverNear(beforeG, white.G) &&
 		colorHoverNear(beforeB, white.B) {
 		t.Fatal("the resting thumb already covers the pressed sample")
@@ -66,13 +66,12 @@ func TestColorAreaThumbPressed(t *testing.T) {
 			t.Fatalf("%s: the thumb already covers the pressed sample", what)
 		}
 	}
-	tt.Press(cx, cy)
-	tt.Frame()
-	// The pose starts from the resting size and grows in paint-only frames.
+	tt.Press(ui.Point{X: cx, Y: cy}, 0)
+	// The thumb starts from the resting size and grows across frames.
 	notWhite("before the grow")
 	tt.Advance(160 * time.Millisecond)
 	wantColorHoverPixel(t, tt.Image(), x, y, white, "thumb pressed border")
-	tt.Release(cx, cy)
+	tt.Release(ui.Point{X: cx, Y: cy})
 	tt.Advance(160 * time.Millisecond)
 	notWhite("after release")
 }

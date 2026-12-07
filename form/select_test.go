@@ -13,9 +13,9 @@ import (
 func TestSelectSingleChoiceAndClear(t *testing.T) {
 	state := &form.SelectState{}
 	var changed []string
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		form.Select(c, form.SelectOptions{
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		form.Select(form.SelectOptions{
 			Label: "Fruit", Placeholder: "Choose a fruit", Clearable: true,
 			Items: comboItems(), State: state,
 			OnChange: func(keys []string) { changed = keys },
@@ -27,8 +27,8 @@ func TestSelectSingleChoiceAndClear(t *testing.T) {
 	if err := tt.Click("Alpha"); err != nil {
 		t.Fatal(err)
 	}
-	if state.List.SelectedKey != "a" || !slices.Equal(changed, []string{"a"}) {
-		t.Fatalf("select key=%q changed=%v", state.List.SelectedKey, changed)
+	if state.List.SelectedKey() != "a" || !slices.Equal(changed, []string{"a"}) {
+		t.Fatalf("select key=%q changed=%v", state.List.SelectedKey(), changed)
 	}
 	if !tt.HasText("Alpha") {
 		t.Fatal("trigger did not show the chosen value")
@@ -36,16 +36,16 @@ func TestSelectSingleChoiceAndClear(t *testing.T) {
 	if err := tt.Click("Clear"); err != nil {
 		t.Fatal(err)
 	}
-	if state.List.SelectedKey != "" || !slices.Equal(changed, []string{}) {
-		t.Fatalf("clear key=%q changed=%v", state.List.SelectedKey, changed)
+	if state.List.SelectedKey() != "" || !slices.Equal(changed, []string{}) {
+		t.Fatalf("clear key=%q changed=%v", state.List.SelectedKey(), changed)
 	}
 }
 
 func TestSelectMultipleKeepsPopupOpen(t *testing.T) {
 	state := &form.SelectState{}
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		form.Select(c, form.SelectOptions{
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		form.Select(form.SelectOptions{
 			Label: "Fruit", Placeholder: "Choose fruit", Items: comboItems(),
 			Selection: list.SelectionMultiple, State: state,
 		})
@@ -62,16 +62,16 @@ func TestSelectMultipleKeepsPopupOpen(t *testing.T) {
 	if got := state.SelectedKeys(); len(got) != 2 {
 		t.Fatalf("multiple keys = %v", got)
 	}
-	if !state.Open {
+	if !state.Open() {
 		t.Fatal("multiple select closed after one choice")
 	}
 }
 
 func TestSelectRowWithoutKeyIsNeverChosen(t *testing.T) {
 	state := &form.SelectState{}
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		form.Select(c, form.SelectOptions{
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		form.Select(form.SelectOptions{
 			Label: "Fruit", Placeholder: "Choose a fruit", Clearable: true,
 			Items: []list.ListBoxItem{{Description: "Unnamed"}, {Key: "a", Label: "Alpha"}},
 			State: state,

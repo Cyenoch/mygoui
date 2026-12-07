@@ -8,14 +8,14 @@ import (
 )
 
 func TestPasswordFieldToggleRevealsTypedText(t *testing.T) {
-	var value string
-	tester := formTextTester(t, func(c *ui.Context) {
-		PasswordField(c, &value, PasswordFieldOptions{Label: "Password"})
+	value := ui.NewSignal("")
+	tester := formTextTester(t, func() {
+		PasswordField(value, PasswordFieldOptions{Label: "Password"})
 	})
 	formTextClick(t, tester, "Password")
 	tester.Type("s3cret")
-	if value != "s3cret" {
-		t.Fatalf("password committed %q", value)
+	if got := value.Peek(); got != "s3cret" {
+		t.Fatalf("password committed %q", got)
 	}
 	if tester.HasText("s3cret") {
 		t.Fatal("a concealed password is readable")
@@ -35,15 +35,16 @@ func TestPasswordFieldToggleRevealsTypedText(t *testing.T) {
 }
 
 func TestPasswordFieldFollowsCallerRevealedFlag(t *testing.T) {
-	value, revealed := "hunter2", true
-	tester := formTextTester(t, func(c *ui.Context) {
-		PasswordField(c, &value, PasswordFieldOptions{Label: "Password", Revealed: &revealed})
+	value := ui.NewSignal("hunter2")
+	revealed := ui.NewSignal(true)
+	tester := formTextTester(t, func() {
+		PasswordField(value, PasswordFieldOptions{Label: "Password", Revealed: revealed})
 	})
 	if info, _ := tester.AccessByRole(ui.RoleTextField, "Password"); info.Value != "hunter2" {
 		t.Fatalf("a revealed field reads %q", info.Value)
 	}
 	formTextClick(t, tester, locale.M().ShowPassword)
-	if revealed {
+	if revealed.Peek() {
 		t.Fatal("the toggle left the caller's flag set")
 	}
 	if info, _ := tester.AccessByRole(ui.RoleTextField, "Password"); info.Value == "hunter2" {
@@ -52,22 +53,24 @@ func TestPasswordFieldFollowsCallerRevealedFlag(t *testing.T) {
 }
 
 func TestPasswordFieldDisabledToggleDoesNothing(t *testing.T) {
-	value, revealed := "hunter2", false
-	tester := formTextTester(t, func(c *ui.Context) {
-		PasswordField(c, &value, PasswordFieldOptions{Label: "Password", Revealed: &revealed, Disabled: true})
+	value := ui.NewSignal("hunter2")
+	revealed := ui.NewSignal(false)
+	tester := formTextTester(t, func() {
+		PasswordField(value, PasswordFieldOptions{Label: "Password", Revealed: revealed, Disabled: true})
 	})
 	_ = tester.Click(locale.M().ShowPassword)
 	tester.Frame()
-	if revealed {
+	if revealed.Peek() {
 		t.Fatal("a disabled field revealed its password")
 	}
 }
 
 func TestPasswordFieldConcealsAgainWhenFocusLeaves(t *testing.T) {
-	var value, other string
-	tester := formTextTester(t, func(c *ui.Context) {
-		Input(c, &other, InputOptions{Label: "Other"})
-		PasswordField(c, &value, PasswordFieldOptions{Label: "Password"})
+	value := ui.NewSignal("")
+	other := ui.NewSignal("")
+	tester := formTextTester(t, func() {
+		Input(other, InputOptions{Label: "Other"})
+		PasswordField(value, PasswordFieldOptions{Label: "Password"})
 	})
 	toggle := locale.M().ShowPassword
 	formTextClick(t, tester, "Password")
@@ -84,9 +87,9 @@ func TestPasswordFieldConcealsAgainWhenFocusLeaves(t *testing.T) {
 }
 
 func TestPasswordFieldReportsStrengthAsTyped(t *testing.T) {
-	var value string
-	tester := formTextTester(t, func(c *ui.Context) {
-		PasswordField(c, &value, PasswordFieldOptions{
+	value := ui.NewSignal("")
+	tester := formTextTester(t, func() {
+		PasswordField(value, PasswordFieldOptions{
 			Label: "Password",
 			Strength: func(v string) (int, string) {
 				if len(v) < 8 {

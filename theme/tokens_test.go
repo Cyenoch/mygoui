@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -99,7 +100,7 @@ func TestRadiusScaleUsesOffsets(t *testing.T) {
 
 func TestFieldBorderFollowsInputAndRing(t *testing.T) {
 	defer theme.Configure(theme.Preferences{})
-	input, ring := ui.RGBA(120, 120, 130, 0.4), ui.RGB(20, 30, 140)
+	input, ring := s.RGBA(120, 120, 130, 0.4), s.RGB(20, 30, 140)
 	theme.Configure(theme.Preferences{Palette: theme.PaletteOverrides{
 		Light: &theme.PalettePatch{Input: &input, Ring: &ring},
 	}})
@@ -136,7 +137,7 @@ func TestShadowSnapshotsDoNotLeakCallerMutation(t *testing.T) {
 						t.Fatal("elevation has no shadow or edge layers")
 					}
 					want := slices.Clone(shadows)
-					shadows[0] = theme.Shadow{Blur: 99, Color: ui.RGB(255, 0, 255)}
+					shadows[0] = theme.Shadow{Blur: 99, Color: s.RGB(255, 0, 255)}
 					if got := tc.get(mode.dark); !slices.Equal(got, want) {
 						t.Errorf("caller mutation changed published elevation: %+v, want %+v", got, want)
 					}
@@ -173,16 +174,15 @@ func TestCossElevationKeepsCrispEdges(t *testing.T) {
 // surface: a dark lower edge in light appearance, a light upper edge in dark,
 // as the coss edge it was taken from draws them.
 func TestElevationEdgeTakesTheLightFromAbove(t *testing.T) {
-	grey := ui.RGB(128, 128, 128)
+	grey := s.RGB(128, 128, 128)
 	for _, dark := range []bool{false, true} {
 		for name, layers := range map[string][]theme.Shadow{
 			"surface": theme.SurfaceShadows(dark), "field": theme.FieldShadows(dark), "overlay": theme.OverlayShadows(dark),
 		} {
 			edge := layers[len(layers)-1]
-			tt := ui.NewTester(func(c *ui.Context) {
-				ui.Box(c).Size(200, 100).Padding(20).Background(ui.RGB(255, 255, 255)).Children(func() {
-					ui.Box(c).Size(100, 40).Background(grey).
-						InsetShadow(edge.X, edge.Y, edge.Blur, edge.Spread, edge.Color)
+			tt := ui.NewTester(func() {
+				ui.Box().Style(s.Width(200), s.Height(100), s.Padding(20), s.Background(s.RGB(255, 255, 255))).Children(func() {
+					ui.Box().Style(s.Width(100), s.Height(40), s.Background(grey), s.Shadow(s.BoxShadow{X: edge.X, Y: edge.Y, Blur: edge.Blur, Spread: edge.Spread, Color: edge.Color, Inset: true}))
 				})
 			}, 200, 100)
 			img := tt.Image()

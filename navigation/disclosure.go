@@ -3,6 +3,7 @@ package navigation
 import (
 	"github.com/Cyenoch/mygoui/internal/style"
 	"github.com/Cyenoch/mygoui/theme"
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -13,7 +14,7 @@ import (
 type DisclosureOptions struct {
 	Key      string
 	Title    string
-	Open     *bool
+	Open     *ui.Signal[bool]
 	Disabled bool
 	Actions  func()
 	Body     func()
@@ -22,58 +23,80 @@ type DisclosureOptions struct {
 // Disclosure builds a header trigger over a panel that grows and fades into
 // view over the shared collapsible animation. Enter and Space toggle it while
 // focused; reduced motion snaps it open and closed.
-func Disclosure(c *ui.Context, o DisclosureOptions) ui.Element {
-	return disclosure(c, o, nil)
+func Disclosure(o DisclosureOptions) ui.Element {
+	el, _ := disclosure(o, nil, 0, nil)
+	return el
 }
 
-func disclosure(c *ui.Context, o DisclosureOptions, group *disclosureGroupScope) ui.Element {
-	t := theme.Colors(c)
+func disclosure(o DisclosureOptions, opens []*ui.Signal[bool], index int, headers []ui.Element) (ui.Element, ui.Element) {
+	c := ui.Current()
+	root := ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.NoShrink(true))
 	if o.Key != "" {
-		c.Key(o.Key)
+		root.Key(o.Key)
 	}
-	root := ui.Column(c).FillWidth().MinWidth(0).Shrink(0)
 	open := o.Open
 	if open == nil {
-		open = ui.Local(root, "disclosure-open", func() bool { return false })
+		open = ui.NewSignal(false)
 	}
+	if index < len(opens) {
+		opens[index] = open
+	}
+	var tr ui.Element
+	var parts *ui.CollapsibleParts
 	root.Children(func() {
-		var parts ui.CollapsibleParts
-		var tr ui.Element
 		glyph := &ui.Path{}
-		header := ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Shrink(0)
+		header := ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Align(mygostyle.Center), mygostyle.NoShrink(true))
 		header.Children(func() {
-			parts = ui.CollapsibleBase(c, open)
-			tr = parts.Trigger.Grow(1).AlignItems(ui.Center).Gap(scale(c, theme.Space(2))).
-				Padding(scale(c, theme.Space(1)), scale(c, theme.Space(2))).
-				Radius(theme.RadiusScale().MD).FocusRing(true).Label(o.Title)
-			progress := parts.Progress()
+			parts = ui.CollapsibleBase(open)
+			tr = parts.Trigger.Style(
+				mygostyle.Grow(1),
+				mygostyle.Align(mygostyle.Center),
+				mygostyle.Gap(scale(theme.Space(2))),
+				mygostyle.Padding(scale(theme.Space(1)), scale(theme.Space(2))),
+				mygostyle.Radius(theme.RadiusScale().MD),
+			).FocusRing(true).Label(o.Title)
+			chevron := ui.AnimateTo(func() float32 {
+				if open.Get() {
+					return 1
+				}
+				return 0
+			}, ui.Animation{Duration: theme.Motion().Reveal, Ease: theme.Motion().Ease})
 			tr.Children(func() {
-				style.Text(ui.Text(c, o.Title), c, theme.SM()).TextColor(t.Foreground).
-					FontWeight(theme.WeightMedium).Grow(1).SingleLine()
-				ind := ui.Box(c).Size(scale(c, theme.IconMD), scale(c, theme.IconMD)).Shrink(0)
+				style.Text(ui.Text(o.Title), theme.SM()).Style(
+					mygostyle.TextColor(func() mygostyle.Color { return theme.ColorsFor(c).Foreground }),
+					mygostyle.FontWeight(theme.WeightMedium),
+					mygostyle.Grow(1),
+					mygostyle.SingleLine(true),
+				)
+				ind := ui.Box().Style(mygostyle.Width(scale(theme.IconMD)), mygostyle.Height(scale(theme.IconMD)), mygostyle.NoShrink(true))
+				ui.Effect(func() {
+					_ = chevron.Get()
+					_ = theme.ColorsFor(c)
+					ind.Repaint()
+				})
 				ind.Draw(func(p *ui.Painter, r ui.Rect) {
-					drawChevronDown(p, glyph, r, 180*progress, 1.5, t.Foreground)
+					drawChevronDown(p, glyph, r, 180*chevron.Peek(), 1.5, theme.ColorsFor(c).Foreground)
 				})
 			})
 			tr = style.Disabled(tr, o.Disabled)
-			if group != nil && !o.Disabled {
-				rove(tr, group.focus, group.at, group.n, group.enabled, ui.KeyUp, ui.KeyDown)
-			}
 			if o.Actions != nil {
-				ui.Row(c).AlignItems(ui.Center).Shrink(0).Children(o.Actions)
+				ui.Row().Style(mygostyle.Align(mygostyle.Center), mygostyle.NoShrink(true)).Children(o.Actions)
 			}
 		})
-		_ = tr.Clicked()
-		changed := tr.Changed()
-		if group != nil {
-			group.note(open, changed, o.Disabled)
-		}
-		if panel := parts.Panel(o.Body); panel.Valid() {
-			panel.FillWidth().MinWidth(0).Padding(scale(c, theme.Space(2))).TextColor(t.Muted)
-			fadePanel(panel, parts.Progress())
-		}
+		parts.Panel(func(panel ui.Element) {
+			panel.Style(
+				mygostyle.Width(mygostyle.Fill),
+				mygostyle.MinWidth(0),
+				mygostyle.Padding(scale(theme.Space(2))),
+				mygostyle.TextColor(func() mygostyle.Color { return theme.ColorsFor(c).Muted }),
+				panelTransition(),
+			)
+			if o.Body != nil {
+				o.Body()
+			}
+		})
 	})
-	return root
+	return root, tr
 }
 
 // DisclosureGroupOptions configures a group of disclosures. Multiple allows
@@ -87,70 +110,60 @@ type DisclosureGroupOptions struct {
 
 // DisclosureGroup builds a column of disclosures and, in single mode, closes
 // the others when one opens. Up and Down move the focus between the
-// triggers, Home and End to the first and the last; each stays a Tab stop. Expansion stays in the *bool each disclosure
+// triggers, Home and End to the first and the last; each stays a Tab stop. Expansion stays in the *ui.Signal[bool] each disclosure
 // was given.
-func DisclosureGroup(c *ui.Context, o DisclosureGroupOptions) ui.Element {
-	root := ui.Column(c).FillWidth().MinWidth(0).Shrink(0).Role(ui.RoleGroup)
+func DisclosureGroup(o DisclosureGroupOptions) ui.Element {
+	root := ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.NoShrink(true)).Role(ui.RoleGroup)
 	if o.Label != "" {
 		root.Label(o.Label)
 	}
-	sc := &disclosureGroupScope{
-		multiple: o.Multiple, n: len(o.Items),
-		focus:   ui.Local(root, "disclosure-group-focus", func() int { return -1 }),
-		enabled: func(i int) bool { return !o.Items[i].Disabled },
-	}
+	headers := make([]ui.Element, len(o.Items))
+	opens := make([]*ui.Signal[bool], len(o.Items))
+	enabled := func(i int) bool { return !o.Items[i].Disabled }
 	root.Children(func() {
 		for i := range o.Items {
-			sc.at = i
-			disclosure(c, o.Items[i], sc)
+			_, tr := disclosure(o.Items[i], opens, i, headers)
+			headers[i] = tr
+			if !o.Items[i].Disabled {
+				rove(tr, headers, i, enabled, ui.KeyUp, ui.KeyDown)
+			}
 		}
 	})
-	sc.reconcile()
-	return root
-}
-
-// note records the state of one disclosure and, when it just opened in
-// single mode, closes the siblings already built.
-func (s *disclosureGroupScope) note(open *bool, changed, disabled bool) {
-	at := -1
-	for i := range s.items {
-		if s.items[i].open == open {
-			at = i
-			break
-		}
-	}
-	if at < 0 {
-		s.items = append(s.items, disclosureItem{open: open})
-		at = len(s.items) - 1
-	}
-	s.items[at].changed = changed
-	if !changed || disabled || s.multiple || !*open {
-		return
-	}
-	for j := range s.items {
-		if j != at {
-			*s.items[j].open = false
-		}
-	}
-}
-
-// reconcile keeps at most one open disclosure in single mode, preferring the
-// one toggled in this build, then the last.
-func (s *disclosureGroupScope) reconcile() {
-	if s.multiple {
-		return
-	}
-	keep := -1
-	for i := range s.items {
-		if *s.items[i].open {
-			if s.items[i].changed || keep < 0 {
+	if !o.Multiple {
+		keep := -1
+		for i, sig := range opens {
+			if sig != nil && sig.Peek() {
 				keep = i
 			}
 		}
-	}
-	for i := range s.items {
-		if i != keep {
-			*s.items[i].open = false
+		if keep >= 0 && opens[keep] != nil {
+			ui.Watch(func() int {
+				_ = opens[keep].Get()
+				return keep
+			}, func(_, _ int) {
+				for i, sig := range opens {
+					if i != keep && sig != nil && sig.Peek() {
+						sig.Set(false)
+					}
+				}
+			})
+		}
+		for i, sig := range opens {
+			if sig == nil || o.Items[i].Disabled {
+				continue
+			}
+			idx := i
+			ui.Watch(sig.Get, func(on, _ bool) {
+				if !on {
+					return
+				}
+				for j, other := range opens {
+					if j != idx && other != nil && other.Peek() {
+						other.Set(false)
+					}
+				}
+			})
 		}
 	}
+	return root
 }

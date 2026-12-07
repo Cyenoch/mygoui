@@ -95,7 +95,7 @@ Also covers: Surface, CardHeader, CardTitle, CardDescription, CardContent, CardF
 | Role and name | A static card has no role; `Label` names it. With `OnClick` it is one button named by `Label`. [N TestClickableCardIsAKeyboardButton] CardTitle is a level-3 heading; the caller may set another level. [T TestTitlesAreHeadings] Surface and the sections only lay out. [C] |
 | Keys | A clickable card is a Tab stop; Enter and Space activate it (toolkit). [N TestClickableCardIsAKeyboardButton] |
 | Pointer | Actions inside a static card keep their own clicks. [T TestCardCompositionKeepsActionsIndependent] A clickable card shows the pointer cursor. [C] |
-| Focus | A clickable card draws the focus ring and binds the caller's `Handle`. [C] |
+| Focus | A clickable card draws the focus ring on the returned `ui.Element`. [C] |
 
 ### CardFrame
 
@@ -127,7 +127,7 @@ Also covers: FramePanel, FrameHeader, FrameTitle, FrameDescription, FrameFooter.
 | | |
 | --- | --- |
 | Role and name | A card named by its title; the cover is decorative. [C] |
-| Dismissal | With `OnDismiss` a close button, named by the locale's Close, calls the caller; the caller stops building the card. [T TestGuideCardDismissCallsTheCaller] Focus on the close button is dropped when the card goes; the caller moves it with a `ui.Handle` in `OnDismiss` (toolkit limit, see Gaps). [C] |
+| Dismissal | With `OnDismiss` a close button, named by the locale's Close, calls the caller; the caller stops building the card. [T TestGuideCardDismissCallsTheCaller] Focus on the close button is dropped when the card goes; the caller moves it with `target.Focus()` in `OnDismiss` (toolkit limit, see Gaps). [C] |
 
 ### ListGroup
 
@@ -229,7 +229,7 @@ Also covers: StatusColors, StatusIcon.
 | --- | --- |
 | Role and name | A status region across its pane, named by its text; a danger banner is an alert. [T TestBannerSpansItsPaneAndRunsItsControls] [T TestDangerMessagesAreAnnouncedAssertively] |
 | Pointer | The action button works. [T TestBannerSpansItsPaneAndRunsItsControls] |
-| Dismissal | A close button, named by the locale's Close, appears only with `OnDismiss` and calls it; the caller stops building the banner. [T TestBannerSpansItsPaneAndRunsItsControls] Focus on the close button is dropped when the banner goes, so the next Tab starts from the top of the window; the caller moves it with a `ui.Handle` in `OnDismiss` (toolkit limit, see Gaps). [C] |
+| Dismissal | A close button, named by the locale's Close, appears only with `OnDismiss` and calls it; the caller stops building the banner. [T TestBannerSpansItsPaneAndRunsItsControls] Focus on the close button is dropped when the banner goes, so the next Tab starts from the top of the window; the caller moves it with `target.Focus()` in `OnDismiss` (toolkit limit, see Gaps). [C] |
 | Motion | It fades in. [T TestStateChangesFadeThroughAnIntermediateFrame] It fades out on exit while siblings move at once. [C] |
 
 ### EmptyState
@@ -423,7 +423,7 @@ gap is a toolkit limit.
   element that is no longer built and moves Tab from the window's start
   (`ui/input.go`, `moveFocus`); it offers no call to focus the element after
   a removed one. The caller, who knows what follows, focuses it through a
-  `ui.Handle` in `OnDismiss`.
+  `target.Focus()` in `OnDismiss`.
 - Highlight: matches are marked by colour only. Toolkit limit: a `ui.Span`
   carries no role, and MyGo's roles (`ui/access.go`) have no mark; splitting
   the paragraph into elements would break it into separate texts.

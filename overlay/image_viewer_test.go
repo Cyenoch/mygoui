@@ -24,11 +24,11 @@ func viewerImages() []ImageViewerItem {
 	return []ImageViewerItem{{Source: src, Label: "First"}, {Source: src, Label: "Second"}}
 }
 
-func viewerTester(open *bool, index *int, dismissed *int) *ui.Tester {
+func viewerTester(open *ui.Signal[bool], index *ui.Signal[int], dismissed *int) *ui.Tester {
 	images := viewerImages()
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ImageViewer(c, open, ImageViewerOptions{
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ImageViewer(open, ImageViewerOptions{
 			Images: images, Index: index, OnDismiss: func() { *dismissed++ },
 		})
 	}, 640, 480)
@@ -38,8 +38,8 @@ func viewerTester(open *bool, index *int, dismissed *int) *ui.Tester {
 }
 
 func TestImageViewerZoomsAndStepsFromTheKeyboard(t *testing.T) {
-	open, index, dismissed := true, 0, 0
-	tt := viewerTester(&open, &index, &dismissed)
+	open, index, dismissed := ui.NewSignal(true), ui.NewSignal(0), 0
+	tt := viewerTester(open, index, &dismissed)
 	first, ok := tt.AccessByRole(ui.RoleImage, "First")
 	if !ok || first.Bounds != (ui.Rect{X: 220, Y: 190, W: 200, H: 100}) {
 		t.Fatalf("fitted image: found %v at %+v", ok, first.Bounds)
@@ -65,18 +65,18 @@ func TestImageViewerZoomsAndStepsFromTheKeyboard(t *testing.T) {
 	tt.Key(0, ui.KeyEqual)
 	tt.Key(0, ui.KeyRight)
 	tt.Key(0, ui.KeyRight)
-	if _, ok := tt.AccessByRole(ui.RoleImage, "Second"); index != 1 || !ok || !tt.HasText("100%") {
-		t.Fatalf("after Right: index %d, second shown %v, texts %q", index, ok, tt.Texts())
+	if _, ok := tt.AccessByRole(ui.RoleImage, "Second"); index.Peek() != 1 || !ok || !tt.HasText("100%") {
+		t.Fatalf("after Right: index %d, second shown %v, texts %q", index.Peek(), ok, tt.Texts())
 	}
 	tt.Key(0, ui.KeyEscape)
-	if open || dismissed != 1 {
-		t.Fatalf("Escape: open %v, dismissed %d", open, dismissed)
+	if open.Peek() || dismissed != 1 {
+		t.Fatalf("Escape: open %v, dismissed %d", open.Peek(), dismissed)
 	}
 }
 
 func TestImageViewerPansWhenZoomedAndClosesOutsideTheImage(t *testing.T) {
-	open, index, dismissed := true, 0, 0
-	tt := viewerTester(&open, &index, &dismissed)
+	open, index, dismissed := ui.NewSignal(true), ui.NewSignal(0), 0
+	tt := viewerTester(open, index, &dismissed)
 	for range 4 {
 		tt.Key(0, ui.KeyEqual)
 	}
@@ -85,38 +85,38 @@ func TestImageViewerPansWhenZoomedAndClosesOutsideTheImage(t *testing.T) {
 	if before.R <= 180 || before.B >= 80 {
 		t.Fatalf("before pan at (300, 240) = %v, want red left half", before)
 	}
-	tt.Press(320, 240)
-	tt.Move(280, 240)
-	tt.Release(280, 240)
+	tt.Press(ui.Point{X: 320, Y: 240}, 0)
+	tt.MoveTo(ui.Point{X: 280, Y: 240})
+	tt.Release(ui.Point{X: 280, Y: 240})
 	tt.Frame()
 	after := tt.Image().RGBAAt(300, 240)
-	if !open || after.B <= 180 || after.R >= 80 {
-		t.Fatalf("pan: open %v, pixel at (300, 240) %v -> %v, want blue right half", open, before, after)
+	if !open.Peek() || after.B <= 180 || after.R >= 80 {
+		t.Fatalf("pan: open %v, pixel at (300, 240) %v -> %v, want blue right half", open.Peek(), before, after)
 	}
 	tt.Key(0, ui.Key0)
-	tt.ClickAt(320, 240)
-	if !open {
+	tt.ClickAt(ui.Point{X: 320, Y: 240})
+	if !open.Peek() {
 		t.Fatal("a press on the image closed the viewer")
 	}
 	// A drag is not a press, wherever it ends.
-	tt.Press(60, 240)
-	tt.Move(100, 240)
-	tt.Release(100, 240)
+	tt.Press(ui.Point{X: 60, Y: 240}, 0)
+	tt.MoveTo(ui.Point{X: 100, Y: 240})
+	tt.Release(ui.Point{X: 100, Y: 240})
 	tt.Frame()
-	if !open {
+	if !open.Peek() {
 		t.Fatal("a drag beside the image closed the viewer")
 	}
-	tt.ClickAt(60, 240)
-	if open || dismissed != 1 {
-		t.Fatalf("press outside the image: open %v, dismissed %d", open, dismissed)
+	tt.ClickAt(ui.Point{X: 60, Y: 240})
+	if open.Peek() || dismissed != 1 {
+		t.Fatalf("press outside the image: open %v, dismissed %d", open.Peek(), dismissed)
 	}
 }
 
 // Right to left the images run from the right: Left steps forward and
 // Previous sits on the right.
 func TestImageViewerStepsTheWayImagesRunInRightToLeft(t *testing.T) {
-	open, index, dismissed := true, 0, 0
-	tt := viewerTester(&open, &index, &dismissed)
+	open, index, dismissed := ui.NewSignal(true), ui.NewSignal(0), 0
+	tt := viewerTester(open, index, &dismissed)
 	tt.SetDirection(ui.RightToLeft)
 	tt.Frame()
 	previous, _ := tt.AccessByRole(ui.RoleButton, "Previous")
@@ -125,11 +125,11 @@ func TestImageViewerStepsTheWayImagesRunInRightToLeft(t *testing.T) {
 		t.Fatalf("Previous at %+v, Next at %+v: Previous is not on the right", previous.Bounds, next.Bounds)
 	}
 	tt.Key(0, ui.KeyLeft)
-	if index != 1 {
-		t.Fatalf("Left: index %d, want 1", index)
+	if index.Peek() != 1 {
+		t.Fatalf("Left: index %d, want 1", index.Peek())
 	}
 	tt.Key(0, ui.KeyRight)
-	if index != 0 {
-		t.Fatalf("Right: index %d, want 0", index)
+	if index.Peek() != 0 {
+		t.Fatalf("Right: index %d, want 0", index.Peek())
 	}
 }

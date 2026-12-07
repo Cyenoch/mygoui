@@ -5,6 +5,7 @@ import (
 	"github.com/Cyenoch/mygoui/internal/style"
 	"github.com/Cyenoch/mygoui/locale"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -31,26 +32,31 @@ type BreadcrumbsOptions struct {
 
 // Breadcrumb builds one breadcrumb link, or the current page as plain text
 // with the current-page color, exposed as the current page. Separators belong to Breadcrumbs.
-func Breadcrumb(c *ui.Context, o BreadcrumbOptions) ui.Element {
-	t := theme.Colors(c)
+func Breadcrumb(o BreadcrumbOptions) ui.Element {
+	c := ui.Current()
 	ts := theme.SM()
 	if o.Current {
-		e := ui.Text(c, o.Label)
-		e = style.Text(e, c, ts).TextColor(t.Foreground).SingleLine()
+		e := style.Text(ui.Text(o.Label), ts).Style(
+			s.TextColor(func() s.Color { return theme.ColorsFor(c).Foreground }),
+			s.SingleLine(true),
+		)
 		e.Role(ui.RoleText).Current(ui.CurrentPage)
 		return e
 	}
-	e := ui.ButtonBase(c).Padding(0).Gap(0).Shrink(0).FocusRing(true).Role(ui.RoleLink).Label(o.Label)
-	ink := t.MutedForeground
-	if !o.Disabled && (e.Hovered() || e.FocusVisible()) {
-		ink = t.Foreground
+	e := ui.ButtonBase().Style(
+		s.Padding(0), s.Gap(0), s.NoShrink(true),
+		s.TextColor(func() s.Color { return theme.ColorsFor(c).MutedForeground }),
+	).FocusRing(true).Role(ui.RoleLink).Label(o.Label)
+	if !o.Disabled {
+		e.Style(s.Dynamic(func() s.Attr {
+			return s.Hover(s.TextColor(theme.ColorsFor(c).Foreground))
+		}))
 	}
-	e.TextColor(ink)
 	if o.OnClick != nil && !o.Disabled {
 		e.OnClick(o.OnClick)
 	}
 	e.Children(func() {
-		style.Text(ui.Text(c, o.Label), c, ts).SingleLine()
+		style.Text(ui.Text(o.Label), ts).Style(s.SingleLine(true))
 	})
 	return style.Disabled(e, o.Disabled)
 }
@@ -58,14 +64,16 @@ func Breadcrumb(c *ui.Context, o BreadcrumbOptions) ui.Element {
 // Breadcrumbs builds a path of links separated by chevrons. The last item is
 // the current page and is not interactive; earlier items call OnSelect or
 // their own OnClick. Assistive technology sees a named group of links.
-func Breadcrumbs(c *ui.Context, o BreadcrumbsOptions) ui.Element {
-	t := theme.Colors(c)
+func Breadcrumbs(o BreadcrumbsOptions) ui.Element {
+	c := ui.Current()
 	label := o.Label
 	if label == "" {
 		label = locale.M().Breadcrumbs
 	}
-	root := ui.Row(c).AlignItems(ui.Center).MinWidth(0).Role(ui.RoleGroup).Label(label)
-	root.Gap(scale(c, theme.Space(2.5)))
+	root := ui.Row().Style(
+		s.Align(s.Center), s.MinWidth(0),
+		s.Gap(scale(theme.Space(2.5))),
+	).Role(ui.RoleGroup).Label(label)
 	if len(o.Items) == 0 {
 		return root
 	}
@@ -84,7 +92,7 @@ func Breadcrumbs(c *ui.Context, o BreadcrumbsOptions) ui.Element {
 			it := o.Items[i]
 			it.Current = it.Current || i == len(o.Items)-1
 			slots = append(slots, func() {
-				Breadcrumb(c, BreadcrumbOptions{
+				Breadcrumb(BreadcrumbOptions{
 					Label:    it.Label,
 					Current:  it.Current,
 					Disabled: it.Disabled,
@@ -104,31 +112,35 @@ func Breadcrumbs(c *ui.Context, o BreadcrumbsOptions) ui.Element {
 		}
 		if tail < len(o.Items)-head {
 			slots = append(slots, func() {
-				btn := ui.ButtonBase(c).Size(scale(c, theme.Space(6)), scale(c, theme.Space(6))).Center().
-					Radius(theme.RadiusScale().MD).FocusRing(true).Label(more).
-					Background(ui.Transparent).TextColor(t.Muted)
-				// Snapshot the button's states in the build, as above.
-				hovered, pressed := btn.Hovered(), btn.Pressed()
-				btn.Draw(func(p *ui.Painter, r ui.Rect) {
-					if hovered || pressed {
-						p.Fill(r, t.DefaultHover, theme.RadiusScale().MD)
-					}
-				})
+				radius := theme.RadiusScale().MD
+				sz := scale(theme.Space(6))
+				btn := ui.ButtonBase().Style(
+					s.Width(sz), s.Height(sz),
+					s.Align(s.Center), s.Justify(s.Center),
+					s.Radius(radius),
+					s.TextColor(func() s.Color { return theme.ColorsFor(c).Muted }),
+					style.DynamicBackgroundAttr(func() (s.Color, s.Color, s.Color) {
+						hv := theme.ColorsFor(c).DefaultHover
+						return s.Transparent, hv, hv
+					}),
+				).FocusRing(true).Label(more)
 				btn.Children(func() {
-					ui.Icon(c, lucide.Ellipsis()).Size(scale(c, theme.IconMD), scale(c, theme.IconMD)).Shrink(0)
+					ui.Icon(lucide.Ellipsis()).Style(
+						s.Width(scale(theme.IconMD)), s.Height(scale(theme.IconMD)), s.NoShrink(true),
+					)
 				})
 				btn.Menu(func(m *ui.Menu) {
 					for i := head; i < len(o.Items)-tail; i++ {
-						it := o.Items[i]
-						mi := m.Item(it.Label).Disabled(it.Disabled)
-						if mi.Chosen() {
+						idx := i
+						it := o.Items[idx]
+						m.Item(it.Label).OnClick(func() {
 							if it.OnClick != nil {
 								it.OnClick()
 							}
 							if o.OnSelect != nil {
-								o.OnSelect(i)
+								o.OnSelect(idx)
 							}
-						}
+						}).Disabled(it.Disabled)
 					}
 				})
 			})
@@ -140,18 +152,24 @@ func Breadcrumbs(c *ui.Context, o BreadcrumbsOptions) ui.Element {
 			add(i)
 		}
 		for j := range slots {
-			item := ui.Row(c).AlignItems(ui.Center).Gap(scale(c, theme.Space(1.5))).Shrink(0)
+			item := ui.Row().Style(s.Align(s.Center), s.Gap(scale(theme.Space(1.5))), s.NoShrink(true))
 			last := j == len(slots)-1
 			item.Children(func() {
 				slots[j]()
 				if last {
 					return
 				}
-				sep := ui.Icon(c, lucide.ChevronRight()).Size(scale(c, theme.IconMD), scale(c, theme.IconMD)).
-					Shrink(0).TextColor(t.MutedForeground.Alpha(0.8))
-				if c.Direction() == ui.RightToLeft {
-					sep.Rotate(180)
-				}
+				ui.Icon(lucide.ChevronRight()).Style(
+					s.Width(scale(theme.IconMD)), s.Height(scale(theme.IconMD)),
+					s.NoShrink(true),
+					s.TextColor(func() s.Color { return theme.ColorsFor(c).MutedForeground.Alpha(0.8) }),
+					s.Dynamic(func() s.Attr {
+						if c.Direction() == ui.RightToLeft {
+							return s.Rotate(180)
+						}
+						return s.Attr{}
+					}),
+				)
 			})
 		}
 	})

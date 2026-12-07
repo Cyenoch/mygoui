@@ -14,16 +14,16 @@ import (
 // enters and leaves the toolbar once, the arrows of its orientation move
 // between its controls and wrap, and Tab returns to the control used last.
 func TestToolbarIsOneTabStopWithWrappingArrows(t *testing.T) {
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Button(c, "Before")
-		navigation.Toolbar(c, navigation.ToolbarOptions{Label: "Format", Items: func() {
-			ui.Button(c, "Bold")
-			navigation.ToolbarSeparator(c, mygoui.Horizontal)
-			ui.Button(c, "Italic")
-			ui.Button(c, "Underline")
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Button("Before")
+		navigation.Toolbar(navigation.ToolbarOptions{Label: "Format", Items: func() {
+			ui.Button("Bold")
+			navigation.ToolbarSeparator(mygoui.Horizontal)
+			ui.Button("Italic")
+			ui.Button("Underline")
 		}})
-		ui.Button(c, "After")
+		ui.Button("After")
 	}, 480, 200)
 	if err := tt.Click("Before"); err != nil {
 		t.Fatal(err)
@@ -54,12 +54,12 @@ func TestToolbarIsOneTabStopWithWrappingArrows(t *testing.T) {
 // TestDisclosureTogglesWithEnterAndSpace protects keyboard operation of a
 // disclosure: both keys flip the caller's state and the exposed expansion.
 func TestDisclosureTogglesWithEnterAndSpace(t *testing.T) {
-	open := false
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Button(c, "Before")
-		navigation.Disclosure(c, navigation.DisclosureOptions{Title: "Details", Open: &open,
-			Body: func() { ui.Text(c, "Hidden detail") }})
+	open := ui.NewSignal(false)
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Button("Before")
+		navigation.Disclosure(navigation.DisclosureOptions{Title: "Details", Open: open,
+			Body: func() { ui.Text("Hidden detail") }})
 	}, 480, 300)
 	if err := tt.Click("Before"); err != nil {
 		t.Fatal(err)
@@ -70,8 +70,8 @@ func TestDisclosureTogglesWithEnterAndSpace(t *testing.T) {
 		tt.Frame()
 		want := i%2 == 0
 		a, ok := tt.AccessByRole(ui.RoleDisclosure, "Details")
-		if !ok || open != want || a.Expanded != want {
-			t.Fatalf("after key %d: open=%v expanded=%v, want %v", i+1, open, a.Expanded, want)
+		if !ok || open.Get() != want || a.Expanded != want {
+			t.Fatalf("after key %d: open=%v expanded=%v, want %v", i+1, open.Get(), a.Expanded, want)
 		}
 	}
 }
@@ -82,10 +82,10 @@ func TestDisclosureTogglesWithEnterAndSpace(t *testing.T) {
 // the overflow button's menu with their own index.
 func TestBreadcrumbsFollowLinksFromTheKeyboard(t *testing.T) {
 	var selected []int
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Button(c, "Before")
-		navigation.Breadcrumbs(c, navigation.BreadcrumbsOptions{
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Button("Before")
+		navigation.Breadcrumbs(navigation.BreadcrumbsOptions{
 			Label: "Path", MaxVisible: 3, OnSelect: func(i int) { selected = append(selected, i) },
 			Items: []navigation.BreadcrumbOptions{{Label: "Home"}, {Label: "Docs"}, {Label: "Guides"}, {Label: "Install"}},
 		})
@@ -118,9 +118,9 @@ func TestBreadcrumbsFollowLinksFromTheKeyboard(t *testing.T) {
 // trail without Label is still a named group, so assistive technology can
 // tell it from the other groups of the page.
 func TestUnnamedBreadcrumbsTakeTheLocalesName(t *testing.T) {
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		navigation.Breadcrumbs(c, navigation.BreadcrumbsOptions{
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		navigation.Breadcrumbs(navigation.BreadcrumbsOptions{
 			Items: []navigation.BreadcrumbOptions{{Label: "Home"}, {Label: "Docs"}},
 		})
 	}, 640, 300)
@@ -133,17 +133,17 @@ func TestUnnamedBreadcrumbsTakeTheLocalesName(t *testing.T) {
 // Next or Previous disabling at an end does not drop the focus, which moves
 // to the page reached, exposed as the current page.
 func TestPaginationHandsTheFocusToTheCurrentPageAtAnEnd(t *testing.T) {
-	page := 2
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Button(c, "Before")
-		navigation.Pagination(c, navigation.PaginationOptions{Page: &page, Pages: 3, PreviousLabel: "Previous", NextLabel: "Next"})
+	page := ui.NewSignal(2)
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Button("Before")
+		navigation.Pagination(navigation.PaginationOptions{Page: page, Pages: 3, PreviousLabel: "Previous", NextLabel: "Next"})
 	}, 640, 200)
 	for _, end := range []struct {
 		tabs int
 		want string
 	}{{5, "3"}, {1, "1"}} {
-		page = 2
+		page.Set(2)
 		if err := tt.Click("Before"); err != nil {
 			t.Fatal(err)
 		}
@@ -154,7 +154,7 @@ func TestPaginationHandsTheFocusToTheCurrentPageAtAnEnd(t *testing.T) {
 		tt.Frame()
 		a, ok := tt.AccessByRole(ui.RoleButton, end.want)
 		if !ok || !a.Focused || a.Current != ui.CurrentPage {
-			t.Fatalf("page %d reached: the focus is on %q, page %s %+v", page, focusedName(tt), end.want, a)
+			t.Fatalf("page %d reached: the focus is on %q, page %s %+v", page.Get(), focusedName(tt), end.want, a)
 		}
 	}
 }
@@ -164,12 +164,12 @@ func TestPaginationHandsTheFocusToTheCurrentPageAtAnEnd(t *testing.T) {
 // running across it.
 func TestToolbarExposesItsOrientationAndSeparators(t *testing.T) {
 	for _, o := range []mygoui.Orientation{mygoui.Horizontal, mygoui.Vertical} {
-		tt := ui.NewTester(func(c *ui.Context) {
-			theme.Apply(c)
-			navigation.Toolbar(c, navigation.ToolbarOptions{Label: "Format", Orientation: o, Items: func() {
-				ui.Button(c, "Bold")
-				navigation.ToolbarSeparator(c, o)
-				ui.Button(c, "Italic")
+		tt := ui.NewTester(func() {
+			theme.Apply()
+			navigation.Toolbar(navigation.ToolbarOptions{Label: "Format", Orientation: o, Items: func() {
+				ui.Button("Bold")
+				navigation.ToolbarSeparator(o)
+				ui.Button("Italic")
 			}})
 		}, 480, 200)
 		vertical := o == mygoui.Vertical
@@ -195,21 +195,21 @@ func TestToolbarExposesItsOrientationAndSeparators(t *testing.T) {
 // controls of its open panel.
 func TestHeaderArrowsLeaveTabToWhatLiesBetween(t *testing.T) {
 	for _, kind := range []string{"accordion", "disclosure group"} {
-		expanded := []string{"one"}
-		one, two := true, false
-		tt := ui.NewTester(func(c *ui.Context) {
-			theme.Apply(c)
-			body := func() { ui.Button(c, "Inside") }
+		expanded := ui.NewSignalFunc([]string{"one"}, nil)
+		one, two := ui.NewSignal(true), ui.NewSignal(false)
+		tt := ui.NewTester(func() {
+			theme.Apply()
+			body := func() { ui.Button("Inside") }
 			if kind == "accordion" {
-				navigation.Accordion(c, navigation.AccordionOptions{Expanded: &expanded, Items: []navigation.AccordionItemOptions{
+				navigation.Accordion(navigation.AccordionOptions{Expanded: expanded, Items: []navigation.AccordionItemOptions{
 					{Key: "one", Title: "One", Body: body}, {Key: "locked", Title: "Locked", Disabled: true},
 					{Key: "two", Title: "Two"}, {Key: "three", Title: "Three"},
 				}})
 				return
 			}
-			navigation.DisclosureGroup(c, navigation.DisclosureGroupOptions{Multiple: true, Items: []navigation.DisclosureOptions{
-				{Title: "One", Open: &one, Body: body}, {Title: "Locked", Disabled: true},
-				{Title: "Two", Open: &two}, {Title: "Three"},
+			navigation.DisclosureGroup(navigation.DisclosureGroupOptions{Multiple: true, Items: []navigation.DisclosureOptions{
+				{Title: "One", Open: one, Body: body}, {Title: "Locked", Disabled: true},
+				{Title: "Two", Open: two}, {Title: "Three"},
 			}})
 		}, 480, 480)
 		tt.Advance(time.Second)

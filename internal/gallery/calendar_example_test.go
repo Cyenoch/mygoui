@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Cyenoch/mygoui/theme"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -18,13 +19,13 @@ func TestDefaultCalendarIsCenteredAndIndependent(t *testing.T) {
 	for _, width := range []int{360, 1180} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			s := New()
-			tt := ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c)
-				ui.Column(c).Fill().Children(func() { page.Examples[0].Demo(c, s) })
-			}, width, 700)
+			tt := ui.NewTester(func() {
+				theme.Apply()
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { page.Examples[0].Demo(s) })
+			}, float32(width), 700)
 			tt.SetPreferences(ui.Preferences{TextScale: 1, ReduceMotion: true})
 			st := StateOf[datesState](s, "dates")
-			today := datesStartOfDay(tt.Now())
+			today := st.Today
 			if !st.CalDefault.Value.Equal(today) {
 				t.Fatalf("default selection = %v, want today %v", st.CalDefault.Value, today)
 			}
@@ -92,7 +93,7 @@ func TestCalendarYearPickerExample(t *testing.T) {
 	if !ok {
 		t.Fatal("Calendar page missing")
 	}
-	var demo func(*ui.Context, *State)
+	var demo func(*State)
 	for _, example := range page.Examples {
 		if example.Title == "Year picker" {
 			demo = example.Demo
@@ -102,9 +103,9 @@ func TestCalendarYearPickerExample(t *testing.T) {
 		t.Fatal("Calendar year picker example missing")
 	}
 	s := New()
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		demo(c, s)
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		demo(s)
 	}, 700, 700)
 	tt.SetPreferences(ui.Preferences{TextScale: 1, ReduceMotion: true})
 	st := StateOf[datesState](s, "dates")
@@ -152,7 +153,7 @@ func TestOtherDateExamplesRetainYearPicker(t *testing.T) {
 			if !ok {
 				t.Fatal("date page missing")
 			}
-			var demo func(*ui.Context, *State)
+			var demo func(*State)
 			for _, example := range page.Examples {
 				if example.Title == tc.example {
 					demo = example.Demo
@@ -162,9 +163,9 @@ func TestOtherDateExamplesRetainYearPicker(t *testing.T) {
 				t.Fatalf("date example %q missing", tc.example)
 			}
 			s := New()
-			tt := ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c)
-				demo(c, s)
+			tt := ui.NewTester(func() {
+				theme.Apply()
+				demo(s)
 			}, 700, 700)
 			tt.SetPreferences(ui.Preferences{TextScale: 1, ReduceMotion: true})
 			if tc.trigger != "" {
@@ -190,9 +191,9 @@ func TestOtherDateExamplesRetainYearPicker(t *testing.T) {
 
 func TestBoundedCalendarRemainsInteractive(t *testing.T) {
 	s := New()
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		calendarBoundedExample(c, datesComponentState(c, s))
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		calendarBoundedExample(datesComponentState(s))
 	}, 700, 700)
 	tt.SetPreferences(ui.Preferences{TextScale: 1, ReduceMotion: true})
 	st := StateOf[datesState](s, "dates")

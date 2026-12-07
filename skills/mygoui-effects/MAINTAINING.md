@@ -8,7 +8,7 @@ For work inside the mygoui repository. Paths are relative to its root.
 - `effect` (`effect/mask.go`, `shimmer.go`, `reveal.go`) is the public family. It imports only `theme` and `internal/fx`; the root imports it (`SkeletonGroup` is a column under `effect.Shimmer`).
 - `ScrollFade`'s `MaskFade` keeps its own `ui.Effect` (`scroll_fade.go`, `scrollMask`): its mask lengths come from scroll state at paint time. It shares `fx.Mask`, `fx.PaintEdges` and `fx.Fits`.
 - MyGo does not call `PaintEffect` above the layer limit. A fallback that must show there is painted by the element: Mask through `DrawOver`, `MaskFade` through its shadow layer. Both paint when there is no GPU, or the box does not fit a layer.
-- Per-element state lives in `ui.Local` and carries an unexported `forced` flag. Internal tests set it after the public call so the frame takes the shader path through MyGo's CPU interpreter.
+- Per-element test state is carried by internal build helpers (`applyMask`, `applyShimmer`, `applyReveal`, `scrollFadeWithMask`) with an unexported `forced` flag. Internal tests call those helpers so the frame takes the shader path through MyGo's CPU interpreter.
 - An effect that has nothing to draw returns the element without `Effect`, so no layer is rendered: Shimmer under reduced motion, high contrast or a non-positive `ShimmerPeriod`; Reveal once it has finished; Mask under `Fallback`.
 
 ## Records

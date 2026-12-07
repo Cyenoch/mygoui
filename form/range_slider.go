@@ -30,14 +30,13 @@ type RangeSliderOptions struct {
 // high values. Each thumb is a Tab stop moved by drags, the arrows, Home and
 // End; the thumbs never cross, and a thumb moved inside MinGap stops at the
 // gap. A nil low or high renders the slider disabled.
-func RangeSlider(c *ui.Context, low, high *float64, o RangeSliderOptions) ui.Element {
+func RangeSlider(low, high *ui.Signal[float64], o RangeSliderOptions) ui.Element {
 	if low == nil || high == nil {
-		var lo, hi float64
-		low, high = &lo, &hi
+		low, high = ui.NewSignal(0.0), ui.NewSignal(0.0)
 		o.Disabled = true
 	}
-	wasLow, wasHigh := *low, *high
-	return Slider(c, SliderOptions{
+	wasLow, wasHigh := low.Peek(), high.Peek()
+	return Slider(SliderOptions{
 		State:       SliderState{Low: low, High: high},
 		Label:       o.Label,
 		Description: o.Description,
@@ -54,10 +53,13 @@ func RangeSlider(c *ui.Context, low, high *float64, o RangeSliderOptions) ui.Ele
 			// A thumb that entered the gap stops at it; one already
 			// inside may still move away.
 			if o.MinGap > 0 {
-				*low = math.Min(*low, math.Max(wasLow, *high-o.MinGap))
-				*high = math.Max(*high, math.Min(wasHigh, *low+o.MinGap))
+				low.Set(math.Min(low.Peek(), math.Max(wasLow, high.Peek()-o.MinGap)))
+				high.Set(math.Max(high.Peek(), math.Min(wasHigh, low.Peek()+o.MinGap)))
 			}
-			if (*low != wasLow || *high != wasHigh) && o.OnChange != nil {
+			curLow, curHigh := low.Peek(), high.Peek()
+			changed := curLow != wasLow || curHigh != wasHigh
+			wasLow, wasHigh = curLow, curHigh
+			if changed && o.OnChange != nil {
 				o.OnChange()
 			}
 		},

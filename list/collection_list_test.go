@@ -8,11 +8,12 @@ import (
 
 	"github.com/Cyenoch/mygoui/list"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // listBoxPixelNear reports whether the pixel is within tol of c.
-func listBoxPixelNear(img *image.RGBA, x, y int, c ui.Color, tol uint8) bool {
+func listBoxPixelNear(img *image.RGBA, x, y int, c s.Color, tol uint8) bool {
 	got := img.RGBAAt(x, y)
 	near := func(got, want uint8) bool {
 		d := int(got) - int(want)
@@ -23,7 +24,7 @@ func listBoxPixelNear(img *image.RGBA, x, y int, c ui.Color, tol uint8) bool {
 
 // listBoxIndicatorInk counts the pixels in a row's indicator slot that differ
 // from the page.
-func listBoxIndicatorInk(img *image.RGBA, row ui.Rect, bg ui.Color) int {
+func listBoxIndicatorInk(img *image.RGBA, row ui.Rect, bg s.Color) int {
 	n := 0
 	for y := int(row.Y); y < int(row.Y+row.H); y++ {
 		for x := int(row.X + row.W - 24); x < int(row.X+row.W-8); x++ {
@@ -40,12 +41,14 @@ func listBoxIndicatorInk(img *image.RGBA, row ui.Rect, bg ui.Color) int {
 func TestListBoxChosenRowKeepsSurfaceAndShowsIndicator(t *testing.T) {
 	var state list.ListBoxState
 	var colors theme.Palette
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		colors = theme.Colors(c)
-		ui.Column(c).FillWidth().FillHeight().Padding(20).
-			Background(colors.Background).Children(func() {
-			list.ListBox(c, list.ListBoxOptions{
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		colors = theme.Colors()
+		ui.Column().Style(
+			s.Width(s.Fill), s.Height(s.Fill), s.Padding(20),
+			s.Background(colors.Background),
+		).Children(func() {
+			list.ListBox(list.ListBoxOptions{
 				Label: "Fruit", State: &state, Selection: list.SelectionSingle,
 				Items: []list.ListBoxItem{
 					{Key: "apple", Label: "Apple"},
@@ -59,7 +62,7 @@ func TestListBoxChosenRowKeepsSurfaceAndShowsIndicator(t *testing.T) {
 	if err := tt.Click("Banana"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Move(2, 2)
+	tt.MoveTo(ui.Point{X: 2, Y: 2})
 	tt.Advance(400 * time.Millisecond)
 	img := tt.Image()
 	chosen, _ := tt.Find("Banana")
@@ -81,20 +84,24 @@ func TestListBoxChosenRowKeepsSurfaceAndShowsIndicator(t *testing.T) {
 }
 
 func TestListBoxLeadingIndicatorReservesSpaceAndMarksChoice(t *testing.T) {
-	state := list.ListBoxState{SelectedKey: "pear"}
+	var state list.ListBoxState
+	state.SetSelectedKey("pear")
 	var colors theme.Palette
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		colors = theme.Colors(c)
-		ui.Column(c).Fill().Padding(20).Background(colors.Background).Children(func() {
-			list.ListBox(c, list.ListBoxOptions{
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		colors = theme.Colors()
+		ui.Column().Style(
+			s.Width(s.Fill), s.Height(s.Fill), s.Padding(20),
+			s.Background(colors.Background),
+		).Children(func() {
+			list.ListBox(list.ListBoxOptions{
 				State: &state, Selection: list.SelectionSingle, IndicatorStart: true,
 				Items: []list.ListBoxItem{{Key: "pear", Label: "Pear"}},
 			})
 		})
 	}, 320, 140)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
-	tt.Move(2, 2)
+	tt.MoveTo(ui.Point{X: 2, Y: 2})
 	row, ok := tt.Find("Pear")
 	if !ok {
 		t.Fatal("selected row not found")
@@ -120,9 +127,9 @@ func TestListBoxLeadingIndicatorReservesSpaceAndMarksChoice(t *testing.T) {
 // section headers and disabled rows, and chooses the next item.
 func TestListBoxSectionHeaderKeyboardNavigation(t *testing.T) {
 	var state list.ListBoxState
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		list.ListBox(c, list.ListBoxOptions{
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		list.ListBox(list.ListBoxOptions{
 			Label: "Food", Selection: list.SelectionSingle, State: &state,
 			Sections: []list.ListBoxSection{
 				{Label: "Fruit", Items: []list.ListBoxItem{
@@ -146,8 +153,8 @@ func TestListBoxSectionHeaderKeyboardNavigation(t *testing.T) {
 		t.Fatalf("down from apple highlighted %q, want carrot", key)
 	}
 	tt.Key(0, ui.KeyEnter)
-	if state.SelectedKey != "carrot" {
-		t.Fatalf("keyboard choice = %q, want carrot", state.SelectedKey)
+	if state.SelectedKey() != "carrot" {
+		t.Fatalf("keyboard choice = %q, want carrot", state.SelectedKey())
 	}
 	tt.Key(0, ui.KeyEnd)
 	if key := state.HighlightKey(); key != "kale" {
@@ -163,9 +170,9 @@ func TestListBoxSectionHeaderKeyboardNavigation(t *testing.T) {
 // the items under it touch, while the blocks between sections are spaced.
 func TestListBoxSectionRowsSitFlush(t *testing.T) {
 	var state list.ListBoxState
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		list.ListBox(c, list.ListBoxOptions{
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		list.ListBox(list.ListBoxOptions{
 			Label: "Food", State: &state,
 			Sections: []list.ListBoxSection{
 				{Label: "Fruit", Items: []list.ListBoxItem{
@@ -215,9 +222,9 @@ func TestListBoxSectionHeaderScrollsAway(t *testing.T) {
 		items[i] = list.ListBoxItem{Key: "k" + fmt.Sprint(i), Label: fmt.Sprintf("Item %02d", i)}
 	}
 	var state list.ListBoxState
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		list.ListBox(c, list.ListBoxOptions{
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		list.ListBox(list.ListBoxOptions{
 			Label:    "Food",
 			State:    &state,
 			Sections: []list.ListBoxSection{{Label: "Fruit", Items: items}},
@@ -228,13 +235,13 @@ func TestListBoxSectionHeaderScrollsAway(t *testing.T) {
 	if _, ok := tt.Find("Fruit"); !ok {
 		t.Fatalf("section header missing: %v", tt.Texts())
 	}
-	tt.Move(160, 120)
-	tt.Wheel(160, 120, 0, 200)
+	tt.MoveTo(ui.Point{X: 160, Y: 120})
+	tt.Scroll(ui.Point{X: 160, Y: 120}, 0, 200)
 	tt.Advance(200 * time.Millisecond)
 	if _, ok := tt.Find("Fruit"); ok {
 		t.Fatal("section header is pinned after scrolling")
 	}
-	first, _ := state.List.Visible()
+	first, _ := state.Visible()
 	if first == 0 {
 		t.Fatalf("list did not scroll: visible from %d", first)
 	}
@@ -244,9 +251,9 @@ func TestListBoxSectionHeaderScrollsAway(t *testing.T) {
 // next enabled item, not a section header or a disabled row.
 func TestListBoxTypeaheadSkipsHeadersAndDisabled(t *testing.T) {
 	var state list.ListBoxState
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		list.ListBox(c, list.ListBoxOptions{
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		list.ListBox(list.ListBoxOptions{
 			Label: "Food", Selection: list.SelectionSingle, State: &state,
 			Sections: []list.ListBoxSection{
 				{Label: "Citrus", Items: []list.ListBoxItem{
@@ -269,17 +276,17 @@ func TestListBoxTypeaheadSkipsHeadersAndDisabled(t *testing.T) {
 		t.Fatalf("typing c highlighted %q, want carrot", key)
 	}
 	tt.Key(0, ui.KeyEnter)
-	if state.SelectedKey != "carrot" {
-		t.Fatalf("typeahead choice = %q, want carrot", state.SelectedKey)
+	if state.SelectedKey() != "carrot" {
+		t.Fatalf("typeahead choice = %q, want carrot", state.SelectedKey())
 	}
 }
 
 // TestListBoxEmptyShowsMessage covers the zero-row path.
 func TestListBoxEmptyShowsMessage(t *testing.T) {
 	var state list.ListBoxState
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		list.ListBox(c, list.ListBoxOptions{
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		list.ListBox(list.ListBoxOptions{
 			Label: "Fruit", State: &state, Selection: list.SelectionSingle,
 			Empty: "Nothing here", Height: 160,
 		})

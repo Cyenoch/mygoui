@@ -7,21 +7,23 @@ import (
 
 	"github.com/Cyenoch/mygoui/internal/style"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestCornerFillRetainsItsFaceDuringExit(t *testing.T) {
-	show := true
-	face, surface := ui.RGB(30, 60, 90), ui.RGB(255, 255, 255)
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Padding(20).Background(surface).Children(func() {
-			if !show {
-				return
-			}
-			e := ui.ButtonBase(c).Size(120, 40).Label("Leaving").Transition(ui.ElementTransition{
-				Duration: 300 * time.Millisecond, Exit: &ui.Motion{Opacity: 0},
+	show := ui.NewSignal(true)
+	face, surface := s.RGB(30, 60, 90), s.RGB(255, 255, 255)
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Background(surface)).Children(func() {
+			ui.Show(show, func() {
+				e := ui.ButtonBase().Label("Leaving").Style(
+					s.Width(120), s.Height(40),
+					s.Exit(s.Opacity(0)),
+					ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 300 * time.Millisecond, Ease: ui.EaseOut}, Opacity: true}),
+				)
+				style.CornerFill(e, 0, [4]float32{10, 0, 0, 10}, face, face, face, nil, nil)
 			})
-			style.CornerFill(c, e, 0, [4]float32{10, 0, 0, 10}, face, face, face, nil, nil)
 		})
 	}, 200, 100)
 	r, _ := tt.Find("Leaving")
@@ -29,7 +31,7 @@ func TestCornerFillRetainsItsFaceDuringExit(t *testing.T) {
 	if got := tt.Image().RGBAAt(x, y); distance(got, face) > 1 {
 		t.Fatalf("resting face = %v, want %v", got, face)
 	}
-	show = false
+	show.Set(false)
 	tt.Frame()
 	tt.Advance(60 * time.Millisecond)
 	if got := tt.Image().RGBAAt(x, y); distance(got, surface) < 20 {
@@ -46,23 +48,17 @@ func TestCornerFillRetainsItsFaceDuringExit(t *testing.T) {
 // without the token, while body copy keeps the font's own spacing.
 func TestHeadingTrackingTightensTheLine(t *testing.T) {
 	const text = "Heading"
-	var tracked, plain ui.Handle
-	var frames int
-	var trackedW, plainW float32
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).AlignItems(ui.Start).Gap(theme.Space8).Children(func() {
-			style.Text(ui.Text(c, text), c, theme.H2()).Bind(&tracked)
+	var tracked, plain ui.Element
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Align(s.Start), s.Gap(theme.Space8)).Children(func() {
+			style.Text(ui.Text(text), theme.H2()).Ref(&tracked)
 			loose := theme.H2()
 			loose.Tracking = 0
-			style.Text(ui.Text(c, text), c, loose).Bind(&plain)
+			style.Text(ui.Text(text), loose).Ref(&plain)
 		})
-		if frames > 0 {
-			trackedW, plainW = tracked.Bounds(c).W, plain.Bounds(c).W
-		}
-		frames++
 	}, 400, 160)
 	tt.Frame()
-	tt.Frame()
+	trackedW, plainW := tracked.Bounds().W, plain.Bounds().W
 
 	if trackedW <= 0 || plainW <= 0 {
 		t.Fatalf("text bounds are empty (%v, %v)", trackedW, plainW)
@@ -95,33 +91,26 @@ func TestDisabledControlsKeepTheirRestingFace(t *testing.T) {
 func testDisabledControlsKeepTheirRestingFace(t *testing.T, dark bool) {
 	t.Helper()
 	var pal theme.Palette
-	var hover ui.Color
-	var idle, live ui.Handle
-	var idleRect, liveRect ui.Rect
-	frames := 0
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, dark)
-		pal = theme.Colors(c)
+	var hover s.Color
+	var idle, live ui.Element
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(dark)
+		pal = theme.Colors()
 		// A distinct translucent hover face makes a broken state change
 		// detectable even when the default accent is only four percent ink.
 		hover = pal.Primary.Alpha(0.25)
-		ui.Column(c).FillWidth().FillHeight().Padding(24).Gap(12).
-			Background(pal.Background).Children(func() {
-			off := ui.ButtonBase(c).FillWidth().MinHeight(40).Label("off")
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Gap(12), s.Background(pal.Background)).Children(func() {
+			off := ui.ButtonBase().Style(s.Width(s.Fill), s.MinHeight(40)).Label("off")
 			off = style.Disabled(off, true)
 			off = style.Background(off, 8, pal.Accent, hover, hover)
-			off.Bind(&idle)
-			on := ui.ButtonBase(c).FillWidth().MinHeight(40).Label("on")
+			off.Ref(&idle)
+			on := ui.ButtonBase().Style(s.Width(s.Fill), s.MinHeight(40)).Label("on")
 			on = style.Background(on, 8, pal.Accent, hover, hover)
-			on.Bind(&live)
+			on.Ref(&live)
 		})
-		if frames > 0 {
-			idleRect, liveRect = idle.Bounds(c), live.Bounds(c)
-		}
-		frames++
 	}, 320, 180)
 	tt.Frame()
-	tt.Frame()
+	idleRect, liveRect := idle.Bounds(), live.Bounds()
 	if idleRect.W <= 0 || liveRect.W <= 0 {
 		t.Fatalf("rows are empty (%+v, %+v)", idleRect, liveRect)
 	}
@@ -130,8 +119,7 @@ func testDisabledControlsKeepTheirRestingFace(t *testing.T, dark bool) {
 	onX, onY := int(liveRect.X)+8, int(liveRect.Y+liveRect.H/2)
 
 	// With the pointer away, both rows rest on the accent face.
-	tt.Move(2, 2)
-	tt.Frame()
+	tt.MoveTo(ui.Point{X: 2, Y: 2})
 	img := tt.Image()
 	restOff, restOn := img.RGBAAt(offX, offY), img.RGBAAt(onX, onY)
 	if want := pal.Accent.Over(pal.Background); distance(restOn, want) > 1 {
@@ -142,16 +130,14 @@ func testDisabledControlsKeepTheirRestingFace(t *testing.T, dark bool) {
 	}
 
 	// The pointer leaves the disabled row exactly as it was.
-	tt.Move(idleRect.X+idleRect.W/2, idleRect.Y+idleRect.H/2)
-	tt.Frame()
+	tt.MoveTo(ui.Point{X: idleRect.X + idleRect.W/2, Y: idleRect.Y + idleRect.H/2})
 	gotOff := tt.Image().RGBAAt(offX, offY)
 	if pixelDistance(gotOff, restOff) > 1 {
 		t.Fatalf("disabled row under the pointer = %v, want its resting face %v", gotOff, restOff)
 	}
 
 	// The enabled row still takes the hover face.
-	tt.Move(liveRect.X+liveRect.W/2, liveRect.Y+liveRect.H/2)
-	tt.Frame()
+	tt.MoveTo(ui.Point{X: liveRect.X + liveRect.W/2, Y: liveRect.Y + liveRect.H/2})
 	got := tt.Image().RGBAAt(onX, onY)
 	if want := hover.Over(pal.Background); distance(got, want) > 1 {
 		t.Fatalf("enabled row under the pointer = %v, want the composited hover face %v", got, want)
@@ -163,7 +149,7 @@ func testDisabledControlsKeepTheirRestingFace(t *testing.T, dark bool) {
 
 // distance is the largest channel difference between a rendered pixel and a
 // colour, the tolerance paint tests use.
-func distance(pixel color.RGBA, want ui.Color) int {
+func distance(pixel color.RGBA, want s.Color) int {
 	d := 0
 	for _, c := range [][2]uint8{{pixel.R, want.R}, {pixel.G, want.G}, {pixel.B, want.B}} {
 		diff := int(c[0]) - int(c[1])
@@ -179,5 +165,5 @@ func distance(pixel color.RGBA, want ui.Color) int {
 
 // pixelDistance is distance between two rendered pixels.
 func pixelDistance(a, b color.RGBA) int {
-	return distance(a, ui.RGB(b.R, b.G, b.B))
+	return distance(a, s.RGB(b.R, b.G, b.B))
 }

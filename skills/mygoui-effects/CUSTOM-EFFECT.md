@@ -2,7 +2,7 @@
 
 Use this only when `effect.Mask`, `effect.Shimmer` and `effect.Reveal` do not cover the job and `DESIGN.md` ("Effects") does not reject the treatment.
 
-Write a `ui/shader` source with a `ColorEffect`, `DistortionEffect` or `LayerEffect` entry function (`go doc github.com/egoist/mygo/ui/shader` describes the language). Compile it once per process, keep per-element uniforms with `ui.Local`, and draw the content plain where `Painter.Accelerated()` is false or the effect has nothing to change:
+Write a `ui/shader` source with a `ColorEffect`, `DistortionEffect` or `LayerEffect` entry function (`go doc github.com/egoist/mygo/ui/shader` describes the language). Compile it once per process, keep per-element uniforms inside the mounted builder alongside `ui.Effect`, and draw the content plain where `Painter.Accelerated()` is false or the effect has nothing to change:
 
 ```go
 var desaturateShader = sync.OnceValue(func() *shader.Shader {
@@ -42,13 +42,14 @@ func (fx *desaturate) PaintEffect(p *ui.Painter, box ui.Rect, content *ui.Bitmap
 	fx.effect.PaintEffect(p, box, content, inset)
 }
 
-type desaturateKey struct{}
-
 // Desaturate draws e and its children through the effect.
-func Desaturate(e ui.Element, level float32) ui.Element {
-	fx := ui.Local(e, desaturateKey{}, newDesaturate)
-	fx.level = level
-	return e.Effect(fx)
+func Desaturate(e ui.Element, level func() float32) ui.Element {
+	fx := newDesaturate()
+	ui.Effect(func() {
+		fx.level = level()
+		e.Repaint()
+	})
+	return e.Effect(&fx)
 }
 ```
 
@@ -57,4 +58,4 @@ func Desaturate(e ui.Element, level float32) ui.Element {
 - An effect that reads beyond the box sets `shader.Options.MaxSampleOffset`, and its wrapper returns the inner effect's `EffectMargin()`.
 - MyGo does not call `PaintEffect` when a layer side exceeds 8192 pixels; the element paints without the effect. A fallback that must show there is painted by the element itself (`DrawOver`).
 - An element has one effect: this one replaces a family effect or `MaskFade` on the same element.
-- An animated effect asks for frames from `PaintEffect` (`p.AnimationFrameRate(60)`) only while it moves, and keeps still under `theme.ReduceMotion(c)`.
+- An animated effect asks for frames from `PaintEffect` (`p.AnimationFrameRate(60)`) only while it moves, and keeps still under `theme.ReduceMotionFor(c)`.

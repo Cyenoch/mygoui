@@ -5,16 +5,17 @@ import (
 
 	"github.com/Cyenoch/mygoui"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 var (
-	fadeSurface = ui.RGB(250, 250, 250)
-	fadeContent = ui.RGB(20, 120, 220)
+	fadeSurface = s.RGB(250, 250, 250)
+	fadeContent = s.RGB(20, 120, 220)
 )
 
 // closeTo reports whether got is within tol of want on every channel.
-func closeTo(got, want ui.Color, tol int) bool {
+func closeTo(got, want s.Color, tol int) bool {
 	d := func(a, b uint8) int {
 		if a > b {
 			return int(a - b)
@@ -29,27 +30,27 @@ func closeTo(got, want ui.Color, tol int) bool {
 // edge at the start or end of the content does not, and a partial scroll
 // paints a partial fade.
 func TestScrollShadowFadesTheScrolledEdges(t *testing.T) {
-	var st ui.ScrollState
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		mygoui.ScrollShadow(c, &st, mygoui.ScrollShadowOptions{
+	st := ui.NewScrollState()
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		mygoui.ScrollShadow(st, mygoui.ScrollShadowOptions{
 			Orientation: mygoui.ScrollShadowVertical,
 			Surface:     fadeSurface,
 			Height:      100,
 			Label:       "Activity",
 		}, func() {
-			ui.Column(c).Gap(0).Children(func() {
+			ui.Column().Style(s.Gap(0)).Children(func() {
 				for range 20 {
-					ui.Box(c).FillWidth().Height(40).Background(fadeContent)
+					ui.Box().Style(s.Width(s.Fill), s.Height(40), s.Background(fadeContent))
 				}
 			})
 		})
 	}, 220, 140)
 	tt.Frame()
-	if st.MaxY <= 0 {
-		t.Fatalf("content does not overflow (MaxY %v)", st.MaxY)
+	if st.MaxY() <= 0 {
+		t.Fatalf("content does not overflow (MaxY %v)", st.MaxY())
 	}
-	if tt.FramePending() {
+	if tt.FrameRequested() {
 		t.Fatal("a scroll shadow at rest asks for frames")
 	}
 	img := tt.Image()
@@ -60,7 +61,8 @@ func TestScrollShadowFadesTheScrolledEdges(t *testing.T) {
 		t.Fatalf("bottom edge at the start = %v, want the surface %v", bottom, fadeSurface)
 	}
 
-	st.Y = st.MaxY
+	st.ScrollTo(0, st.MaxY())
+	tt.Frame()
 	tt.Frame()
 	img = tt.Image()
 	if top := pixel(img, 20, 0); !closeTo(top, fadeSurface, 6) {
@@ -70,7 +72,8 @@ func TestScrollShadowFadesTheScrolledEdges(t *testing.T) {
 		t.Fatalf("bottom edge at the end = %v, want the content %v", bottom, fadeContent)
 	}
 
-	st.Y = 10
+	st.ScrollTo(0, 10)
+	tt.Frame()
 	tt.Frame()
 	img = tt.Image()
 	top := pixel(img, 20, 0)
@@ -82,25 +85,25 @@ func TestScrollShadowFadesTheScrolledEdges(t *testing.T) {
 // TestScrollShadowHorizontalFadesBothInlineEdges is the horizontal
 // counterpart: the fade follows the inline scroll position.
 func TestScrollShadowHorizontalFadesBothInlineEdges(t *testing.T) {
-	var st ui.ScrollState
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		mygoui.ScrollShadow(c, &st, mygoui.ScrollShadowOptions{
+	st := ui.NewScrollState()
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		mygoui.ScrollShadow(st, mygoui.ScrollShadowOptions{
 			Orientation: mygoui.ScrollShadowHorizontal,
 			Surface:     fadeSurface,
 			Height:      60,
 			Label:       "Cards",
 		}, func() {
-			ui.Row(c).Gap(0).Children(func() {
+			ui.Row().Style(s.Gap(0)).Children(func() {
 				for range 12 {
-					ui.Box(c).Width(40).Height(60).Background(fadeContent)
+					ui.Box().Style(s.Width(40), s.Height(60), s.Background(fadeContent))
 				}
 			})
 		})
 	}, 220, 140)
 	tt.Frame()
-	if st.MaxX <= 0 {
-		t.Fatalf("content does not overflow (MaxX %v)", st.MaxX)
+	if st.MaxX() <= 0 {
+		t.Fatalf("content does not overflow (MaxX %v)", st.MaxX())
 	}
 	img := tt.Image()
 	if left := pixel(img, 0, 20); !same(left, fadeContent) {
@@ -110,7 +113,8 @@ func TestScrollShadowHorizontalFadesBothInlineEdges(t *testing.T) {
 		t.Fatalf("right edge at the start = %v, want the surface %v", right, fadeSurface)
 	}
 
-	st.X = st.MaxX
+	st.ScrollTo(st.MaxX(), 0)
+	tt.Frame()
 	tt.Frame()
 	img = tt.Image()
 	if left := pixel(img, 0, 20); !closeTo(left, fadeSurface, 6) {
@@ -124,18 +128,18 @@ func TestScrollShadowHorizontalFadesBothInlineEdges(t *testing.T) {
 // TestScrollShadowWithoutOverflowPaintsNoFade keeps a short body clean: no
 // scroll range, no edge fade.
 func TestScrollShadowWithoutOverflowPaintsNoFade(t *testing.T) {
-	var st ui.ScrollState
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		mygoui.ScrollShadow(c, &st, mygoui.ScrollShadowOptions{
+	st := ui.NewScrollState()
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		mygoui.ScrollShadow(st, mygoui.ScrollShadowOptions{
 			Surface: fadeSurface, Height: 100, Label: "Short",
 		}, func() {
-			ui.Box(c).FillWidth().Height(40).Background(fadeContent)
+			ui.Box().Style(s.Width(s.Fill), s.Height(40), s.Background(fadeContent))
 		})
 	}, 220, 140)
 	tt.Frame()
-	if st.MaxY != 0 {
-		t.Fatalf("a short body scrolls by %v", st.MaxY)
+	if st.MaxY() != 0 {
+		t.Fatalf("a short body scrolls by %v", st.MaxY())
 	}
 	img := tt.Image()
 	if top := pixel(img, 20, 0); !same(top, fadeContent) {

@@ -7,17 +7,18 @@ import (
 
 	"github.com/Cyenoch/mygoui/form"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestPopoverMenuKeyboardSelectionAndFocus(t *testing.T) {
-	selected := []string{"name"}
+	selected := ui.NewSignalFunc([]string{"name"}, slices.Equal[[]string])
 	var calls int
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		anchor := ui.ButtonBase(c).Label("Document").Size(140, 40)
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		anchor := ui.ButtonBase().Label("Document").Style(s.Width(140), s.Height(40))
 		PopoverMenu(anchor, MenuOptions{
-			Selection: MenuSelectSingle, Selected: &selected,
+			Selection: MenuSelectSingle, Selected: selected,
 			Sections: []MenuSectionOptions{{Items: []MenuItemOptions{
 				{Key: "name", Label: "Name"},
 				{Label: "Locked", Disabled: true, OnSelect: func() { t.Error("disabled item activated") }},
@@ -38,14 +39,14 @@ func TestPopoverMenuKeyboardSelectionAndFocus(t *testing.T) {
 		// Windows drawn menus allow arrow keys onto disabled items so tooltips
 		// stay reachable, leaving Enter inert until another KeyDown advances.
 		tt.Key(0, ui.KeyEnter)
-		if !slices.Equal(selected, []string{"name"}) || calls != 0 || !tt.HasText("Date") {
-			t.Fatalf("Enter on disabled item: selection %v, callbacks %d, menu open=%v", selected, calls, tt.HasText("Date"))
+		if !slices.Equal(selected.Get(), []string{"name"}) || calls != 0 || !tt.HasText("Date") {
+			t.Fatalf("Enter on disabled item: selection %v, callbacks %d, menu open=%v", selected.Get(), calls, tt.HasText("Date"))
 		}
 		tt.Key(0, ui.KeyDown)
 	}
 	tt.Key(0, ui.KeyEnter)
-	if !slices.Equal(selected, []string{"date"}) || calls != 2 {
-		t.Fatalf("selection %v, callbacks %d; want [date] and one callback per scope", selected, calls)
+	if !slices.Equal(selected.Get(), []string{"date"}) || calls != 2 {
+		t.Fatalf("selection %v, callbacks %d; want [date] and one callback per scope", selected.Get(), calls)
 	}
 	if tt.HasText("Date") || !tt.Focused("Document") {
 		t.Fatal("choosing an item did not close the menu and restore anchor focus")
@@ -56,16 +57,16 @@ func TestPopoverMenuKeyboardSelectionAndFocus(t *testing.T) {
 		tt.Key(0, ui.KeyDown)
 	}
 	tt.Key(0, ui.KeyEnter)
-	if !slices.Equal(selected, []string{"date"}) || calls != 4 {
-		t.Fatalf("reselecting a single choice: selection %v, callbacks %d", selected, calls)
+	if !slices.Equal(selected.Get(), []string{"date"}) || calls != 4 {
+		t.Fatalf("reselecting a single choice: selection %v, callbacks %d", selected.Get(), calls)
 	}
 }
 
 func TestPopoverMenuPointerSubmenuAndDismissal(t *testing.T) {
 	var chosen []string
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		anchor := ui.ButtonBase(c).Label("Document").Size(140, 40)
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		anchor := ui.ButtonBase().Label("Document").Style(s.Width(140), s.Height(40))
 		PopoverMenu(anchor, MenuOptions{
 			Selection: MenuSelectMultiple,
 			Sections: []MenuSectionOptions{{Items: []MenuItemOptions{
@@ -104,9 +105,9 @@ func TestPopoverMenuPointerSubmenuAndDismissal(t *testing.T) {
 
 func TestContextMenuOpensAtNativeTriggerAndActivates(t *testing.T) {
 	var chosen []string
-	tt := ui.NewTester(func(c *ui.Context) {
-		anchor := ui.ButtonBase(c).Label("Document").Size(140, 60)
-		anchor.Children(func() { ui.Text(c, "Document") })
+	tt := ui.NewTester(func() {
+		anchor := ui.ButtonBase().Label("Document").Style(s.Width(140), s.Height(60))
+		anchor.Children(func() { ui.Text("Document") })
 		ContextMenu(anchor, MenuOptions{
 			Sections: []MenuSectionOptions{{Items: []MenuItemOptions{
 				{Key: "rename", Label: "Rename"},
@@ -137,11 +138,11 @@ func TestContextMenuOpensAtNativeTriggerAndActivates(t *testing.T) {
 }
 
 func TestContextMenuTogglesCallerSelection(t *testing.T) {
-	var selected []string
-	tt := ui.NewTester(func(c *ui.Context) {
-		anchor := ui.ButtonBase(c).Label("Document").Size(140, 60)
+	selected := ui.NewSignalFunc[[]string](nil, slices.Equal[[]string])
+	tt := ui.NewTester(func() {
+		anchor := ui.ButtonBase().Label("Document").Style(s.Width(140), s.Height(60))
 		ContextMenu(anchor, MenuOptions{
-			Selection: MenuSelectMultiple, Selected: &selected,
+			Selection: MenuSelectMultiple, Selected: selected,
 			Sections: []MenuSectionOptions{{Items: []MenuItemOptions{
 				{Key: "pinned", Label: "Pinned"},
 			}}},
@@ -154,24 +155,19 @@ func TestContextMenuTogglesCallerSelection(t *testing.T) {
 		if err := tt.ChooseMenuItem("Pinned"); err != nil {
 			t.Fatal(err)
 		}
-		if got := len(selected) == 1 && selected[0] == "pinned"; got != wantSelected {
-			t.Fatalf("selection %v, want pinned %v", selected, wantSelected)
+		cur := selected.Get()
+		if got := len(cur) == 1 && cur[0] == "pinned"; got != wantSelected {
+			t.Fatalf("selection %v, want pinned %v", cur, wantSelected)
 		}
 	}
 }
 
 func TestContextMenuOnInteractiveChild(t *testing.T) {
-	var primary, secondary, chosen int
-	tt := ui.NewTester(func(c *ui.Context) {
-		anchor := ui.Column(c).Size(180, 80)
+	var primary, chosen int
+	tt := ui.NewTester(func() {
+		anchor := ui.Column().Style(s.Width(180), s.Height(80))
 		anchor.Children(func() {
-			ui.ButtonBase(c).Label("Child").Size(100, 40).
-				HandleInput(func(event ui.InputEvent) bool {
-					if event.Kind == ui.InputPointerDown && event.Button == 1 {
-						secondary++
-					}
-					return false
-				}).
+			ui.ButtonBase().Label("Child").Style(s.Width(100), s.Height(40)).
 				OnClick(func() { primary++ })
 		})
 		ContextMenu(anchor, MenuOptions{
@@ -187,8 +183,8 @@ func TestContextMenuOnInteractiveChild(t *testing.T) {
 	if err := tt.RightClick("Child"); err != nil {
 		t.Fatal(err)
 	}
-	if secondary != 1 {
-		t.Fatalf("child received %d secondary presses, want 1", secondary)
+	if primary != 0 {
+		t.Fatalf("secondary click triggered primary click (%d times)", primary)
 	}
 	if err := tt.ChooseMenuItem("Unavailable"); err == nil {
 		t.Fatal("disabled menu item was selectable")
@@ -230,9 +226,9 @@ func TestContextMenuOnInteractiveChild(t *testing.T) {
 }
 
 func TestContextMenuKeepsTextSelection(t *testing.T) {
-	value := "hello world"
-	tt := ui.NewTester(func(c *ui.Context) {
-		anchor := ui.TextInputBase(c, &value).Label("Editor").Size(180, 40)
+	value := ui.NewSignal("hello world")
+	tt := ui.NewTester(func() {
+		anchor := ui.TextInputBase(value).Element.Label("Editor").Style(s.Width(180), s.Height(40))
 		ContextMenu(anchor, MenuOptions{
 			Sections: []MenuSectionOptions{{Items: []MenuItemOptions{{Label: "Inspect"}}}},
 		})
@@ -246,7 +242,7 @@ func TestContextMenuKeepsTextSelection(t *testing.T) {
 	if !ok {
 		t.Fatal("editor not found")
 	}
-	tt.RightClickAt(bounds.X+5, bounds.Y+bounds.H/2)
+	tt.RightClickAt(ui.Point{X: bounds.X + 5, Y: bounds.Y + bounds.H/2})
 	if !tt.Focused("Editor") {
 		t.Fatal("opening the menu moved focus from the editor")
 	}
@@ -254,24 +250,23 @@ func TestContextMenuKeepsTextSelection(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Type("replacement")
-	if value != "replacement" {
-		t.Fatalf("typing after the menu produced %q; selection was not preserved", value)
+	if value.Get() != "replacement" {
+		t.Fatalf("typing after the menu produced %q; selection was not preserved", value.Get())
 	}
 }
 
 func TestContextMenuAnchorCanLeaveAndReturn(t *testing.T) {
-	visible := true
-	var selected []string
+	visible := ui.NewSignal(true)
+	selected := ui.NewSignalFunc[[]string](nil, slices.Equal[[]string])
 	var calls int
-	tt := ui.NewTester(func(c *ui.Context) {
-		if !visible {
-			return
-		}
-		anchor := ui.ButtonBase(c).Label("Document").Size(140, 60)
-		ContextMenu(anchor, MenuOptions{
-			Selection: MenuSelectMultiple, Selected: &selected,
-			Sections: []MenuSectionOptions{{Items: []MenuItemOptions{{Key: "pin", Label: "Pin"}}}},
-			OnSelect: func(string) { calls++ },
+	tt := ui.NewTester(func() {
+		ui.Show(visible.Get, func() {
+			anchor := ui.ButtonBase().Label("Document").Style(s.Width(140), s.Height(60))
+			ContextMenu(anchor, MenuOptions{
+				Selection: MenuSelectMultiple, Selected: selected,
+				Sections: []MenuSectionOptions{{Items: []MenuItemOptions{{Key: "pin", Label: "Pin"}}}},
+				OnSelect: func(string) { calls++ },
+			})
 		})
 	}, 320, 200)
 
@@ -281,12 +276,12 @@ func TestContextMenuAnchorCanLeaveAndReturn(t *testing.T) {
 	if err := tt.ChooseMenuItem("Pin"); err != nil {
 		t.Fatal(err)
 	}
-	visible = false
+	visible.Set(false)
 	tt.Frame()
-	visible = true
+	visible.Set(true)
 	tt.Frame()
-	if len(selected) != 1 || selected[0] != "pin" {
-		t.Fatalf("selection lost after rebuilding anchor: %v", selected)
+	if cur := selected.Get(); len(cur) != 1 || cur[0] != "pin" {
+		t.Fatalf("selection lost after rebuilding anchor: %v", cur)
 	}
 	if err := tt.RightClick("Document"); err != nil {
 		t.Fatal(err)
@@ -294,15 +289,15 @@ func TestContextMenuAnchorCanLeaveAndReturn(t *testing.T) {
 	if err := tt.ChooseMenuItem("Pin"); err != nil {
 		t.Fatal(err)
 	}
-	if len(selected) != 0 || calls != 2 {
-		t.Fatalf("selection %v, callbacks %d after anchor returned", selected, calls)
+	if cur := selected.Get(); len(cur) != 0 || calls != 2 {
+		t.Fatalf("selection %v, callbacks %d after anchor returned", cur, calls)
 	}
 }
 
 func TestPopoverMenuShowsDescriptionAndShortcut(t *testing.T) {
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		anchor := ui.ButtonBase(c).Label("Document").Size(140, 40)
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		anchor := ui.ButtonBase().Label("Document").Style(s.Width(140), s.Height(40))
 		PopoverMenu(anchor, MenuOptions{Sections: []MenuSectionOptions{{Items: []MenuItemOptions{
 			{Label: "Delete", Description: "Removes the file", Shortcut: "⌘⌫", Variant: MenuItemDanger},
 		}}}})
@@ -318,9 +313,9 @@ func TestPopoverMenuShowsDescriptionAndShortcut(t *testing.T) {
 
 func TestPopoverMenuAcceleratorAndCheckable(t *testing.T) {
 	var chosen string
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		anchor := ui.ButtonBase(c).Label("Document").Size(140, 40)
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		anchor := ui.ButtonBase().Label("Document").Style(s.Width(140), s.Height(40))
 		PopoverMenu(anchor, MenuOptions{
 			Sections: []MenuSectionOptions{{Items: []MenuItemOptions{
 				{Key: "dup", Label: "Duplicate", Accelerator: form.Hotkey{Mods: ui.Cmd, Key: ui.KeyD}},

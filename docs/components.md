@@ -66,7 +66,7 @@ recorded in the [behavior reference](behavior/README.md).
 | [Input](https://coss.com/ui/docs/components/input) | `form.Input` - `form/input.go` | Native bound editor, labels/help/errors, read-only, disabled and invalid state. Browser input-type/autofill contracts are not implied. |
 | [Input Group](https://coss.com/ui/docs/components/input-group) | `form.InputGroup` - `form/input_group.go` | One native editor fills the remaining inline track, with Prefix/Suffix and horizontal BlockPrefix/BlockSuffix callbacks. Addon actions retain their own focus without lighting the editor shell; Error also marks the shared shell invalid. |
 | [Kbd](https://coss.com/ui/docs/components/kbd) | `mygoui.Kbd` - `kbd.go` | Visual key chord/keycap with accessible text. It displays a shortcut; it does not register the command. |
-| [Label](https://coss.com/ui/docs/components/label) | `form.Label` - `form/field.go` | Standalone label can focus a ui.Handle target. Prefer Field for native control/help/error association. |
+| [Label](https://coss.com/ui/docs/components/label) | `form.Label` - `form/field.go` | Standalone label can focus a `*ui.Element` target. Prefer Field for native control/help/error association. |
 | [Menu](https://coss.com/ui/docs/components/menu) | `navigation.Menu / Dropdown / SubMenu` - `navigation/menu.go` | Typed sections and item actions, checked single/multiple selection, disabled items, nested submenus and keyboard traversal. Dropdown supplies the trigger; context-menu chrome is separately platform-owned. Dropdown and submenu panels of 32 or more rows build only the rows near the viewport and keep the panel's maximum width. |
 | [Meter](https://coss.com/ui/docs/components/meter) | `mygoui.Meter` - `progress.go` | Determinate quantity with explicit range, label/output and indicator color. Not a form value or task lifecycle manager. |
 | [Number Field](https://coss.com/ui/docs/components/number-field) | `form.NumberField / NumberFieldState` - `form/number_field.go` | Native numeric editor and steppers with bounds/step and display formatting. Typing reports a number within the bounds and keeps the text; Enter and blur clamp, round and format, or restore the last value for unparsable text. PageUp/PageDown step ten steps; the steppers are no Tab stops and repeat while held. Parsing uses strconv.ParseFloat, independent of locale; no upstream scrub-area interaction. |
@@ -109,7 +109,7 @@ pickers and ColorPicker can open as fitted flyouts through an optional
 | coss reference | Native mapping | Boundary |
 | --- | --- | --- |
 | [useMediaQuery](https://coss.com/ui/docs/hooks/use-media-query) | `c.Size()`, `c.Preferences()` and explicit native layout branches | No CSS media-query parser or React hook. Use window DIP size and available native preferences; pointer/CSS feature queries have no blanket equivalent. |
-| [useCopyToClipboard](https://coss.com/ui/docs/hooks/use-copy-to-clipboard) | Capture `services := c.Services()`, call `services.WriteClipboard(text)` in an action | Native clipboard has no browser permission promise. The application owns copied-feedback state and its expiry. Do not retain a build context or perform clipboard writes during unconditional rendering. |
+| [useCopyToClipboard](https://coss.com/ui/docs/hooks/use-copy-to-clipboard) | Capture `c := ui.Current()`, call `c.WriteClipboard(text)` in an action | Native clipboard has no browser permission promise. The application owns copied-feedback state and its expiry. Do not perform clipboard writes during unconditional rendering. |
 
 Persistent services also expose native URL opening. Network requests, image
 loading, filesystem access, async search and persistence stay with the host.
@@ -117,7 +117,7 @@ Publish worker results through `Window.Update`.
 
 ## ScrollFade and customization
 
-`ScrollFade(c, viewport, state, options)` decorates an existing native scroll
+`ScrollFade(viewport, state, options)` decorates an existing native scroll
 viewport. `MaskFade` uses a native shader effect to fade the subtree to
 transparency; `ShadowFade` paints shadow ink and `SurfaceFade` blends into the
 supplied opaque surface. Flags select physical edges and fades follow actual

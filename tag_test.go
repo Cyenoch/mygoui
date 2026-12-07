@@ -16,9 +16,9 @@ func TestTagGroupSelectsAndRemoves(t *testing.T) {
 		{Key: "go", Label: "Go", Removable: true, OnRemove: func() { removed++ }},
 		{Key: "native", Label: "Native"},
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		mygoui.TagGroup(c, mygoui.TagGroupOptions{
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		mygoui.TagGroup(mygoui.TagGroupOptions{
 			Label: "Topics", Selection: mygoui.TagSelectMultiple, State: state,
 			OnChange: func(keys []string) { changed = keys },
 		}, tags)
@@ -39,9 +39,9 @@ func TestTagGroupSelectsAndRemoves(t *testing.T) {
 
 func TestTagGroupSingleSelectionReplaces(t *testing.T) {
 	state := &mygoui.TagGroupState{}
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		mygoui.TagGroup(c, mygoui.TagGroupOptions{
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		mygoui.TagGroup(mygoui.TagGroupOptions{
 			Selection: mygoui.TagSelectSingle, State: state,
 		}, []mygoui.TagOptions{{Key: "a", Label: "Alpha"}, {Key: "b", Label: "Beta"}})
 	}, 360, 160)
@@ -59,9 +59,9 @@ func TestTagGroupSingleSelectionReplaces(t *testing.T) {
 func TestTagRemovesWithDeleteKey(t *testing.T) {
 	state := &mygoui.TagGroupState{}
 	removed := 0
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		mygoui.TagGroup(c, mygoui.TagGroupOptions{State: state}, []mygoui.TagOptions{
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		mygoui.TagGroup(mygoui.TagGroupOptions{State: state}, []mygoui.TagOptions{
 			{Key: "draft", Label: "Draft", Removable: true, OnRemove: func() { removed++ }},
 		})
 	}, 320, 160)

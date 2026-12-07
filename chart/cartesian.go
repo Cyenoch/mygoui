@@ -10,6 +10,7 @@ import (
 
 	"github.com/Cyenoch/mygoui/internal/style"
 	"github.com/Cyenoch/mygoui/theme"
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	native "github.com/egoist/mygo/ui/chart"
 )
@@ -36,7 +37,7 @@ type Series struct {
 	ID, Label string
 	Points    []Point
 	Kind      SeriesKind
-	Color     ui.Color
+	Color     mygostyle.Color
 }
 
 // Domain is an explicit increasing numeric range.
@@ -63,6 +64,7 @@ type PlotContext struct {
 type CartesianOptions struct {
 	Options
 	Series              []Series
+	SeriesFunc          func() []Series
 	XAxis, YAxis        Axis
 	XDomain, YDomain    *Domain
 	Brush               *BrushState
@@ -71,69 +73,77 @@ type CartesianOptions struct {
 	Background          BackgroundPattern
 	Curve               native.Curve
 	Annotations         []Annotation
-	Build               func(*ui.Context, PlotContext)
+	Build               func(PlotContext)
 }
 
-func Line(c *ui.Context, o CartesianOptions) (ui.Element, error) {
-	return cartesian(c, o, LineSeries, true)
+func Line(o CartesianOptions) (ui.Element, error) {
+	return cartesian(o, LineSeries, true)
 }
 
-func Area(c *ui.Context, o CartesianOptions) (ui.Element, error) {
-	return cartesian(c, o, AreaSeries, true)
+func Area(o CartesianOptions) (ui.Element, error) {
+	return cartesian(o, AreaSeries, true)
 }
 
-func Bar(c *ui.Context, o CartesianOptions) (ui.Element, error) {
-	return cartesian(c, o, BarSeries, true)
+func Bar(o CartesianOptions) (ui.Element, error) {
+	return cartesian(o, BarSeries, true)
 }
 
-func Scatter(c *ui.Context, o CartesianOptions) (ui.Element, error) {
-	return cartesian(c, o, ScatterSeries, true)
+func Scatter(o CartesianOptions) (ui.Element, error) {
+	return cartesian(o, ScatterSeries, true)
 }
 
-func ProfitLoss(c *ui.Context, o CartesianOptions) (ui.Element, error) {
-	return cartesian(c, o, ProfitLossSeries, true)
+func ProfitLoss(o CartesianOptions) (ui.Element, error) {
+	return cartesian(o, ProfitLossSeries, true)
 }
 
-func Composed(c *ui.Context, o CartesianOptions) (ui.Element, error) {
-	return cartesian(c, o, LineSeries, false)
+func Composed(o CartesianOptions) (ui.Element, error) {
+	return cartesian(o, LineSeries, false)
 }
 
 // LiveLine shows the latest count samples from each caller-updated series.
 // No goroutine or clock is created. Zero count shows all supplied samples.
-func LiveLine(c *ui.Context, o CartesianOptions, count int) (ui.Element, error) {
+func LiveLine(o CartesianOptions, count int) (ui.Element, error) {
 	if count < 0 {
 		return ui.Element{}, fmt.Errorf("live line: sample count must be nonnegative")
 	}
-	o.Series = slices.Clone(o.Series)
-	for i := range o.Series {
-		if count > 0 && len(o.Series[i].Points) > count {
-			o.Series[i].Points = o.Series[i].Points[len(o.Series[i].Points)-count:]
+	baseSeries := o.Series
+	baseFunc := o.SeriesFunc
+	if baseFunc == nil {
+		o.SeriesFunc = func() []Series {
+			s := slices.Clone(baseSeries)
+			for i := range s {
+				if count > 0 && len(s[i].Points) > count {
+					s[i].Points = s[i].Points[len(s[i].Points)-count:]
+				}
+			}
+			return s
+		}
+	} else {
+		o.SeriesFunc = func() []Series {
+			s := slices.Clone(baseFunc())
+			for i := range s {
+				if count > 0 && len(s[i].Points) > count {
+					s[i].Points = s[i].Points[len(s[i].Points)-count:]
+				}
+			}
+			return s
 		}
 	}
-	return Line(c, o)
+	o.Series = o.SeriesFunc()
+	return Line(o)
 }
 
 // Sparkline omits axes and grid and supports line, area or bar layers.
-func Sparkline(c *ui.Context, o CartesianOptions) (ui.Element, error) {
+func Sparkline(o CartesianOptions) (ui.Element, error) {
 	o.XAxis.Hidden, o.YAxis.Hidden, o.HideGrid = true, true, true
 	if o.Height == 0 {
 		o.Height = 48
 	}
-	return Composed(c, o)
+	return Composed(o)
 }
 
-func cartesian(c *ui.Context, o CartesianOptions, kind SeriesKind, force bool) (ui.Element, error) {
+func cartesian(o CartesianOptions, kind SeriesKind, force bool) (ui.Element, error) {
 	if err := checkOptions(o.Options); err != nil {
-		return ui.Element{}, err
-	}
-	o.Series = slices.Clone(o.Series)
-	for i := range o.Series {
-		if o.Series[i].Color == (ui.Color{}) {
-			o.Series[i].Color = SeriesColor(c, i)
-		}
-	}
-	series, err := prepareSeries(o, kind, force)
-	if err != nil {
 		return ui.Element{}, err
 	}
 	if err := validateAnnotations(o.Annotations); err != nil {
@@ -142,139 +152,199 @@ func cartesian(c *ui.Context, o CartesianOptions, kind SeriesKind, force bool) (
 	if o.Curve < native.CurveLinear || o.Curve > native.CurveStep || o.Background > BackgroundLines {
 		return ui.Element{}, fmt.Errorf("chart %q: unsupported curve or background", o.Label)
 	}
-	x, y, stacks, err := cartesianScales(o, series)
+	resolve := func(raw []Series) ([]Series, native.Linear, native.Linear, [][]native.Segment, error) {
+		cloned := slices.Clone(raw)
+		oCopy := o
+		oCopy.Series = cloned
+		ser, err := prepareSeries(oCopy, kind, force)
+		if err != nil {
+			return nil, native.Linear{}, native.Linear{}, nil, err
+		}
+		x, y, stacks, err := cartesianScales(oCopy, ser)
+		if err != nil {
+			return nil, native.Linear{}, native.Linear{}, nil, err
+		}
+		for _, annotation := range o.Annotations {
+			if annotation.Kind == Weekends {
+				if err := validateWeekendDomain(x); err != nil {
+					return nil, native.Linear{}, native.Linear{}, nil, err
+				}
+			}
+		}
+		return ser, x, y, stacks, nil
+	}
+
+	rawInit := o.Series
+	if o.SeriesFunc != nil {
+		rawInit = o.SeriesFunc()
+	}
+	series0, x0, y0, stacks0, err := resolve(rawInit)
 	if err != nil {
 		return ui.Element{}, err
 	}
-	for _, annotation := range o.Annotations {
-		if annotation.Kind == Weekends {
-			if err := validateWeekendDomain(x); err != nil {
-				return ui.Element{}, err
+
+	c := ui.Current()
+	renderPlot := func(series []Series, x, y native.Linear, stacks [][]native.Segment) ui.Element {
+		ctx := PlotContext{X: x, Y: y}
+		xs := seriesXs(series)
+		describe := func(i int) string {
+			parts := []string{}
+			for _, s := range series {
+				for _, pt := range s.Points {
+					if pt.X == xs[i] && !math.IsNaN(pt.Y) {
+						label := pt.Label
+						if label == "" {
+							label = axisFormat(o.XAxis, pt.X)
+						}
+						parts = append(parts, label+" · "+s.Label+": "+axisFormat(o.YAxis, pt.Y))
+					}
+				}
 			}
+			return strings.Join(parts, "; ")
 		}
-	}
-	ctx := PlotContext{X: x, Y: y}
-	t := theme.Colors(c)
-	textSize := theme.Scale(c, 12)
-	xs := seriesXs(series)
-	describe := func(i int) string {
-		parts := []string{}
+		axes := Axes(ctx, o.XAxis, o.YAxis)
+		if o.Horizontal {
+			axes = Axes(PlotContext{X: y, Y: x}, o.YAxis, o.XAxis)
+		}
+		opts := o.Options
+		if o.Horizontal {
+			// The bars run up the plot, so Up moves forward through them.
+			count := len(xs)
+			opts.navigate = func(from, dx, dy int) int { return step(from, dx-dy, count) }
+		}
+		barCount := 0
 		for _, s := range series {
-			for _, pt := range s.Points {
-				if pt.X == xs[i] && !math.IsNaN(pt.Y) {
-					label := pt.Label
-					if label == "" {
-						label = axisFormat(o.XAxis, pt.X)
-					}
-					parts = append(parts, label+" · "+s.Label+": "+axisFormat(o.YAxis, pt.Y))
-				}
+			if s.Kind == BarSeries {
+				barCount++
 			}
 		}
-		return strings.Join(parts, "; ")
-	}
-	axes := Axes(c, ctx, o.XAxis, o.YAxis)
-	if o.Horizontal {
-		axes = Axes(c, PlotContext{X: y, Y: x}, o.YAxis, o.XAxis)
-	}
-	if o.Horizontal {
-		// The bars run up the plot, so Up moves forward through them.
-		count := len(xs)
-		o.navigate = func(from, dx, dy int) int { return step(from, dx-dy, count) }
-	}
-	barCount := 0
-	for _, s := range series {
-		if s.Kind == BarSeries {
-			barCount++
-		}
-	}
-	return plotFrame(c, o.Options, axes, len(xs), describe, func(area ui.Element, inner Options) {
-		// The draw callback runs after the build, once the buffers are found.
-		var buffers []seriesPaint
-		area.Children(func() {
-			plot := surface(c, inner, len(xs), describe, func(p *ui.Painter, r ui.Rect, selected int) {
-				if o.Background != BackgroundSolid {
-					Background(p, r, ui.Transparent, t.Border, o.Background)
-				}
-				if !o.HideGrid {
-					gridCtx := ctx
-					if o.Horizontal {
-						gridCtx.X, gridCtx.Y = y, x
+		return plotFrame(opts, axes, len(xs), describe, func(area ui.Element, inner Options) {
+			buffers := make([]seriesPaint, len(series))
+			area.Children(func() {
+				surface(inner, len(xs), describe, func(p *ui.Painter, r ui.Rect, selected int) {
+					t := theme.ColorsFor(c)
+					textSize := theme.ScaleFor(c, 12)
+					if o.Background != BackgroundSolid {
+						Background(p, r, mygostyle.Transparent, t.Border, o.Background)
 					}
-					Grid(p, r, gridCtx, t.Border)
-				}
-				for _, annotation := range o.Annotations {
-					drawAnnotation(p, r, ctx, annotation, t, textSize)
-				}
-				barIndex := 0
-				for i, s := range series {
-					color := s.Color
-					if color == (ui.Color{}) {
-						color = SeriesColor(c, i)
-					}
-					drawSeries(p, r, ctx, s, barIndex, barCount, o, stacks[i], color, t, &buffers[i])
-					if s.Kind == BarSeries {
-						barIndex++
-					}
-					if selected >= 0 && o.Indicator == nil && !o.Horizontal {
-						for _, pt := range s.Points {
-							if pt.X != xs[selected] || math.IsNaN(pt.Y) {
-								continue
-							}
-							a := point(r, x.At(pt.X), y.At(pt.Y))
-							p.Fill(ui.Rect{X: a.X - 4, Y: a.Y - 4, W: 8, H: 8}, color, 4)
+					if !o.HideGrid {
+						gridCtx := ctx
+						if o.Horizontal {
+							gridCtx.X, gridCtx.Y = y, x
 						}
+						Grid(p, r, gridCtx, t.Border)
 					}
-				}
-				if selected >= 0 && o.Indicator == nil {
-					v := x.At(xs[selected])
-					if o.Horizontal {
-						p.Line(r.X, native.Y(r, v), r.X+r.W, native.Y(r, v), 1, t.Ring)
-					} else {
-						p.Line(native.X(r, v), r.Y, native.X(r, v), r.Y+r.H, 1, t.Ring)
+					for _, annotation := range o.Annotations {
+						drawAnnotation(p, r, ctx, annotation, t, textSize)
 					}
-				}
-			}, func(px, py float32) int {
-				if kind == ScatterSeries && force {
-					best, distance := -1, math.Inf(1)
-					r := o.State.Handle.Bounds(c)
-					for _, s := range series {
-						for _, pt := range s.Points {
-							if math.IsNaN(pt.Y) {
-								continue
-							}
-							dx, dy := float64((x.At(pt.X)-px)*r.W), float64((1-y.At(pt.Y)-py)*r.H)
-							if d := dx*dx + dy*dy; d < distance {
-								best, _ = slices.BinarySearch(xs, pt.X)
-								distance = d
+					barIndex := 0
+					for i, s := range series {
+						color := s.Color
+						if color == (mygostyle.Color{}) || !s.Color.IsSet() {
+							color = seriesColorFor(c, i)
+						}
+						drawSeries(p, r, ctx, s, barIndex, barCount, o, stacks[i], color, t, &buffers[i])
+						if s.Kind == BarSeries {
+							barIndex++
+						}
+						if selected >= 0 && o.Indicator == nil && !o.Horizontal {
+							for _, pt := range s.Points {
+								if pt.X != xs[selected] || math.IsNaN(pt.Y) {
+									continue
+								}
+								a := point(r, x.At(pt.X), y.At(pt.Y))
+								p.Fill(ui.Rect{X: a.X - 4, Y: a.Y - 4, W: 8, H: 8}, color, 4)
 							}
 						}
 					}
-					return best
+					if selected >= 0 && o.Indicator == nil {
+						v := x.At(xs[selected])
+						if o.Horizontal {
+							p.Line(r.X, native.Y(r, v), r.X+r.W, native.Y(r, v), 1, t.Ring)
+						} else {
+							p.Line(native.X(r, v), r.Y, native.X(r, v), r.Y+r.H, 1, t.Ring)
+						}
+					}
+				}, func(px, py float32) int {
+					if kind == ScatterSeries && force {
+						best, distance := -1, math.Inf(1)
+						r := o.State.Element.Bounds()
+						for _, s := range series {
+							for _, pt := range s.Points {
+								if math.IsNaN(pt.Y) {
+									continue
+								}
+								dx, dy := float64((x.At(pt.X)-px)*r.W), float64((1-y.At(pt.Y)-py)*r.H)
+								if d := dx*dx + dy*dy; d < distance {
+									best, _ = slices.BinarySearch(xs, pt.X)
+									distance = d
+								}
+							}
+						}
+						return best
+					}
+					if o.Horizontal {
+						px = 1 - py
+					}
+					v := x.Invert(px)
+					i, _ := slices.BinarySearch(xs, v)
+					if i > 0 && (i == len(xs) || v-xs[i-1] < xs[i]-v) {
+						i--
+					}
+					return min(len(xs)-1, i)
+				})
+				if o.Build != nil {
+					ctx.Selected = -1
+					if o.State != nil {
+						ctx.Selected = o.State.Selected
+					}
+					o.Build(ctx)
 				}
-				if o.Horizontal {
-					px = 1 - py
-				}
-				v := x.Invert(px)
-				i, _ := slices.BinarySearch(xs, v)
-				if i > 0 && (i == len(xs) || v-xs[i-1] < xs[i]-v) {
-					i--
-				}
-				return min(len(xs)-1, i)
 			})
-			kept := ui.Local(plot, "chart.series.paint", func() []seriesPaint { return nil })
-			if len(*kept) != len(series) {
-				*kept = make([]seriesPaint, len(series))
+		})
+	}
+
+	if o.State == nil && o.Brush == nil && o.SeriesFunc == nil {
+		return renderPlot(series0, x0, y0, stacks0), nil
+	}
+	o.State.ensure()
+	o.Brush.ensure()
+
+	root := ui.Box().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0))
+	first := true
+	root.Children(func() {
+		ui.DynamicOn(func() uint64 {
+			var key uint64
+			if o.State != nil {
+				key ^= o.State.filterVer.Get() * 1315423911
 			}
-			buffers = *kept
-			if o.Build != nil {
-				ctx.Selected = -1
-				if o.State != nil {
-					ctx.Selected = o.State.Selected
-				}
-				o.Build(c, ctx)
+			if o.Brush != nil {
+				o.Brush.watch()
+				key ^= o.Brush.ver.Get() * 2654435761
+			}
+			return key
+		}, func(_ uint64) {
+			if first {
+				first = false
+				renderPlot(series0, x0, y0, stacks0)
+				return
+			}
+			hadFocus := o.State != nil && o.State.Element.Valid() && o.State.Element.Focused()
+			raw := o.Series
+			if o.SeriesFunc != nil {
+				raw = o.SeriesFunc()
+			}
+			ser, x, y, stacks, err := resolve(raw)
+			if err != nil {
+				return
+			}
+			renderPlot(ser, x, y, stacks)
+			if hadFocus && o.State != nil && o.State.Element.Valid() {
+				o.State.Element.Focus()
 			}
 		})
-	}), nil
+	})
+	return root, nil
 }
 
 // seriesXs returns the distinct X coordinates of series in increasing order.
@@ -486,7 +556,7 @@ func axisFormat(a Axis, v float64) string {
 }
 
 // Axes returns styled native axes for a custom Plot as well as built-in charts.
-func Axes(c *ui.Context, ctx PlotContext, x, y Axis) native.Axes {
+func Axes(ctx PlotContext, x, y Axis) native.Axes {
 	ticks := func(s native.Linear, a Axis) []native.Tick {
 		if a.Hidden {
 			return nil
@@ -498,9 +568,13 @@ func Axes(c *ui.Context, ctx PlotContext, x, y Axis) native.Axes {
 		s.Format = func(v float64) string { return axisFormat(a, v) }
 		return s.Ticks(n)
 	}
+	c := ui.Current()
 	return native.Axes{Left: ticks(ctx.Y, y), Bottom: ticks(ctx.X, x),
 		Label: func(_ native.Side, tick native.Tick) {
-			style.Text(ui.Text(c, tick.Label), c, theme.XS()).NoWrap().TextColor(theme.Colors(c).MutedForeground)
+			style.Text(ui.Text(tick.Label), theme.XS()).Style(
+				mygostyle.SingleLine(true),
+				mygostyle.TextColor(func() mygostyle.Color { return theme.ColorsFor(c).MutedForeground }),
+			)
 		}}
 }
 
@@ -512,7 +586,7 @@ type seriesPaint struct {
 }
 
 func drawSeries(p *ui.Painter, r ui.Rect, ctx PlotContext, s Series, index, count int,
-	o CartesianOptions, stack []native.Segment, color ui.Color, t theme.Palette, buf *seriesPaint,
+	o CartesianOptions, stack []native.Segment, color mygostyle.Color, t theme.Palette, buf *seriesPaint,
 ) {
 	xs, ys, low := buf.xs[:0], buf.ys[:0], buf.low[:0]
 	for i, pt := range s.Points {

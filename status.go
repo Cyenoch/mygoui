@@ -7,22 +7,23 @@ import (
 	"github.com/Cyenoch/mygoicons/lucide"
 	"github.com/Cyenoch/mygoui/locale"
 	"github.com/Cyenoch/mygoui/theme"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // StatusPalette is the resolved color set for one status. Components
 // and applications use it to paint custom status surfaces consistently.
 type StatusPalette struct {
-	Solid, SolidForeground ui.Color
-	Hover                  ui.Color
-	Soft, SoftForeground   ui.Color
-	SoftHover              ui.Color
-	Foreground             ui.Color
+	Solid, SolidForeground style.Color
+	Hover                  style.Color
+	Soft, SoftForeground   style.Color
+	SoftHover              style.Color
+	Foreground             style.Color
 }
 
 // StatusColors resolves a status against the live theme.
-func StatusColors(c *ui.Context, color StatusColor) StatusPalette {
-	t := theme.Colors(c)
+func StatusColors(color StatusColor) StatusPalette {
+	t := theme.Colors()
 	return statusColors(&t, color)
 }
 
@@ -76,8 +77,8 @@ func statusColors(t *theme.Palette, color StatusColor) StatusPalette {
 // Its colors come from the published palettes, which change only with the
 // preferences, so each pair is resolved once: compositing Oklch colors is
 // costly on every build.
-func solidForeground(fill, background ui.Color) ui.Color {
-	key := [2]ui.Color{fill, background}
+func solidForeground(fill, background style.Color) style.Color {
+	key := [2]style.Color{fill, background}
 	solidInks.Lock()
 	defer solidInks.Unlock()
 	if ink, ok := solidInks.m[key]; ok {
@@ -92,13 +93,13 @@ func solidForeground(fill, background ui.Color) ui.Color {
 		return math.Pow((s+0.055)/1.055, 2.4)
 	}
 	luminance := 0.2126*channel(fill.R) + 0.7152*channel(fill.G) + 0.0722*channel(fill.B)
-	ink := ui.RGB(255, 255, 255)
+	ink := style.RGB(255, 255, 255)
 	if luminance > 0.179 {
-		ink = ui.RGB(0, 0, 0)
+		ink = style.RGB(0, 0, 0)
 	}
 	// A host that edits its accent live publishes a palette per change.
 	if solidInks.m == nil || len(solidInks.m) >= 64 {
-		solidInks.m = map[[2]ui.Color]ui.Color{}
+		solidInks.m = map[[2]style.Color]style.Color{}
 	}
 	solidInks.m[key] = ink
 	return ink
@@ -106,7 +107,7 @@ func solidForeground(fill, background ui.Color) ui.Color {
 
 var solidInks struct {
 	sync.Mutex
-	m map[[2]ui.Color]ui.Color
+	m map[[2]style.Color]style.Color
 }
 
 // statusMark names the mark whose colour shows status, as an image read by

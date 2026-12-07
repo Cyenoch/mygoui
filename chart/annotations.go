@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	native "github.com/egoist/mygo/ui/chart"
 )
@@ -29,7 +30,7 @@ type Annotation struct {
 	Label          string
 	X1, X2, Y1, Y2 float64
 	Points, Upper  []Point
-	Color          ui.Color
+	Color          s.Color
 	Location       *time.Location
 }
 
@@ -62,7 +63,7 @@ func validateWeekendDomain(x native.Linear) error {
 }
 
 // Grid paints data-space grid lines without replacing native axis labels.
-func Grid(p *ui.Painter, r ui.Rect, ctx PlotContext, color ui.Color) {
+func Grid(p *ui.Painter, r ui.Rect, ctx PlotContext, color s.Color) {
 	for _, tick := range ctx.Y.Ticks(4) {
 		p.Line(r.X, native.Y(r, tick.At), r.X+r.W, native.Y(r, tick.At), 1, color)
 	}
@@ -77,7 +78,7 @@ const (
 )
 
 // Background paints a chart backdrop with optional restrained dots or hatching.
-func Background(p *ui.Painter, r ui.Rect, fill, ink ui.Color, pattern BackgroundPattern) {
+func Background(p *ui.Painter, r ui.Rect, fill, ink s.Color, pattern BackgroundPattern) {
 	p.Fill(r, fill, 0)
 	if pattern == BackgroundSolid {
 		return
@@ -95,7 +96,7 @@ func Background(p *ui.Painter, r ui.Rect, fill, ink ui.Color, pattern Background
 
 func drawAnnotation(p *ui.Painter, r ui.Rect, ctx PlotContext, a Annotation, t theme.Palette, textSize float32) {
 	color := a.Color
-	if color == (ui.Color{}) {
+	if color == (s.Color{}) {
 		color = t.MutedForeground
 	}
 	pos := func(x, y float64) ui.Point { return point(r, ctx.X.At(x), ctx.Y.At(y)) }
@@ -152,6 +153,7 @@ func drawAnnotation(p *ui.Painter, r ui.Rect, ctx PlotContext, a Annotation, t t
 		p.Fill(ui.Rect{X: start.X - 4, Y: start.Y - 4, W: 8, H: 8}, color, 4)
 	}
 	if a.Label != "" {
-		p.Text(max(r.X, min(r.X+r.W-60, start.X+6)), max(r.Y, start.Y-textSize-6), a.Label, textSize, color)
+		l := p.ShapeText(a.Label, s.Of(s.Font(theme.FontFamily()), s.FontSize(textSize)), 0)
+		p.Text(l, max(r.X, min(r.X+r.W-60, start.X+6)), max(r.Y, start.Y-textSize-6), color)
 	}
 }

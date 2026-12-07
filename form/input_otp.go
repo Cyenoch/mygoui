@@ -9,16 +9,51 @@ import (
 	"github.com/Cyenoch/mygoui/internal/style"
 	"github.com/Cyenoch/mygoui/locale"
 	"github.com/Cyenoch/mygoui/theme"
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-// OTPState is the caller-owned value of a one-time-code field. Value holds the
-// accepted characters; Complete reports whether Value fills Length.
+// OTPState is the caller-owned value of a one-time-code field. Value returns
+// the accepted characters; Complete reports whether Value fills Length.
 type OTPState struct {
-	Value    string
-	Complete bool
+	Initial string
 
+	val       *ui.Signal[string]
+	complete  *ui.Signal[bool]
 	completed string
+}
+
+func (s *OTPState) init() {
+	if s.val == nil {
+		s.val = ui.NewSignal(s.Initial)
+	}
+	if s.complete == nil {
+		s.complete = ui.NewSignal(false)
+	}
+}
+
+// Value returns the accepted code.
+func (s *OTPState) Value() string {
+	s.init()
+	return s.val.Get()
+}
+
+// SetValue updates the code.
+func (s *OTPState) SetValue(v string) {
+	s.init()
+	s.val.Set(v)
+}
+
+// ValueSignal returns the signal backing Value.
+func (s *OTPState) ValueSignal() *ui.Signal[string] {
+	s.init()
+	return s.val
+}
+
+// Complete reports whether Value fills Length.
+func (s *OTPState) Complete() bool {
+	s.init()
+	return s.complete.Get()
 }
 
 // OTPOptions configures a one-time-code field. Length defaults to 6
@@ -42,8 +77,9 @@ type OTPOptions struct {
 // keeps native focus, caret, selection and input methods; the guides, values
 // and caret are painted from its committed text. Rejecting characters can
 // reposition the caret when the native editor receives the filtered value.
-func InputOTP(c *ui.Context, state *OTPState, o OTPOptions) ui.Element {
+func InputOTP(state *OTPState, o OTPOptions) ui.Element {
 	// An error message implies the invalid state.
+	c := ui.Current()
 	o.Invalid = o.Invalid || o.Error != ""
 	if state == nil {
 		state = &OTPState{}
@@ -60,36 +96,42 @@ func InputOTP(c *ui.Context, state *OTPState, o OTPOptions) ui.Element {
 		filter = otpPrintableASCII
 	}
 
-	// Keep the caller's value within the field before the editor reads it.
-	state.Value = otpSanitize(state.Value, length, filter)
-	state.Complete = utf8.RuneCountInString(state.Value) >= length
-	if state.Complete {
-		state.completed = state.Value
-	} else {
-		state.completed = ""
+	if state.val == nil {
+		state.val = ui.NewSignal(otpSanitize(state.Initial, length, filter))
+	}
+	state.init()
+	syncCompletion := func(sanitized string) {
+		state.complete.Set(utf8.RuneCountInString(sanitized) >= length)
+		if state.complete.Peek() {
+			state.completed = sanitized
+		} else {
+			state.completed = ""
+		}
 	}
 
-	t := theme.Colors(c)
+	// Keep the caller's value within the field before the editor reads it.
+	initial := otpSanitize(state.val.Peek(), length, filter)
+	syncCompletion(initial)
+	ui.Watch(state.val.Get, func(next, _ string) {
+		sanitized := otpSanitize(next, length, filter)
+		if sanitized != next {
+			state.val.Set(sanitized)
+		}
+		syncCompletion(sanitized)
+	})
+
 	radius := theme.RadiusScale().Field
-	slotHeight := theme.Scale(c, 32)
+	slotHeight := theme.Scale(32)
 	gap := float32(theme.Space(2))
-	reduceMotion := theme.ReduceMotion(c)
 
 	build := func() ui.Element {
-		// The accepted characters, in a fixed buffer: the value is already
-		// filtered and at most 12 runes, so the build copies no slice.
-		var runes [12]rune
-		n := 0
-		for _, r := range state.Value {
-			if n == length {
-				break
-			}
-			runes[n] = r
-			n++
-		}
-		idle, focused := formstyle.FieldFace(c, false, o.Invalid), formstyle.FieldFace(c, true, o.Invalid)
-		container := ui.Row(c).Gap(gap).Height(slotHeight).AlignItems(ui.Center).FillWidth().
-			MinWidth(theme.Scale(c, float32(length)*32+float32(length-1)*8))
+		container := ui.Row().Style(
+			mygostyle.Gap(gap),
+			mygostyle.Height(slotHeight),
+			mygostyle.Align(mygostyle.Center),
+			mygostyle.Width(mygostyle.Fill),
+			mygostyle.MinWidth(theme.Scale(float32(length)*32+float32(length-1)*8)),
+		)
 
 		var slotShadows []theme.Shadow
 		if o.Variant == ControlPrimary {
@@ -97,51 +139,86 @@ func InputOTP(c *ui.Context, state *OTPState, o OTPOptions) ui.Element {
 			slotShadows = theme.FieldShadows(c.Theme().Dark)
 		}
 
-		var editor ui.Element
-		var selStart, selEnd, activeIndex int
-		focusedNow := false
+		var ed *ui.TextInputElement
+		var slots []ui.Element
+		repaintSlots := func() {
+			for _, sl := range slots {
+				if sl.Valid() {
+					sl.Repaint()
+				}
+			}
+		}
 		container.Children(func() {
 			for index := range length {
-				char := ""
-				if index < n {
-					char = string(runes[index])
-				}
-				slot := ui.Box(c.Key(index)).Width(slotHeight).Height(slotHeight).
-					Center().Radius(radius).Clip()
+				slot := ui.Box().Key(index).Style(
+					mygostyle.Width(slotHeight),
+					mygostyle.Height(slotHeight),
+					mygostyle.Align(mygostyle.Center),
+					mygostyle.Justify(mygostyle.Center),
+					mygostyle.Radius(radius),
+					mygostyle.Overflow(mygostyle.Clip),
+				)
 				if o.Variant == ControlPrimary {
-					slot = style.Shadow(slot, c, slotShadows)
+					slot = style.Shadow(slot, slotShadows)
 				}
-				// A slot's border fades as the field turns invalid; the active
-				// slot follows the focus at once.
-				rest := idle
-				rest.Border = motion.Color(slot, "border", idle.Border)
+				border := motion.Color(func() mygostyle.Color {
+					return formstyle.FieldFaceMode(c.Theme().Dark, false, o.Invalid).Border
+				})
+				ui.Effect(func() {
+					_ = border.Get()
+					_ = state.val.Get()
+					_ = theme.ColorsFor(c)
+					if ed != nil {
+						_ = ed.Focused()
+					}
+					slot.Repaint()
+				})
+				charAt := func() string {
+					cur := 0
+					for _, r := range state.val.Get() {
+						if cur == index {
+							return string(r)
+						}
+						cur++
+					}
+					return ""
+				}
 				slot.Draw(func(p *ui.Painter, r ui.Rect) {
+					t := theme.ColorsFor(c)
+					focusedNow := ed != nil && ed.Valid() && ed.Focused()
+					var selStart, selEnd int
+					activeIndex := -1
+					if focusedNow {
+						selStart, selEnd = ed.TextSelection()
+						activeIndex = min(selEnd, length-1)
+					}
 					active := focusedNow && index == activeIndex
-					face := rest
+					face := formstyle.FieldFaceMode(c.Theme().Dark, false, o.Invalid)
+					face.Border = border.Peek()
 					if active {
-						face = focused
+						face = formstyle.FieldFaceMode(c.Theme().Dark, true, o.Invalid)
 					}
 					if selStart != selEnd && index >= selStart && index < selEnd {
 						face.Fill = t.Selection
 					}
 					p.Fill(r, face.Fill, radius)
-					p.Stroke(r, face.Border, radius, theme.Hairline)
+					p.Border(r, face.Border, theme.Hairline, radius)
 					if active {
 						formstyle.FieldRing(p, r, radius, face.Ring)
-						if char == "" {
+						if charAt() == "" {
 							// Blink at 500 ms a phase, but repaint only at the
 							// boundary instead of at every display frame.
 							visible := true
-							if !reduceMotion {
+							if !p.ReduceMotion() {
 								const phase = 500
 								now := p.Now().UnixMilli()
 								left := now % phase
 								visible = left < phase/2
-								p.After(time.Duration(phase-left) * time.Millisecond)
+								p.RepaintAfter(time.Duration(phase-left) * time.Millisecond)
 							}
 							if visible {
-								w := theme.Scale(c, 2)
-								h := theme.Scale(c, 16)
+								w := theme.ScaleFor(c, 2)
+								h := theme.ScaleFor(c, 16)
 								p.Fill(ui.Rect{
 									X: r.X + (r.W-w)/2,
 									Y: r.Y + (r.H-h)/2,
@@ -152,30 +229,30 @@ func InputOTP(c *ui.Context, state *OTPState, o OTPOptions) ui.Element {
 						}
 					}
 				})
-				if char != "" {
-					slot.Children(func() {
-						style.Text(ui.Text(c, char), c, theme.SM()).FontWeight(theme.WeightMedium).
-							TextColor(t.FieldForeground).LetterSpacing(theme.Scale(c, -0.27))
+				slot.Children(func() {
+					ui.Show(func() bool { return charAt() != "" }, func() {
+						style.Text(ui.Text(charAt), theme.SM()).Style(
+							mygostyle.FontWeight(mygostyle.Weight(theme.WeightMedium)),
+							mygostyle.TextColor(func() mygostyle.Color { return theme.ColorsFor(c).FieldForeground }),
+							mygostyle.LetterSpacing(theme.Scale(-0.27)),
+						)
 					})
-				}
+				})
+				slots = append(slots, slot)
 			}
 
-			previous := state.Value
-			editor = ui.TextInputBase(c, &state.Value).Absolute().
-				Left(0).Top(0).Right(0).Bottom(0).Padding(0).Opacity(0)
-			name := inputAccessibleName(o.Label, o.AriaLabel, "")
-			if name == "" {
-				name = locale.M().VerificationCode
-			}
-			editor.Label(name)
+			previous := state.val.Peek()
+			ed = ui.TextInputBase(state.val)
 			if o.ReadOnly {
-				editor.ReadOnly(true)
+				ed.ReadOnly(true)
 			}
-			editor.OnChange(func() {
-				sanitized := otpSanitize(state.Value, length, filter)
-				state.Value = sanitized
-				if utf8.RuneCountInString(sanitized) >= length {
-					state.Complete = true
+			ed.OnChange(func() {
+				sanitized := otpSanitize(state.val.Peek(), length, filter)
+				if sanitized != state.val.Peek() {
+					state.val.Set(sanitized)
+				}
+				state.complete.Set(utf8.RuneCountInString(sanitized) >= length)
+				if state.complete.Peek() {
 					if state.completed != sanitized {
 						state.completed = sanitized
 						if o.OnComplete != nil {
@@ -183,20 +260,34 @@ func InputOTP(c *ui.Context, state *OTPState, o OTPOptions) ui.Element {
 						}
 					}
 				} else {
-					state.Complete = false
 					state.completed = ""
 				}
-				if sanitized != previous && o.OnChange != nil {
-					o.OnChange(sanitized)
+				if sanitized != previous {
+					previous = sanitized
+					if o.OnChange != nil {
+						o.OnChange(sanitized)
+					}
 				}
+				repaintSlots()
+			})
+			name := inputAccessibleName(o.Label, o.AriaLabel, "")
+			if name == "" {
+				name = locale.M().VerificationCode
+			}
+			edEl := ed.Element.Style(
+				mygostyle.Position(mygostyle.Absolute),
+				mygostyle.Left(0), mygostyle.Top(0), mygostyle.Right(0), mygostyle.Bottom(0),
+				mygostyle.Padding(0),
+				mygostyle.Opacity(0),
+			).Label(name)
+			edEl.OnKey(func(ui.KeyEvent) bool {
+				repaintSlots()
+				return false
+			})
+			edEl.OnPointer(func(ui.PointerEvent) {
+				repaintSlots()
 			})
 		})
-		focusedNow = editor.Valid() && editor.Focused()
-		activeIndex = -1
-		if focusedNow {
-			selStart, selEnd = editor.TextSelection()
-			activeIndex = min(selEnd, length-1)
-		}
 		if o.Disabled {
 			container = style.Disabled(container, true)
 		}
@@ -214,7 +305,7 @@ func InputOTP(c *ui.Context, state *OTPState, o OTPOptions) ui.Element {
 	if !inputNeedsField(fieldOptions) {
 		return build()
 	}
-	return inputField(c, fieldOptions, true, func() { build() })
+	return inputField(fieldOptions, true, func() { build() })
 }
 
 // otpPrintableASCII keeps the characters a one-time code can hold: visible

@@ -13,6 +13,7 @@ import (
 	"github.com/Cyenoch/mygoui/color"
 	"github.com/Cyenoch/mygoui/internal/style"
 	"github.com/Cyenoch/mygoui/theme"
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -28,7 +29,7 @@ type ComponentParam struct {
 // view shows the source of its Demo, read from the page files.
 type ComponentExample struct {
 	Title, Description string
-	Demo               func(c *ui.Context, s *State)
+	Demo               func(s *State)
 }
 
 // ComponentPage is one component's documentation page, shaped like a Coss
@@ -50,7 +51,7 @@ type ComponentPage struct {
 
 // codeImportQualifier matches a package qualifier in a usage snippet, so the
 // bar can name the packages the snippet actually uses.
-var codeImportQualifier = regexp.MustCompile(`\b(mygoui|form|list|navigation|overlay|date|color|data|chart|content|theme|layout|effect|lucide)\.`)
+var codeImportQualifier = regexp.MustCompile(`\b(mygoui|form|list|navigation|overlay|date|color|data|chart|content|theme|layout|effect|lucide|style|ui|fmt|time)\.`)
 
 // qualifierImports maps a snippet qualifier to its module path.
 var qualifierImports = map[string]string{
@@ -68,6 +69,10 @@ var qualifierImports = map[string]string{
 	"layout":     mygouiImportPath + "/layout",
 	"effect":     mygouiImportPath + "/effect",
 	"lucide":     "github.com/Cyenoch/mygoicons/lucide",
+	"style":      "github.com/egoist/mygo/style",
+	"ui":         "github.com/egoist/mygo/ui",
+	"fmt":        "fmt",
+	"time":       "time",
 }
 
 // importStatement is the import block shown in the Usage bar and copied by
@@ -136,66 +141,100 @@ func RegisterComponent(p ComponentPage) {
 		Description: p.Description,
 		Group:       p.Group,
 		Order:       p.Order,
-		Build: func(c *ui.Context, s *State) ui.Element {
-			return buildComponentPage(c, s, p)
+		Build: func(s *State) ui.Element {
+			return buildComponentPage(s, p)
 		},
+	})
+}
+
+type copyFeedback struct {
+	copied *ui.Signal[bool]
+	cancel func()
+}
+
+func (f *copyFeedback) isCopied() bool {
+	if f.copied == nil {
+		f.copied = ui.NewSignal(false)
+	}
+	return f.copied.Get()
+}
+
+func (f *copyFeedback) trigger(c *ui.Context) {
+	if f.copied == nil {
+		f.copied = ui.NewSignal(false)
+	}
+	if f.cancel != nil {
+		f.cancel()
+	}
+	f.copied.Set(true)
+	f.cancel = c.After(codeCopyFeedback, func() {
+		f.copied.Set(false)
+		f.cancel = nil
 	})
 }
 
 // docsCopyPill copies text and confirms in place: the label slot reserves
 // the wider of its label and "Copied", so feedback does not move the row.
-func docsCopyPill(c *ui.Context, at *time.Time, label string, icon *ui.SVG, text func() string) {
+func docsCopyPill(fb *copyFeedback, label string, icon *ui.SVG, text func() string) {
+	c := ui.Current()
 	const copied = "Copied"
-	shown, glyph := label, icon
-	if !at.IsZero() {
-		elapsed := c.Now().Sub(*at)
-		if elapsed < codeCopyFeedback {
-			shown, glyph = copied, lucide.Check()
-			c.After(codeCopyFeedback - elapsed)
-		} else {
-			*at = time.Time{}
-		}
-	}
 	ts := theme.SM()
 	ts.Weight = theme.WeightMedium
+	spanAttr := mygostyle.Of(
+		mygostyle.Font(theme.FontFamily()),
+		mygostyle.FontSize(theme.Scale(ts.Size)),
+		mygostyle.FontWeight(mygostyle.Weight(ts.Weight)),
+	)
 	slot := float32(0)
 	for _, s := range [...]string{label, copied} {
-		w, _ := c.MeasureText(0, ui.Span{
-			Text: s, Font: theme.FontFamily(c), Size: theme.Scale(c, ts.Size), Weight: ts.Weight,
-		})
-		slot = max(slot, w)
+		slot = max(slot, c.ShapeText(s, spanAttr, 0).Width)
 	}
-	services := c.Services()
-	mygoui.Button(c, mygoui.ButtonOptions{
-		Label: shown, Icon: glyph, Variant: mygoui.ButtonSecondary,
-		Size: theme.ButtonSmall,
-		Content: func() {
-			style.Text(ui.Text(c, shown), c, ts).SingleLine().MinWidth(slot)
-		},
-		OnClick: func() {
-			services.WriteClipboard(text())
-			*at = c.Now()
-			c.Invalidate()
-		},
+	ui.DynamicOn(fb.isCopied, func(done bool) {
+		shown, glyph := label, icon
+		if done {
+			shown, glyph = copied, lucide.Check()
+		}
+		mygoui.Button(mygoui.ButtonOptions{
+			Label: shown, Icon: glyph, Variant: mygoui.ButtonSecondary,
+			Size: theme.ButtonSmall,
+			Content: func() {
+				style.Text(ui.Text(shown), ts).Style(mygostyle.SingleLine(true), mygostyle.MinWidth(slot))
+			},
+			OnClick: func() {
+				c.WriteClipboard(text())
+				fb.trigger(c)
+			},
+		})
 	})
 }
 
 // commandBar is one rounded bar of mono text with an icon-only copy control.
-func commandBar(c *ui.Context, at *time.Time, label, copyLabel, text string) ui.Element {
-	t := theme.Colors(c)
+func commandBar(fb *copyFeedback, label, copyLabel, text string) ui.Element {
+	c := ui.Current()
 	ts := theme.Code()
 	ts.Size = 13
-	e := ui.Row(c).FillWidth().MinWidth(0).MinHeight(theme.Scale(c, 44)).
-		AlignItems(ui.Center).Gap(theme.Scale(c, theme.Space8)).
-		Padding(0, theme.Scale(c, 10), 0, theme.Scale(c, theme.Space16)).
-		Radius(theme.Scale(c, theme.Space12)).Clip().Background(t.SurfaceSecondary).
-		TextColor(t.SurfaceSecondaryForeground).BorderWidth(theme.Hairline).
-		BorderColor(t.Border).Label(label)
+	e := ui.Row().Style(
+		mygostyle.Width(mygostyle.Fill),
+		mygostyle.MinWidth(0),
+		mygostyle.MinHeight(theme.Scale(44)),
+		mygostyle.Align(mygostyle.Center),
+		mygostyle.Gap(theme.Scale(theme.Space8)),
+		mygostyle.Padding(0, theme.Scale(10), 0, theme.Scale(theme.Space16)),
+		mygostyle.Radius(theme.Scale(theme.Space12)),
+		mygostyle.Overflow(mygostyle.Clip),
+		mygostyle.Background(func() mygostyle.Color { return theme.ColorsFor(c).SurfaceSecondary }),
+		mygostyle.TextColor(func() mygostyle.Color { return theme.ColorsFor(c).SurfaceSecondaryForeground }),
+		mygostyle.BorderWidth(theme.Hairline),
+		mygostyle.BorderColor(func() mygostyle.Color { return theme.ColorsFor(c).Border }),
+	).Label(label)
 	e.Children(func() {
-		ui.Row(c).Grow(1).Basis(0).MinWidth(0).AlignItems(ui.Center).Children(func() {
-			style.Text(ui.Text(c, text), c, ts).TextColor(t.Foreground).Selectable().NoWrap()
+		ui.Row().Style(mygostyle.Grow(1), mygostyle.Basis(0), mygostyle.MinWidth(0), mygostyle.Align(mygostyle.Center)).Children(func() {
+			style.Text(ui.Text(text), ts).Style(
+				mygostyle.TextColor(func() mygostyle.Color { return theme.ColorsFor(c).Foreground }),
+				mygostyle.NoWrap(true),
+			).Selectable()
 		})
-		copyIconButton(c, at, copyLabel, func() string { return text })
+		copyIconButton(fb, copyLabel, func() string { return text })
 	})
 	return e
 }
@@ -205,35 +244,46 @@ const demoMinHeight = 160
 
 // demoPanel is the bordered, clipped surface around one demo body. Its title
 // and description are rendered outside it by exampleFrame.
-func demoPanel(c *ui.Context, label string, body func()) ui.Element {
-	t := theme.Colors(c)
-	panel := ui.Column(c).FillWidth().MinWidth(0).Clip().
-		Radius(theme.RadiusScale().XL).Background(t.Card).
-		TextColor(t.SurfaceForeground).BorderWidth(theme.Hairline).
-		BorderColor(t.Border).Label(label)
+func demoPanel(label string, body func()) ui.Element {
+	c := ui.Current()
+	panel := ui.Column().Style(
+		mygostyle.Width(mygostyle.Fill),
+		mygostyle.MinWidth(0),
+		mygostyle.Overflow(mygostyle.Clip),
+		mygostyle.Radius(func() float32 { _ = theme.Version(); return theme.RadiusScale().XL }),
+		mygostyle.Background(func() mygostyle.Color { return theme.ColorsFor(c).Card }),
+		mygostyle.TextColor(func() mygostyle.Color { return theme.ColorsFor(c).SurfaceForeground }),
+		mygostyle.BorderWidth(theme.Hairline),
+		mygostyle.BorderColor(func() mygostyle.Color { return theme.ColorsFor(c).Border }),
+	).Label(label)
 	panel.Children(func() {
-		ui.Column(c).FillWidth().MinWidth(0).MinHeight(theme.Scale(c, demoMinHeight)).
-			Padding(theme.Scale(c, theme.Space24)).
-			AlignItems(ui.Center).Justify(ui.Center).Children(body)
+		ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.MinHeight(theme.Scale(demoMinHeight)), mygostyle.Padding(theme.Scale(theme.Space24)), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center)).Children(body)
 	})
 	return panel
 }
 
 // panel is a Coss documentation surface: 16 DIP padding, 12 DIP radius,
 // a hairline border and the page surface.
-func panel(c *ui.Context, body func()) ui.Element {
-	t := theme.Colors(c)
-	return ui.Column(c).FillWidth().MinWidth(0).Padding(theme.Scale(c, theme.Space16)).
-		Radius(theme.Scale(c, theme.Space12)).Clip().Background(t.Surface).
-		TextColor(t.SurfaceForeground).BorderWidth(theme.Hairline).
-		BorderColor(t.Border).Children(body)
+func panel(body func()) ui.Element {
+	c := ui.Current()
+	return ui.Column().Style(
+		mygostyle.Width(mygostyle.Fill),
+		mygostyle.MinWidth(0),
+		mygostyle.Padding(theme.Scale(theme.Space16)),
+		mygostyle.Radius(theme.Scale(theme.Space12)),
+		mygostyle.Overflow(mygostyle.Clip),
+		mygostyle.Background(func() mygostyle.Color { return theme.ColorsFor(c).Surface }),
+		mygostyle.TextColor(func() mygostyle.Color { return theme.ColorsFor(c).SurfaceForeground }),
+		mygostyle.BorderWidth(theme.Hairline),
+		mygostyle.BorderColor(func() mygostyle.Color { return theme.ColorsFor(c).Border }),
+	).Children(body)
 }
 
 // tablePanel is the docs surface around rows that carry their own vertical
 // padding.
-func tablePanel(c *ui.Context, body func()) ui.Element {
-	side := theme.Scale(c, theme.Space16)
-	return panel(c, body).Padding(theme.Scale(c, theme.Space4), side, theme.Scale(c, theme.Space4), side)
+func tablePanel(body func()) ui.Element {
+	side := theme.Scale(theme.Space16)
+	return panel(body).Style(mygostyle.Padding(theme.Scale(theme.Space4), side, theme.Scale(theme.Space4), side))
 }
 
 // mdCell keeps a Markdown table cell on one row.
@@ -256,7 +306,8 @@ type codeBlockOptions struct {
 // scroll sideways rather than wrap, an optional line-number gutter and a
 // copy control floating in its top corner. Long listings can fold to six
 // lines under a fade.
-func codeBlock(c *ui.Context, s *State, o codeBlockOptions) {
+func codeBlock(s *State, o codeBlockOptions) {
+	c := ui.Current()
 	code := strings.TrimRight(o.Code, "\n")
 	if strings.TrimSpace(code) == "" {
 		return
@@ -268,85 +319,100 @@ func codeBlock(c *ui.Context, s *State, o codeBlockOptions) {
 	if copyLabel == "" {
 		copyLabel = "Copy code"
 	}
-	t := theme.Colors(c)
 	st := StateOf[codeScrollState](s, "code:"+o.Key)
-	if colors := goColorsOf(t); st.lines == nil || st.code != code || st.colors != colors {
-		st.code, st.colors, st.lines = code, colors, st.lines[:0]
-		// A tab draws one space wide; the copy keeps the source's own.
-		for _, line := range strings.Split(strings.ReplaceAll(code, "\t", "    "), "\n") {
-			if o.Plain {
-				st.lines = append(st.lines, []ui.Span{{Text: line}})
-				continue
-			}
-			st.lines = append(st.lines, goSpans(colors, line))
-		}
+	if st.Scroll == nil {
+		st.Scroll = ui.NewScrollState()
 	}
-	long := len(st.lines) > codeCollapseLines
-	visible := st.lines
-	collapsed := long && st.Collapsed
-	if collapsed {
-		visible = st.lines[:codeCollapseLines]
+	if st.Collapsed == nil {
+		st.Collapsed = ui.NewSignal(false)
 	}
-	pad := theme.Scale(c, theme.Space16)
-	ui.Column(c).FillWidth().MinWidth(0).Radius(theme.Scale(c, theme.Space12)).Clip().
-		Background(t.Surface).TextColor(t.SurfaceForeground).
-		BorderWidth(theme.Hairline).BorderColor(t.Border).Label(label).Children(func() {
-		bottom := pad
-		if collapsed {
-			bottom = theme.Scale(c, theme.Space32)
-		}
-		// Code reads left to right in a right-to-left interface too.
-		ui.ScrollHorizontal(c).TrackScroll(&st.Scroll).MinWidth(0).Direction(ui.LeftToRight).Children(func() {
-			ui.Column(c).Shrink(0).
-				Padding(pad, pad+theme.Scale(c, theme.ButtonHeight(theme.ButtonSmall)), bottom, pad).
-				Children(func() {
+	lineCount := strings.Count(code, "\n") + 1
+	long := lineCount > codeCollapseLines
+	pad := theme.Scale(theme.Space16)
+	ui.Column().Style(
+		mygostyle.Width(mygostyle.Fill),
+		mygostyle.MinWidth(0),
+		mygostyle.Radius(theme.Scale(theme.Space12)),
+		mygostyle.Overflow(mygostyle.Clip),
+		mygostyle.Background(func() mygostyle.Color { return theme.ColorsFor(c).Surface }),
+		mygostyle.TextColor(func() mygostyle.Color { return theme.ColorsFor(c).SurfaceForeground }),
+		mygostyle.BorderWidth(theme.Hairline),
+		mygostyle.BorderColor(func() mygostyle.Color { return theme.ColorsFor(c).Border }),
+	).Label(label).Children(func() {
+		ui.ScrollView().Style(mygostyle.Direction(mygostyle.Horizontal), mygostyle.Overflow(mygostyle.ScrollX), mygostyle.MinWidth(0)).TrackScroll(st.Scroll).Direction(ui.LeftToRight).Children(func() {
+			ui.Column().Style(
+				mygostyle.NoShrink(true),
+				mygostyle.Dynamic(func() mygostyle.Attr {
+					bottom := pad
+					if long && st.Collapsed.Get() {
+						bottom = theme.Scale(theme.Space32)
+					}
+					return mygostyle.Padding(pad, pad+theme.Scale(theme.ButtonHeight(theme.ButtonSmall)), bottom, pad)
+				}),
+			).Children(func() {
+				ui.Dynamic(func() {
+					t := theme.ColorsFor(c)
+					if colors := goColorsOf(t); st.lines == nil || st.code != code || st.colors != colors {
+						st.code, st.colors, st.lines = code, colors, st.lines[:0]
+						// A tab draws one space wide; the copy keeps the source's own.
+						for _, line := range strings.Split(strings.ReplaceAll(code, "\t", "    "), "\n") {
+							if o.Plain {
+								st.lines = append(st.lines, []ui.Span{{Text: line}})
+								continue
+							}
+							st.lines = append(st.lines, goSpans(colors, line))
+						}
+					}
+					visible := st.lines
+					if long && st.Collapsed.Get() {
+						visible = st.lines[:codeCollapseLines]
+					}
 					for i, spans := range visible {
-						codeRow(c, i+1, spans, o.Numbered)
+						codeRow(i+1, spans, o.Numbered)
 					}
 				})
+			})
 		})
-		if collapsed {
-			fade := ui.Row(c).Absolute().Left(0).Right(0).Bottom(0).
-				Height(theme.Scale(c, 56))
+		ui.Show(func() bool { return long && st.Collapsed.Get() }, func() {
+			fade := ui.Row().Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Left(0), mygostyle.Right(0), mygostyle.Bottom(0), mygostyle.Height(theme.Scale(56)))
 			fade.Draw(func(painter *ui.Painter, r ui.Rect) {
-				clear := t.Surface
+				surface := theme.ColorsFor(c).Surface
+				clear := surface
 				clear.A = 0
 				painter.FillGradient(r, ui.LinearGradient{
 					Angle: 180,
-					Stops: []ui.GradientStop{{Color: clear, At: 0}, {Color: t.Surface, At: 1}},
+					Stops: []ui.GradientStop{{Color: clear, At: 0}, {Color: surface, At: 1}},
 				}, 0)
 			})
-			ui.Row(c).Absolute().Left(0).Right(0).Bottom(theme.Scale(c, theme.Space6)).
-				Justify(ui.Center).Children(func() {
-				mygoui.Button(c, mygoui.ButtonOptions{
+			ui.Row().Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Left(0), mygostyle.Right(0), mygostyle.Bottom(theme.Scale(theme.Space6)), mygostyle.Justify(mygostyle.Center)).Children(func() {
+				mygoui.Button(mygoui.ButtonOptions{
 					Label: "Expand code", Icon: lucide.ChevronDown(),
 					Variant: mygoui.ButtonSecondary, Size: theme.ButtonSmall,
-					OnClick: func() {
-						st.Collapsed = false
-						c.Invalidate()
-					},
+					OnClick: func() { st.Collapsed.Set(false) },
 				})
 			})
-		} else if long {
-			ui.Row(c).FillWidth().MinWidth(0).Justify(ui.Center).
-				Padding(0, pad, theme.Scale(c, theme.Space12), pad).
+		})
+		ui.Show(func() bool { return long && !st.Collapsed.Get() }, func() {
+			ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Justify(mygostyle.Center), mygostyle.Padding(0, pad, theme.Scale(theme.Space12), pad)).
 				Children(func() {
-					mygoui.Button(c, mygoui.ButtonOptions{
+					mygoui.Button(mygoui.ButtonOptions{
 						Label: "Collapse code", Icon: lucide.ChevronUp(),
 						Variant: mygoui.ButtonGhost, Size: theme.ButtonSmall,
-						OnClick: func() {
-							st.Collapsed = true
-							c.Invalidate()
-						},
+						OnClick: func() { st.Collapsed.Set(true) },
 					})
 				})
-		}
+		})
 		// The corner control keeps its own surface, so a long line scrolls
 		// under it rather than through it.
-		inset := theme.Scale(c, theme.Space8)
-		ui.Row(c).Absolute().Top(inset).Right(inset).Radius(theme.RadiusScale().MD).
-			Background(t.Surface).Children(func() {
-			copyIconButton(c, &st.CopiedAt, copyLabel, func() string { return o.Code })
+		inset := theme.Scale(theme.Space8)
+		ui.Row().Style(
+			mygostyle.Position(mygostyle.Absolute),
+			mygostyle.Top(inset),
+			mygostyle.Right(inset),
+			mygostyle.Radius(func() float32 { _ = theme.Version(); return theme.RadiusScale().MD }),
+			mygostyle.Background(func() mygostyle.Color { return theme.ColorsFor(c).Surface }),
+		).Children(func() {
+			copyIconButton(&st.Copied, copyLabel, func() string { return o.Code })
 		})
 	})
 }
@@ -354,46 +420,50 @@ func codeBlock(c *ui.Context, s *State, o codeBlockOptions) {
 // copyIconButton is an icon-only clipboard control with a tooltip. The
 // accessible label names what it copies, so tests and assistive technology
 // can tell several copy buttons apart.
-func copyIconButton(c *ui.Context, at *time.Time, label string, text func() string) {
-	shown, icon, tip := label, lucide.Copy(), "Copy"
-	if !at.IsZero() {
-		elapsed := c.Now().Sub(*at)
-		if elapsed < codeCopyFeedback {
+func copyIconButton(fb *copyFeedback, label string, text func() string) {
+	c := ui.Current()
+	ui.DynamicOn(fb.isCopied, func(done bool) {
+		shown, icon, tip := label, lucide.Copy(), "Copy"
+		if done {
 			shown, icon, tip = "Copied", lucide.Check(), "Copied"
-			c.After(codeCopyFeedback - elapsed)
-		} else {
-			*at = time.Time{}
 		}
-	}
-	mygoui.Button(c, mygoui.ButtonOptions{
-		Label: shown, Icon: icon, IconOnly: true, Variant: mygoui.ButtonGhost,
-		Size: theme.ButtonSmall, Tooltip: tip,
-		OnClick: func() {
-			c.WriteClipboard(text())
-			*at = c.Now()
-			c.Invalidate()
-		},
-	}).AlignSelf(ui.Center)
+		mygoui.Button(mygoui.ButtonOptions{
+			Label: shown, Icon: icon, IconOnly: true, Variant: mygoui.ButtonGhost,
+			Size: theme.ButtonSmall, Tooltip: tip,
+			OnClick: func() {
+				c.WriteClipboard(text())
+				fb.trigger(c)
+			},
+		}).Style(mygostyle.AlignSelf(mygostyle.Center))
+	})
 }
 
 // codeRow is one source line: a right-aligned number in a fixed gutter when
 // numbered, then the highlighted line.
-func codeRow(c *ui.Context, number int, spans []ui.Span, numbered bool) {
-	t := theme.Colors(c)
-	ui.Row(c).AlignItems(ui.Start).Gap(theme.Space16).Shrink(0).Children(func() {
+func codeRow(number int, spans []ui.Span, numbered bool) {
+	c := ui.Current()
+	ui.Row().Style(mygostyle.Align(mygostyle.Start), mygostyle.Gap(theme.Space16), mygostyle.NoShrink(true)).Children(func() {
 		if numbered {
 			ts := theme.Code()
 			ts.Size = 13
 			label := strconv.Itoa(number)
-			ui.Column(c).Width(theme.Scale(c, 24)).Shrink(0).AlignItems(ui.End).Children(func() {
-				gutter := style.Text(ui.Text(c, label), c, ts).TextColor(t.Muted)
-				gutter.Label("line " + label).TextAlign(ui.End).SingleLine()
+			ui.Column().Style(mygostyle.Width(theme.Scale(24)), mygostyle.NoShrink(true), mygostyle.Align(mygostyle.End)).Children(func() {
+				style.Text(ui.Text(label), ts).
+					Style(
+						mygostyle.TextColor(func() mygostyle.Color { return theme.ColorsFor(c).Muted }),
+						mygostyle.TextAlign(mygostyle.End),
+						mygostyle.SingleLine(true),
+					).
+					Label("line " + label)
 			})
 		}
-		ui.RichText(c, spans...).
-			Font(theme.Mono).FontSize(theme.Scale(c, 13)).
-			FixedLineHeight(theme.Scale(c, 20)).Selectable().
-			TextColor(t.Foreground)
+		ui.Spans(spans).
+			Style(
+				mygostyle.Font(theme.Mono),
+				mygostyle.FontSize(theme.Scale(13)),
+				mygostyle.FixedLineHeight(theme.Scale(20)),
+				mygostyle.TextColor(func() mygostyle.Color { return theme.ColorsFor(c).Foreground }),
+			).Selectable()
 	})
 }
 
@@ -411,7 +481,7 @@ var goLiterals = map[string]bool{"nil": true, "true": true, "false": true, "iota
 
 // goColors are the theme roles a Go listing is painted with.
 type goColors struct {
-	text, comment, str, number, keyword, call, qualifier ui.Color
+	text, comment, str, number, keyword, call, qualifier mygostyle.Color
 }
 
 func goColorsOf(t theme.Palette) goColors {
@@ -430,9 +500,9 @@ func goSpans(colors goColors, line string) []ui.Span {
 	}
 	// A source line usually splits into a handful of tokens.
 	spans := make([]ui.Span, 0, 8)
-	add := func(text string, color ui.Color, italic bool) {
+	add := func(text string, color mygostyle.Color, italic bool) {
 		if text != "" {
-			spans = append(spans, ui.Span{Text: text, Color: color, Italic: italic})
+			spans = append(spans, ui.Span{Text: text, Style: mygostyle.Of(mygostyle.TextColor(color), mygostyle.Italic(italic))})
 		}
 	}
 	identStart := func(b byte) bool {
@@ -519,13 +589,12 @@ func goSpans(colors goColors, line string) []ui.Span {
 }
 
 // codeScrollState is one listing's retained state: its horizontal scroll so
-// long lines do not truncate, its fold, the time its copy control last
-// reported success, and its highlighted lines until the code or the theme's
-// colours change.
+// long lines do not truncate, its fold, its copy feedback, and its highlighted
+// lines until the code or the theme's colours change.
 type codeScrollState struct {
-	Scroll    ui.ScrollState
-	CopiedAt  time.Time
-	Collapsed bool
+	Scroll    *ui.ScrollState
+	Copied    copyFeedback
+	Collapsed *ui.Signal[bool]
 
 	code   string
 	colors goColors
@@ -542,51 +611,52 @@ const codeCollapseLines = 6
 // apiTable lists a component's parameters. Above 760 DIP of page width it
 // keeps the Name/Type/Default/Description table; below it stacks one block
 // per parameter so long values stay readable.
-func apiTable(c *ui.Context, s *State, params []ComponentParam) {
+func apiTable(s *State, params []ComponentParam) {
 	if len(params) == 0 {
 		return
 	}
-	width := pageWidth(c, s)
-	if width < theme.Scale(c, 600) {
-		apiStacked(c, params)
-		return
+	c := ui.Current()
+	available := func() float32 {
+		return pageWidthFor(c, s) - 2*theme.ScaleFor(c, theme.Space16)
 	}
-	// The panel's padding is the only thing between the page column and the
-	// columns; measuring it once keeps every row from re-measuring the page.
-	available := width - 2*theme.Scale(c, theme.Space16)
-	tablePanel(c, func() {
-		ui.Column(c).FillWidth().MinWidth(0).Children(func() {
-			apiRow(c, ComponentParam{Name: "Prop", Type: "Type", Default: "Default", Description: "Description"}, true, available)
-			for _, param := range params {
-				mygoui.Separator(c, mygoui.SeparatorOptions{Color: mygoui.SeparatorSecondary})
-				apiRow(c, param, false, available)
-			}
+	ui.DynamicOn(func() bool { return pageWidthFor(c, s) < theme.ScaleFor(c, 600) }, func(narrow bool) {
+		if narrow {
+			apiStacked(params)
+			return
+		}
+		tablePanel(func() {
+			ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0)).Children(func() {
+				apiRow(ComponentParam{Name: "Prop", Type: "Type", Default: "Default", Description: "Description"}, true, available)
+				for _, param := range params {
+					mygoui.Separator(mygoui.SeparatorOptions{Color: mygoui.SeparatorSecondary})
+					apiRow(param, false, available)
+				}
+			})
 		})
 	})
 }
 
 // apiStacked is the narrow-width API: the name beside its wrapping code pills,
 // then the description below, so long values stay readable without columns.
-func apiStacked(c *ui.Context, params []ComponentParam) {
-	tablePanel(c, func() {
-		ui.Column(c).FillWidth().MinWidth(0).Children(func() {
+func apiStacked(params []ComponentParam) {
+	c := ui.Current()
+	tablePanel(func() {
+		ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0)).Children(func() {
 			for i, param := range params {
 				if i > 0 {
-					mygoui.Separator(c, mygoui.SeparatorOptions{Color: mygoui.SeparatorSecondary})
+					mygoui.Separator(mygoui.SeparatorOptions{Color: mygoui.SeparatorSecondary})
 				}
-				ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space6).
-					Padding(theme.Space8, 0, theme.Space8, 0).Children(func() {
-					ui.Row(c).FillWidth().MinWidth(0).Wrap().AlignItems(ui.Start).
-						Gap(theme.Space6).Children(func() {
-						apiParamName(c, param.Name)
+				ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(theme.Space6), mygostyle.Padding(theme.Space8, 0, theme.Space8, 0)).Children(func() {
+					ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Wrap(true), mygostyle.Align(mygostyle.Start), mygostyle.Gap(theme.Space6)).Children(func() {
+						apiParamName(param.Name)
 						if param.Type != "" {
-							codePill(c, param.Type, theme.Colors(c).Foreground)
+							codePill(param.Type, func() mygostyle.Color { return theme.ColorsFor(c).Foreground })
 						}
 						if param.Default != "" {
-							codePill(c, param.Default, defaultInk(c, param.Default))
+							codePill(param.Default, func() mygostyle.Color { return defaultInk(c, param.Default) })
 						}
 					})
-					apiDescription(c, param.Description)
+					apiDescription(param.Description)
 				})
 			}
 		})
@@ -594,62 +664,67 @@ func apiStacked(c *ui.Context, params []ComponentParam) {
 }
 
 // apiParamName paints a parameter's name as compact mono medium ink.
-func apiParamName(c *ui.Context, name string) {
+func apiParamName(name string) {
+	c := ui.Current()
 	ts := theme.Code()
 	ts.Size = 13
 	ts.Weight = theme.WeightMedium
-	style.Text(ui.Text(c, name), c, ts).TextColor(theme.Colors(c).Foreground)
+	style.Text(ui.Text(name), ts).Style(mygostyle.TextColor(func() mygostyle.Color { return theme.ColorsFor(c).Foreground }))
 }
 
 // apiDescription paints a parameter's supporting copy.
-func apiDescription(c *ui.Context, description string) {
-	mygoui.Typography(c, description, mygoui.TypographyOptions{
+func apiDescription(description string) {
+	mygoui.Typography(description, mygoui.TypographyOptions{
 		Type: theme.TypeBodySM, Muted: true,
 	})
 }
 
-func apiRow(c *ui.Context, p ComponentParam, header bool, available float32) {
+func apiRow(p ComponentParam, header bool, available func() float32) {
+	c := ui.Current()
 	// Wide columns: Prop 20%, Type 30%, Default 18%, Description the rest.
 	gaps := float32(3 * theme.Space12)
-	nameW := available * 0.20
-	typeW := available * 0.30
-	defW := available * 0.18
-	ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Start).Gap(theme.Space12).
-		Padding(theme.Space8, 0, theme.Space8, 0).Children(func() {
-		ui.Column(c).Width(nameW).Shrink(0).MinWidth(0).Children(func() {
+	ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Align(mygostyle.Start), mygostyle.Gap(theme.Space12), mygostyle.Padding(theme.Space8, 0, theme.Space8, 0)).Children(func() {
+		ui.Column().Style(mygostyle.Width(func() mygostyle.Length { return mygostyle.Px(available() * 0.20) }), mygostyle.NoShrink(true), mygostyle.MinWidth(0)).Children(func() {
 			if header {
-				apiHeaderText(c, p.Name)
+				apiHeaderText(p.Name)
 				return
 			}
-			apiParamName(c, p.Name)
+			apiParamName(p.Name)
 		})
-		ui.Column(c).Width(typeW).Shrink(0).MinWidth(0).Children(func() {
+		ui.Column().Style(mygostyle.Width(func() mygostyle.Length { return mygostyle.Px(available() * 0.30) }), mygostyle.NoShrink(true), mygostyle.MinWidth(0)).Children(func() {
 			if header {
-				apiHeaderText(c, p.Type)
+				apiHeaderText(p.Type)
 				return
 			}
-			codePill(c, p.Type, theme.Colors(c).Foreground)
+			codePill(p.Type, func() mygostyle.Color { return theme.ColorsFor(c).Foreground })
 		})
-		ui.Column(c).Width(defW).Shrink(0).MinWidth(0).Children(func() {
+		ui.Column().Style(mygostyle.Width(func() mygostyle.Length { return mygostyle.Px(available() * 0.18) }), mygostyle.NoShrink(true), mygostyle.MinWidth(0)).Children(func() {
 			if header {
-				apiHeaderText(c, p.Default)
+				apiHeaderText(p.Default)
 				return
 			}
-			codePill(c, p.Default, defaultInk(c, p.Default))
+			codePill(p.Default, func() mygostyle.Color { return defaultInk(c, p.Default) })
 		})
-		ui.Column(c).Width(max(0, available-nameW-typeW-defW-gaps)).Shrink(0).MinWidth(0).
+		ui.Column().Style(
+			mygostyle.Width(func() mygostyle.Length {
+				avail := available()
+				return mygostyle.Px(max(0, avail-avail*0.20-avail*0.30-avail*0.18-gaps))
+			}),
+			mygostyle.NoShrink(true),
+			mygostyle.MinWidth(0),
+		).
 			Children(func() {
 				if header {
-					apiHeaderText(c, p.Description)
+					apiHeaderText(p.Description)
 					return
 				}
-				apiDescription(c, p.Description)
+				apiDescription(p.Description)
 			})
 	})
 }
 
-func apiHeaderText(c *ui.Context, text string) {
-	mygoui.Typography(c, text, mygoui.TypographyOptions{
+func apiHeaderText(text string) {
+	mygoui.Typography(text, mygoui.TypographyOptions{
 		Type: theme.TypeBodyXS, Weight: theme.WeightMedium, Muted: true,
 	})
 }
@@ -657,20 +732,28 @@ func apiHeaderText(c *ui.Context, text string) {
 // codePill is an inline-code chip: 12/16 mono on the Default background. It
 // hugs its value, wraps onto more lines rather than ellipsizing when the
 // column is narrow, stays selectable and carries the full value in a tooltip.
-func codePill(c *ui.Context, text string, ink ui.Color) ui.Element {
+func codePill(text string, ink func() mygostyle.Color) ui.Element {
 	if text == "" {
-		return ui.Row(c)
+		return ui.Row()
 	}
-	t := theme.Colors(c)
+	c := ui.Current()
 	ts := theme.XS()
 	ts.Mono = true
-	e := ui.Row(c).MinWidth(0).MaxWidthPercent(100).AlignSelf(ui.Start).
-		AlignItems(ui.Center).Clip().
-		Padding(theme.Space2, theme.Space6, theme.Space2, theme.Space6).
-		Radius(theme.Scale(c, 6)).Background(t.Default)
+	e := ui.Row().Style(
+		mygostyle.MinWidth(0),
+		mygostyle.MaxWidth(mygostyle.Percent(100)),
+		mygostyle.AlignSelf(mygostyle.Start),
+		mygostyle.Align(mygostyle.Center),
+		mygostyle.Overflow(mygostyle.Clip),
+		mygostyle.Padding(theme.Space2, theme.Space6, theme.Space2, theme.Space6),
+		mygostyle.Radius(theme.Scale(6)),
+		mygostyle.Background(func() mygostyle.Color { return theme.ColorsFor(c).Default }),
+	)
 	e.Children(func() {
-		style.Text(ui.Text(c, text), c, ts).MaxWidthPercent(100).
-			Selectable().TextColor(ink)
+		style.Text(ui.Text(text), ts).Style(
+			mygostyle.MaxWidth(mygostyle.Percent(100)),
+			mygostyle.TextColor(ink),
+		).Selectable()
 	})
 	e.Tooltip(text)
 	return e
@@ -678,8 +761,8 @@ func codePill(c *ui.Context, text string, ink ui.Color) ui.Element {
 
 // defaultInk paints literal defaults in the warning color and everything
 // else in the foreground.
-func defaultInk(c *ui.Context, value string) ui.Color {
-	t := theme.Colors(c)
+func defaultInk(c *ui.Context, value string) mygostyle.Color {
+	t := theme.ColorsFor(c)
 	switch value {
 	case "true", "false", "nil", "":
 		return t.Warning
@@ -803,7 +886,7 @@ var tokenRoles = map[string]string{
 // for tokens that are not palette colors, such as shadows. The name switch is
 // one hash lookup per card build; reflection here allocated and scanned every
 // field for each of tens of cards on every frame.
-func paletteColor(p *theme.Palette, token string) (ui.Color, bool) {
+func paletteColor(p *theme.Palette, token string) (mygostyle.Color, bool) {
 	switch token {
 	case "Primary":
 		return p.Primary, true
@@ -1010,27 +1093,30 @@ func paletteColor(p *theme.Palette, token string) (ui.Color, bool) {
 	case "WarningSoftHover":
 		return p.WarningSoftHover, true
 	}
-	return ui.Color{}, false
+	return mygostyle.Color{}, false
 }
 
 // tokenCards shows a component's theme tokens as cards: the live swatch, its
 // name and hex, the light and dark variants and what the token is for. The
 // three palettes are resolved once for every card in the section.
-func tokenCards(c *ui.Context, s *State, tokens []string) {
+func tokenCards(s *State, tokens []string) {
 	if len(tokens) == 0 {
 		return
 	}
-	width := pageWidth(c, s)
-	two := width >= theme.Scale(c, 600)
+	c := ui.Current()
 	gap := float32(theme.Space12)
-	cardWidth := width
-	if two {
-		cardWidth = (width - gap) / 2
-	}
-	current, light, dark := theme.Colors(c), theme.ColorsForMode(false), theme.ColorsForMode(true)
-	ui.Row(c).FillWidth().MinWidth(0).Wrap().Gap(gap).Children(func() {
+	ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Wrap(true), mygostyle.Gap(gap)).Children(func() {
 		for _, token := range tokens {
-			tokenCard(c, &current, &light, &dark, token, cardWidth, two)
+			ui.Dynamic(func() {
+				width := pageWidthFor(c, s)
+				two := width >= theme.ScaleFor(c, 600)
+				cardWidth := width
+				if two {
+					cardWidth = (width - gap) / 2
+				}
+				current, light, dark := theme.ColorsFor(c), theme.ColorsForMode(false), theme.ColorsForMode(true)
+				tokenCard(&current, &light, &dark, token, cardWidth, two)
+			})
 		}
 	})
 }
@@ -1038,7 +1124,7 @@ func tokenCards(c *ui.Context, s *State, tokens []string) {
 // tokenCard is one token: a current-mode swatch with its mono name and hex,
 // L/D variants and the token's role. Unknown tokens say so instead of
 // inventing a color.
-func tokenCard(c *ui.Context, t, lightPalette, darkPalette *theme.Palette, token string, width float32, grid bool) {
+func tokenCard(t, lightPalette, darkPalette *theme.Palette, token string, width float32, grid bool) {
 	light, lightOK := paletteColor(lightPalette, token)
 	dark, darkOK := paletteColor(darkPalette, token)
 	current, currentOK := paletteColor(t, token)
@@ -1057,73 +1143,77 @@ func tokenCard(c *ui.Context, t, lightPalette, darkPalette *theme.Palette, token
 		tip += " (L " + color.FormatHex(light) + ", D " + color.FormatHex(dark) + ")"
 	}
 
-	card := ui.Column(c).Gap(theme.Space8).MinWidth(0).
-		Padding(theme.Scale(c, theme.Space12)).Radius(theme.Scale(c, theme.Space12)).
-		Clip().Background(t.SurfaceSecondary).TextColor(t.SurfaceSecondaryForeground).
-		BorderWidth(theme.Hairline).BorderColor(t.Border).
-		Label("token card " + token).Tooltip(tip)
+	sizeAttr := mygostyle.Width(mygostyle.Fill)
 	if grid {
-		card = card.Width(width).Shrink(0)
-	} else {
-		card = card.FillWidth()
+		sizeAttr = mygostyle.Of(mygostyle.Width(width), mygostyle.NoShrink(true))
 	}
+	card := ui.Column().Style(
+		mygostyle.Gap(theme.Space8),
+		mygostyle.MinWidth(0),
+		mygostyle.Padding(theme.Scale(theme.Space12)),
+		mygostyle.Radius(theme.Scale(theme.Space12)),
+		mygostyle.Overflow(mygostyle.Clip),
+		mygostyle.Background(t.SurfaceSecondary),
+		mygostyle.TextColor(t.SurfaceSecondaryForeground),
+		mygostyle.BorderWidth(theme.Hairline),
+		mygostyle.BorderColor(t.Border),
+		sizeAttr,
+	).Label("token card " + token).Tooltip(tip)
 	card.Children(func() {
-		ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Center).
-			Gap(theme.Space8).Children(func() {
+		ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Align(mygostyle.Center), mygostyle.Gap(theme.Space8)).Children(func() {
 			if known {
-				color.ColorSwatch(c, color.ColorSwatchOptions{
+				color.ColorSwatch(color.ColorSwatchOptions{
 					Color: current, Size: color.SwatchLG, Shape: color.SwatchSquare,
 					Label: token + " current swatch",
 				})
 			}
-			ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(theme.Space2).Children(func() {
+			ui.Column().Style(mygostyle.Grow(1), mygostyle.Basis(0), mygostyle.MinWidth(0), mygostyle.Gap(theme.Space2)).Children(func() {
 				ts := theme.XS()
 				ts.Mono = true
 				ts.Weight = theme.WeightMedium
-				style.Text(ui.Text(c, token), c, ts).TextColor(t.Foreground)
+				style.Text(ui.Text(token), ts).Style(mygostyle.TextColor(t.Foreground))
 				if known {
 					ts := theme.XS()
 					ts.Mono = true
-					style.Text(ui.Text(c, color.FormatHex(current)), c, ts).
-						TextColor(t.Muted).Selectable()
+					style.Text(ui.Text(color.FormatHex(current)), ts).
+						Style(mygostyle.TextColor(t.Muted)).Selectable()
 				} else if value, ok := languageValue(token); ok {
 					ts := theme.XS()
 					ts.Mono = true
-					style.Text(ui.Text(c, value), c, ts).TextColor(t.Muted).Selectable()
+					style.Text(ui.Text(value), ts).Style(mygostyle.TextColor(t.Muted)).Selectable()
 				} else {
-					mygoui.Typography(c, "custom token", mygoui.TypographyOptions{
+					mygoui.Typography("custom token", mygoui.TypographyOptions{
 						Type: theme.TypeBodyXS, Muted: true,
 					})
 				}
 			})
 		})
 		if known {
-			ui.Row(c).FillWidth().MinWidth(0).Wrap().Gap(theme.Space12).
-				AlignItems(ui.Center).Children(func() {
-				tokenMode(c, t, "L", light)
-				tokenMode(c, t, "D", dark)
+			ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Wrap(true), mygostyle.Gap(theme.Space12), mygostyle.Align(mygostyle.Center)).Children(func() {
+				tokenMode(t, "L", light)
+				tokenMode(t, "D", dark)
 			})
 		}
-		mygoui.Typography(c, role, mygoui.TypographyOptions{
+		mygoui.Typography(role, mygoui.TypographyOptions{
 			Type: theme.TypeBodyXS, Muted: true,
 		})
 	})
 }
 
 // tokenMode is one light or dark swatch with its letter and hex value.
-func tokenMode(c *ui.Context, t *theme.Palette, label string, value ui.Color) {
-	ui.Row(c).Gap(theme.Space4).AlignItems(ui.Center).Shrink(0).Children(func() {
+func tokenMode(t *theme.Palette, label string, value mygostyle.Color) {
+	ui.Row().Style(mygostyle.Gap(theme.Space4), mygostyle.Align(mygostyle.Center), mygostyle.NoShrink(true)).Children(func() {
 		ts := theme.XS()
 		ts.Mono = true
 		ts.Weight = theme.WeightMedium
-		style.Text(ui.Text(c, label), c, ts).TextColor(t.Muted)
-		color.ColorSwatch(c, color.ColorSwatchOptions{
+		style.Text(ui.Text(label), ts).Style(mygostyle.TextColor(t.Muted))
+		color.ColorSwatch(color.ColorSwatchOptions{
 			Color: value, Size: color.SwatchXS, Shape: color.SwatchSquare,
 			Label: label + " mode swatch",
 		})
 		ts = theme.XS()
 		ts.Mono = true
-		style.Text(ui.Text(c, color.FormatHex(value)), c, ts).
-			TextColor(t.Muted).Selectable()
+		style.Text(ui.Text(color.FormatHex(value)), ts).
+			Style(mygostyle.TextColor(t.Muted)).Selectable()
 	})
 }

@@ -1,6 +1,7 @@
 package form
 
 import (
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/Cyenoch/mygoui/list"
 	"github.com/Cyenoch/mygoui/locale"
 	"github.com/Cyenoch/mygoui/theme"
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -34,20 +36,23 @@ type ComboBoxOptions struct {
 	// Loading crossfades the chevron to a spinner. The popup shows a Loading
 	// row when it has no options and keeps its rows otherwise. The input
 	// stays editable.
-	Loading   bool
-	Selection list.SelectionMode
-	Variant   ControlVariant
-	Items     []list.ListBoxItem
-	Sections  []list.ListBoxSection
-	State     *ComboBoxState
-	MaxHeight float32
-	Placement mygoui.Placement
+	Loading      bool
+	LoadingFunc  func() bool
+	Selection    list.SelectionMode
+	Variant      ControlVariant
+	Items        []list.ListBoxItem
+	ItemsFunc    func() []list.ListBoxItem
+	Sections     []list.ListBoxSection
+	SectionsFunc func() []list.ListBoxSection
+	State        *ComboBoxState
+	MaxHeight    float32
+	Placement    mygoui.Placement
 
 	// AllowsCustomValue keeps text that matches no option.
 	AllowsCustomValue bool
 	// Filter overrides the default case-insensitive substring match on Label.
 	// It must not perform side effects. It runs again when the query or the
-	// options change; bump State.Revision when its results change for the
+	// options change; call State.BumpRevision when its results change for the
 	// same query.
 	Filter func(query string, item *list.ListBoxItem) bool
 	// Empty is shown when nothing matches; zero uses the localized message.
@@ -59,42 +64,94 @@ type ComboBoxOptions struct {
 }
 
 // ComboBoxState is the caller-owned open flag, text, selection and focus
-// handles of one ComboBox, and a revision for option changes a frame cannot
+// element of one ComboBox, and a revision for option changes a frame cannot
 // see.
-//
-// Revision must change when an option or a section is edited in place, or
-// when Filter's results change for the same query. Options appearing or
-// disappearing through a new slice or a different length are noticed
-// without it.
 type ComboBoxState struct {
 	// List keeps the popup list's place, highlight and selection.
 	List list.ListBoxState
-	// Open reports whether the popup shows.
-	Open bool
-	// Text is the input's text: the value in single mode, a filter query in
-	// multiple mode.
-	Text string
-	// Custom is the text kept by AllowsCustomValue, when it matched no item.
-	Custom string
 	// Input is the text input.
-	Input ui.Handle
-	// Revision tells the combo box that options changed in place. Increment
-	// it when an option's key, label or other field, or a Filter result,
-	// changes without the slice or its length changing.
-	Revision uint64
+	Input ui.Element
 
-	dirty      bool
-	escaped    bool
-	wasActive  bool
-	placeCaret bool
-	pending    pendingFilter
-	filtered   filteredOptions
+	open     *ui.Signal[bool]
+	text     *ui.Signal[string]
+	custom   *ui.Signal[string]
+	rev      *ui.Signal[uint64]
+	dirty    bool
+	escaped  bool
+	caretEnd bool
+	pending  pendingFilter
+	filtered filteredOptions
+	ed       *ui.TextInputElement
+}
+
+func (s *ComboBoxState) init() {
+	if s.open == nil {
+		s.open = ui.NewSignal(false)
+	}
+	if s.text == nil {
+		s.text = ui.NewSignal("")
+	}
+	if s.custom == nil {
+		s.custom = ui.NewSignal("")
+	}
+	if s.rev == nil {
+		s.rev = ui.NewSignal[uint64](0)
+	}
+}
+
+// Open reports whether the popup shows.
+func (s *ComboBoxState) Open() bool {
+	s.init()
+	return s.open.Get()
+}
+
+// SetOpen opens or closes the popup.
+func (s *ComboBoxState) SetOpen(open bool) {
+	s.init()
+	s.open.Set(open)
+}
+
+// OpenSignal returns the signal controlling whether the popup shows.
+func (s *ComboBoxState) OpenSignal() *ui.Signal[bool] {
+	s.init()
+	return s.open
+}
+
+// Text returns the input's text.
+func (s *ComboBoxState) Text() string {
+	s.init()
+	return s.text.Get()
+}
+
+// SetText sets the input's text.
+func (s *ComboBoxState) SetText(text string) {
+	s.init()
+	s.caretEnd = true
+	s.text.Set(text)
+}
+
+// TextSignal returns the signal backing Text.
+func (s *ComboBoxState) TextSignal() *ui.Signal[string] {
+	s.init()
+	return s.text
+}
+
+// Custom returns the custom value accepted when AllowsCustomValue is set.
+func (s *ComboBoxState) Custom() string {
+	s.init()
+	return s.custom.Get()
+}
+
+// BumpRevision notifies ComboBox that options or Filter output changed in place.
+func (s *ComboBoxState) BumpRevision() {
+	s.init()
+	s.rev.Set(s.rev.Peek() + 1)
 }
 
 // SelectedKeys returns the chosen keys, single choice first.
 func (s *ComboBoxState) SelectedKeys() []string {
 	keys := s.List.SelectedKeys(list.SelectionMultiple)
-	if k := s.List.SelectedKey; k != "" {
+	if k := s.List.SelectedKey(); k != "" {
 		return append([]string{k}, keys...)
 	}
 	return keys
@@ -102,20 +159,40 @@ func (s *ComboBoxState) SelectedKeys() []string {
 
 // Clear removes every choice, the custom value and the text.
 func (s *ComboBoxState) Clear() {
+	s.init()
 	s.List.ClearSelection()
-	s.Custom = ""
-	s.Text = ""
+	s.custom.Set("")
+	s.text.Set("")
 	s.dirty = false
+}
+
+type chosenPair struct {
+	keys, labels []string
+}
+
+func chosenPairEqual(a, b chosenPair) bool {
+	return slices.Equal(a.keys, b.keys) && slices.Equal(a.labels, b.labels)
+}
+
+type filterSnap struct {
+	open     bool
+	gen      uint64
+	items    []list.ListBoxItem
+	sections []list.ListBoxSection
+}
+
+func filterSnapEqual(a, b filterSnap) bool {
+	return a.open == b.open && a.gen == b.gen
 }
 
 // listChosen returns chosen keys and labels in item order. A row with an
 // empty key is never chosen, so without a choice there is nothing to walk.
 func listChosen(items []list.ListBoxItem, sections []list.ListBoxSection, ls *list.ListBoxState) (keys, labels []string) {
-	if ls.SelectedKey == "" && ls.Selected.Len() == 0 {
+	if ls.SelectedKey() == "" && ls.Selected().Len() == 0 {
 		return nil, nil
 	}
 	// Keys are unique, so without multiple choices one row at most matches.
-	single := ls.Selected.Len() == 0
+	single := ls.Selected().Len() == 0
 	eachSelectItem(items, sections, func(it *list.ListBoxItem) bool {
 		key := itemKey(it)
 		if key != "" && ls.IsSelected(key) {
@@ -193,6 +270,7 @@ type filteredOptions struct {
 	query  string
 	custom bool
 	valid  bool
+	gen    uint64
 }
 
 // update refilters when its inputs changed. A non-nil indicator replaces
@@ -206,6 +284,7 @@ func (f *filteredOptions) update(items []list.ListBoxItem, sections []list.ListB
 	f.valid, f.query, f.custom = true, query, filter != nil
 	f.source.set(items, sections, revision)
 	f.filter(items, sections, filterMatch(query, filter), indicator)
+	f.gen++
 }
 
 // filter rebuilds the rows in fresh slices: a copy of the state, or a list
@@ -246,158 +325,209 @@ func (f *filteredOptions) filter(items []list.ListBoxItem, sections []list.ListB
 	}
 }
 
+func comboItemsOf(o ComboBoxOptions) ([]list.ListBoxItem, []list.ListBoxSection) {
+	items := o.Items
+	if o.ItemsFunc != nil {
+		items = o.ItemsFunc()
+	}
+	sections := o.Sections
+	if o.SectionsFunc != nil {
+		sections = o.SectionsFunc()
+	}
+	return items, sections
+}
+
+func comboLoadingOf(o ComboBoxOptions) func() bool {
+	if o.LoadingFunc != nil {
+		return o.LoadingFunc
+	}
+	return func() bool { return o.Loading }
+}
+
 // ComboBox renders a combo box. The input keeps the tab stop and the
 // keyboard; the popup list highlights the row the arrows are on, and Enter or
-// a click chooses it. The list API does not expose the highlighted row as an
-// active descendant for assistive technology.
-func ComboBox(c *ui.Context, o ComboBoxOptions) ui.Element {
+// a click chooses it.
+func ComboBox(o ComboBoxOptions) ui.Element {
 	// An error message implies the invalid state.
 	o.Invalid = o.Invalid || o.Error != ""
 	s := o.State
 	if s == nil {
 		panic("form: ComboBox requires a caller-owned State")
 	}
+	if o.Disabled {
+		s.open = ui.NewSignal(false)
+	}
+	s.init()
 	mode := comboMode(o.Selection)
 	invalid := o.Invalid
 	errText := formstyle.ErrorText(invalid, o.Error)
-	if o.Disabled {
-		s.Open = false
-	}
-	// Losing focus closes the popup. A dismissed popup returns focus to the
-	// input on the next build; like Escape, that must not reopen it. Focus
-	// that stays away for a build clears the flag.
-	if !s.Input.Focused(c) && !s.List.FocusWithin(c) {
-		if s.wasActive {
-			s.Open = false
-			s.escaped = true
-		} else {
-			s.escaped = false
-		}
-	}
+	isLoading := comboLoadingOf(o)
 
-	root := ui.Column(c).MinWidth(0).Gap(theme.Space(1))
+	rootAttrs := []mygostyle.Attr{mygostyle.MinWidth(0), mygostyle.Gap(theme.Space(1))}
 	if o.FullWidth {
-		root.FillWidth()
+		rootAttrs = append(rootAttrs, mygostyle.Width(mygostyle.Fill))
 	}
+	root := ui.Column().Style(rootAttrs...)
 	root.Children(func() {
 		if o.Label != "" {
-			fieldLabel(c, o.Label, o.Required, invalid, o.Disabled, &s.Input)
+			fieldLabel(o.Label, o.Required, invalid, o.Disabled, &s.Input)
 		}
 
-		field := ui.Row(c).MinHeight(theme.Scale(c, 32)).
-			Padding(0, theme.Space(3), 0, theme.Space(3)).Gap(theme.Space(2)).
-			AlignItems(ui.Center).Shrink(0).FocusRing(false).Clip()
+		fieldAttrs := []mygostyle.Attr{
+			mygostyle.MinHeight(theme.Scale(32)),
+			mygostyle.Padding(0, theme.Space(3), 0, theme.Space(3)),
+			mygostyle.Gap(theme.Space(2)),
+			mygostyle.Align(mygostyle.Center),
+			mygostyle.NoShrink(true),
+			mygostyle.Overflow(mygostyle.Clip),
+		}
 		if o.FullWidth {
-			field.FillWidth()
+			fieldAttrs = append(fieldAttrs, mygostyle.Width(mygostyle.Fill))
 		}
 		if mode == list.SelectionMultiple {
-			field.Wrap().Gap(theme.Space(1)).PaddingY(theme.Space(1))
+			fieldAttrs = append(fieldAttrs,
+				mygostyle.Wrap(true),
+				mygostyle.Gap(theme.Space(1)),
+				mygostyle.Padding(theme.Space(1), theme.Space(3), theme.Space(1), theme.Space(3)),
+			)
 		}
 		name := o.Label
 		if name == "" {
 			name = o.Placeholder
 		}
-		field.Label(name).Description(o.Description).Error(errText)
-		field = fieldSurface(field, c, o.Variant, invalid, o.Disabled)
-		shown := busy.Swap(field, o.Loading)
+		field := ui.Row().Style(fieldAttrs...).FocusRing(false).
+			Label(name).Description(o.Description).Error(errText)
+		field = fieldSurface(field, o.Variant, invalid, o.Disabled)
+		fieldSize := field.Size()
+		shown := busy.Swap(isLoading)
 
 		field.OnClick(func() {
 			if o.Disabled {
 				return
 			}
 			s.escaped = false
-			if !s.Open {
+			if !s.open.Peek() {
 				comboOpen(s)
 			}
-			s.Input.Focus(c)
+			if s.Input.Valid() {
+				s.Input.Focus()
+			}
 		})
-		// Multiple chooses chips in item order, which needs one scan; a
-		// single choice keeps its label in Text, so it skips the walk.
-		var keys, labels []string
+		field.OnFocusLeave(func() {
+			s.open.Set(false)
+			s.escaped = false
+		})
 		multiple := mode == list.SelectionMultiple
-		if multiple {
-			keys, labels = listChosen(o.Items, o.Sections, &s.List)
-		}
-		var input ui.Element
+		chosenMemo := ui.NewMemoFunc(func() chosenPair {
+			if !multiple {
+				return chosenPair{}
+			}
+			items, sections := comboItemsOf(o)
+			keys, labels := listChosen(items, sections, &s.List)
+			return chosenPair{keys: keys, labels: labels}
+		}, chosenPairEqual)
+
+		filteredMemo := ui.NewMemoFunc(func() filterSnap {
+			if !s.open.Get() {
+				s.pending.active = false
+				return filterSnap{}
+			}
+			query := s.text.Get()
+			if !s.dirty {
+				query = ""
+			}
+			items, sections := comboItemsOf(o)
+			s.filtered.update(items, sections, query, o.Filter, s.rev.Get(), nil)
+			return filterSnap{open: true, gen: s.filtered.gen, items: s.filtered.items, sections: s.filtered.sections}
+		}, filterSnapEqual)
+		ui.Effect(func() {
+			snap := filteredMemo.Get()
+			if s.open.Get() {
+				s.pending.apply(&s.List, snap.items, snap.sections)
+			}
+		})
+
 		field.Children(func() {
 			if multiple {
-				for i, key := range keys {
-					k, label := key, labels[i]
-					comboChip(c, label, func() { comboRemove(c, o, s, k) })
-				}
-			}
-			c.Key("combobox-input")
-			input = ui.TextInputBase(c, &s.Text).Grow(1).MinWidth(0).
-				Shrink(1).FocusRing(false).Placeholder(o.Placeholder).
-				Label(name).Description(o.Description).Error(errText).Busy(o.Loading)
-			if multiple {
-				input.MinWidth(theme.Scale(c, 48))
-			}
-			input = fieldText(input, c)
-			input.Role(ui.RoleComboBox).Expanded(s.Open)
-			input.Bind(&s.Input)
-			input.OnTextKey(func(k ui.TextKey) bool { return comboTextKey(c, o, s, k, mode) })
-			if s.placeCaret {
-				s.placeCaret = false
-				end := utf8.RuneCountInString(s.Text)
-				input.SetTextSelection(end, end)
-			}
-			if o.Clearable {
-				chosen := s.List.SelectedKey != ""
-				if multiple {
-					chosen = len(keys) > 0
-				}
-				if chosen || s.Custom != "" || s.Text != "" {
-					selectClearButton(c, func() { comboClear(c, o, s) })
-					if !s.Open && !o.Disabled {
-						input.OnShortcut(0, ui.KeyEscape, func() { comboClear(c, o, s) })
+				ui.Dynamic(func() {
+					pair := chosenMemo.Get()
+					for i, key := range pair.keys {
+						k, label := key, pair.labels[i]
+						comboChip(label, func() { comboRemove(o, s, k) })
 					}
-				} else {
-					ui.Box(c).Width(theme.Scale(c, 20)).Height(theme.Scale(c, 20)).Shrink(0)
+				})
+			}
+			ed := ui.TextInputBase(s.text).Placeholder(o.Placeholder)
+			if o.LoadingFunc != nil {
+				ed.Busy(isLoading)
+			} else {
+				ed.Busy(o.Loading)
+			}
+			ed.OnTextKey(func(k ui.TextKey) bool { return comboTextKey(o, s, k, mode) })
+			ed.OnChange(func() {
+				s.dirty = true
+				s.open.Set(true)
+				s.escaped = false
+				s.custom.Set("")
+				s.List.SetHighlightIndex(0)
+				if o.OnQueryChange != nil {
+					o.OnQueryChange(s.text.Peek())
 				}
+			})
+			s.ed = ed
+			ui.Effect(func() {
+				q := s.text.Get()
+				if s.caretEnd && s.ed != nil && s.ed.Valid() {
+					s.caretEnd = false
+					end := utf8.RuneCountInString(q)
+					s.ed.SetTextSelection(end, end)
+				}
+			})
+			inAttrs := []mygostyle.Attr{
+				mygostyle.Grow(1),
+				mygostyle.MinWidth(0),
+				mygostyle.Shrink(1),
 			}
-			// Escape closes the popup before a surrounding shortcut sees it.
-			if s.Open && !o.Disabled {
-				input.OnShortcut(0, ui.KeyEscape, func() { s.Open, s.escaped = false, true })
+			if multiple {
+				inAttrs = append(inAttrs, mygostyle.MinWidth(theme.Scale(48)))
 			}
-			selectIndicator(c, shown)
+			input := fieldText(ed.Element.Key("combobox-input")).Style(inAttrs...).
+				FocusRing(false).Label(name).Description(o.Description).Error(errText).
+				Role(ui.RoleComboBox).Expanded(s.open).Ref(&s.Input)
+			input.OnFocus(func(focused bool) {
+				if focused && !o.Disabled && !s.open.Peek() && !s.escaped {
+					comboOpen(s)
+				}
+			})
+			if o.Clearable {
+				hasClearable := func() bool {
+					if s.custom.Get() != "" || s.text.Get() != "" {
+						return true
+					}
+					if multiple {
+						return len(chosenMemo.Get().keys) > 0
+					}
+					return s.List.SelectedKey() != ""
+				}
+				ui.Show(hasClearable, func() {
+					selectClearButton(func() { comboClear(o, s) })
+				}, func() {
+					ui.Box().Style(mygostyle.Width(theme.Scale(20)), mygostyle.Height(theme.Scale(20)), mygostyle.NoShrink(true))
+				})
+			}
+			selectIndicator(shown)
 		})
-		if input.Valid() {
-			focused := input.Focused() || s.Input.FocusWithin(c)
-			active := focused || s.List.FocusWithin(c)
-			if focused && !s.wasActive && !s.Open && !o.Disabled && !s.escaped {
-				comboOpen(s)
-			}
-			s.wasActive = active
-		}
-		if input.Changed() {
-			s.dirty = true
-			s.Open = true
-			s.escaped = false
-			s.Custom = ""
-			s.List.Highlight = 0
-			if o.OnQueryChange != nil {
-				o.OnQueryChange(s.Text)
-			}
-		}
-		if s.Open {
-			query := ""
-			if s.dirty {
-				query = s.Text
-			}
-			s.filtered.update(o.Items, o.Sections, query, o.Filter, s.Revision, nil)
-			s.pending.apply(&s.List, s.filtered.items, s.filtered.sections)
-		} else {
-			s.pending.active = false
-		}
 		style.Disabled(field, o.Disabled)
 
-		comboPopup(c, o, s, field, mode)
+		comboPopup(o, s, field, fieldSize, mode, func() ([]list.ListBoxItem, []list.ListBoxSection) {
+			snap := filteredMemo.Get()
+			return snap.items, snap.sections
+		})
 		if o.Description != "" && !invalid {
-			Description(c, o.Description)
+			Description(o.Description)
 		}
 		if errText != "" {
-			FieldError(c, errText)
+			FieldError(errText)
 		}
 	})
 	return root
@@ -405,7 +535,8 @@ func ComboBox(c *ui.Context, o ComboBoxOptions) ui.Element {
 
 // comboLabel returns the label of key.
 func comboLabel(o ComboBoxOptions, key string) string {
-	return labelOf(o.Items, o.Sections, key)
+	items, sections := comboItemsOf(o)
+	return labelOf(items, sections, key)
 }
 
 // labelOf finds the label of key among items or fall back to the key.
@@ -422,17 +553,33 @@ func labelOf(items []list.ListBoxItem, sections []list.ListBoxSection, key strin
 }
 
 // comboTextKey handles keys the native editor would otherwise consume.
-func comboTextKey(c *ui.Context, o ComboBoxOptions, s *ComboBoxState, k ui.TextKey, mode list.SelectionMode) bool {
+func comboTextKey(o ComboBoxOptions, s *ComboBoxState, k ui.TextKey, mode list.SelectionMode) bool {
 	if o.Disabled {
+		return false
+	}
+	// Escape closes the popup before a surrounding shortcut sees it, and
+	// otherwise clears a Clearable field with a value.
+	if k.Key == ui.KeyEscape && k.Mods == 0 {
+		if s.open.Peek() {
+			s.open.Set(false)
+			s.escaped = true
+			return true
+		}
+		if o.Clearable && (s.text.Peek() != "" || s.custom.Peek() != "" || s.List.SelectionCount(mode) > 0) {
+			comboClear(o, s)
+			k.SetText("")
+			return true
+		}
 		return false
 	}
 	// Alt+Down opens the popup and Alt+Up closes it, keeping the text.
 	if k.Mods == ui.Alt && (k.Key == ui.KeyDown || k.Key == ui.KeyUp) {
-		if k.Key == ui.KeyDown && !s.Open {
+		if k.Key == ui.KeyDown && !s.open.Peek() {
 			comboOpen(s)
 			s.escaped = false
-		} else if k.Key == ui.KeyUp && s.Open {
-			s.Open, s.escaped = false, true
+		} else if k.Key == ui.KeyUp && s.open.Peek() {
+			s.open.Set(false)
+			s.escaped = true
 		}
 		return true
 	}
@@ -441,20 +588,23 @@ func comboTextKey(c *ui.Context, o ComboBoxOptions, s *ComboBoxState, k ui.TextK
 	}
 	switch k.Key {
 	case ui.KeyDown, ui.KeyUp, ui.KeyEnter:
-		if text := k.Text(); text != s.Text {
-			s.Text = text
-			s.dirty, s.Open, s.escaped = true, true, false
-			s.Custom = ""
+		if text := k.Text(); text != s.text.Peek() {
+			s.text.Set(text)
+			s.dirty = true
+			s.open.Set(true)
+			s.escaped = false
+			s.custom.Set("")
 			if o.OnQueryChange != nil {
 				o.OnQueryChange(text)
 			}
-			k.SetText(s.Text)
-			s.pending.reset(s.Text, o.Filter, o.Items, o.Sections)
+			k.SetText(text)
+			items, sections := comboItemsOf(o)
+			s.pending.reset(text, o.Filter, items, sections)
 		}
 	}
 	switch k.Key {
 	case ui.KeyDown, ui.KeyUp:
-		if !s.Open {
+		if !s.open.Peek() {
 			comboOpen(s)
 			s.escaped = false
 		} else if s.pending.active && k.Key == ui.KeyDown {
@@ -468,26 +618,27 @@ func comboTextKey(c *ui.Context, o ComboBoxOptions, s *ComboBoxState, k ui.TextK
 		}
 		return true
 	case ui.KeyEnter:
-		if s.Open {
+		items, sections := comboItemsOf(o)
+		if s.open.Peek() {
 			key := s.List.HighlightKey()
 			if s.pending.active {
 				key = s.pending.key()
 			}
 			if key != "" {
-				s.Text = k.Text()
+				s.text.Set(k.Text())
 				comboSetSelection(s, key, mode)
-				comboCommit(c, o, s, key, mode, false)
+				comboCommit(o, s, key, mode, false)
 				s.pending.active = false
-				k.SetText(s.Text)
-				listNotify(o.Items, o.Sections, &s.List, o.OnChange)
+				k.SetText(s.text.Peek())
+				listNotify(items, sections, &s.List, o.OnChange)
 				return true
 			}
 		}
-		s.Text = k.Text()
+		s.text.Set(k.Text())
 		changed := comboCustom(s, o)
-		k.SetText(s.Text)
+		k.SetText(s.text.Peek())
 		if changed {
-			listNotify(o.Items, o.Sections, &s.List, o.OnChange)
+			listNotify(items, sections, &s.List, o.OnChange)
 		}
 		return true
 	}
@@ -495,18 +646,18 @@ func comboTextKey(c *ui.Context, o ComboBoxOptions, s *ComboBoxState, k ui.TextK
 }
 
 func comboOpen(s *ComboBoxState) {
-	s.Open = true
-	if s.List.SelectedKey == "" && s.Text != "" {
+	s.open.Set(true)
+	if s.List.SelectedKey() == "" && s.text.Peek() != "" {
 		s.dirty = true
 	}
-	s.List.Highlight = 0
+	s.List.SetHighlightIndex(0)
 }
 
 // comboSetSelection applies a keyboard choice.
 func comboSetSelection(s *ComboBoxState, key string, mode list.SelectionMode) {
 	switch mode {
 	case list.SelectionSingle:
-		s.List.SelectedKey = key
+		s.List.SetSelectedKey(key)
 	default:
 		s.List.Toggle(mode, key)
 	}
@@ -514,25 +665,35 @@ func comboSetSelection(s *ComboBoxState, key string, mode list.SelectionMode) {
 
 // comboCommit finalizes a choice the popup list already applied, or one
 // applied from the keyboard. It must not mutate the selection again.
-func comboCommit(c *ui.Context, o ComboBoxOptions, s *ComboBoxState, key string, mode list.SelectionMode, notify bool) {
+func comboCommit(o ComboBoxOptions, s *ComboBoxState, key string, mode list.SelectionMode, notify bool) {
 	switch mode {
 	case list.SelectionSingle:
-		s.Text = comboLabel(o, key)
-		s.Custom = ""
+		label := comboLabel(o, key)
+		s.caretEnd = true
+		s.text.Set(label)
+		s.custom.Set("")
 		s.dirty = false
-		s.Open = false
+		s.open.Set(false)
 		s.escaped = true
-		s.placeCaret = true
-		s.Input.Focus(c)
+		if s.Input.Valid() {
+			s.Input.Focus()
+		}
+		if s.ed != nil && s.ed.Valid() {
+			end := utf8.RuneCountInString(label)
+			s.ed.SetTextSelection(end, end)
+		}
 	case list.SelectionMultiple:
-		s.Text = ""
-		s.Custom = ""
+		s.text.Set("")
+		s.custom.Set("")
 		s.dirty = false
-		s.List.Highlight = 0
-		s.Input.Focus(c)
+		s.List.SetHighlightIndex(0)
+		if s.Input.Valid() {
+			s.Input.Focus()
+		}
 	}
 	if notify {
-		listNotify(o.Items, o.Sections, &s.List, o.OnChange)
+		items, sections := comboItemsOf(o)
+		listNotify(items, sections, &s.List, o.OnChange)
 	}
 }
 
@@ -540,72 +701,98 @@ func comboCommit(c *ui.Context, o ComboBoxOptions, s *ComboBoxState, key string,
 // allowed.
 func comboCustom(s *ComboBoxState, o ComboBoxOptions) bool {
 	if !o.AllowsCustomValue {
-		s.Open = false
+		s.open.Set(false)
 		s.escaped = true
 		return false
 	}
-	text := strings.TrimSpace(s.Text)
+	text := strings.TrimSpace(s.text.Peek())
 	if text == "" {
 		return false
 	}
-	s.Custom = text
-	s.List.SelectedKey = ""
-	s.Open = false
+	s.custom.Set(text)
+	s.List.SetSelectedKey("")
+	s.open.Set(false)
 	s.escaped = true
 	s.dirty = false
 	return true
 }
 
 // comboClear clears the choice and the text.
-func comboClear(c *ui.Context, o ComboBoxOptions, s *ComboBoxState) {
-	empty := s.Text == "" && s.Custom == "" &&
+func comboClear(o ComboBoxOptions, s *ComboBoxState) {
+	empty := s.text.Peek() == "" && s.custom.Peek() == "" &&
 		s.List.SelectionCount(comboMode(o.Selection)) == 0
 	if o.Disabled || empty {
 		return
 	}
 	s.Clear()
-	s.Open = false
+	s.open.Set(false)
 	s.escaped = true
-	s.Input.Focus(c)
-	listNotify(o.Items, o.Sections, &s.List, o.OnChange)
+	if s.Input.Valid() {
+		s.Input.Focus()
+	}
+	items, sections := comboItemsOf(o)
+	listNotify(items, sections, &s.List, o.OnChange)
 }
 
 // comboRemove takes one chosen key out.
-func comboRemove(c *ui.Context, o ComboBoxOptions, s *ComboBoxState, key string) {
+func comboRemove(o ComboBoxOptions, s *ComboBoxState, key string) {
 	if o.Disabled {
 		return
 	}
 	s.List.SetSelected(list.SelectionMultiple, key, false)
-	if s.List.SelectedKey == key {
-		s.List.SelectedKey = ""
+	if s.List.SelectedKey() == key {
+		s.List.SetSelectedKey("")
 	}
-	s.Input.Focus(c)
-	listNotify(o.Items, o.Sections, &s.List, o.OnChange)
+	if s.Input.Valid() {
+		s.Input.Focus()
+	}
+	items, sections := comboItemsOf(o)
+	listNotify(items, sections, &s.List, o.OnChange)
 }
 
 // comboChip draws one chosen value inside the field.
-func comboChip(c *ui.Context, label string, remove func()) {
-	t := theme.Colors(c)
+func comboChip(label string, remove func()) {
+	c := ui.Current()
 	radius := theme.RadiusScale().XL
-	chip := ui.Row(c).Shrink(0).Center().Height(theme.Scale(c, 20)).
-		Gap(theme.Space(1)).Padding(0, theme.Space(1.5), 0, theme.Space(1.5)).
-		Radius(radius).Background(t.Accent)
+	chip := ui.Row().Style(
+		mygostyle.NoShrink(true),
+		mygostyle.Align(mygostyle.Center),
+		mygostyle.Justify(mygostyle.Center),
+		mygostyle.Height(theme.Scale(20)),
+		mygostyle.Gap(theme.Space(1)),
+		mygostyle.Padding(0, theme.Space(1.5), 0, theme.Space(1.5)),
+		mygostyle.Radius(radius),
+		mygostyle.Background(func() mygostyle.Color { return theme.ColorsFor(c).Accent }),
+	)
 	chip.Children(func() {
-		style.Text(ui.Text(c, label), c, theme.XS()).
-			TextColor(t.AccentForeground).SingleLine()
-		btn := ui.ButtonBase(c).Width(theme.Scale(c, 12)).Height(theme.Scale(c, 12)).
-			Shrink(0).Center().Padding(0).Label(locale.M().Remove + " " + label).
-			Cursor(ui.CursorPointer).FocusRing(true)
+		style.Text(ui.Text(label), theme.XS()).Style(
+			mygostyle.TextColor(func() mygostyle.Color { return theme.ColorsFor(c).AccentForeground }),
+			mygostyle.SingleLine(true),
+		)
+		sz12 := theme.Scale(12)
+		btn := ui.ButtonBase().Style(
+			mygostyle.Width(sz12),
+			mygostyle.Height(sz12),
+			mygostyle.NoShrink(true),
+			mygostyle.Align(mygostyle.Center),
+			mygostyle.Justify(mygostyle.Center),
+			mygostyle.Padding(0),
+			mygostyle.Cursor(mygostyle.CursorPointer),
+		).Label(locale.M().Remove + " " + label).FocusRing(true)
 		btn.OnClick(remove)
 		btn.Children(func() {
-			ui.Icon(c, selectClearIcon).Size(theme.Scale(c, 10), theme.Scale(c, 10)).
-				TextColor(t.Muted)
+			sz10 := theme.Scale(10)
+			ui.Icon(selectClearIcon).Style(
+				mygostyle.Width(sz10),
+				mygostyle.Height(sz10),
+				mygostyle.TextColor(func() mygostyle.Color { return theme.ColorsFor(c).Muted }),
+			)
 		})
 	})
 }
 
 // comboPopup builds the anchored option list while it is open.
-func comboPopup(c *ui.Context, o ComboBoxOptions, s *ComboBoxState, field ui.Element, mode list.SelectionMode) {
+func comboPopup(o ComboBoxOptions, s *ComboBoxState, field ui.Element, fieldSize ui.Reader[ui.Size], mode list.SelectionMode, filtered func() ([]list.ListBoxItem, []list.ListBoxSection)) {
 	maxHeight := o.MaxHeight
 	if maxHeight == 0 {
 		maxHeight = 320
@@ -615,27 +802,39 @@ func comboPopup(c *ui.Context, o ComboBoxOptions, s *ComboBoxState, field ui.Ele
 	if empty == "" {
 		empty = locale.M().NoResults
 	}
-	anchor := field
-	ui.PopoverBase(c, field, &s.Open, func(panel ui.Element) {
-		panel.MinWidth(anchor.Bounds().W)
-		panel = anchored.Surface(c, panel.Padding(0).Clip().KeepFocus(), radius)
-		anchored.Apply(panel, anchor, o.Placement, mygoui.SideBottom)
-		loadingList(c, list.ListBoxOptions{
-			Label:             o.Label,
-			Items:             s.filtered.items,
-			Sections:          s.filtered.sections,
-			Selection:         mode,
-			State:             &s.List,
-			Padding:           theme.Space(1),
-			MaxHeight:         maxHeight,
-			Empty:             empty,
-			NoFocusOnClick:    true,
-			KeyboardHighlight: s.Input.Focused(c),
-			Editor:            &s.Input,
-			IndicatorStart:    true,
+	isLoading := comboLoadingOf(o)
+	ui.PopoverBase(field, s.open, func(panel ui.Element) {
+		panel = panel.Style(
+			mygostyle.MinWidth(func() mygostyle.Length {
+				if w := fieldSize.Get().Width; w > 0 {
+					return mygostyle.Px(w)
+				}
+				return mygostyle.Px(theme.Scale(inputDefaultWidth))
+			}),
+			mygostyle.Padding(0),
+			mygostyle.Overflow(mygostyle.Clip),
+		).KeepFocus()
+		anchored.Surface(panel, radius)
+		loadingList(list.ListBoxOptions{
+			Label:                 o.Label,
+			ItemsFunc:             func() []list.ListBoxItem { items, _ := filtered(); return items },
+			SectionsFunc:          func() []list.ListBoxSection { _, sections := filtered(); return sections },
+			Selection:             mode,
+			State:                 &s.List,
+			Padding:               theme.Space(1),
+			MaxHeight:             maxHeight,
+			Empty:                 empty,
+			LoadingFunc:           isLoading,
+			NoFocusOnClick:        true,
+			KeyboardHighlightFunc: s.Input.Focused,
+			Editor:                &s.Input,
+			IndicatorStart:        true,
 			OnAction: func(key string) {
-				comboCommit(c, o, s, key, mode, true)
+				comboCommit(o, s, key, mode, true)
 			},
-		}, o.Loading, len(s.filtered.items)+sectionItemCount(s.filtered.sections))
-	})
+		}, isLoading, func() int {
+			items, sections := filtered()
+			return len(items) + sectionItemCount(sections)
+		})
+	}, anchored.Placement(o.Placement, mygoui.SideBottom))
 }

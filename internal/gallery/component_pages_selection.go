@@ -1,5 +1,11 @@
 package gallery
 
+import (
+	"github.com/Cyenoch/mygoui/theme"
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
 // selectionPageState keeps the shared selection specimen state and fills its
 // defaults once, so every selection page keeps its chosen values.
 func selectionPageState(s *State) *selectionState {
@@ -8,19 +14,28 @@ func selectionPageState(s *State) *selectionState {
 	return st
 }
 
+func selectionComponentDemo(body func(st *selectionState)) func(s *State) {
+	return func(s *State) {
+		st := selectionPageState(s)
+		ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.MaxWidth(theme.Scale(340)), style.Gap(theme.Space8)).Children(func() {
+			body(st)
+		})
+	}
+}
+
 func init() {
 	RegisterComponent(ComponentPage{
 		ID: "select", Title: "Select", Group: "Forms", Order: 200,
 		Description: "A trigger that opens a virtualized list of single or multiple choices.",
 		Examples: []ComponentExample{
-			{Title: "Default", Description: "A single-choice trigger with a chosen fruit.", Demo: selectionExampleDemo(selectionSelectExampleDefault)},
-			{Title: "Secondary", Description: "The flat secondary trigger face.", Demo: selectionExampleDemo(selectionSelectExampleSecondary)},
-			{Title: "Multiple", Description: "Several choices show as removable values.", Demo: selectionExampleDemo(selectionSelectExampleMultiple)},
-			{Title: "Clearable", Description: "The clear action empties the trigger.", Demo: selectionExampleDemo(selectionSelectExampleClearable)},
-			{Title: "Sections", Description: "Grouped choices keep their headers in the popup.", Demo: selectionExampleDemo(selectionSelectExampleSections)},
+			{Title: "Default", Description: "A single-choice trigger with a chosen fruit.", Demo: selectionComponentDemo(selectionSelectExampleDefault)},
+			{Title: "Secondary", Description: "The flat secondary trigger face.", Demo: selectionComponentDemo(selectionSelectExampleSecondary)},
+			{Title: "Multiple", Description: "Several choices show as removable values.", Demo: selectionComponentDemo(selectionSelectExampleMultiple)},
+			{Title: "Clearable", Description: "The clear action empties the trigger.", Demo: selectionComponentDemo(selectionSelectExampleClearable)},
+			{Title: "Sections", Description: "Grouped choices keep their headers in the popup.", Demo: selectionComponentDemo(selectionSelectExampleSections)},
 			{Title: "Loading", Description: "A spinner replaces the chevron while results are on their way; the field stays editable.", Demo: selectLoadingDemo},
 		},
-		Code: `form.Select(c, form.SelectOptions{
+		Code: `form.Select(form.SelectOptions{
     Label: "Fruit", Placeholder: "Choose a fruit",
     Items: fruits, State: &fruit, FullWidth: true,
     OnChange: func(keys []string) { report(keys) },
@@ -42,13 +57,13 @@ func init() {
 		ID: "combobox", Title: "ComboBox", Group: "Forms", Order: 210,
 		Description: "A text input that filters its options, with chips and custom values.",
 		Examples: []ComponentExample{
-			{Title: "Default", Description: "Typing filters the options of a single choice.", Demo: selectionExampleDemo(selectionComboBoxExampleDefault)},
-			{Title: "Secondary", Description: "The flat secondary field face.", Demo: selectionExampleDemo(selectionComboBoxExampleSecondary)},
-			{Title: "Multiple", Description: "Each choice becomes a removable chip.", Demo: selectionExampleDemo(selectionComboBoxExampleMultiple)},
-			{Title: "Custom value", Description: "Typed text that matches no option survives.", Demo: selectionExampleDemo(selectionComboBoxExampleCustom)},
+			{Title: "Default", Description: "Typing filters the options of a single choice.", Demo: selectionComponentDemo(selectionComboBoxExampleDefault)},
+			{Title: "Secondary", Description: "The flat secondary field face.", Demo: selectionComponentDemo(selectionComboBoxExampleSecondary)},
+			{Title: "Multiple", Description: "Each choice becomes a removable chip.", Demo: selectionComponentDemo(selectionComboBoxExampleMultiple)},
+			{Title: "Custom value", Description: "Typed text that matches no option survives.", Demo: selectionComponentDemo(selectionComboBoxExampleCustom)},
 			{Title: "Loading", Description: "A spinner replaces the chevron while results are on their way; the field stays editable.", Demo: comboBoxLoadingDemo},
 		},
-		Code: `form.ComboBox(c, form.ComboBoxOptions{
+		Code: `form.ComboBox(form.ComboBoxOptions{
     Label: "Language", Placeholder: "Pick a language",
     Items: languages, Clearable: true, State: &language, FullWidth: true,
     OnChange: func(keys []string) { report(keys) },
@@ -70,12 +85,12 @@ func init() {
 		ID: "autocomplete", Title: "Autocomplete", Group: "Forms", Order: 220,
 		Description: "A field-styled trigger that opens a searchable list of options.",
 		Examples: []ComponentExample{
-			{Title: "Filtering", Description: "The popup search narrows the option list.", Demo: selectionExampleDemo(selectionAutocompleteExampleFiltering)},
-			{Title: "Secondary", Description: "The flat secondary trigger face.", Demo: selectionExampleDemo(selectionAutocompleteExampleSecondary)},
-			{Title: "Empty", Description: "The list states why it has no matches.", Demo: selectionExampleDemo(selectionAutocompleteExampleEmpty)},
+			{Title: "Filtering", Description: "The popup search narrows the option list.", Demo: selectionComponentDemo(selectionAutocompleteExampleFiltering)},
+			{Title: "Secondary", Description: "The flat secondary trigger face.", Demo: selectionComponentDemo(selectionAutocompleteExampleSecondary)},
+			{Title: "Empty", Description: "The list states why it has no matches.", Demo: selectionComponentDemo(selectionAutocompleteExampleEmpty)},
 			{Title: "Loading", Description: "A spinner replaces the end of the field while results are on their way; the field stays editable.", Demo: autocompleteLoadingDemo},
 		},
-		Code: `form.Autocomplete(c, form.AutocompleteOptions{
+		Code: `form.Autocomplete(form.AutocompleteOptions{
     Label: "Destination", Placeholder: "Choose a city",
     SearchPlaceholder: "Filter cities", Items: cities,
     State: &city, FullWidth: true,
@@ -97,16 +112,16 @@ func init() {
 		ID: "listbox", Title: "ListBox", Group: "Collections", Order: 10,
 		Description: "A virtualized collection of selectable rows, with sections and empty state.",
 		Examples: []ComponentExample{
-			{Title: "Single", Description: "One row is selected; disabled rows never activate.", Demo: selectionExampleDemo(selectionListBoxExampleSingle)},
-			{Title: "Multiple", Description: "Several rows are selected at once.", Demo: selectionExampleDemo(selectionListBoxExampleMultiple)},
-			{Title: "Sections", Description: "Labelled groups appear in order.", Demo: selectionExampleDemo(selectionListBoxExampleSections)},
-			{Title: "Disabled", Description: "The list dims and stops activating rows.", Demo: selectionExampleDemo(selectionListBoxExampleDisabled)},
-			{Title: "Empty", Description: "An empty list states why it has no rows.", Demo: selectionExampleDemo(selectionListBoxExampleEmpty)},
+			{Title: "Single", Description: "One row is selected; disabled rows never activate.", Demo: selectionComponentDemo(selectionListBoxExampleSingle)},
+			{Title: "Multiple", Description: "Several rows are selected at once.", Demo: selectionComponentDemo(selectionListBoxExampleMultiple)},
+			{Title: "Sections", Description: "Labelled groups appear in order.", Demo: selectionComponentDemo(selectionListBoxExampleSections)},
+			{Title: "Disabled", Description: "The list dims and stops activating rows.", Demo: selectionComponentDemo(selectionListBoxExampleDisabled)},
+			{Title: "Empty", Description: "An empty list states why it has no rows.", Demo: selectionComponentDemo(selectionListBoxExampleEmpty)},
 			{Title: "Loading", Description: "Placeholder rows without data; a dimmed refresh with rows.", Demo: listBoxLoadingDemo},
 		},
-		Code: `list.ListBox(c, list.ListBoxOptions{
+		Code: `list.ListBox(list.ListBoxOptions{
     Label: "Fruit", Items: fruits, Selection: list.SelectionSingle,
-    State: &fruit, MaxHeight: theme.Scale(c, 220),
+    State: &fruit, MaxHeight: theme.Scale(220),
     OnSelectionChange: func(keys []string) { report(keys) },
 })`,
 		Params: []ComponentParam{

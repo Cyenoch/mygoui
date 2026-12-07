@@ -7,20 +7,20 @@ import (
 )
 
 func TestRadioGroupSelectsOne(t *testing.T) {
-	choice := "free"
+	choice := ui.NewSignal("free")
 	var reports []string
 	state := &RadioGroupState[string]{
-		Selected: &choice,
+		Selected: choice,
 		OnChange: func(v string) { reports = append(reports, v) },
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
-		RadioGroup(c, RadioGroupOptions{
+	tt := ui.NewTester(func() {
+		RadioGroup(RadioGroupOptions{
 			Label:       "Plan",
 			Description: "Choose one",
 		}, func() {
-			Radio(c, RadioOptions[string]{State: state, Value: "free", Label: "Free"})
-			Radio(c, RadioOptions[string]{State: state, Value: "pro", Label: "Pro"})
-			Radio(c, RadioOptions[string]{
+			Radio(RadioOptions[string]{State: state, Value: "free", Label: "Free"})
+			Radio(RadioOptions[string]{State: state, Value: "pro", Label: "Pro"})
+			Radio(RadioOptions[string]{
 				State: state, Value: "enterprise", Label: "Enterprise", Disabled: true,
 			})
 		})
@@ -29,8 +29,8 @@ func TestRadioGroupSelectsOne(t *testing.T) {
 	if err := tt.Click("Pro"); err != nil {
 		t.Fatal(err)
 	}
-	if choice != "pro" {
-		t.Fatalf("choice is %q, want pro", choice)
+	if got := choice.Peek(); got != "pro" {
+		t.Fatalf("choice is %q, want pro", got)
 	}
 	if len(reports) != 1 || reports[0] != "pro" {
 		t.Fatalf("OnChange reported %v, want [pro]", reports)
@@ -40,25 +40,25 @@ func TestRadioGroupSelectsOne(t *testing.T) {
 	}
 	// The arrows move the choice within the radio group.
 	tt.Key(0, ui.KeyUp)
-	if choice != "free" {
-		t.Fatalf("Up chose %q, want free", choice)
+	if got := choice.Peek(); got != "free" {
+		t.Fatalf("Up chose %q, want free", got)
 	}
 	// A disabled option never selects.
 	if err := tt.Click("Enterprise"); err != nil {
 		t.Fatal(err)
 	}
-	if choice != "free" {
-		t.Fatalf("a disabled radio chose %q", choice)
+	if got := choice.Peek(); got != "free" {
+		t.Fatalf("a disabled radio chose %q", got)
 	}
 }
 
 func TestRadioGroupHorizontal(t *testing.T) {
-	choice := "a"
-	state := &RadioGroupState[string]{Selected: &choice}
-	tt := ui.NewTester(func(c *ui.Context) {
-		RadioGroup(c, RadioGroupOptions{Orientation: GroupHorizontal}, func() {
-			Radio(c, RadioOptions[string]{State: state, Value: "a", Label: "Alpha"})
-			Radio(c, RadioOptions[string]{State: state, Value: "b", Label: "Beta"})
+	choice := ui.NewSignal("a")
+	state := &RadioGroupState[string]{Selected: choice}
+	tt := ui.NewTester(func() {
+		RadioGroup(RadioGroupOptions{Orientation: GroupHorizontal}, func() {
+			Radio(RadioOptions[string]{State: state, Value: "a", Label: "Alpha"})
+			Radio(RadioOptions[string]{State: state, Value: "b", Label: "Beta"})
 		})
 	}, 400, 160)
 	a, okA := tt.Find("Alpha")
@@ -73,8 +73,8 @@ func TestRadioGroupHorizontal(t *testing.T) {
 
 func TestRadioWithoutStateIsDisabled(t *testing.T) {
 	var reports []string
-	tt := ui.NewTester(func(c *ui.Context) {
-		Radio(c, RadioOptions[string]{
+	tt := ui.NewTester(func() {
+		Radio(RadioOptions[string]{
 			Value: "orphan",
 			Label: "Orphan",
 			OnChange: func(v string) {
@@ -91,18 +91,18 @@ func TestRadioWithoutStateIsDisabled(t *testing.T) {
 }
 
 func TestDisabledRadioGroup(t *testing.T) {
-	choice := "a"
-	state := &RadioGroupState[string]{Selected: &choice}
-	tt := ui.NewTester(func(c *ui.Context) {
-		RadioGroup(c, RadioGroupOptions{Label: "Locked", Disabled: true}, func() {
-			Radio(c, RadioOptions[string]{State: state, Value: "a", Label: "Alpha"})
-			Radio(c, RadioOptions[string]{State: state, Value: "b", Label: "Beta"})
+	choice := ui.NewSignal("a")
+	state := &RadioGroupState[string]{Selected: choice}
+	tt := ui.NewTester(func() {
+		RadioGroup(RadioGroupOptions{Label: "Locked", Disabled: true}, func() {
+			Radio(RadioOptions[string]{State: state, Value: "a", Label: "Alpha"})
+			Radio(RadioOptions[string]{State: state, Value: "b", Label: "Beta"})
 		})
 	}, 300, 200)
 	if err := tt.Click("Beta"); err != nil {
 		t.Fatal(err)
 	}
-	if choice != "a" {
-		t.Fatalf("a disabled group chose %q", choice)
+	if got := choice.Peek(); got != "a" {
+		t.Fatalf("a disabled group chose %q", got)
 	}
 }

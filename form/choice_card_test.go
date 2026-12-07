@@ -7,11 +7,11 @@ import (
 )
 
 func TestCheckboxCardTogglesFromAnywhereOnTheCard(t *testing.T) {
-	checked := false
+	checked := ui.NewSignal(false)
 	var reported []bool
-	tester := formTextTester(t, func(c *ui.Context) {
-		CheckboxCard(c, CheckboxCardOptions{
-			Checked: &checked, Title: "Backups", Description: "Nightly snapshots",
+	tester := formTextTester(t, func() {
+		CheckboxCard(CheckboxCardOptions{
+			Checked: checked, Title: "Backups", Description: "Nightly snapshots",
 			OnChange: func(on bool) { reported = append(reported, on) },
 		})
 	})
@@ -21,12 +21,12 @@ func TestCheckboxCardTogglesFromAnywhereOnTheCard(t *testing.T) {
 	}
 	// The description is far from the control, yet part of the check box.
 	formTextClick(t, tester, "Nightly snapshots")
-	if !checked {
+	if !checked.Peek() {
 		t.Fatal("a click on the card's description did not check it")
 	}
 	tester.Key(0, ui.KeySpace)
-	if checked || len(reported) != 2 || !reported[0] || reported[1] {
-		t.Fatalf("Space left checked=%v after reports %v", checked, reported)
+	if checked.Peek() || len(reported) != 2 || !reported[0] || reported[1] {
+		t.Fatalf("Space left checked=%v after reports %v", checked.Peek(), reported)
 	}
 	if info, _ := tester.AccessByRole(ui.RoleCheckBox, "Backups"); info.Checked {
 		t.Fatal("assistive technology still reads the card as checked")
@@ -34,35 +34,35 @@ func TestCheckboxCardTogglesFromAnywhereOnTheCard(t *testing.T) {
 }
 
 func TestCheckboxCardDisabledKeepsValue(t *testing.T) {
-	checked := true
-	tester := formTextTester(t, func(c *ui.Context) {
-		CheckboxCard(c, CheckboxCardOptions{Checked: &checked, Title: "Backups", Disabled: true})
+	checked := ui.NewSignal(true)
+	tester := formTextTester(t, func() {
+		CheckboxCard(CheckboxCardOptions{Checked: checked, Title: "Backups", Disabled: true})
 	})
 	_ = tester.Click("Backups")
 	tester.Frame()
-	if !checked {
+	if !checked.Peek() {
 		t.Fatal("a disabled card changed its value")
 	}
 }
 
 func TestRadioCardsShareOneChoiceInRadioGroup(t *testing.T) {
-	plan := "free"
+	plan := ui.NewSignal("free")
 	var reported []string
-	state := &RadioGroupState[string]{Selected: &plan, OnChange: func(v string) { reported = append(reported, v) }}
-	tester := formTextTester(t, func(c *ui.Context) {
-		RadioGroup(c, RadioGroupOptions{Label: "Plan"}, func() {
+	state := &RadioGroupState[string]{Selected: plan, OnChange: func(v string) { reported = append(reported, v) }}
+	tester := formTextTester(t, func() {
+		RadioGroup(RadioGroupOptions{Label: "Plan"}, func() {
 			for _, v := range []string{"free", "team", "scale"} {
-				RadioCard(c, RadioCardOptions[string]{State: state, Value: v, Title: v})
+				RadioCard(RadioCardOptions[string]{State: state, Value: v, Title: v})
 			}
 		})
 	})
 	formTextClick(t, tester, "team")
-	if plan != "team" {
-		t.Fatalf("a click selected %q, want team", plan)
+	if got := plan.Peek(); got != "team" {
+		t.Fatalf("a click selected %q, want team", got)
 	}
 	tester.Key(0, ui.KeyDown)
-	if plan != "scale" {
-		t.Fatalf("Down selected %q, want scale", plan)
+	if got := plan.Peek(); got != "scale" {
+		t.Fatalf("Down selected %q, want scale", got)
 	}
 	if len(reported) != 2 || reported[0] != "team" || reported[1] != "scale" {
 		t.Fatalf("reports = %q", reported)
@@ -76,18 +76,18 @@ func TestRadioCardsShareOneChoiceInRadioGroup(t *testing.T) {
 }
 
 func TestChoiceCardContentShowsAndKeepsTheCardOneControl(t *testing.T) {
-	checked := false
-	tester := formTextTester(t, func(c *ui.Context) {
-		CheckboxCard(c, CheckboxCardOptions{
-			Checked: &checked, Title: "Backups", HideIndicator: true,
-			Content: func() { ui.Text(c, "$9 / month") },
+	checked := ui.NewSignal(false)
+	tester := formTextTester(t, func() {
+		CheckboxCard(CheckboxCardOptions{
+			Checked: checked, Title: "Backups", HideIndicator: true,
+			Content: func() { ui.Text("$9 / month") },
 		})
 	})
 	if !tester.HasText("$9 / month") {
 		t.Fatal("the card content is not shown")
 	}
 	formTextClick(t, tester, "$9 / month")
-	if !checked {
+	if !checked.Peek() {
 		t.Fatal("a click on the card's content did not check it")
 	}
 	if info, ok := tester.AccessByRole(ui.RoleCheckBox, "Backups"); !ok || !info.Checked {
@@ -96,12 +96,12 @@ func TestChoiceCardContentShowsAndKeepsTheCardOneControl(t *testing.T) {
 }
 
 func TestChoiceCardsExposeInvalid(t *testing.T) {
-	on := false
-	state := &RadioGroupState[string]{Selected: new(string)}
-	tt := formTextTester(t, func(c *ui.Context) {
-		CheckboxCard(c, CheckboxCardOptions{Checked: &on, Title: "Terms", Invalid: true})
-		RadioGroup(c, RadioGroupOptions{Label: "Plan"}, func() {
-			RadioCard(c, RadioCardOptions[string]{State: state, Value: "pro", Title: "Pro", Invalid: true})
+	on := ui.NewSignal(false)
+	state := &RadioGroupState[string]{Selected: ui.NewSignal("")}
+	tt := formTextTester(t, func() {
+		CheckboxCard(CheckboxCardOptions{Checked: on, Title: "Terms", Invalid: true})
+		RadioGroup(RadioGroupOptions{Label: "Plan"}, func() {
+			RadioCard(RadioCardOptions[string]{State: state, Value: "pro", Title: "Pro", Invalid: true})
 		})
 	})
 	if info, ok := tt.AccessByRole(ui.RoleCheckBox, "Terms"); !ok || !info.Invalid {

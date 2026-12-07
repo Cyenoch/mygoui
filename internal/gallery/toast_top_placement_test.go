@@ -13,7 +13,7 @@ import (
 func toastPageClick(t *testing.T, tt *ui.Tester, state *State, label string) {
 	t.Helper()
 	for _, off := range []float32{0, 300, 600, 900, 1200, 1500, 1800, 2100, 2400, 2700} {
-		state.Content.Y = off
+		state.Content.ScrollTo(0, off)
 		tt.Frame()
 		r, ok := tt.Find(label)
 		if !ok {
@@ -23,7 +23,7 @@ func toastPageClick(t *testing.T, tt *ui.Tester, state *State, label string) {
 		if x < 0 || y < 0 || x >= 1180 || y >= 900 {
 			continue
 		}
-		tt.ClickAt(x, y)
+		tt.ClickAt(ui.Point{X: x, Y: y})
 		tt.Frame()
 		return
 	}
@@ -40,13 +40,13 @@ func toastPageClick(t *testing.T, tt *ui.Tester, state *State, label string) {
 func TestToastTopPlacementDismissDuringExit(t *testing.T) {
 	skipInShort(t)
 	state := New()
-	state.Selected = "toast"
-	tt := ui.NewTester(func(c *ui.Context) { View(c, state) }, 1180, 900)
+	state.Selected.Set("toast")
+	tt := ui.NewTester(func() { View(state) }, 1180, 900)
 	tt.Frame()
 
 	// Move the region to the top edge; this fires a placement toast too.
 	toastPageClick(t, tt, state, "Anchor toasts at top")
-	if !overlaysStateOf(state).toastTop {
+	if !overlaysStateOf(state).toastTop.Peek() {
 		t.Fatal("toast region did not anchor at the top")
 	}
 

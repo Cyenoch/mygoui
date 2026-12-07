@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -17,19 +18,19 @@ import (
 // presents.
 
 var (
-	behind  = ui.RGB(230, 40, 70)
-	content = ui.RGB(30, 70, 230)
+	behind  = s.RGB(230, 40, 70)
+	content = s.RGB(30, 70, 230)
 )
 
-func opaque(c ui.Color) color.RGBA { return color.RGBA{R: c.R, G: c.G, B: c.B, A: 255} }
+func opaque(c s.Color) color.RGBA { return color.RGBA{R: c.R, G: c.G, B: c.B, A: 255} }
 
 // scene builds a content-colored element of w by h over the behind color
 // and hands it to apply.
-func scene(w, h float32, apply func(c *ui.Context, e ui.Element)) func(*ui.Context) {
-	return func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		ui.Box(c).Fill().Background(behind).Children(func() {
-			apply(c, ui.Box(c).Absolute().Left(0).Top(0).Size(w, h).Background(content))
+func scene(w, h float32, apply func(e ui.Element)) func() {
+	return func() {
+		theme.ApplyMode(false)
+		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(behind)).Children(func() {
+			apply(ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Width(w), s.Height(h), s.Background(content)))
 		})
 	}
 }
@@ -41,10 +42,9 @@ func useTheme(t *testing.T, th theme.Theme) {
 	}
 }
 
-func forcedMask(o MaskOptions) func(*ui.Context, ui.Element) {
-	return func(c *ui.Context, e ui.Element) {
-		Mask(c, e, o)
-		ui.Local(e, maskKey{}, newMask).forced = true
+func forcedMask(o MaskOptions) func(ui.Element) {
+	return func(e ui.Element) {
+		applyMask(e, o, true)
 	}
 }
 
@@ -61,7 +61,7 @@ func TestMaskLetsTheBackgroundThroughAtSelectedEdges(t *testing.T) {
 	if !redder || !lessBlue {
 		t.Errorf("bottom edge does not ramp to the background: %v %v %v", at(79), at(90), at(99))
 	}
-	if tt.FramePending() {
+	if tt.FrameRequested() {
 		t.Error("a still mask asked for a frame")
 	}
 }
@@ -136,16 +136,24 @@ func TestMaskDepthFollowsTheFadeEdgeToken(t *testing.T) {
 	}
 }
 
-// shimmerScene is a small window whose element shimmers while *on. The
+// shimmerScene is a small window whose element shimmers while on. The
 // shader is interpreted per pixel on every frame it asks for, so the tests
 // keep the scene small and move the clock before applying it.
-func shimmerScene(on *bool) *ui.Tester {
-	return ui.NewTester(scene(96, 8, func(c *ui.Context, e ui.Element) {
-		if *on {
-			Shimmer(c, e, ShimmerOptions{})
-			ui.Local(e, shimmerKey{}, newShimmer).forced = true
-		}
+func shimmerScene(on *ui.Signal[bool]) (*ui.Tester, func() time.Time) {
+	var now func() time.Time
+	tt := ui.NewTester(scene(96, 8, func(e ui.Element) {
+		c := ui.Current()
+		now = c.Now
+		ui.Effect(func() {
+			if on.Get() {
+				applyShimmer(e, ShimmerOptions{}, true)
+			} else {
+				e.Effect(nil)
+				e.Busy(false)
+			}
+		})
 	}), 96, 8)
+	return tt, now
 }
 
 // brightest returns the largest red value in the row: the content has
@@ -160,9 +168,9 @@ func brightest(img *image.RGBA, y int) uint8 {
 
 // toMidLoop moves a resting tester's clock to the middle of a shimmer
 // loop, where the band crosses the middle of the window.
-func toMidLoop(tt *ui.Tester) {
+func toMidLoop(tt *ui.Tester, now func() time.Time) {
 	period := theme.Effects().ShimmerPeriod
-	into := time.Duration(tt.Now().UnixNano() % int64(period))
+	into := time.Duration(now().UnixNano() % int64(period))
 	tt.Advance((period/2 - into + period) % period)
 }
 
@@ -177,16 +185,16 @@ func TestShimmerSweepsWhileAppliedAndRestsWhenAskedTo(t *testing.T) {
 		{"high contrast", ui.Preferences{HighContrast: true}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			on := false
-			tt := shimmerScene(&on)
+			on := ui.NewSignal(false)
+			tt, now := shimmerScene(on)
 			tt.SetPreferences(tc.prefs)
-			toMidLoop(tt)
-			on = true
+			toMidLoop(tt, now)
+			on.Set(true)
 			tt.Frame()
 			if got := brightest(tt.Image(), 4) > content.R; got != tc.moves {
 				t.Errorf("highlight band shows = %v, want %v", got, tc.moves)
 			}
-			if got := tt.FramePending(); got != tc.moves {
+			if got := tt.FrameRequested() || tt.Timers() > 0; got != tc.moves {
 				t.Errorf("asks for frames = %v, want %v", got, tc.moves)
 			}
 		})
@@ -194,14 +202,14 @@ func TestShimmerSweepsWhileAppliedAndRestsWhenAskedTo(t *testing.T) {
 }
 
 func TestShimmerStopsWithItsState(t *testing.T) {
-	loading := true
-	tt := shimmerScene(&loading)
-	if !tt.FramePending() {
+	loading := ui.NewSignal(true)
+	tt, _ := shimmerScene(loading)
+	if !tt.FrameRequested() && tt.Timers() == 0 {
 		t.Fatal("a running shimmer asked for no frame")
 	}
-	loading = false
-	tt.Frame()
-	if tt.FramePending() {
+	loading.Set(false)
+	tt.Advance(20 * time.Millisecond)
+	if tt.FrameRequested() || tt.Timers() > 0 {
 		t.Fatal("the shimmer kept asking for frames after loading ended")
 	}
 	if got := brightest(tt.Image(), 4); got != content.R {
@@ -212,10 +220,10 @@ func TestShimmerStopsWithItsState(t *testing.T) {
 func TestShimmerStrengthFollowsThePeakToken(t *testing.T) {
 	t.Cleanup(func() { useTheme(t, theme.Default()) })
 	render := func() uint8 {
-		on := false
-		tt := shimmerScene(&on)
-		toMidLoop(tt)
-		on = true
+		on := ui.NewSignal(false)
+		tt, now := shimmerScene(on)
+		toMidLoop(tt, now)
+		on.Set(true)
 		tt.Frame()
 		return brightest(tt.Image(), 4)
 	}
@@ -234,9 +242,9 @@ func TestShimmerRestsForAZeroPeriod(t *testing.T) {
 	custom := theme.Default()
 	custom.Effects.ShimmerPeriod = 0
 	useTheme(t, custom)
-	on := true
-	tt := shimmerScene(&on)
-	if tt.FramePending() {
+	on := ui.NewSignal(true)
+	tt, _ := shimmerScene(on)
+	if tt.FrameRequested() {
 		t.Fatal("a shimmer with no period asked for a frame")
 	}
 	if got := brightest(tt.Image(), 4); got != content.R {
@@ -244,17 +252,15 @@ func TestShimmerRestsForAZeroPeriod(t *testing.T) {
 	}
 }
 
-func forcedReveal(o RevealOptions) func(*ui.Context, ui.Element) {
-	return func(c *ui.Context, e ui.Element) {
-		Reveal(c, e, o)
-		ui.Local(e, revealKey{}, newReveal).forced = true
+func forcedReveal(o RevealOptions) func(ui.Element) {
+	return func(e ui.Element) {
+		applyReveal(e, o, true)
 	}
 }
 
 func TestRevealWipesInFromItsEdgeOnceThenRests(t *testing.T) {
 	duration := theme.Default().Motion.Reveal
 	tt := ui.NewTester(scene(40, 100, forcedReveal(RevealOptions{})), 40, 100)
-	tt.Frame()
 	if got := tt.Image().RGBAAt(20, 50); got != opaque(behind) {
 		t.Fatalf("content shows before the reveal starts: %v", got)
 	}
@@ -263,7 +269,7 @@ func TestRevealWipesInFromItsEdgeOnceThenRests(t *testing.T) {
 	if top, bottom := img.RGBAAt(20, 0), img.RGBAAt(20, 99); top != opaque(content) || bottom != opaque(behind) {
 		t.Fatalf("midway top = %v, bottom = %v: want the top revealed first", top, bottom)
 	}
-	if !tt.FramePending() {
+	if !tt.Animating() {
 		t.Fatal("a reveal on its way asked for no frame")
 	}
 	tt.Advance(duration)
@@ -271,11 +277,11 @@ func TestRevealWipesInFromItsEdgeOnceThenRests(t *testing.T) {
 	if top, bottom := img.RGBAAt(20, 0), img.RGBAAt(20, 99); top != opaque(content) || bottom != opaque(content) {
 		t.Fatalf("after the duration top = %v, bottom = %v: want all of it", top, bottom)
 	}
-	if tt.FramePending() {
+	if tt.FrameRequested() || tt.Animating() {
 		t.Fatal("a finished reveal asked for a frame")
 	}
 	tt.Frame()
-	if got := tt.Image().RGBAAt(20, 99); got != opaque(content) || tt.FramePending() {
+	if got := tt.Image().RGBAAt(20, 99); got != opaque(content) || tt.FrameRequested() || tt.Animating() {
 		t.Fatalf("a later build replayed the reveal: %v", got)
 	}
 }
@@ -295,7 +301,6 @@ func TestRevealFadesUnderReducedMotionAndFallback(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			tt := ui.NewTester(scene(40, 100, forcedReveal(tc.options)), 40, 100)
 			tt.SetPreferences(tc.prefs)
-			tt.Frame()
 			tt.Advance(duration / 4)
 			img := tt.Image()
 			top, bottom := img.RGBAAt(20, 0), img.RGBAAt(20, 99)
@@ -303,8 +308,8 @@ func TestRevealFadesUnderReducedMotionAndFallback(t *testing.T) {
 				t.Fatalf("midway top = %v, bottom = %v: want one partial strength", top, bottom)
 			}
 			tt.Advance(duration)
-			if got := tt.Image().RGBAAt(20, 99); got != opaque(content) || tt.FramePending() {
-				t.Fatalf("after the duration bottom = %v, frame pending = %v", got, tt.FramePending())
+			if got := tt.Image().RGBAAt(20, 99); got != opaque(content) || tt.FrameRequested() || tt.Animating() {
+				t.Fatalf("after the duration bottom = %v, frame pending = %v", got, tt.FrameRequested())
 			}
 		})
 	}
@@ -312,13 +317,12 @@ func TestRevealFadesUnderReducedMotionAndFallback(t *testing.T) {
 
 // An element has one effect: the later one draws it.
 func TestALaterEffectReplacesAnEarlierOne(t *testing.T) {
-	tt := ui.NewTester(scene(40, 100, func(c *ui.Context, e ui.Element) {
-		Shimmer(c, e, ShimmerOptions{})
-		ui.Local(e, shimmerKey{}, newShimmer).forced = true
-		forcedMask(MaskOptions{Edges: EdgeBottom})(c, e)
+	tt := ui.NewTester(scene(40, 100, func(e ui.Element) {
+		applyShimmer(e, ShimmerOptions{}, true)
+		forcedMask(MaskOptions{Edges: EdgeBottom})(e)
 	}), 40, 100)
 	tt.Frame()
-	if tt.FramePending() {
+	if tt.FrameRequested() {
 		t.Error("the replaced shimmer still asks for frames")
 	}
 	if got := tt.Image().RGBAAt(20, 99); got.R < 200 {

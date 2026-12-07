@@ -9,39 +9,40 @@ import (
 	"github.com/Cyenoch/mygoicons/lucide"
 	"github.com/Cyenoch/mygoui"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func badgeOffscreenImage(t *testing.T, withBadge bool) *image.RGBA {
 	t.Helper()
-	var scroll ui.ScrollState
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		ui.Column(c).Fill().Padding(20).Background(theme.Colors(c).Background).Children(func() {
-			ui.Scroll(c).Size(140, 100).TrackScroll(&scroll).Children(func() {
-				ui.Column(c).FillWidth().Children(func() {
-					ui.Box(c).Height(260).Shrink(0)
+	scroll := ui.NewScrollState()
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Background(theme.Colors().Background)).Children(func() {
+			ui.ScrollView().Style(s.Width(140), s.Height(100)).TrackScroll(scroll).Children(func() {
+				ui.Column().Style(s.Width(s.Fill)).Children(func() {
+					ui.Box().Style(s.Height(260), s.NoShrink(true))
 					body := func() {
-						ui.Box(c).Size(80, 40).Background(ui.RGB(40, 100, 180))
+						ui.Box().Style(s.Width(80), s.Height(40), s.Background(s.RGB(40, 100, 180)))
 					}
 					if withBadge {
-						mygoui.BadgeAnchor(c, mygoui.BadgeAnchorOptions{
+						mygoui.BadgeAnchor(mygoui.BadgeAnchorOptions{
 							Badge: mygoui.BadgeOptions{Label: "Floating"},
 						}, body)
 					} else {
-						ui.Box(c).Shrink(0).AlignSelf(ui.Start).Children(body)
+						ui.Box().Style(s.NoShrink(true), s.AlignSelf(s.Start)).Children(body)
 					}
-					ui.Box(c).Height(300).Shrink(0)
+					ui.Box().Style(s.Height(300), s.NoShrink(true))
 				})
 			})
 		})
 	}, 220, 180)
-	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
-	scroll.Y = 120
+	tt.SetReduceMotion(true)
+	scroll.ScrollTo(0, 120)
 	tt.Frame()
 	tt.Advance(2 * time.Second)
-	if scroll.Y != 120 {
-		t.Fatalf("viewport did not scroll to the requested offset: %+v", scroll)
+	if scroll.Y() != 120 {
+		t.Fatalf("viewport did not scroll to the requested offset: y=%v maxY=%v", scroll.Y(), scroll.MaxY())
 	}
 	return tt.Image()
 }
@@ -68,15 +69,15 @@ func TestBadgeAnchorProtrudesAndKeepsContentClickable(t *testing.T) {
 	for _, placement := range placements {
 		t.Run(placement.name, func(t *testing.T) {
 			calls := 0
-			background := ui.RGB(255, 255, 255)
-			tt := ui.NewTester(func(c *ui.Context) {
-				theme.ApplyMode(c, false)
-				ui.Column(c).Fill().Padding(30).Background(background).Children(func() {
-					mygoui.BadgeAnchor(c, mygoui.BadgeAnchorOptions{
+			background := s.RGB(255, 255, 255)
+			tt := ui.NewTester(func() {
+				theme.ApplyMode(false)
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(30), s.Background(background)).Children(func() {
+					mygoui.BadgeAnchor(mygoui.BadgeAnchorOptions{
 						Placement: placement.placement,
 						Badge:     mygoui.BadgeOptions{Label: "New", Icon: lucide.CircleCheck()},
 					}, func() {
-						ui.ButtonBase(c).Size(80, 40).Background(ui.RGB(40, 100, 180)).
+						ui.ButtonBase().Style(s.Width(80), s.Height(40), s.Background(s.RGB(40, 100, 180))).
 							Label("Anchor").OnClick(func() { calls++ })
 					})
 				})
@@ -107,8 +108,8 @@ func TestBadgeAnchorProtrudesAndKeepsContentClickable(t *testing.T) {
 
 			// Both the icon and the text overlap the anchor and must pass input through.
 			y = badge.Y + badge.H/2
-			tt.ClickAt(badge.X+10, y)
-			tt.ClickAt(badge.X+badge.W-7, y)
+			tt.ClickAt(ui.Point{X: badge.X + 10, Y: y})
+			tt.ClickAt(ui.Point{X: badge.X + badge.W - 7, Y: y})
 			if calls != 2 || !tt.Focused("Anchor") {
 				t.Fatalf("click through badge: calls=%d focused=%v", calls, tt.Focused("Anchor"))
 			}

@@ -7,6 +7,7 @@ import (
 
 	"github.com/Cyenoch/mygoui"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -14,11 +15,11 @@ import (
 // returns the frame with the paragraph's box.
 func highlightFrame(t *testing.T, o mygoui.HighlightOptions) (*image.RGBA, ui.Rect) {
 	t.Helper()
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		ui.Row(c).AlignItems(ui.Start).Children(func() { mygoui.Highlight(c, o) })
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		ui.Row().Style(s.Align(s.Start)).Children(func() { mygoui.Highlight(o) })
 	}, 320, 60)
-	a, ok := tt.Access(o.Text)
+	a, ok := tt.AccessNamed(o.Text)
 	if !ok {
 		t.Fatalf("%q does not read as one paragraph: %v", o.Text, tt.Texts())
 	}
@@ -90,12 +91,17 @@ func TestHighlightMarksWholeMultiByteCharacters(t *testing.T) {
 // the current options, including a query slice the caller reuses.
 func TestHighlightFollowsItsOptions(t *testing.T) {
 	queries := []string{"go"}
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		mygoui.Highlight(c, mygoui.HighlightOptions{Text: "go build", Queries: queries})
+	rev := ui.NewSignal(0)
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		mygoui.Highlight(mygoui.HighlightOptions{
+			Text:        "go build",
+			QueriesFunc: func() []string { _ = rev.Get(); return queries },
+		})
 	}, 200, 40)
 	before := append([]byte(nil), tt.Image().Pix...)
 	queries[0] = "build"
+	rev.Set(1)
 	tt.Frame()
 	if bytes.Equal(before, tt.Image().Pix) {
 		t.Fatal("a query changed in place kept the old marks")

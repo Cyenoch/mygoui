@@ -11,15 +11,15 @@ import (
 	"github.com/Cyenoch/mygoui/internal/style"
 	"github.com/Cyenoch/mygoui/locale"
 	"github.com/Cyenoch/mygoui/theme"
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-// TourStep is one stop of a tour. Anchor is the handle of the step's target,
-// bound with Element.Bind. A step without a handle, or whose target is not
-// laid out, shows its panel in the middle of the window without a spotlight,
-// so the tour still goes on.
+// TourStep is one stop of a tour. Anchor is the target element retained with
+// .Ref(&el). A step without a built target shows its panel in the middle of the
+// window without a spotlight, so the tour still goes on.
 type TourStep struct {
-	Anchor      *ui.Handle
+	Anchor      *ui.Element
 	Title, Body string
 	// Placement is the side of the target the panel prefers, its alignment
 	// along it and its gap; SideAuto prefers below. The panel takes another
@@ -30,8 +30,17 @@ type TourStep struct {
 // TourState is the caller-owned progress of a tour: whether it shows and the
 // index of its current step. Keep one per tour and window.
 type TourState struct {
-	Open bool
-	Step int
+	Open *ui.Signal[bool]
+	Step *ui.Signal[int]
+}
+
+func (s *TourState) ensure() {
+	if s.Open == nil {
+		s.Open = ui.NewSignal(false)
+	}
+	if s.Step == nil {
+		s.Step = ui.NewSignal(0)
+	}
 }
 
 // TourOptions configures a tour.
@@ -42,36 +51,15 @@ type TourOptions struct {
 	// OnFinish runs after Done on the last step closed the tour; OnDismiss
 	// after the close button or Escape did.
 	OnFinish, OnDismiss func()
+	Ref                 *ui.Element
 }
 
 const (
-	// tourPad is the spotlight's margin around its target.
-	tourPad = 6
-	// tourDots is the most steps the progress shows as dots; longer tours
-	// show "2 / 12".
-	tourDots = 8
-	// tourFadeOut is the share of a step change over which the old content
-	// fades out; the new content fades in over the rest, so the two never
-	// show at full strength together.
+	tourPad     = 6
+	tourDots    = 8
 	tourFadeOut = 0.4
 )
 
-type (
-	tourKey       struct{ state *TourState }
-	tourViewKey   struct{}
-	tourTravelKey struct{}
-	tourFadeKey   struct{}
-	tourHeightKey struct{}
-	tourPanelKey  struct{}
-	tourStackKey  struct{}
-	tourLayerKey  struct{ step int }
-	tourBackKey   struct{}
-	tourNextKey   struct{}
-	tourDotKey    struct{ step int }
-)
-
-// tourGeometry is what moves between steps: the spotlight, empty for none,
-// and the panel's top left corner.
 type tourGeometry struct {
 	hole ui.Rect
 	x, y float32
@@ -85,28 +73,20 @@ func (g tourGeometry) lerp(to tourGeometry, k float32) tourGeometry {
 	}
 }
 
-// tourBasis is what a tour's geometry is placed by: the target's box, the
-// window's size and the panel's height.
-type tourBasis struct {
-	target ui.Rect
-	w, h   float32
-	panel  float32
+type tourStepPlacement struct {
+	geo  tourGeometry
+	side mygoui.Side
 }
 
-// tourView is what the tour shows, kept on its scrim from frame to frame.
+type tourLayerKey struct {
+	leaving bool
+	step    int
+}
+
 type tourView struct {
-	started bool
-	// step is the step shown; prev the one fading out, -1 for none.
-	step, prev int
-	// from is where the current step change started; shown is the
-	// geometry of the frame before.
 	from, shown tourGeometry
-	// basis is what the frame before placed the geometry by.
-	basis tourBasis
-	// sizing is set while the content's height eases to a new step's.
-	sizing bool
-	// focusNext moves the focus to the forward button, as Back leaves.
-	focusNext bool
+	prev        int
+	focusNext   bool
 }
 
 // Tour walks state.Step through steps over a dimmed window. A spotlight cut
@@ -122,302 +102,357 @@ type tourView struct {
 // the tour; the focus then returns to where it was. Each step scrolls its
 // target into view; a target still outside the window has its spotlight
 // clamped to the window's edge. A Step outside steps shows nothing.
-func Tour(c *ui.Context, state *TourState, steps []TourStep, o TourOptions) ui.Element {
+func Tour(state *TourState, steps []TourStep, o TourOptions) ui.Element {
 	if state == nil {
 		panic("overlay: Tour requires a caller-owned state")
 	}
-	anchored.Warm(c)
-	if !state.Open || state.Step < 0 || state.Step >= len(steps) {
+	state.ensure()
+	if len(steps) == 0 {
 		return ui.Element{}
 	}
-	w, h := c.Size()
-	width := o.Width
-	if width <= 0 {
-		width = 320
-	}
-	width = min(width, max(float32(0), w-2*theme.Space(2)))
+	c := ui.Current()
+	winSize := c.Size()
 	rtl := c.Direction() == ui.RightToLeft
 	last := len(steps) - 1
+	active := func() bool {
+		if !state.Open.Get() {
+			return false
+		}
+		at := state.Step.Get()
+		return at >= 0 && at < len(steps)
+	}
+	baseW := o.Width
+	if baseW <= 0 {
+		baseW = 320
+	}
 
-	var panel ui.Element
-	ui.Overlay(c, func() {
-		scrim := ui.Box(c.Key(tourKey{state})).Absolute().Left(0).Top(0).Right(0).Bottom(0).Modal()
-		// The page waits while the tour shows: a press outside the panel
-		// lands here and does nothing, and no press moves the focus out of
-		// the panel's buttons.
-		scrim.KeepFocus().Clicked()
-		fade := ui.Motion{Opacity: 0}
-		m := theme.Motion()
-		scrim.Transition(ui.ElementTransition{Duration: m.Reveal, Ease: m.Ease, Enter: &fade, Exit: &fade})
-		view := ui.Local(scrim, tourViewKey{}, func() tourView { return tourView{prev: -1} })
+	var out ui.Element
+	ui.Show(active, func() {
+		ui.Overlay(func() {
+			view := &tourView{prev: -1}
+			m := theme.Motion()
+			travel := ui.NewAnimated(1, ui.Animation{Duration: m.Roll, Ease: m.EaseTravel})
+			fade := ui.NewAnimated(1, ui.Animation{Duration: m.Roll, Ease: ui.Linear, NonMotion: true})
 
-		skip := func() {
-			state.Open = false
-			if o.OnDismiss != nil {
-				o.OnDismiss()
-			}
-		}
-		next := func() {
-			if state.Step < last {
-				state.Step++
-				return
-			}
-			state.Open = false
-			if o.OnFinish != nil {
-				o.OnFinish()
-			}
-		}
-		back := func() {
-			if state.Step > 0 {
-				state.Step--
-				view.focusNext = state.Step == 0
-			}
-		}
-		forwardKey, backKey := ui.KeyRight, ui.KeyLeft
-		if rtl {
-			forwardKey, backKey = backKey, forwardKey
-		}
-		escape := scrim.OverlayShortcut(0, ui.KeyEscape)
-		forward := scrim.OverlayShortcut(0, forwardKey)
-		enter := scrim.OverlayShortcut(0, ui.KeyEnter)
-		backward := scrim.OverlayShortcut(0, backKey)
-		switch {
-		case escape:
-			skip()
-		case forward || enter:
-			next()
-		case backward:
-			back()
-		}
-		if !state.Open {
-			return
-		}
+			scrim := ui.Box().Style(
+				mygostyle.Position(mygostyle.Absolute),
+				mygostyle.Left(0), mygostyle.Top(0), mygostyle.Right(0), mygostyle.Bottom(0),
+				surfaceMotionAttr(m.Reveal, m.Ease),
+			).Modal()
 
-		scrim.Children(func() {
-			panel = ui.Column(c.Key(tourPanelKey{})).Absolute().Width(width).
-				Padding(theme.Space(4)).Gap(theme.Space(4)).Role(ui.RoleDialog)
-			panel = anchored.Surface(c, panel, theme.RadiusScale().LG).KeepFocus()
-			step := steps[state.Step]
-			var bounds ui.Rect
-			if step.Anchor != nil {
-				bounds = step.Anchor.Bounds(c)
-			}
-			// The placement reads the boxes the frame before laid out: while
-			// the target, the window or the panel's height moves, build again
-			// to place the panel by the boxes this frame lays out.
-			basis := tourBasis{target: bounds, w: w, h: h, panel: panel.LayoutBounds().H}
-			if basis != view.basis {
-				view.basis = basis
-				c.AnimationFrame()
-			}
-			target, side := tourPlace(step.Placement, bounds, width, basis.panel, w, h, rtl)
-			travel := ui.Animation{Duration: m.Roll, Ease: m.EaseTravel}
-			// Linear, so the two steps' opacities always add up to one.
-			crossfade := ui.Animation{Duration: m.Roll, Ease: ui.Linear, NonMotion: true}
-			p := scrim.AnimateTo(tourFadeKey{}, 1, crossfade)
-			born := !view.started
-			changed := !born && view.step != state.Step
-			if born || changed {
-				if changed {
-					view.from = view.shown
-					scrim.Jump(tourTravelKey{}, 0)
-					p = tourSwapContent(view, state.Step, p)
-					scrim.Jump(tourFadeKey{}, p)
-					p = scrim.AnimateTo(tourFadeKey{}, 1, crossfade)
+			skip := func() {
+				state.Open.Set(false)
+				if o.OnDismiss != nil {
+					o.OnDismiss()
 				}
-				view.started, view.step = true, state.Step
-				c.Announce(fmt.Sprintf(locale.M().StepOf, state.Step+1, len(steps)))
-				if step.Anchor != nil {
-					if e := c.Resolve(*step.Anchor); e.Valid() {
-						e.ScrollIntoView()
+			}
+			next := func() {
+				if cur := state.Step.Peek(); cur < last {
+					state.Step.Set(cur + 1)
+					return
+				}
+				state.Open.Set(false)
+				if o.OnFinish != nil {
+					o.OnFinish()
+				}
+			}
+			back := func() {
+				if cur := state.Step.Peek(); cur > 0 {
+					nextAt := cur - 1
+					view.focusNext = nextAt == 0
+					state.Step.Set(nextAt)
+				}
+			}
+
+			forwardKey, backKey := ui.KeyRight, ui.KeyLeft
+			if rtl {
+				forwardKey, backKey = backKey, forwardKey
+			}
+			scrim.OnShortcut(0, ui.KeyEscape, skip)
+			scrim.OnShortcut(0, forwardKey, next)
+			scrim.OnShortcut(0, ui.KeyEnter, next)
+			scrim.OnShortcut(0, backKey, back)
+
+			var shownGeo func() (tourGeometry, mygoui.Side)
+
+			scrim.Draw(func(p *ui.Painter, r ui.Rect) {
+				shown, _ := shownGeo()
+				hole := shown.hole
+				radius := min(theme.RadiusScale().MD+tourPad, min(hole.W, hole.H)/2)
+				pal := theme.ColorsFor(c)
+				var ring mygostyle.Color
+				if c.Theme().Dark {
+					ring = pal.Foreground.Alpha(0.32)
+				}
+				paintSpotlight(p, r, hole, radius, pal.Backdrop, ring)
+			})
+
+			scrim.Children(func() {
+				ui.Box().Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Left(0), mygostyle.Top(0), mygostyle.Right(0), mygostyle.Bottom(0)).
+					KeepFocus().OnClick(func() {})
+				p := ui.Column()
+				out = p
+				if o.Ref != nil {
+					p.Ref(o.Ref)
+				}
+				panelSize := p.Size()
+				pwOf := func() float32 {
+					return min(baseW, max(float32(0), winSize.Get().Width-2*theme.Space(2)))
+				}
+				placement := ui.NewMemo(func() tourStepPlacement {
+					sz := winSize.Get()
+					pw := min(baseW, max(float32(0), sz.Width-2*theme.Space(2)))
+					ph := panelSize.Get().Height
+					at := max(0, min(state.Step.Get(), last))
+					step := steps[at]
+					var bounds ui.Rect
+					if step.Anchor != nil && step.Anchor.Valid() {
+						bounds = step.Anchor.Bounds()
 					}
-				}
-			}
-			if p >= 1 || view.prev >= len(steps) {
-				view.prev = -1
-			}
-			shown := target
-			if k := scrim.AnimateTo(tourTravelKey{}, 1, travel); k < 1 {
-				shown = view.from.lerp(target, k)
-			}
-			view.shown = shown
-
-			t := theme.Colors(c)
-			hole, scrimColor := shown.hole, t.Backdrop
-			radius := min(theme.RadiusScale().MD+tourPad, min(hole.W, hole.H)/2)
-			// A dark window barely darkens under the scrim, so there the hole
-			// also carries an outline.
-			var ring ui.Color
-			if c.Theme().Dark {
-				ring = t.Foreground.Alpha(0.32)
-			}
-			scrim.Draw(func(p *ui.Painter, r ui.Rect) { paintSpotlight(p, r, hole, radius, scrimColor, ring) })
-
-			panel.Left(shown.x).Top(shown.y).Label(step.Title).Description(step.Body)
-			pr := ui.Rect{X: shown.x, Y: shown.y, W: width, H: basis.panel}
-			if arrow, ok := tourArrowSide(pr, hole, side); ok {
-				along := tourArrowAlong(pr, hole, arrow)
-				panel.Draw(func(p *ui.Painter, r ui.Rect) {
-					paintOutlinedArrow(p, r, arrow, t.Popover, t.Border, along)
+					geo, sd := tourPlace(step.Placement, bounds, pw, ph, sz.Width, sz.Height, rtl)
+					return tourStepPlacement{geo: geo, side: sd}
 				})
-			}
-			panel.Children(func() {
-				ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Start).Gap(theme.Space(2)).Children(func() {
-					tourContent(c, view, steps, state.Step, p, changed)
-					// Pull the button into the padding so its glyph lines up
-					// with the text edge.
-					mygoui.CloseButton(c, mygoui.CloseButtonOptions{Label: locale.M().Close, OnClick: skip}).
-						Margin(-theme.Space(1), 0, 0, 0).MarginEnd(-theme.Space(1))
-				})
-				focus := born || view.focusNext
-				if view.focusNext {
-					view.focusNext = false
+
+				stepNow := state.Step.Peek()
+				c.Announce(fmt.Sprintf(locale.M().StepOf, stepNow+1, len(steps)))
+				if a := steps[stepNow].Anchor; a != nil && a.Valid() {
+					a.ScrollIntoView(ui.ScrollIntoViewOptions{})
 				}
-				tourFooter(c, state.Step, len(steps), back, next, focus)
+
+				ui.Watch(state.Step.Get, func(at, prev int) {
+					if at < 0 || at >= len(steps) {
+						return
+					}
+					if at != prev {
+						view.from = view.shown
+						travel.Jump(0)
+						travel.Set(1)
+						p := tourSwapContent(view, prev, at, fade.Peek())
+						fade.Jump(p)
+						fade.Set(1)
+						c.Announce(fmt.Sprintf(locale.M().StepOf, at+1, len(steps)))
+						if a := steps[at].Anchor; a != nil && a.Valid() {
+							a.ScrollIntoView(ui.ScrollIntoViewOptions{})
+						}
+					}
+				})
+
+				shownGeo = func() (tourGeometry, mygoui.Side) {
+					pl := placement.Get()
+					k := travel.Get()
+					shown := pl.geo
+					if k < 1 {
+						shown = view.from.lerp(pl.geo, k)
+					}
+					view.shown = shown
+					return shown, pl.side
+				}
+
+				ui.Effect(func() {
+					_ = pwOf()
+					_, _ = shownGeo()
+					_ = fade.Get()
+					_ = travel.Get()
+					scrim.Repaint()
+				})
+
+				p.Style(
+					mygostyle.Position(mygostyle.Absolute),
+					mygostyle.Padding(theme.Space(4)),
+					mygostyle.Gap(theme.Space(4)),
+					mygostyle.Dynamic(func() mygostyle.Attr {
+						pw := pwOf()
+						shown, _ := shownGeo()
+						return mygostyle.Of(mygostyle.Width(pw), mygostyle.Left(shown.x), mygostyle.Top(shown.y))
+					}),
+				).Role(ui.RoleDialog).Label(func() string {
+					return steps[max(0, min(state.Step.Get(), last))].Title
+				}).Description(func() string {
+					return steps[max(0, min(state.Step.Get(), last))].Body
+				})
+				p.OnShortcut(0, ui.KeyEscape, skip)
+				p.OnShortcut(0, forwardKey, next)
+				p.OnShortcut(0, ui.KeyEnter, next)
+				p.OnShortcut(0, backKey, back)
+				anchored.Surface(p, theme.RadiusScale().LG)
+				p.Draw(func(dp *ui.Painter, r ui.Rect) {
+					shown, placed := shownGeo()
+					pr := ui.Rect{X: shown.x, Y: shown.y, W: r.W, H: r.H}
+					if arrow, ok := tourArrowSide(pr, shown.hole, placed); ok {
+						pal := theme.ColorsFor(c)
+						paintOutlinedArrow(dp, r, arrow, pal.Popover, pal.Border, tourArrowAlong(pr, shown.hole, arrow))
+					}
+				})
+				p.Children(func() {
+					ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Align(mygostyle.Start), mygostyle.Gap(theme.Space(2))).Children(func() {
+						tourContent(c, view, steps, state.Step, fade)
+						mygoui.CloseButton(mygoui.CloseButtonOptions{Label: locale.M().Close, OnClick: skip}).Style(
+							mygostyle.Margin(-theme.Space(1), 0, 0, 0),
+							mygostyle.MarginEnd(-theme.Space(1)),
+						)
+					})
+					tourFooter(c, view, state.Step, len(steps), back, next)
+				})
 			})
 		})
 	})
-	return panel
+	return out
 }
 
-// tourSwapContent starts the crossfade from the step shown to step, from
-// fade progress p, and returns the progress to go on from. Pressed again
-// mid-change, the content the user sees keeps its opacity: a step that had
-// not faded in yet is skipped, and a return to the step fading out fades it
-// back in from where it is.
-func tourSwapContent(view *tourView, step int, p float32) float32 {
+func tourSwapContent(view *tourView, oldStep, newStep int, p float32) float32 {
 	oldShown, newShown := tourFade(p)
 	switch {
 	case view.prev < 0 || p >= 1:
-		view.prev, p = view.step, 0
+		view.prev, p = oldStep, 0
 	case oldShown > 0:
-		// The old content is still leaving and the new one did not show.
 	default:
-		view.prev, p = view.step, tourFadeOut*(1-newShown)
+		view.prev, p = oldStep, tourFadeOut*(1-newShown)
 	}
-	if view.prev == step {
+	if view.prev == newStep {
 		oldShown, _ = tourFade(p)
 		view.prev, p = -1, tourFadeOut+(1-tourFadeOut)*oldShown
 	}
 	return p
 }
 
-// tourFade returns the opacity of the content fading out and of the content
-// fading in at crossfade progress p.
 func tourFade(p float32) (out, in float32) {
 	return 1 - min(1, p/tourFadeOut), max(0, (p-tourFadeOut)/(1-tourFadeOut))
 }
 
-// tourContent builds the step's title and body, over the previous step's
-// while that fades out. The two share one cell, and the cell's height eases
-// from the old content's to the new content's, so the panel neither jumps
-// nor shows two texts at full strength.
-func tourContent(c *ui.Context, view *tourView, steps []TourStep, at int, p float32, changed bool) {
-	out, in := tourFade(p)
-	if view.prev < 0 {
-		in = 1
-	}
-	stack := ui.Box(c.Key(tourStackKey{})).Grow(1).Basis(0).MinWidth(0)
-	var layer ui.Element
+func tourContent(c *ui.Context, view *tourView, steps []TourStep, stepSig *ui.Signal[int], fade *ui.Animated) {
+	stack := ui.Box().Style(
+		mygostyle.Grow(1),
+		mygostyle.Basis(0),
+		mygostyle.MinWidth(0),
+		mygostyle.Overflow(mygostyle.Clip),
+		ui.Animate(&ui.Transition{Size: true, Animation: ui.Animation{Duration: theme.Motion().Reveal, Ease: theme.Motion().EaseTravel}}),
+	)
 	stack.Children(func() {
-		if view.prev >= 0 {
-			tourLayer(c, steps[view.prev], view.prev, true).Opacity(out)
-		}
-		layer = tourLayer(c, steps[at], at, false).Opacity(in)
+		ui.Dynamic(func() {
+			at := max(0, min(stepSig.Get(), len(steps)-1))
+			if view.prev >= 0 && view.prev < len(steps) {
+				tourLayer(c, steps[view.prev], true).Key(tourLayerKey{leaving: true, step: view.prev}).Style(
+					ui.LiveOpacity(func() float32 {
+						p := fade.Get()
+						if p >= 1 {
+							return 0
+						}
+						out, _ := tourFade(p)
+						return out
+					}),
+				)
+			}
+			tourLayer(c, steps[at], false).Key(tourLayerKey{leaving: false, step: at}).Style(
+				ui.LiveOpacity(func() float32 {
+					if view.prev < 0 {
+						return 1
+					}
+					p := fade.Get()
+					if p >= 1 {
+						view.prev = -1
+						return 1
+					}
+					_, in := tourFade(p)
+					return in
+				}),
+			)
+		})
 	})
-	shown, want := stack.LayoutBounds().H, layer.LayoutBounds().H
-	if changed && !view.sizing {
-		view.sizing = true
-		stack.Jump(tourHeightKey{}, shown)
-	}
-	if !view.sizing {
-		return
-	}
-	if want <= 0 {
-		// The new content lays out at the end of this frame: hold the
-		// height shown until then.
-		want = shown
-	}
-	height := stack.AnimateTo(tourHeightKey{}, want, ui.Animation{Duration: theme.Motion().Reveal, Ease: theme.Motion().EaseTravel})
-	if height == want && layer.LayoutBounds().H > 0 {
-		view.sizing = false
-		return
-	}
-	stack.Height(height).Clip()
 }
 
-// tourLayer builds one step's title and body; leaving, it overlays the
-// incoming layer and is hidden from assistive technology.
-func tourLayer(c *ui.Context, s TourStep, step int, leaving bool) ui.Element {
-	l := ui.Column(c.Key(tourLayerKey{step})).FillWidth().MinWidth(0).Gap(theme.Space(1))
+func tourLayer(c *ui.Context, s TourStep, leaving bool) ui.Element {
+	l := ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(theme.Space(1)))
 	if leaving {
-		l.Absolute().Left(0).Top(0).Right(0).AccessHidden(true)
+		l.Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Left(0), mygostyle.Top(0), mygostyle.Right(0)).AccessHidden(true)
 	}
 	l.Children(func() {
 		if s.Title != "" {
-			style.Text(ui.Text(c, s.Title), c, theme.SM()).FontWeight(theme.WeightSemibold).
+			style.Text(ui.Text(s.Title), theme.SM()).Style(mygostyle.FontWeight(theme.WeightSemibold)).
 				Role(ui.RoleHeading).Level(2)
 		}
 		if s.Body != "" {
-			style.Text(ui.Text(c, s.Body), c, theme.SM()).TextColor(theme.Colors(c).MutedForeground)
+			style.Text(ui.Text(s.Body), theme.SM()).Style(
+				mygostyle.TextColor(func() mygostyle.Color { return theme.ColorsFor(c).MutedForeground }),
+			)
 		}
 	})
 	return l
 }
 
-// tourFooter builds the progress and the Back and Next buttons. Next keeps
-// its place and identity from step to step, so the focus stays on it; it
-// takes the focus as the tour starts and as Back leaves with the first step.
-func tourFooter(c *ui.Context, at, count int, back, next func(), focus bool) {
+func tourFooter(c *ui.Context, view *tourView, stepSig *ui.Signal[int], count int, back, next func()) {
 	m := locale.M()
-	ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Gap(theme.Space(2)).Children(func() {
-		tourProgress(c, at, count).Grow(1).Basis(0).MinWidth(0)
-		if at > 0 {
-			mygoui.Button(c.Key(tourBackKey{}), mygoui.ButtonOptions{
+	ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Align(mygostyle.Center), mygostyle.Gap(theme.Space(2))).Children(func() {
+		tourProgress(c, stepSig, count).Style(mygostyle.Grow(1), mygostyle.Basis(0), mygostyle.MinWidth(0))
+		ui.Show(func() bool { return stepSig.Get() > 0 }, func() {
+			mygoui.Button(mygoui.ButtonOptions{
 				Label: m.Back, Variant: mygoui.ButtonGhost, Size: theme.ButtonSmall, OnClick: back,
 			})
-		}
-		label := m.Next
-		if at == count-1 {
-			label = m.Done
-		}
-		forward := mygoui.Button(c.Key(tourNextKey{}), mygoui.ButtonOptions{
-			Label: label, Size: theme.ButtonSmall, OnClick: next,
 		})
-		if focus {
-			forward.Focus()
-		}
+		var forwardEl ui.Element
+		initialFocus := true
+		ui.Dynamic(func() {
+			hadFocus := forwardEl.Valid() && forwardEl.Focused()
+			label := m.Next
+			if stepSig.Get() == count-1 {
+				label = m.Done
+			}
+			forward := mygoui.Button(mygoui.ButtonOptions{
+				Label: label, Size: theme.ButtonSmall, OnClick: next,
+			})
+			forwardEl = forward
+			if initialFocus || hadFocus || view.focusNext {
+				initialFocus = false
+				view.focusNext = false
+				forward.AutoFocus()
+			}
+		})
+		ui.Watch(stepSig.Get, func(at, _ int) {
+			if at == 0 && view.focusNext {
+				view.focusNext = false
+			}
+		})
 	})
 }
 
-// tourProgress shows where the tour is: a dot per step, the current one a
-// wider bar in the primary colour, or "2 / 12" for a long tour.
-func tourProgress(c *ui.Context, at, count int) ui.Element {
-	t := theme.Colors(c)
-	label := fmt.Sprintf(locale.M().StepOf, at+1, count)
+func tourProgress(c *ui.Context, stepSig *ui.Signal[int], count int) ui.Element {
+	labelOf := func() string { return fmt.Sprintf(locale.M().StepOf, stepSig.Get()+1, count) }
 	if count > tourDots {
-		text := strconv.Itoa(at+1) + " / " + strconv.Itoa(count)
-		return style.Text(ui.Text(c, text), c, theme.XS()).TextColor(t.MutedForeground).
-			ContentTransition(ui.ContentTransition{}).Label(label)
+		return style.Text(ui.Text(func() string {
+			return strconv.Itoa(stepSig.Get()+1) + " / " + strconv.Itoa(count)
+		}), theme.XS()).Style(
+			mygostyle.TextColor(func() mygostyle.Color { return theme.ColorsFor(c).MutedForeground }),
+		).ContentTransition(ui.ContentTransition{}).Label(labelOf)
 	}
-	row := ui.Row(c).AlignItems(ui.Center).Gap(theme.Space(1)).Role(ui.RoleImage).Label(label)
+	row := ui.Row().Style(mygostyle.Align(mygostyle.Center), mygostyle.Gap(theme.Space(1))).Role(ui.RoleImage).Label(labelOf)
 	row.Children(func() {
 		for i := range count {
-			dot := ui.Box(c.Key(tourDotKey{i})).Shrink(0).Height(6).Radius(3)
-			width, color := float32(6), t.MutedForeground.Alpha(0.3)
-			if i == at {
-				width, color = 16, t.Primary
-			}
-			dot.Width(dot.AnimateTo(tourDotKey{}, width, ui.Animation{Duration: theme.Motion().Reveal, Ease: theme.Motion().EaseTravel})).
-				Background(motion.Color(dot, tourDotKey{}, color))
+			w := ui.NewAnimated(6, ui.Animation{Duration: theme.Motion().Reveal, Ease: theme.Motion().EaseTravel})
+			ui.Watch(stepSig.Get, func(at, _ int) {
+				if at == i {
+					w.Set(16)
+				} else {
+					w.Set(6)
+				}
+			})
+			dotColor := motion.Color(func() mygostyle.Color {
+				t := theme.ColorsFor(c)
+				if stepSig.Get() == i {
+					return t.Primary
+				}
+				return t.MutedForeground.Alpha(0.3)
+			})
+			ui.Box().Style(
+				mygostyle.NoShrink(true),
+				mygostyle.Height(6),
+				mygostyle.Radius(3),
+				mygostyle.Width(w.Get),
+				mygostyle.Background(dotColor.Get),
+			)
 		}
 	})
 	return row
 }
 
-// tourPlace returns where a step shows: its padded target clamped to the
-// window, or none, and the panel beside it on the side it fits on, inside
-// the window; a step without a target centres the panel.
 func tourPlace(placement mygoui.Placement, r ui.Rect, pw, ph, w, h float32, rtl bool) (tourGeometry, mygoui.Side) {
 	hole, ok := tourHole(r, w, h)
 	if !ok {
@@ -472,8 +507,6 @@ func tourPlace(placement mygoui.Placement, r ui.Rect, pw, ph, w, h float32, rtl 
 	return tourGeometry{hole: hole, x: x, y: y}, side
 }
 
-// tourFallbacks is the order other sides are tried in: the opposite one
-// first, then the other axis.
 func tourFallbacks(side mygoui.Side) []mygoui.Side {
 	switch side {
 	case mygoui.SideTop:
@@ -486,7 +519,6 @@ func tourFallbacks(side mygoui.Side) []mygoui.Side {
 	return []mygoui.Side{mygoui.SideTop, mygoui.SideRight, mygoui.SideLeft}
 }
 
-// tourAlign places a panel of size along an edge from start of length.
 func tourAlign(start, length, size float32, align mygoui.Align) float32 {
 	switch align {
 	case mygoui.AlignStart:
@@ -497,8 +529,6 @@ func tourAlign(start, length, size float32, align mygoui.Align) float32 {
 	return start + (length-size)/2
 }
 
-// tourHole is the spotlight around a target's box, clamped to the window;
-// it reports false for no target or one wholly outside the window.
 func tourHole(r ui.Rect, w, h float32) (ui.Rect, bool) {
 	if r.W <= 0 || r.H <= 0 {
 		return ui.Rect{}, false
@@ -511,9 +541,6 @@ func tourHole(r ui.Rect, w, h float32) (ui.Rect, bool) {
 	return ui.Rect{X: x0, Y: y0, W: x1 - x0, H: y1 - y0}, true
 }
 
-// tourArrowSide returns the panel's edge facing the spotlight: the side the
-// panel was placed on, or, mid-travel, the edge closest to the spotlight. A
-// panel without a spotlight, or over it, has no arrow.
 func tourArrowSide(panel, hole ui.Rect, placed mygoui.Side) (mygoui.Side, bool) {
 	if hole.W < 1 || hole.H < 1 || panel.H <= 0 {
 		return 0, false
@@ -536,9 +563,6 @@ func tourArrowSide(panel, hole ui.Rect, placed mygoui.Side) (mygoui.Side, bool) 
 	return best, gap >= arrowHeight
 }
 
-// tourArrowAlong is where along the panel's edge the arrow points: at the
-// spotlight's centre, kept half an arrow and its corner radius inside the
-// edge's ends.
 func tourArrowAlong(panel, hole ui.Rect, side mygoui.Side) float32 {
 	size, center, start := panel.W, hole.X+hole.W/2, panel.X
 	if side == mygoui.SideLeft || side == mygoui.SideRight {
@@ -551,18 +575,15 @@ func tourArrowAlong(panel, hole ui.Rect, side mygoui.Side) float32 {
 	return min(1-margin, max(margin, (center-start)/size))
 }
 
-// paintSpotlight dims r around a rounded hole. It strokes a rounded
-// rectangle whose band reaches past every corner of r, so the hole is the
-// stroke's inside: one rounded-rectangle operation, not a path.
-func paintSpotlight(p *ui.Painter, r, hole ui.Rect, radius float32, color, ring ui.Color) {
+func paintSpotlight(p *ui.Painter, r, hole ui.Rect, radius float32, color, ring mygostyle.Color) {
 	if hole.W < 1 || hole.H < 1 {
 		p.Fill(r, color, 0)
 		return
 	}
 	band := 2 * (r.W + r.H)
 	outer := ui.Rect{X: hole.X - band, Y: hole.Y - band, W: hole.W + 2*band, H: hole.H + 2*band}
-	p.Clip(r, 0, func() { p.Stroke(outer, color, radius+band, band) })
+	p.Clip(r, 0, func() { p.Border(outer, color, band, radius+band) })
 	if ring.A > 0 {
-		p.Stroke(hole, ring, radius, 1)
+		p.Border(hole, ring, 1, radius)
 	}
 }

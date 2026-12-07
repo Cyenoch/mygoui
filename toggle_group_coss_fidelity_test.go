@@ -6,6 +6,7 @@ import (
 
 	"github.com/Cyenoch/mygoui"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -45,23 +46,24 @@ func TestCOSSToggleGroupGeometryAndPaint(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var colors theme.Palette
-			selected := [3]bool{true, true, true}
-			tt := ui.NewTester(func(c *ui.Context) {
-				theme.ApplyMode(c, false)
-				colors = theme.Colors(c)
-				ui.Box(c).Fill().Padding(24).Background(colors.Background).Children(func() {
-					mygoui.ToggleButtonGroup(c, mygoui.ToggleButtonGroupOptions{
+			selected := [3]*ui.Signal[bool]{ui.NewSignal(true), ui.NewSignal(true), ui.NewSignal(true)}
+			tt := ui.NewTester(func() {
+				c := ui.Current()
+				theme.ApplyMode(false)
+				colors = theme.Colors()
+				ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Background(func() s.Color { return theme.ColorsFor(c).Background })).Children(func() {
+					mygoui.ToggleButtonGroup(mygoui.ToggleButtonGroupOptions{
 						Orientation: tc.orientation,
 						Detached:    tc.detached,
 						FullWidth:   tc.fullWidth,
 					},
-						mygoui.ToggleButtonOptions{Label: "One", IconOnly: true, Selected: &selected[0], Variant: tc.variants[0]},
-						mygoui.ToggleButtonOptions{Label: "Two", IconOnly: true, Selected: &selected[1], Variant: tc.variants[1]},
-						mygoui.ToggleButtonOptions{Label: "Three", IconOnly: true, Selected: &selected[2], Variant: tc.variants[2]},
+						mygoui.ToggleButtonOptions{Label: "One", IconOnly: true, Selected: selected[0], Variant: tc.variants[0]},
+						mygoui.ToggleButtonOptions{Label: "Two", IconOnly: true, Selected: selected[1], Variant: tc.variants[1]},
+						mygoui.ToggleButtonOptions{Label: "Three", IconOnly: true, Selected: selected[2], Variant: tc.variants[2]},
 					)
 				})
 			}, 240, 200)
-			tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
+			tt.SetReduceMotion(true)
 			tt.Frame()
 			var rects [3]ui.Rect
 			for i, label := range []string{"One", "Two", "Three"} {
@@ -100,19 +102,19 @@ func TestCOSSToggleGroupGeometryAndPaint(t *testing.T) {
 }
 
 func TestCOSSToggleGroupOutlineKeyboardFocus(t *testing.T) {
-	var first, second bool
-	var colors theme.Palette
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		colors = theme.Colors(c)
-		ui.Box(c).Fill().Padding(24).Background(colors.Background).Children(func() {
-			mygoui.ToggleButtonGroup(c, mygoui.ToggleButtonGroupOptions{},
-				mygoui.ToggleButtonOptions{Label: "First", Selected: &first, Variant: mygoui.ToggleOutline},
-				mygoui.ToggleButtonOptions{Label: "Second", Selected: &second, Variant: mygoui.ToggleOutline},
+	first, second := ui.NewSignal(false), ui.NewSignal(false)
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		theme.ApplyMode(false)
+		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Background(func() s.Color { return theme.ColorsFor(c).Background })).Children(func() {
+			mygoui.ToggleButtonGroup(mygoui.ToggleButtonGroupOptions{},
+				mygoui.ToggleButtonOptions{Label: "First", Selected: first, Variant: mygoui.ToggleOutline},
+				mygoui.ToggleButtonOptions{Label: "Second", Selected: second, Variant: mygoui.ToggleOutline},
 			)
 		})
 	}, 240, 120)
-	tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
+	tt.SetReduceMotion(true)
+	tt.Frame()
 	rect, ok := tt.Find("First")
 	if !ok {
 		t.Fatal("missing first outline toggle")
@@ -125,29 +127,30 @@ func TestCOSSToggleGroupOutlineKeyboardFocus(t *testing.T) {
 	}
 	tt.Key(0, ui.KeySpace)
 	tt.Key(0, ui.KeyTab)
-	if !first || !tt.Focused("Second") {
-		t.Fatalf("outline group keyboard behavior: first=%v second focused=%v", first, tt.Focused("Second"))
+	if !first.Get() || !tt.Focused("Second") {
+		t.Fatalf("outline group keyboard behavior: first=%v second focused=%v", first.Get(), tt.Focused("Second"))
 	}
 }
 
 func TestCOSSToggleGroupHoverFocusAndSelection(t *testing.T) {
 	var colors theme.Palette
-	var first, disabled, last bool
+	first, disabled, last := ui.NewSignal(false), ui.NewSignal(false), ui.NewSignal(false)
 	firstChanges, disabledChanges, lastChanges := 0, 0, 0
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		colors = theme.Colors(c)
-		ui.Box(c).Fill().Padding(24).Background(colors.Background).Children(func() {
-			mygoui.ToggleButtonGroup(c, mygoui.ToggleButtonGroupOptions{},
-				mygoui.ToggleButtonOptions{Label: "First", Selected: &first, OnChange: func(bool) { firstChanges++ }},
-				mygoui.ToggleButtonOptions{Label: "Disabled", Selected: &disabled, Disabled: true,
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		theme.ApplyMode(false)
+		colors = theme.Colors()
+		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Background(func() s.Color { return theme.ColorsFor(c).Background })).Children(func() {
+			mygoui.ToggleButtonGroup(mygoui.ToggleButtonGroupOptions{},
+				mygoui.ToggleButtonOptions{Label: "First", Selected: first, OnChange: func(bool) { firstChanges++ }},
+				mygoui.ToggleButtonOptions{Label: "Disabled", Selected: disabled, Disabled: true,
 					OnChange: func(bool) { disabledChanges++ }},
-				mygoui.ToggleButtonOptions{Label: "Last", Selected: &last, OnChange: func(bool) { lastChanges++ }},
+				mygoui.ToggleButtonOptions{Label: "Last", Selected: last, OnChange: func(bool) { lastChanges++ }},
 			)
 		})
 	}, 360, 160)
-	tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
-	tt.Move(0, 0)
+	tt.SetReduceMotion(true)
+	tt.MoveTo(ui.Point{X: 0, Y: 0})
 	firstRect, ok := tt.Find("First")
 	if !ok {
 		t.Fatal("missing first toggle")
@@ -162,8 +165,8 @@ func TestCOSSToggleGroupHoverFocusAndSelection(t *testing.T) {
 		t.Fatal("keyboard focus did not paint a ring")
 	}
 	tt.Key(0, ui.KeySpace)
-	if !first || firstChanges != 1 {
-		t.Fatalf("keyboard selection: selected=%v changes=%d", first, firstChanges)
+	if !first.Get() || firstChanges != 1 {
+		t.Fatalf("keyboard selection: selected=%v changes=%d", first.Get(), firstChanges)
 	}
 	tt.Key(0, ui.KeyTab)
 	if !tt.Focused("Last") {
@@ -173,9 +176,9 @@ func TestCOSSToggleGroupHoverFocusAndSelection(t *testing.T) {
 	if !ok {
 		t.Fatal("missing disabled toggle")
 	}
-	tt.Move(0, 0)
+	tt.MoveTo(ui.Point{X: 0, Y: 0})
 	beforeHover := tt.Image().RGBAAt(int(disabledRect.X+5), int(disabledRect.Y+disabledRect.H/2))
-	tt.Move(disabledRect.X+disabledRect.W/2, disabledRect.Y+disabledRect.H/2)
+	tt.MoveTo(ui.Point{X: disabledRect.X + disabledRect.W/2, Y: disabledRect.Y + disabledRect.H/2})
 	tt.Frame()
 	afterHover := tt.Image().RGBAAt(int(disabledRect.X+5), int(disabledRect.Y+disabledRect.H/2))
 	if beforeHover != afterHover {
@@ -184,16 +187,16 @@ func TestCOSSToggleGroupHoverFocusAndSelection(t *testing.T) {
 	if err := tt.Click("Disabled"); err != nil {
 		t.Fatal(err)
 	}
-	if disabled || disabledChanges != 0 {
+	if disabled.Get() || disabledChanges != 0 {
 		t.Fatal("disabled toggle accepted a click")
 	}
 	if err := tt.Click("Last"); err != nil {
 		t.Fatal(err)
 	}
-	if !last || lastChanges != 1 {
-		t.Fatalf("pointer selection: selected=%v changes=%d", last, lastChanges)
+	if !last.Get() || lastChanges != 1 {
+		t.Fatalf("pointer selection: selected=%v changes=%d", last.Get(), lastChanges)
 	}
-	tt.Move(firstRect.X+firstRect.W/2, firstRect.Y+firstRect.H/2)
+	tt.MoveTo(ui.Point{X: firstRect.X + firstRect.W/2, Y: firstRect.Y + firstRect.H/2})
 	tt.Advance(300 * time.Millisecond)
 	img := tt.Image()
 	got := img.RGBAAt(int(firstRect.X+5), int(firstRect.Y+firstRect.H/2))

@@ -23,9 +23,9 @@ func TestRangeCalendarSummaryDoesNotShiftGrid(t *testing.T) {
 	}
 	st.Range.Value = date.DateRange{Start: day}
 	st.Range.Anchor = day
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		demoPanel(c, "Example panel", func() { rangeBoundedExample(c, st) })
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		demoPanel("Example panel", func() { rangeBoundedExample(st) })
 	}, 1000, 700)
 	tt.SetPreferences(ui.Preferences{TextScale: 1})
 	tt.Frame()
@@ -41,6 +41,7 @@ func TestRangeCalendarSummaryDoesNotShiftGrid(t *testing.T) {
 
 	st.Range.Value = date.DateRange{Start: day, End: day.AddDate(0, 0, 8)}
 	st.Range.Anchor = time.Time{}
+	st.Range.Bump()
 	tt.Frame()
 	after := cell()
 

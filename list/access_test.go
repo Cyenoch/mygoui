@@ -12,9 +12,9 @@ import (
 )
 
 func fruitBox(o *list.ListBoxOptions) *ui.Tester {
-	return ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		list.ListBox(c, *o)
+	return ui.NewTester(func() {
+		theme.ApplyMode(false)
+		list.ListBox(*o)
 	}, 320, 400)
 }
 
@@ -23,27 +23,27 @@ func fruitBox(o *list.ListBoxOptions) *ui.Tester {
 // are on as the active one.
 func TestListBoxIsAListBoxOfOptions(t *testing.T) {
 	var state list.ListBoxState
-	state.Selected.Add("apple")
+	state.Selected().Add("apple")
 	o := list.ListBoxOptions{Label: "Fruit", Items: items(), Selection: list.SelectionMultiple, State: &state}
 	tt := fruitBox(&o)
-	box, ok := tt.AccessByRole(ui.RoleListBox, "Fruit")
+	box, ok := tt.AccessByRole(ui.RoleList, "Fruit")
 	if !ok || !box.Multiselectable {
 		t.Fatalf("the list is not a multiselectable list box (%+v)", box)
 	}
-	apple, ok := tt.AccessByRole(ui.RoleOption, "Apple")
+	apple, ok := tt.AccessByRole(ui.RoleListItem, "Apple")
 	if !ok || !apple.Selected {
 		t.Fatalf("the chosen row is not a selected option (%+v)", apple)
 	}
-	if cherry, _ := tt.AccessByRole(ui.RoleOption, "Cherry"); !cherry.Disabled {
+	if cherry, _ := tt.AccessByRole(ui.RoleListItem, "Cherry"); !cherry.Disabled {
 		t.Fatal("the disabled row is not a disabled option")
 	}
 	tt.Key(0, ui.KeyTab)
 	tt.Key(0, ui.KeyDown)
-	if banana, _ := tt.AccessByRole(ui.RoleOption, "Banana"); !banana.Focused {
+	if banana, _ := tt.AccessByRole(ui.RoleListItem, "Banana"); !banana.Focused {
 		t.Fatal("the highlighted row is not the active descendant")
 	}
 	single := list.ListBoxOptions{Label: "Fruit", Items: items(), Selection: list.SelectionSingle, State: &list.ListBoxState{}}
-	if box, _ := fruitBox(&single).AccessByRole(ui.RoleListBox, "Fruit"); box.Multiselectable {
+	if box, _ := fruitBox(&single).AccessByRole(ui.RoleList, "Fruit"); box.Multiselectable {
 		t.Fatal("a single selection is multiselectable")
 	}
 }
@@ -91,7 +91,7 @@ func TestListBoxPagesFollowThePlatform(t *testing.T) {
 		if got := state.HighlightKey(); got != "Apple" {
 			t.Fatalf("PageDown moved the highlight to %q on macOS", got)
 		}
-		if first, _ := state.List.Visible(); first == 0 {
+		if first, _ := state.Visible(); first == 0 {
 			t.Fatal("PageDown did not scroll on macOS")
 		}
 		return
@@ -135,12 +135,16 @@ func TestListBoxExtendsAMultipleSelectionFromTheKeyboard(t *testing.T) {
 // multiselectable state and its whole-tree Disabled.
 func TestTreeMarksAMultipleSelectionAndCanBeDisabled(t *testing.T) {
 	var state list.TreeState
-	o := list.TreeOptions{Label: "Files", Nodes: treeNodes(), Selection: list.SelectionMultiple, State: &state}
+	disabled := ui.NewSignal(false)
+	o := list.TreeOptions{
+		Label: "Files", Nodes: treeNodes(), Selection: list.SelectionMultiple, State: &state,
+		DisabledFunc: disabled.Get,
+	}
 	tt := treeTester(&o)
 	if tree, _ := tt.AccessByRole(ui.RoleTree, "Files"); !tree.Multiselectable {
 		t.Fatal("a multiple selection does not mark the tree multiselectable")
 	}
-	o.Disabled = true
+	disabled.Set(true)
 	tt.Frame()
 	if tree, _ := tt.AccessByRole(ui.RoleTree, "Files"); !tree.Disabled {
 		t.Fatal("a disabled tree is not disabled")
@@ -149,7 +153,7 @@ func TestTreeMarksAMultipleSelectionAndCanBeDisabled(t *testing.T) {
 	if tree, _ := tt.AccessByRole(ui.RoleTree, "Files"); tree.Focused {
 		t.Fatal("a disabled tree takes the focus")
 	}
-	if err := tt.Click("go.mod"); err == nil && state.Selected.Len() > 0 {
+	if err := tt.Click("go.mod"); err == nil && state.Selected().Len() > 0 {
 		t.Fatal("a disabled tree took a click")
 	}
 }
@@ -176,8 +180,8 @@ func TestTreeMenuKeyOpensTheKeyboardRowsMenu(t *testing.T) {
 	if !slices.Contains(tt.Menu(), "Rename") {
 		t.Fatal("Shift+F10 opened no menu")
 	}
-	if state.SelectedKey != "go.mod" {
-		t.Fatalf("the menu's row was not chosen first: %q", state.SelectedKey)
+	if state.SelectedKey() != "go.mod" {
+		t.Fatalf("the menu's row was not chosen first: %q", state.SelectedKey())
 	}
 }
 
@@ -196,7 +200,7 @@ func TestTreePagesFollowThePlatform(t *testing.T) {
 	tt.Key(0, ui.KeyTab)
 	tt.Key(0, ui.KeyPageDown)
 	tt.Key(0, ui.KeyEnter)
-	if state.SelectedKey == "a1" || state.SelectedKey == "" {
-		t.Fatalf("PageDown chose %q, want a page further", state.SelectedKey)
+	if state.SelectedKey() == "a1" || state.SelectedKey() == "" {
+		t.Fatalf("PageDown chose %q, want a page further", state.SelectedKey())
 	}
 }

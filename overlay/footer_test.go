@@ -14,29 +14,26 @@ func TestModalAndBottomSheetUseFullBleedFooter(t *testing.T) {
 	for _, kind := range []string{"modal", "bottomsheet"} {
 		for _, width := range []int{360, 800} {
 			t.Run(fmt.Sprintf("%s/%d", kind, width), func(t *testing.T) {
-				open := true
-				var panel ui.Rect
+				open := ui.NewSignal(true)
+				var panelEl ui.Element
 				var pal theme.Palette
-				tt := ui.NewTester(func(c *ui.Context) {
-					theme.ApplyMode(c, false)
-					pal = theme.Colors(c)
+				tt := ui.NewTester(func() {
+					theme.ApplyMode(false)
+					pal = theme.Colors()
 					footer := func() {
-						mygoui.Button(c, mygoui.ButtonOptions{Label: "Cancel", Variant: mygoui.ButtonOutline, FullWidth: width < 640})
-						mygoui.Button(c, mygoui.ButtonOptions{Label: "Save", FullWidth: width < 640})
+						mygoui.Button(mygoui.ButtonOptions{Label: "Cancel", Variant: mygoui.ButtonOutline, FullWidth: width < 640})
+						mygoui.Button(mygoui.ButtonOptions{Label: "Save", FullWidth: width < 640})
 					}
-					var p ui.Element
 					if kind == "modal" {
-						p = Modal(c, &open, ModalOptions{Title: "Panel", Footer: footer})
+						Modal(open, ModalOptions{Title: "Panel", Footer: footer, Ref: &panelEl})
 					} else {
-						p = BottomSheet(c, &open, BottomSheetOptions{Title: "Panel", Footer: footer})
+						BottomSheet(open, BottomSheetOptions{Title: "Panel", Footer: footer, Ref: &panelEl})
 					}
-					if p.Valid() {
-						panel = p.LayoutBounds()
-					}
-				}, width, 600)
+				}, float32(width), 600)
 				tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
 				tt.Frame()
 				tt.Frame()
+				panel := panelEl.LayoutBounds()
 				cancel, _ := tt.Find("Cancel")
 				save, _ := tt.Find("Save")
 				if width < 640 && save.Y+save.H > cancel.Y {
@@ -60,7 +57,7 @@ func TestModalAndBottomSheetUseFullBleedFooter(t *testing.T) {
 						t.Fatalf("footer face covers the rounded bottom corner: %v", got)
 					}
 				}
-				if tt.FramePending() {
+				if tt.FrameRequested() {
 					t.Fatal("settled panel continues scheduling layout frames")
 				}
 			})
@@ -71,41 +68,38 @@ func TestModalAndBottomSheetUseFullBleedFooter(t *testing.T) {
 func TestShortPanelsKeepFooterActionsReachable(t *testing.T) {
 	for _, kind := range []string{"modal", "bottomsheet", "dialog", "drawer", "sheet", "alert"} {
 		t.Run(kind, func(t *testing.T) {
-			open := false
+			open := ui.NewSignal(false)
 			calls := 0
-			var panel ui.Rect
-			tt := ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c)
-				body := func() { ui.Text(c, "Changes are not saved yet.") }
+			var panelEl ui.Element
+			tt := ui.NewTester(func() {
+				theme.Apply()
+				body := func() { ui.Text("Changes are not saved yet.") }
 				footer := func() {
-					mygoui.Button(c, mygoui.ButtonOptions{Label: "Cancel", OnClick: func() { calls++ }})
-					mygoui.Button(c, mygoui.ButtonOptions{Label: "Save", OnClick: func() { calls++ }})
+					mygoui.Button(mygoui.ButtonOptions{Label: "Cancel", OnClick: func() { calls++ }})
+					mygoui.Button(mygoui.ButtonOptions{Label: "Save", OnClick: func() { calls++ }})
 				}
-				var p ui.Element
 				switch kind {
 				case "modal":
-					p = Modal(c, &open, ModalOptions{Title: "Panel", Body: body, Footer: footer, PreventDismiss: true, HideClose: true})
+					Modal(open, ModalOptions{Title: "Panel", Body: body, Footer: footer, PreventDismiss: true, HideClose: true, Ref: &panelEl})
 				case "bottomsheet":
-					p = BottomSheet(c, &open, BottomSheetOptions{Title: "Panel", Body: body, Footer: footer, PreventDismiss: true, HideClose: true})
+					BottomSheet(open, BottomSheetOptions{Title: "Panel", Body: body, Footer: footer, PreventDismiss: true, HideClose: true, Ref: &panelEl})
 				case "dialog":
-					p = Dialog(c, &open, DialogOptions{Title: "Panel", Body: body, Footer: footer, PreventDismiss: true, HideClose: true})
+					Dialog(open, DialogOptions{Title: "Panel", Body: body, Footer: footer, PreventDismiss: true, HideClose: true, Ref: &panelEl})
 				case "drawer":
-					p = Drawer(c, &open, DrawerOptions{Title: "Panel", Body: body, Footer: footer, PreventDismiss: true})
+					Drawer(open, DrawerOptions{Title: "Panel", Body: body, Footer: footer, PreventDismiss: true, Ref: &panelEl})
 				case "sheet":
-					p = Sheet(c, &open, SheetOptions{Title: "Panel", Body: body, Footer: footer, PreventDismiss: true, HideClose: true})
+					Sheet(open, SheetOptions{Title: "Panel", Body: body, Footer: footer, PreventDismiss: true, HideClose: true, Ref: &panelEl})
 				case "alert":
-					p = AlertDialog(c, &open, AlertDialogOptions{Title: "Panel", Body: body, CancelLabel: "Cancel", ActionLabel: "Save", OnAction: func() { calls++ }})
-				}
-				if p.Valid() {
-					panel = p.LayoutBounds()
+					AlertDialog(open, AlertDialogOptions{Title: "Panel", Body: body, CancelLabel: "Cancel", ActionLabel: "Save", OnAction: func() { calls++ }, Ref: &panelEl})
 				}
 			}, 360, 200)
 			tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 2})
-			open = true
+			open.Set(true)
 			tt.Advance(time.Second)
 			for range 4 {
 				tt.Frame()
 			}
+			panel := panelEl.LayoutBounds()
 			if kind == "alert" {
 				cancel, _ := tt.Find("Cancel")
 				if cancel.H == 0 || cancel.Y < panel.Y || cancel.Y+cancel.H > panel.Y+panel.H {
@@ -125,7 +119,7 @@ func TestShortPanelsKeepFooterActionsReachable(t *testing.T) {
 				}
 				// Cancel closes an alert; Save independently verifies its action below.
 				if kind != "alert" || action == "Save" {
-					tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+					tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 				}
 			}
 			want := 2

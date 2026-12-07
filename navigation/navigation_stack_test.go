@@ -2,45 +2,51 @@ package navigation
 
 import (
 	"fmt"
+	"math"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // navStackFixture is a caller owning a two-level stack: a list page whose
 // button goes deeper, and a detail page.
 type navStackFixture struct {
-	pages       []NavigationPage
+	pages       *ui.Signal[[]NavigationPage]
 	keepMounted bool
 	pops        int
 }
 
-func (f *navStackFixture) view(c *ui.Context) {
-	theme.Apply(c)
+func (f *navStackFixture) view() {
+	theme.Apply()
 	if f.pages == nil {
-		f.pages = []NavigationPage{{Key: "list", Title: "Settings", Build: func() {
-			owner := ui.Column(c)
-			count := ui.Local(owner, "count", func() int { return 0 })
-			owner.Children(func() {
-				ui.Button(c, fmt.Sprintf("Count %d", *count)).OnClick(func() { *count++ })
-				ui.Button(c, "Open network").OnClick(func() {
-					f.pages = append(f.pages, NavigationPage{Key: "network", Title: "Network", Build: func() {
-						ui.Button(c, "Reset adapter")
+		f.pages = ui.NewSignalFunc([]NavigationPage{{Key: "list", Title: "Settings", Build: func() {
+			count := ui.NewSignal(0)
+			ui.Column().Children(func() {
+				ui.Button(func() string { return fmt.Sprintf("Count %d", count.Get()) }).
+					OnClick(func() { count.Set(count.Peek() + 1) })
+				ui.Button("Open network").OnClick(func() {
+					cur := slices.Clone(f.pages.Peek())
+					cur = append(cur, NavigationPage{Key: "network", Title: "Network", Build: func() {
+						ui.Button("Reset adapter")
 					}})
+					f.pages.Set(cur)
 				})
 			})
-		}}}
+		}}}, nil)
 	}
-	ui.Column(c).Fill().Children(func() {
-		NavigationStack(c, NavigationStackOptions{
-			Label: "Preferences", Pages: f.pages, KeepMounted: f.keepMounted,
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		NavigationStack(NavigationStackOptions{
+			Label: "Preferences", PagesFunc: f.pages.Get, KeepMounted: f.keepMounted,
 			OnPop: func() {
 				f.pops++
-				f.pages = f.pages[:len(f.pages)-1]
+				cur := f.pages.Peek()
+				f.pages.Set(slices.Clone(cur[:len(cur)-1]))
 			},
-		}).Grow(1)
+		}).Style(s.Grow(1))
 	})
 }
 
@@ -84,8 +90,8 @@ func TestNavigationStackPushesAndPopsWithFocus(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Advance(time.Second)
-	if f.pops != 3 || len(f.pages) != 1 || tt.HasText("Reset adapter") {
-		t.Fatalf("pops %d, depth %d, texts %q", f.pops, len(f.pages), tt.Texts())
+	if f.pops != 3 || len(f.pages.Get()) != 1 || tt.HasText("Reset adapter") {
+		t.Fatalf("pops %d, depth %d, texts %q", f.pops, len(f.pages.Get()), tt.Texts())
 	}
 
 	if err := tt.Click("Open network"); err != nil {
@@ -129,7 +135,7 @@ func TestNavigationStackSlidesUnlessMotionIsReduced(t *testing.T) {
 	// The covered page is still built, so no copy of it may leave toward
 	// the side the new page comes from.
 	img := tt.Image()
-	for y := int(rest.Y); y < int(rest.Y+rest.H); y++ {
+	for y := int(math.Ceil(float64(rest.Y))); y < int(rest.Y+rest.H); y++ {
 		for x := 300; x < 360; x++ {
 			if r, _, _, _ := img.At(x, y).RGBA(); r < 0xf000 {
 				t.Fatalf("a copy of the covered page paints at %d,%d", x, y)
@@ -137,8 +143,8 @@ func TestNavigationStackSlidesUnlessMotionIsReduced(t *testing.T) {
 		}
 	}
 	tt.Advance(time.Second)
-	if coming, _ := tt.Find("Reset adapter"); coming.W <= 0 || tt.HasText("Open network") || tt.FramePending() {
-		t.Fatalf("the push settled at %+v, shows %q, pending %v", coming, tt.Texts(), tt.FramePending())
+	if coming, _ := tt.Find("Reset adapter"); coming.W <= 0 || tt.HasText("Open network") || tt.Animating() || tt.FrameRequested() {
+		t.Fatalf("the push settled at %+v, shows %q, animating %v requested %v", coming, tt.Texts(), tt.Animating(), tt.FrameRequested())
 	}
 
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
@@ -188,12 +194,12 @@ func TestNavigationStackActionsSitInTheHeaderOfEveryPage(t *testing.T) {
 		{Key: "a", Title: "Settings", Build: func() {}},
 		{Key: "b", Title: "Network", Build: func() {}},
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		NavigationStack(c, NavigationStackOptions{
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		NavigationStack(NavigationStackOptions{
 			Pages: pages, OnPop: func() {},
-			Actions: func() { ui.Button(c, "Edit").OnClick(func() { edits++ }) },
-		}).Height(200)
+			Actions: func() { ui.Button("Edit").OnClick(func() { edits++ }) },
+		}).Style(s.Height(200))
 	}, 320, 240)
 	if err := tt.Click("Edit"); err != nil {
 		t.Fatalf("no action in the header: %v", err)
@@ -208,12 +214,12 @@ func TestNavigationStackActionsSitInTheHeaderOfEveryPage(t *testing.T) {
 // A pushed page is not a modal: Escape belongs to the editor inside it.
 func TestNavigationStackEscapeLeavesTheEditorItsEditing(t *testing.T) {
 	pops := 0
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		NavigationStack(c, NavigationStackOptions{
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		NavigationStack(NavigationStackOptions{
 			Pages: []NavigationPage{
 				{Key: "list", Title: "Settings", Build: func() {}},
-				{Key: "edit", Title: "Name", Build: func() { ui.Button(c, "Field") }},
+				{Key: "edit", Title: "Name", Build: func() { ui.Button("Field") }},
 			},
 			OnPop: func() { pops++ },
 		})

@@ -3,16 +3,17 @@ package form
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestControlFieldSwitchRow(t *testing.T) {
-	on := false
+	on := ui.NewSignal(false)
 	var reports []bool
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Padding(20).Children(func() {
-			ControlField(c, ControlFieldOptions{
-				Checked:     &on,
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Padding(20)).Children(func() {
+			ControlField(ControlFieldOptions{
+				Checked:     on,
 				Label:       "Notifications",
 				Description: "Receive account alerts",
 				Kind:        ControlFieldSwitch,
@@ -27,29 +28,30 @@ func TestControlFieldSwitchRow(t *testing.T) {
 	if err := tt.Click("Notifications"); err != nil {
 		t.Fatal(err)
 	}
-	if !on {
+	if !on.Peek() {
 		t.Fatal("the pressable row did not toggle the switch")
 	}
 	if len(reports) != 1 || !reports[0] {
 		t.Fatalf("OnChange reported %v", reports)
 	}
 	tt.Key(0, ui.KeySpace)
-	if on {
+	if on.Peek() {
 		t.Fatal("Space did not toggle the row")
 	}
 }
 
 func TestControlFieldCheckboxRowAndDisabled(t *testing.T) {
-	agree, locked := false, false
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Padding(20).Gap(12).Children(func() {
-			ControlField(c, ControlFieldOptions{
-				Checked: &agree,
+	agree := ui.NewSignal(false)
+	locked := ui.NewSignal(false)
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Padding(20), s.Gap(12)).Children(func() {
+			ControlField(ControlFieldOptions{
+				Checked: agree,
 				Label:   "I agree",
 				Kind:    ControlFieldCheckbox,
 			})
-			ControlField(c, ControlFieldOptions{
-				Checked:  &locked,
+			ControlField(ControlFieldOptions{
+				Checked:  locked,
 				Label:    "Locked",
 				Kind:     ControlFieldCheckbox,
 				Disabled: true,
@@ -60,13 +62,13 @@ func TestControlFieldCheckboxRowAndDisabled(t *testing.T) {
 	if err := tt.Click("I agree"); err != nil {
 		t.Fatal(err)
 	}
-	if !agree {
+	if !agree.Peek() {
 		t.Fatal("the checkbox row did not check")
 	}
 	if err := tt.Click("Locked"); err != nil {
 		t.Fatal(err)
 	}
-	if locked {
+	if locked.Peek() {
 		t.Fatal("a disabled control field toggled")
 	}
 }

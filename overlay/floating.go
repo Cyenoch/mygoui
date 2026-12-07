@@ -8,6 +8,7 @@ import (
 	"github.com/Cyenoch/mygoui/internal/style"
 	"github.com/Cyenoch/mygoui/locale"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -18,111 +19,153 @@ import (
 type FloatingPanelOptions struct {
 	Title     string
 	Body      func()
-	Position  *ui.Point
+	Position  *ui.Signal[ui.Point]
 	Width     float32
 	HideClose bool
 	OnDismiss func()
-	// ReturnFocus takes the focus when the panel closes with the focus
-	// inside it; without it the focus returns to the element that held it
-	// as the panel opened, if any.
-	ReturnFocus *ui.Handle
+	// ReturnFocus takes focus when the panel closes with focus inside it.
+	ReturnFocus *ui.Element
+	Ref         *ui.Element
 }
 
-type (
-	floatingPanelKey struct{ open *bool }
-	floatingPosKey   struct{}
-)
-
-// FloatingPanel floats a non-modal panel over the window while *open is
-// true. Its title bar drags it, and Alt with an arrow moves it while the
-// focus is inside, within the window. It takes no focus, has no backdrop
-// and leaves the content around it usable; its close button, or Escape while
-// the focus is inside it, closes it. A modal dialog keeps the focus to
-// itself, so a panel shown over one cannot be focused.
-func FloatingPanel(c *ui.Context, open *bool, o FloatingPanelOptions) ui.Element {
+// FloatingPanel floats a non-modal panel over the window while open is true.
+// Its title bar drags it, and Alt with an arrow moves it while focus is
+// inside, within the window. It takes no focus, has no backdrop and leaves the
+// content around it usable; its close button, or Escape while focus is inside
+// it, closes it.
+func FloatingPanel(open *ui.Signal[bool], o FloatingPanelOptions) ui.Element {
 	if open == nil {
 		return ui.Element{}
 	}
-	focus := overlayFocusReturn(c, open)
-	if !*open {
-		if o.ReturnFocus != nil {
-			focus.closed(func() { o.ReturnFocus.Focus(c) })
-		}
-		return ui.Element{}
+	c := ui.Current()
+	size := c.Size()
+	baseW := o.Width
+	if baseW <= 0 {
+		baseW = 320
 	}
-	close := func() {
-		*open = false
+	pos := o.Position
+	if pos == nil {
+		sz := size.Peek()
+		w := min(baseW, sz.Width)
+		pos = ui.NewSignal(ui.Point{X: max(0, sz.Width-w-theme.Space(4)), Y: theme.Space(4)})
+	}
+	dismiss := func() {
+		open.Set(false)
 		if o.OnDismiss != nil {
 			o.OnDismiss()
 		}
 	}
-	w, h := c.Size()
-	width := o.Width
-	if width <= 0 {
-		width = 320
-	}
-	width = min(width, w)
+
 	var panel ui.Element
-	ui.Overlay(c, func() {
-		panel = ui.Column(c.Key(floatingPanelKey{open})).Absolute().Width(width).MaxHeight(h).MinHeight(0).
-			Role(ui.RoleDialog).Label(o.Title)
-		panel = anchored.Surface(c, panel, overlayRadius()).Clip()
-		panel = surfaceMotion(c, panel, theme.Motion().Popup, theme.Motion().Ease)
-		pos := o.Position
-		if pos == nil {
-			pos = ui.Local(panel, floatingPosKey{}, func() ui.Point {
-				return ui.Point{X: w - width - theme.Space(4), Y: theme.Space(4)}
+	ui.Watch(open.Get, func(on, was bool) {
+		if was && !on && panel.Valid() && panel.FocusWithin() {
+			giveFocusBack(o.ReturnFocus)
+		}
+	})
+
+	ui.Show(open.Get, func() {
+		ui.Overlay(func() {
+			el := ui.Column().Style(
+				s.Position(s.Absolute),
+				s.MinHeight(0),
+				s.Overflow(s.Clip),
+				s.Dynamic(func() s.Attr {
+					sz := size.Get()
+					pw := min(baseW, sz.Width)
+					ph := panel.Size().Get().Height
+					p := pos.Get()
+					cx := max(0, min(p.X, sz.Width-pw))
+					cy := max(0, min(p.Y, max(0, sz.Height-ph)))
+					return s.Of(s.Width(pw), s.MaxHeight(sz.Height), s.Left(cx), s.Top(cy))
+				}),
+				surfaceMotionAttr(theme.Motion().Popup, theme.Motion().Ease),
+			).Role(ui.RoleDialog).Label(o.Title)
+			panel = el
+			if o.Ref != nil {
+				el.Ref(o.Ref)
+			}
+			anchored.Surface(el, overlayRadius())
+
+			closeAndReturn := func() {
+				hadFocus := el.FocusWithin()
+				dismiss()
+				if hadFocus {
+					giveFocusBack(o.ReturnFocus)
+				}
+			}
+			el.OnShortcut(0, ui.KeyEscape, closeAndReturn)
+			moveBy := func(dx, dy float32) {
+				sz := size.Peek()
+				pw := min(baseW, sz.Width)
+				ph := el.LayoutBounds().H
+				cur := pos.Peek()
+				nx := max(0, min(cur.X+dx, sz.Width-pw))
+				ny := max(0, min(cur.Y+dy, max(0, sz.Height-ph)))
+				pos.Set(ui.Point{X: nx, Y: ny})
+			}
+			el.OnShortcut(ui.Alt, ui.KeyLeft, func() { moveBy(-floatingStep, 0) })
+			el.OnShortcut(ui.Alt, ui.KeyRight, func() { moveBy(floatingStep, 0) })
+			el.OnShortcut(ui.Alt, ui.KeyUp, func() { moveBy(0, -floatingStep) })
+			el.OnShortcut(ui.Alt, ui.KeyDown, func() { moveBy(0, floatingStep) })
+
+			el.Children(func() {
+				bar := floatingHeader(o.Title, !o.HideClose, closeAndReturn).Style(s.Cursor(s.CursorMove))
+				var dragStartWin, dragStartPos ui.Point
+				var dragging bool
+				bar.OnPointer(func(ev ui.PointerEvent) {
+					switch ev.Kind {
+					case ui.PointerPress:
+						if ev.Button == 0 {
+							dragging = true
+							dragStartWin = ev.Window
+							dragStartPos = pos.Peek()
+						}
+					case ui.PointerMove:
+						if dragging {
+							sz := size.Peek()
+							pw := min(baseW, sz.Width)
+							ph := el.LayoutBounds().H
+							nx := max(0, min(dragStartPos.X+ev.Window.X-dragStartWin.X, sz.Width-pw))
+							ny := max(0, min(dragStartPos.Y+ev.Window.Y-dragStartWin.Y, max(0, sz.Height-ph)))
+							pos.Set(ui.Point{X: nx, Y: ny})
+						}
+					case ui.PointerRelease, ui.PointerCancel:
+						dragging = false
+					}
+				})
+				if o.Body != nil {
+					ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(theme.Space(4))).Children(o.Body)
+				}
 			})
-		}
-		if panel.Shortcut(0, ui.KeyEscape) {
-			close()
-		}
-		for _, k := range []struct {
-			key    ui.Key
-			dx, dy float32
-		}{{ui.KeyLeft, -1, 0}, {ui.KeyRight, 1, 0}, {ui.KeyUp, 0, -1}, {ui.KeyDown, 0, 1}} {
-			if panel.Shortcut(ui.Alt, k.key) {
-				pos.X += k.dx * floatingStep
-				pos.Y += k.dy * floatingStep
-			}
-		}
-		panel.Children(func() {
-			bar := floatingHeader(c, o.Title, !o.HideClose, close).Cursor(ui.CursorMove)
-			if dx, dy, held := bar.Dragged(); held {
-				pos.X += dx
-				pos.Y += dy
-			}
-			if o.Body != nil {
-				ui.Scroll(c).FillWidth().Grow(1).MinHeight(0).Padding(theme.Space(4)).Children(o.Body)
-			}
 		})
-		// The height is the one the frame before laid out; the first frame
-		// has none, so it asks for a second to settle inside the window.
-		size := panel.LayoutBounds()
-		if size.H <= 0 {
-			c.AnimationFrame()
-		}
-		pos.X = max(0, min(pos.X, w-width))
-		pos.Y = max(0, min(pos.Y, h-size.H))
-		panel.Left(pos.X).Top(pos.Y)
-		focus.note(panel)
 	})
 	return panel
 }
 
 // floatingHeader builds the title row floating surfaces share: the title and
 // an optional close button over a hairline.
-func floatingHeader(c *ui.Context, title string, closable bool, close func()) ui.Element {
-	t := theme.Colors(c)
-	bar := ui.Row(c).FillWidth().Shrink(0).AlignItems(ui.Center).Gap(theme.Space(2)).
-		MinHeight(theme.Scale(c, theme.Space(10))).
-		Padding(theme.Space(2), theme.Space(2), theme.Space(2), theme.Space(4)).
-		BorderWidth(0, 0, theme.Hairline, 0).BorderColor(t.Border)
+func floatingHeader(title string, closable bool, close func()) ui.Element {
+	c := ui.Current()
+	bar := ui.Row().Style(
+		s.Width(s.Fill),
+		s.NoShrink(true),
+		s.Align(s.Center),
+		s.Gap(theme.Space(2)),
+		s.MinHeight(theme.ScaleFor(c, theme.Space(10))),
+		s.Padding(theme.Space(2), theme.Space(2), theme.Space(2), theme.Space(4)),
+		s.BorderColor(func() s.Color { return theme.ColorsFor(c).Border }),
+		s.BorderWidth(0, 0, theme.Hairline, 0),
+	)
 	bar.Children(func() {
-		style.Text(ui.Text(c, title), c, theme.SM()).FontWeight(theme.WeightSemibold).
-			SingleLine().Grow(1).Basis(0).MinWidth(0)
+		style.Text(ui.Text(title), theme.SM()).Style(
+			s.FontWeight(theme.WeightSemibold),
+			s.SingleLine(true),
+			s.Grow(1),
+			s.Basis(0),
+			s.MinWidth(0),
+		)
 		if closable {
-			mygoui.CloseButton(c, mygoui.CloseButtonOptions{Label: locale.M().Close, OnClick: close})
+			mygoui.CloseButton(mygoui.CloseButtonOptions{Label: locale.M().Close, OnClick: close})
 		}
 	})
 	return bar
@@ -133,25 +176,17 @@ func floatingHeader(c *ui.Context, title string, closable bool, close func()) ui
 // MaxHeight (80% of the container by default); nil keeps it in the sheet,
 // starting at MinHeight. HideHandle fixes the height.
 type FloatingSheetOptions struct {
-	Title      string
-	Body       func()
-	Height     *float32
-	MinHeight  float32
-	MaxHeight  float32
-	HideHandle bool
-	HideClose  bool
-	OnDismiss  func()
-	// ReturnFocus takes the focus when the sheet closes with the focus
-	// inside it: the sheet is part of its container, so nothing else gives
-	// that focus back.
-	ReturnFocus *ui.Handle
+	Title       string
+	Body        func()
+	Height      *ui.Signal[float32]
+	MinHeight   float32
+	MaxHeight   float32
+	HideHandle  bool
+	HideClose   bool
+	OnDismiss   func()
+	ReturnFocus *ui.Element
+	Ref         *ui.Element
 }
-
-type (
-	floatingSheetKey  struct{}
-	floatingHeightKey struct{}
-	floatingFocusKey  struct{}
-)
 
 // floatingStep is how far an arrow key moves a panel or resizes a sheet.
 const floatingStep = 24
@@ -161,112 +196,168 @@ const floatingStep = 24
 // build it last in a container that holds the content it floats over. It has
 // no backdrop and takes no focus. Its handle resizes it by dragging, or
 // while focused with the Up and Down arrows, Home to MinHeight and End to
-// MaxHeight; its close button, or Escape while the focus is inside it,
-// closes it.
-func FloatingSheet(c *ui.Context, open *bool, o FloatingSheetOptions) ui.Element {
+// MaxHeight; its close button, or Escape while focus is inside it, closes it.
+func FloatingSheet(open *ui.Signal[bool], o FloatingSheetOptions) ui.Element {
 	if open == nil {
 		return ui.Element{}
 	}
-	frame := ui.Column(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Justify(ui.End).PassThrough()
-	target := float32(0)
-	if *open {
-		target = 1
-	}
-	shown := frame.AnimateTo(floatingSheetKey{}, target, sheetEnterAnimation())
-	focus := ui.Local(frame, floatingFocusKey{}, func() focusReturn { return focusReturn{} })
-	if !*open && o.ReturnFocus != nil {
-		focus.closed(func() { o.ReturnFocus.Focus(c) })
-	}
-	if !*open && shown <= 0 {
-		return frame
-	}
-	close := func() {
-		*open = false
-		if o.OnDismiss != nil {
-			o.OnDismiss()
-		}
-	}
+	c := ui.Current()
 	lo := o.MinHeight
 	if lo <= 0 {
 		lo = 160
 	}
-	hi := float32(math.Inf(1))
-	if o.MaxHeight > 0 {
-		hi = o.MaxHeight
-	}
-	// The container is measured by the frame before: until then only the
-	// caller's limits hold.
-	if container := frame.LayoutBounds().H; container > 0 {
-		if o.MaxHeight <= 0 {
-			hi = container * 0.8
-		}
-		hi = min(hi, container)
-	}
 	height := o.Height
 	if height == nil {
-		height = ui.Local(frame, floatingHeightKey{}, func() float32 { return lo })
+		height = ui.NewSignal(lo)
 	}
-	clamp := func() { *height = max(min(*height, hi), min(lo, hi)) }
-	clamp()
+	frame := ui.Column().Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0), s.Justify(s.End)).PassThrough(true)
+	frameSize := frame.Size()
+
+	bounds := func() (float32, float32) {
+		hi := float32(math.Inf(1))
+		if o.MaxHeight > 0 {
+			hi = o.MaxHeight
+		}
+		if ch := frameSize.Get().Height; ch > 0 {
+			if o.MaxHeight <= 0 {
+				hi = ch * 0.8
+			}
+			hi = min(hi, ch)
+		}
+		return min(lo, hi), hi
+	}
+	clampedHeight := func() float32 {
+		minH, hi := bounds()
+		return max(min(height.Get(), hi), minH)
+	}
+
+	var rise ui.Element
+	dismiss := func() {
+		hadFocus := rise.Valid() && rise.FocusWithin()
+		open.Set(false)
+		if o.OnDismiss != nil {
+			o.OnDismiss()
+		}
+		if hadFocus {
+			giveFocusBack(o.ReturnFocus)
+		}
+	}
+	ui.Watch(open.Get, func(on, was bool) {
+		if was && !on && rise.Valid() && rise.FocusWithin() {
+			giveFocusBack(o.ReturnFocus)
+		}
+	})
 
 	radius := overlayRadius()
-	t := theme.Colors(c)
+	m := theme.Motion()
 	frame.Children(func() {
-		// The clipped box rises; the sheet inside keeps its height, so the
-		// body does not reflow as it arrives.
-		rise := ui.Column(c).FillWidth().Shrink(0).Clip().Radius(radius, radius, 0, 0).
-			Background(t.Popover).TextColor(t.PopoverForeground).
-			BorderWidth(theme.Hairline, theme.Hairline, 0, theme.Hairline).BorderColor(t.Border).
-			Role(ui.RoleDialog).Label(o.Title).IgnoreInput(!*open)
-		rise = panelElevation(c, rise)
-		if rise.Shortcut(0, ui.KeyEscape) {
-			close()
-		}
-		rise.Children(func() {
-			sheet := ui.Column(c).FillWidth().Shrink(0)
-			sheet.Children(func() {
-				if !o.HideHandle {
-					floatingSheetHandle(c, height, min(lo, hi), hi)
-					clamp()
-				}
-				floatingHeader(c, o.Title, !o.HideClose, close)
-				if o.Body != nil {
-					ui.Scroll(c).FillWidth().Grow(1).MinHeight(0).Padding(theme.Space(4)).Children(o.Body)
-				}
+		ui.Show(open.Get, func() {
+			motionAttr := ui.Animate(&stillOverlayTransition)
+			if !theme.ReduceMotionFor(c) {
+				y := max(height.Peek(), lo)
+				motionAttr = s.Of(
+					ui.Animate(&ui.Transition{
+						Size:      true,
+						Pose:      true,
+						Animation: ui.Animation{Duration: m.Drawer, Ease: m.EaseDrawer},
+					}),
+					s.Enter(s.Y(y)),
+					s.Exit(s.Y(y)),
+				)
+			}
+			el := ui.Column().Style(
+				s.Width(s.Fill),
+				s.NoShrink(true),
+				s.Overflow(s.Clip),
+				s.BorderWidth(theme.Hairline, theme.Hairline, 0, theme.Hairline),
+				s.Radius(radius, radius, 0, 0),
+				s.Dynamic(func() s.Attr {
+					t := theme.ColorsFor(c)
+					h := clampedHeight()
+					return s.Of(
+						s.Height(h),
+						s.Background(t.Popover),
+						s.TextColor(t.PopoverForeground),
+						s.BorderColor(t.Border),
+					)
+				}),
+				motionAttr,
+			).Role(ui.RoleDialog).Label(o.Title)
+			rise = el
+			if o.Ref != nil {
+				el.Ref(o.Ref)
+			}
+			panelElevation(el)
+			el.OnShortcut(0, ui.KeyEscape, dismiss)
+			el.Children(func() {
+				sheet := ui.Column().Style(
+					s.Width(s.Fill),
+					s.NoShrink(true),
+					s.Height(clampedHeight),
+				)
+				sheet.Children(func() {
+					if !o.HideHandle {
+						floatingSheetHandle(height, bounds, clampedHeight)
+					}
+					floatingHeader(o.Title, !o.HideClose, dismiss)
+					if o.Body != nil {
+						ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(theme.Space(4))).Children(o.Body)
+					}
+				})
 			})
-			sheet.Height(*height)
 		})
-		rise.Height(*height * shown)
-		if *open {
-			focus.note(rise)
-		}
 	})
 	return frame
 }
 
-// floatingSheetHandle builds the strip that resizes the sheet between lo
-// and hi and applies what the pointer or the keys ask to *height; the
-// caller holds it within those limits.
-func floatingSheetHandle(c *ui.Context, height *float32, lo, hi float32) {
-	grab := ui.Box(c).FillWidth().Shrink(0).Padding(theme.Space(2), 0, 0, 0).
-		Focusable().FocusRing(true).Role(ui.RoleSplitter).Label(locale.M().Resize).
-		Cursor(ui.CursorResizeNS)
-	if _, dy, held := grab.Dragged(); held {
-		*height -= dy
+func floatingSheetHandle(height *ui.Signal[float32], bounds func() (float32, float32), clampedHeight func() float32) {
+	grab := ui.Box().Style(
+		s.Width(s.Fill),
+		s.NoShrink(true),
+		s.Padding(theme.Space(2), 0, 0, 0),
+		s.Cursor(s.CursorResizeNS),
+	).Focusable().FocusRing(true).Role(ui.RoleSplitter).Label(locale.M().Resize)
+
+	setH := func(v float32) {
+		minH, hi := bounds()
+		height.Set(max(min(v, hi), minH))
 	}
-	switch {
-	case grab.Shortcut(0, ui.KeyUp):
-		*height += floatingStep
-	case grab.Shortcut(0, ui.KeyDown):
-		*height -= floatingStep
-	case grab.Shortcut(0, ui.KeyHome):
-		*height = lo
-	case grab.Shortcut(0, ui.KeyEnd) && !math.IsInf(float64(hi), 1):
-		*height = hi
-	}
-	// Until the container is measured the sheet has no upper limit to tell.
-	if !math.IsInf(float64(hi), 1) {
-		grab.Range(float64(lo), float64(hi), float64(max(min(*height, hi), lo))).Step(floatingStep)
-	}
-	grab.Children(func() { drawerHandle(c, 0) })
+	var dragStartY, dragStartH float32
+	var dragging bool
+	grab.OnPointer(func(ev ui.PointerEvent) {
+		switch ev.Kind {
+		case ui.PointerPress:
+			if ev.Button == 0 {
+				dragging = true
+				dragStartY = ev.Window.Y
+				dragStartH = height.Peek()
+			}
+		case ui.PointerMove:
+			if dragging {
+				setH(dragStartH - (ev.Window.Y - dragStartY))
+			}
+		case ui.PointerRelease, ui.PointerCancel:
+			dragging = false
+		}
+	})
+	grab.OnShortcut(0, ui.KeyUp, func() { setH(height.Peek() + floatingStep) })
+	grab.OnShortcut(0, ui.KeyDown, func() { setH(height.Peek() - floatingStep) })
+	grab.OnShortcut(0, ui.KeyHome, func() {
+		minH, _ := bounds()
+		height.Set(minH)
+	})
+	grab.OnShortcut(0, ui.KeyEnd, func() {
+		_, hi := bounds()
+		if !math.IsInf(float64(hi), 1) {
+			height.Set(hi)
+		}
+	})
+	// Keep accessible value range updated once container height is known.
+	ui.Effect(func() {
+		minH, hi := bounds()
+		if !math.IsInf(float64(hi), 1) {
+			grab.Range(float64(minH), float64(hi), float64(clampedHeight())).Step(floatingStep)
+		}
+	})
+	grab.Children(func() { drawerHandle(0) })
 }

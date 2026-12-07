@@ -6,6 +6,7 @@ import (
 
 	"github.com/Cyenoch/mygoui"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -21,21 +22,22 @@ func TestScrollFadeDecoratesOnlyRequestedEdges(t *testing.T) {
 		{"all", 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var state ui.ScrollState
-			tt := ui.NewTester(func(c *ui.Context) {
-				theme.ApplyMode(c, false)
-				viewport := ui.ScrollBoth(c).Size(120, 100).TrackScroll(&state)
+			state := ui.NewScrollState()
+			tt := ui.NewTester(func() {
+				theme.ApplyMode(false)
+				viewport := ui.ScrollView().Style(s.Overflow(s.ScrollBoth), s.Width(120), s.Height(100)).TrackScroll(state)
 				viewport.Children(func() {
-					ui.Box(c).Size(360, 300).Shrink(0).Background(fadeContent)
+					ui.Box().Style(s.Width(360), s.Height(300), s.NoShrink(true), s.Background(fadeContent))
 				})
-				mygoui.ScrollFade(c, viewport, &state, mygoui.ScrollFadeOptions{
+				mygoui.ScrollFade(viewport, state, mygoui.ScrollFadeOptions{
 					Mode: mygoui.SurfaceFade, Surface: fadeSurface, Edges: tc.edge,
 				})
 			}, 160, 140)
-			if state.MaxX <= 48 || state.MaxY <= 48 {
-				t.Fatalf("both axes must overflow: %+v", state)
+			if state.MaxX() <= 48 || state.MaxY() <= 48 {
+				t.Fatalf("both axes must overflow: max=(%v, %v)", state.MaxX(), state.MaxY())
 			}
-			state.X, state.Y = 48, 48
+			state.ScrollTo(48, 48)
+			tt.Frame()
 			tt.Frame()
 			img := tt.Image()
 			for _, sample := range []struct {
@@ -57,7 +59,7 @@ func TestScrollFadeDecoratesOnlyRequestedEdges(t *testing.T) {
 				}
 			}
 			wantPixel(t, img, 60, 50, fadeContent, "content beyond the 24 DIP fade")
-			if tt.FramePending() {
+			if tt.FrameRequested() {
 				t.Fatal("a stationary fade schedules animation frames")
 			}
 		})
@@ -67,23 +69,24 @@ func TestScrollFadeDecoratesOnlyRequestedEdges(t *testing.T) {
 func TestScrollFadeShadowUsesColorAndDepth(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
-		color ui.Color
+		color s.Color
 	}{
-		{"opaque", ui.RGB(15, 25, 35)},
-		{"translucent", ui.RGBA(15, 25, 35, 0.4)},
+		{"opaque", s.RGB(15, 25, 35)},
+		{"translucent", s.RGBA(15, 25, 35, 0.4)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var state ui.ScrollState
-			tt := ui.NewTester(func(c *ui.Context) {
-				theme.ApplyMode(c, false)
-				viewport := ui.Scroll(c).Size(120, 100).TrackScroll(&state)
+			state := ui.NewScrollState()
+			tt := ui.NewTester(func() {
+				theme.ApplyMode(false)
+				viewport := ui.ScrollView().Style(s.Width(120), s.Height(100)).TrackScroll(state)
 				viewport.Children(func() {
-					ui.Box(c).FillWidth().Height(300).Shrink(0).Background(fadeContent)
+					ui.Box().Style(s.Width(s.Fill), s.Height(300), s.NoShrink(true), s.Background(fadeContent))
 				})
-				mygoui.ScrollFade(c, viewport, &state, mygoui.ScrollFadeOptions{
+				mygoui.ScrollFade(viewport, state, mygoui.ScrollFadeOptions{
 					Edges: mygoui.FadeBottom, Size: 20, Color: tc.color,
 				})
 			}, 160, 140)
+			tt.Frame()
 			img := tt.Image()
 			wantPixel(t, img, 60, 79, fadeContent, "content outside shadow depth")
 			edge := tc.color.Over(fadeContent)
@@ -94,7 +97,7 @@ func TestScrollFadeShadowUsesColorAndDepth(t *testing.T) {
 			if got := pixel(img, 60, 99); !closeTo(got, edge, 6) {
 				t.Fatalf("shadow edge = %v, want %v", got, edge)
 			}
-			state.Y = state.MaxY
+			state.ScrollTo(state.X(), state.MaxY())
 			tt.Frame()
 			wantPixel(t, tt.Image(), 60, 99, fadeContent, "shadow clears at content end")
 		})
@@ -110,21 +113,22 @@ func TestScrollFadeKeepsRoundedViewportCornersAndBorder(t *testing.T) {
 		{name: "surface", mode: mygoui.SurfaceFade},
 	} {
 		t.Run(mode.name, func(t *testing.T) {
-			var state ui.ScrollState
-			page, border := ui.RGB(255, 255, 255), ui.RGB(70, 90, 110)
-			tt := ui.NewTester(func(c *ui.Context) {
-				theme.ApplyMode(c, false)
-				ui.Column(c).Fill().Padding(20).Background(page).Children(func() {
-					viewport := ui.ScrollBoth(c).Size(120, 100).TrackScroll(&state)
+			state := ui.NewScrollState()
+			page, border := s.RGB(255, 255, 255), s.RGB(70, 90, 110)
+			tt := ui.NewTester(func() {
+				theme.ApplyMode(false)
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Background(page)).Children(func() {
+					viewport := ui.ScrollView().Style(s.Overflow(s.ScrollBoth), s.Width(120), s.Height(100)).TrackScroll(state)
 					viewport.Children(func() {
-						ui.Box(c).Size(360, 300).Shrink(0).Background(fadeContent)
+						ui.Box().Style(s.Width(360), s.Height(300), s.NoShrink(true), s.Background(fadeContent))
 					})
-					mygoui.ScrollFade(c, viewport, &state, mygoui.ScrollFadeOptions{
-						Mode: mode.mode, Color: ui.RGB(0, 0, 0), Surface: ui.RGB(150, 160, 170),
-					}).Radius(18).Border(2, border)
+					mygoui.ScrollFade(viewport, state, mygoui.ScrollFadeOptions{
+						Mode: mode.mode, Color: s.RGB(0, 0, 0), Surface: s.RGB(150, 160, 170),
+					}).Style(s.Radius(18), s.BorderWidth(2), s.BorderColor(border))
 				})
 			}, 170, 150)
-			state.X, state.Y = 48, 48
+			state.ScrollTo(48, 48)
+			tt.Frame()
 			tt.Frame()
 			img := tt.Image()
 			for _, point := range [][2]int{{20, 20}, {139, 20}, {20, 119}, {139, 119}} {
@@ -149,21 +153,21 @@ func TestScrollFadeRejectsInvalidBoundaryArguments(t *testing.T) {
 		{name: "fade nil state", want: "mygoui.ScrollFade: nil scroll state"},
 		{name: "area nil state", area: true, want: "mygoui.ScrollArea: nil scroll state"},
 		{
-			name: "unknown axis", area: true, state: &ui.ScrollState{}, axis: mygoui.ScrollAxis(255),
+			name: "unknown axis", area: true, state: ui.NewScrollState(), axis: mygoui.ScrollAxis(255),
 			want: "mygoui.ScrollArea: unsupported scroll axis",
 		},
 		{
-			name: "unknown mode", state: &ui.ScrollState{},
+			name: "unknown mode", state: ui.NewScrollState(),
 			options: mygoui.ScrollFadeOptions{Mode: mygoui.ScrollFadeMode(255)},
 			want:    "mygoui.ScrollFade: unsupported mode",
 		},
 		{
-			name: "transparent surface", state: &ui.ScrollState{},
+			name: "transparent surface", state: ui.NewScrollState(),
 			options: mygoui.ScrollFadeOptions{Mode: mygoui.SurfaceFade},
 			want:    "mygoui.ScrollFade: SurfaceFade requires an opaque surface",
 		},
 		{
-			name: "translucent surface", state: &ui.ScrollState{},
+			name: "translucent surface", state: ui.NewScrollState(),
 			options: mygoui.ScrollFadeOptions{Mode: mygoui.SurfaceFade, Surface: fadeSurface.Alpha(0.5)},
 			want:    "mygoui.ScrollFade: SurfaceFade requires an opaque surface",
 		},
@@ -174,13 +178,13 @@ func TestScrollFadeRejectsInvalidBoundaryArguments(t *testing.T) {
 					t.Errorf("panic = %v, want %q", got, tc.want)
 				}
 			}()
-			ui.NewTester(func(c *ui.Context) {
-				theme.ApplyMode(c, false)
+			ui.NewTester(func() {
+				theme.ApplyMode(false)
 				if tc.area {
-					mygoui.ScrollArea(c, tc.state, mygoui.ScrollAreaOptions{Axis: tc.axis}, func() {})
+					mygoui.ScrollArea(tc.state, mygoui.ScrollAreaOptions{Axis: tc.axis}, func() {})
 					return
 				}
-				mygoui.ScrollFade(c, ui.Scroll(c), tc.state, tc.options)
+				mygoui.ScrollFade(ui.ScrollView(), tc.state, tc.options)
 			}, 160, 100)
 		})
 	}
@@ -197,21 +201,21 @@ func TestScrollAreaKeepsNativeAxesAndWheel(t *testing.T) {
 		{name: "both", axis: mygoui.ScrollBoth, x: true, y: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var state ui.ScrollState
-			tt := ui.NewTester(func(c *ui.Context) {
-				theme.ApplyMode(c, false)
-				mygoui.ScrollArea(c, &state, mygoui.ScrollAreaOptions{
+			state := ui.NewScrollState()
+			tt := ui.NewTester(func() {
+				theme.ApplyMode(false)
+				mygoui.ScrollArea(state, mygoui.ScrollAreaOptions{
 					Axis: tc.axis, Height: 100, Label: "Viewport",
 				}, func() {
-					ui.Box(c).Size(360, 300).Shrink(0)
-				}).Width(120)
+					ui.Box().Style(s.Width(360), s.Height(300), s.NoShrink(true))
+				}).Style(s.Width(120))
 			}, 160, 140)
 			viewport := findRect(t, tt, "Viewport")
 			if viewport.W != 120 || viewport.H != 100 {
 				t.Fatalf("viewport = %+v, want 120 x 100 DIP", viewport)
 			}
-			if (state.MaxX > 0) != tc.x || (state.MaxY > 0) != tc.y {
-				t.Fatalf("scroll ranges = %+v, want horizontal=%v vertical=%v", state, tc.x, tc.y)
+			if (state.MaxX() > 0) != tc.x || (state.MaxY() > 0) != tc.y {
+				t.Fatalf("scroll ranges = (%v, %v), want horizontal=%v vertical=%v", state.MaxX(), state.MaxY(), tc.x, tc.y)
 			}
 			dx, dy := float32(0), float32(0)
 			if tc.x {
@@ -220,9 +224,9 @@ func TestScrollAreaKeepsNativeAxesAndWheel(t *testing.T) {
 			if tc.y {
 				dy = 40
 			}
-			tt.Scroll(60, 50, dx, dy)
-			if state.X != dx || state.Y != dy {
-				t.Fatalf("native wheel position = (%v, %v), want (%v, %v)", state.X, state.Y, dx, dy)
+			tt.Scroll(ui.Point{X: 60, Y: 50}, dx, dy)
+			if state.X() != dx || state.Y() != dy {
+				t.Fatalf("native wheel position = (%v, %v), want (%v, %v)", state.X(), state.Y(), dx, dy)
 			}
 			if tc.x {
 				tt.Key(0, ui.KeyRight)
@@ -232,30 +236,30 @@ func TestScrollAreaKeepsNativeAxesAndWheel(t *testing.T) {
 				tt.Key(0, ui.KeyDown)
 				dy += 40
 			}
-			if state.X != dx || state.Y != dy {
-				t.Fatalf("native keyboard position = (%v, %v), want (%v, %v)", state.X, state.Y, dx, dy)
+			if state.X() != dx || state.Y() != dy {
+				t.Fatalf("native keyboard position = (%v, %v), want (%v, %v)", state.X(), state.Y(), dx, dy)
 			}
 		})
 	}
 }
 
 func TestScrollAreaFadePreservesChildActivationAndFocus(t *testing.T) {
-	var state ui.ScrollState
+	state := ui.NewScrollState()
 	calls := 0
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		mygoui.ScrollArea(c, &state, mygoui.ScrollAreaOptions{
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		mygoui.ScrollArea(state, mygoui.ScrollAreaOptions{
 			Height: 100, Label: "Actions",
 			Fade: &mygoui.ScrollFadeOptions{
-				Mode: mygoui.SurfaceFade, Surface: theme.Colors(c).Background,
+				Mode: mygoui.SurfaceFade, Surface: theme.Colors().Background,
 			},
 		}, func() {
-			ui.Column(c).Children(func() {
-				ui.Box(c).Height(68).Shrink(0)
-				mygoui.Button(c, mygoui.ButtonOptions{
+			ui.Column().Children(func() {
+				ui.Box().Style(s.Height(68), s.NoShrink(true))
+				mygoui.Button(mygoui.ButtonOptions{
 					Label: "Run", OnClick: func() { calls++ },
 				})
-				ui.Box(c).Height(200).Shrink(0)
+				ui.Box().Style(s.Height(200), s.NoShrink(true))
 			})
 		})
 	}, 220, 140)
@@ -269,8 +273,67 @@ func TestScrollAreaFadePreservesChildActivationAndFocus(t *testing.T) {
 	if calls != 2 {
 		t.Fatalf("faded button keyboard activations=%d, want 2", calls)
 	}
-	tt.Scroll(180, 50, 0, 40)
-	if state.Y != 40 {
-		t.Fatalf("fade swallowed wheel input: Y=%v", state.Y)
+	tt.Scroll(ui.Point{X: 180, Y: 50}, 0, 40)
+	if state.Y() != 40 {
+		t.Fatalf("fade swallowed wheel input: Y=%v", state.Y())
+	}
+}
+
+func TestScrollFadeSurfaceFuncRejectsTranslucentUpdate(t *testing.T) {
+	state := ui.NewScrollState()
+	surface := ui.NewSignal(s.RGB(255, 255, 255))
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		mygoui.ScrollArea(state, mygoui.ScrollAreaOptions{
+			Height: 100, Label: "Log",
+			Fade: &mygoui.ScrollFadeOptions{
+				Mode: mygoui.SurfaceFade, SurfaceFunc: surface.Get,
+			},
+		}, func() {
+			ui.Box().Style(s.Height(240), s.NoShrink(true))
+		})
+	}, 200, 140)
+	tt.Frame()
+
+	defer func() {
+		if recover() == nil {
+			t.Fatal("SurfaceFunc returning translucent color did not panic")
+		}
+	}()
+	surface.Set(s.RGBA(0, 0, 0, 0.5))
+	tt.Frame()
+}
+
+func TestScrollFadeIgnoresSurfaceFuncOutsideSurfaceFade(t *testing.T) {
+	for _, mode := range []mygoui.ScrollFadeMode{mygoui.MaskFade, mygoui.ShadowFade} {
+		name := "mask"
+		if mode == mygoui.ShadowFade {
+			name = "shadow"
+		}
+		t.Run(name, func(t *testing.T) {
+			calls := 0
+			state := ui.NewScrollState()
+			tt := ui.NewTester(func() {
+				theme.ApplyMode(false)
+				mygoui.ScrollArea(state, mygoui.ScrollAreaOptions{
+					Height: 100, Label: "Log",
+					Fade: &mygoui.ScrollFadeOptions{
+						Mode: mode,
+						SurfaceFunc: func() s.Color {
+							calls++
+							return s.RGBA(0, 0, 0, 0.5)
+						},
+					},
+				}, func() {
+					ui.Box().Style(s.Height(240), s.NoShrink(true))
+				})
+			}, 200, 140)
+			tt.Frame()
+			tt.Scroll(ui.Point{X: 50, Y: 50}, 0, 40)
+			tt.Frame()
+			if calls != 0 {
+				t.Fatalf("%s invoked SurfaceFunc %d times, want 0", name, calls)
+			}
+		})
 	}
 }

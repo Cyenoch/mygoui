@@ -11,24 +11,27 @@ import (
 // TestResultShowsOutcomeAndActions pins the outcome page: a bare status is
 // only its icon, and caller copy and actions appear and work.
 func TestResultShowsOutcomeAndActions(t *testing.T) {
-	retried, detailed := 0, false
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		o := mygoui.ResultOptions{Status: mygoui.ColorDanger}
-		if detailed {
-			o.Title, o.Description = "Payment failed", "The card was declined."
-			o.Actions = func() {
-				mygoui.Button(c, mygoui.ButtonOptions{Label: "Retry", OnClick: func() { retried++ }})
+	retried := 0
+	detailed := ui.NewSignal(false)
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		ui.Dynamic(func() {
+			o := mygoui.ResultOptions{Status: mygoui.ColorDanger}
+			if detailed.Get() {
+				o.Title, o.Description = "Payment failed", "The card was declined."
+				o.Actions = func() {
+					mygoui.Button(mygoui.ButtonOptions{Label: "Retry", OnClick: func() { retried++ }})
+				}
+				o.Content = func() { ui.Text("Code 402") }
 			}
-			o.Content = func() { ui.Text(c, "Code 402") }
-		}
-		mygoui.Result(c, o).Label("Outcome")
+			mygoui.Result(o).Label("Outcome")
+		})
 	}, 480, 400)
 	// A bare status names the result and its status, nothing more.
 	if got := tt.Texts(); len(got) != 2 {
 		t.Fatalf("a bare status shows %v", got)
 	}
-	detailed = true
+	detailed.Set(true)
 	tt.Frame()
 	for _, text := range []string{"Payment failed", "The card was declined.", "Code 402"} {
 		if !tt.HasText(text) {

@@ -2,106 +2,104 @@ package data
 
 import (
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-type headerGeometryKey struct{}
-
-type headerDragKey struct{}
-
-type headerDragState struct {
-	dx     float32
-	moving bool
-}
-
-// wrapHeaderCell preserves the dragged movable header's pressed fill while
-// TableSecondary clears SurfacePressed on the theme shared with body rows.
-func (tl *tableLayout) wrapHeaderCell(c *ui.Context, cols []ui.TableColumn, original *ui.Theme, prev func(ui.Element, int), dragFill ui.Color) func(ui.Element, int) {
-	return func(cell ui.Element, col int) {
-		if prev != nil {
-			cur := c.Theme()
-			c.SetTheme(original)
+// decorateHeaderCell restores header hover, drag fill, and resize grips on
+// TableSecondary while the shared native table theme suppresses square row
+// paints and the native header divider.
+func (tl *tableLayout) decorateHeaderCell(cell ui.Element, col int, cols []ui.TableColumn, original *ui.Theme, dragFill s.Color, boardRect *ui.Rect, prev func(ui.Element, int)) {
+	if prev != nil {
+		ui.Themed(original).Children(func() {
 			prev(cell, col)
-			c.SetTheme(cur)
-		}
-		if col < 0 || col >= len(cols) || cols[col].Fixed {
-			return
-		}
-		d := ui.Local(cell, headerDragKey{}, func() headerDragState { return headerDragState{} })
-		if dx, _, held := cell.Dragged(); held {
-			d.dx += dx
-			if !d.moving && (d.dx > 4 || d.dx < -4) {
-				d.moving = true
-			}
-			if d.moving {
-				// Keep the dragged header above adjacent columns in both drag
-				// directions without escaping the header row's stacking context.
-				cell.ZIndex(1).Draw(func(p *ui.Painter, r ui.Rect) {
-					p.Fill(r, dragFill, 0)
-				})
-			}
-			return
-		}
-		*d = headerDragState{}
+		})
 	}
-}
+	if col < 0 || col >= len(cols) {
+		return
+	}
+	tc := cols[col]
+	if tc.Sortable && !tc.RowHeader {
+		cell.Style(s.Hover(s.Background(original.SurfaceHover)))
+	}
+	if tc.Fixed {
+		return
+	}
 
-// MyGo 0.7.1 shares header and row colors. Restore header affordances using
-// native cells' committed column geometry, without changing native input.
-func (tl *tableLayout) decorateHeader(c *ui.Context, table ui.Element, cols []ui.TableColumn) {
-	ready := ui.Local(table, headerGeometryKey{}, func() bool { return false })
-	if !*ready {
-		*ready = true
-		c.AnimationFrame()
-	}
-	x, y, over := table.PointerPosition()
-	bounds := table.LayoutBounds()
-	px := bounds.X + x
-	hover, grip, border := c.Theme().SurfaceHover, c.Theme().Accent, c.Theme().Border
+	c := ui.Current()
 	rtl := c.Direction() == ui.RightToLeft
-	focus := table.FocusVisible()
-	chrome := tableChrome(tl.o, tl.colors, true)
-	table.Draw(func(p *ui.Painter, r ui.Rect) {
-		tl.body = tableBody(r, true)
-		chrome(p, r)
-		if !over || y < 0 || y >= theme.Space(8) {
+	dragging := ui.NewSignal(false)
+	gripHover := ui.NewSignal(false)
+	var pressX float32
+	var pressed bool
+
+	cell.OnPointer(func(ev ui.PointerEvent) {
+		switch ev.Kind {
+		case ui.PointerPress:
+			if ev.Button == 0 {
+				pressed = true
+				pressX = ev.Window.X
+				dragging.Set(false)
+			}
+		case ui.PointerMove:
+			if pressed && !dragging.Peek() && (ev.Window.X-pressX > 4 || pressX-ev.Window.X > 4) {
+				dragging.Set(true)
+			}
+		case ui.PointerRelease, ui.PointerCancel:
+			pressed = false
+			dragging.Set(false)
+		}
+	})
+	cell.OnPointerMove(func(x, y float32) {
+		size := cell.Size().Peek()
+		inY := y >= 0 && y < theme.Space(8)
+		inEdge := (!rtl && x >= size.Width-8 && x < size.Width) || (rtl && x >= 0 && x < 8)
+		gripHover.Set(inY && inEdge)
+	})
+	cell.OnHover(func(in bool) {
+		if !in {
+			gripHover.Set(false)
+		}
+	})
+
+	cell.Style(s.Dynamic(func() s.Attr {
+		if dragging.Get() {
+			return s.ZIndex(1)
+		}
+		return s.Of()
+	}))
+	ui.Effect(func() {
+		_ = dragging.Get()
+		_ = gripHover.Get()
+		cell.Repaint()
+	})
+
+	cell.Draw(func(p *ui.Painter, r ui.Rect) {
+		if dragging.Peek() {
+			p.Fill(r, dragFill, 0)
+		}
+	})
+	cell.DrawOver(func(p *ui.Painter, r ui.Rect) {
+		if r.W == 0 {
 			return
 		}
-		p.Clip(ui.Rect{X: r.X, Y: r.Y, W: r.W, H: theme.Space(8)}, 0, func() {
-			for i, box := range tl.headers {
-				if cols[i].Sortable && px >= box.X && px < box.X+box.W {
-					p.Fill(ui.Rect{X: box.X, Y: r.Y, W: box.W, H: theme.Space(8)}, hover, 0)
-				}
-			}
-		})
-	})
-	table.DrawOver(func(p *ui.Painter, r ui.Rect) {
-		if focus {
-			p.FocusRing(r, [4]float32{})
+		// Native tables omit the outer edge of a final flex column.
+		var widths map[string]float32
+		if tl.st.Columns != nil {
+			widths = tl.st.Columns.Peek().Widths
 		}
-		p.Clip(ui.Rect{X: r.X, Y: r.Y, W: r.W, H: theme.Space(8)}, 0, func() {
-			for i, box := range tl.headers {
-				col := cols[i]
-				if box.W == 0 || col.Fixed {
-					continue
-				}
-				end := box.X + box.W
-				lo, hi := end-8, end
-				if rtl {
-					end = box.X + 1
-					lo, hi = box.X, box.X+8
-				}
-				// Native tables omit the outer edge of a final flex column.
-				if col.Width == 0 && tl.st.List.Columns.Widths[col.ID] == 0 &&
-					(!rtl && end >= r.X+r.W || rtl && box.X <= r.X) {
-					continue
-				}
-				color := border
-				if over && y >= 0 && y < theme.Space(8) && px >= lo && px < hi {
-					color = grip
-				}
-				p.Fill(ui.Rect{X: end - 1, Y: r.Y + theme.Space(8)/4, W: 1, H: theme.Space(8) / 2}, color, 0)
-			}
-		})
+		if tc.Width == 0 && widths[tc.ID] == 0 && boardRect.W > 0 &&
+			(!rtl && r.X+r.W >= boardRect.X+boardRect.W || rtl && r.X <= boardRect.X) {
+			return
+		}
+		end := r.X + r.W
+		if rtl {
+			end = r.X + 1
+		}
+		color := original.Border
+		if gripHover.Peek() {
+			color = original.Accent
+		}
+		p.Fill(ui.Rect{X: end - 1, Y: r.Y + theme.Space(8)/4, W: 1, H: theme.Space(8) / 2}, color, 0)
 	})
 }

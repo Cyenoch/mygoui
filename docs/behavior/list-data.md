@@ -75,5 +75,5 @@ view, grid). Each remaining gap is a toolkit limit.
   so the character `*` cannot be bound apart from a keyboard layout.
 - Table: a disabled row is not exposed as disabled; only its cells' content
   is (probed). Toolkit limit: the table's rows are the toolkit's
-  (`ui/access.go` gives them `RoleRow`), and `ui.ListState` has no per-row
-  state the table could set.
+  (`ui/access.go` gives them `RoleRow`), and `ui.ListElement` has no per-row
+  disabled state the table could set.

@@ -3,6 +3,7 @@ package navigation
 import (
 	"github.com/Cyenoch/mygoui"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -19,21 +20,32 @@ type ToolbarOptions struct {
 // them: Left and Right in a horizontal toolbar, Up and Down in a vertical
 // one, with Home and End at the ends. Assistive technology sees a toolbar
 // named by Label, running the way of its orientation.
-func Toolbar(c *ui.Context, o ToolbarOptions) ui.Element {
-	t := theme.Colors(c)
+func Toolbar(o ToolbarOptions) ui.Element {
+	c := ui.Current()
 	vertical := o.Orientation == mygoui.Vertical
-	root := ui.Column(c).Shrink(0).MinWidth(0).Gap(scale(c, theme.Space(2))).
-		Role(ui.RoleToolbar).FocusGroup(ui.Horizontal).Orientation(ui.Horizontal)
+	attrs := []s.Attr{s.NoShrink(true), s.MinWidth(0), s.Gap(scale(theme.Space(2)))}
 	if vertical {
-		root.Column().AlignItems(ui.Start).Justify(ui.Start)
-		root.FocusGroup(ui.Vertical).Orientation(ui.Vertical)
+		attrs = append(attrs, s.Direction(s.Vertical), s.Align(s.Start), s.Justify(s.Start))
 	} else {
-		root.Row().AlignItems(ui.Center)
+		attrs = append(attrs, s.Direction(s.Horizontal), s.Align(s.Center))
 	}
 	if o.Attached {
 		radius := theme.RadiusScale().XL
-		root.Background(t.Card).TextColor(t.CardForeground).Border(theme.Hairline, t.Border).Radius(radius).Clip().
-			Padding(scale(c, theme.Space(1)))
+		attrs = append(attrs,
+			s.Background(func() s.Color { return theme.ColorsFor(c).Card }),
+			s.TextColor(func() s.Color { return theme.ColorsFor(c).CardForeground }),
+			s.BorderWidth(theme.Hairline),
+			s.BorderColor(func() s.Color { return theme.ColorsFor(c).Border }),
+			s.Radius(radius),
+			s.Overflow(s.Clip),
+			s.Padding(scale(theme.Space(1))),
+		)
+	}
+	root := ui.Box().Style(attrs...).Role(ui.RoleToolbar)
+	if vertical {
+		root.FocusGroup(ui.Vertical).Orientation(ui.Vertical)
+	} else {
+		root.FocusGroup(ui.Horizontal).Orientation(ui.Horizontal)
 	}
 	if o.Label != "" {
 		root.Label(o.Label)
@@ -46,14 +58,21 @@ func Toolbar(c *ui.Context, o ToolbarOptions) ui.Element {
 // a short vertical rule in a horizontal toolbar and a short horizontal rule
 // in a vertical one, exposed as a separator running that way. Orientation
 // is explicit because Go composition has no ambient toolbar context.
-func ToolbarSeparator(c *ui.Context, orientation mygoui.Orientation) ui.Element {
-	t := theme.Colors(c)
+func ToolbarSeparator(orientation mygoui.Orientation) ui.Element {
+	c := ui.Current()
 	vertical := orientation == mygoui.Vertical
-	e := ui.Box(c).Shrink(0).Background(t.Separator).Role(ui.RoleSeparator)
-	if vertical {
-		e.Width(scale(c, theme.Space(5))).Height(hairline).AlignSelf(ui.Center).Orientation(ui.Horizontal)
-	} else {
-		e.Width(hairline).Height(scale(c, theme.Space(5))).AlignSelf(ui.Center).Orientation(ui.Vertical)
+	attrs := []s.Attr{
+		s.NoShrink(true),
+		s.AlignSelf(s.Center),
+		s.Background(func() s.Color { return theme.ColorsFor(c).Separator }),
 	}
-	return e
+	var uiOrient ui.Orientation
+	if vertical {
+		attrs = append(attrs, s.Width(scale(theme.Space(5))), s.Height(hairline))
+		uiOrient = ui.Horizontal
+	} else {
+		attrs = append(attrs, s.Width(hairline), s.Height(scale(theme.Space(5))))
+		uiOrient = ui.Vertical
+	}
+	return ui.Box().Style(attrs...).Role(ui.RoleSeparator).Orientation(uiOrient)
 }

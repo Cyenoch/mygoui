@@ -8,7 +8,7 @@
 // for the room the system controls take. The toolkit, not this package,
 // moves and maximizes the window from the bar.
 //
-// Pane sizes and the collapsed and open flags are caller-owned pointers.
+// Pane sizes and the collapsed and open flags are caller-owned signals.
 // The package keeps nothing between windows, stores nothing and does no
 // work on import. Elements and contexts are build-scoped.
 package layout

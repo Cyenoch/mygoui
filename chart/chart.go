@@ -5,7 +5,6 @@ package chart
 import (
 	"fmt"
 	"math"
-	"slices"
 	"strconv"
 
 	"github.com/Cyenoch/mygoui"
@@ -13,6 +12,7 @@ import (
 	"github.com/Cyenoch/mygoui/internal/style"
 	"github.com/Cyenoch/mygoui/locale"
 	"github.com/Cyenoch/mygoui/theme"
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	native "github.com/egoist/mygo/ui/chart"
 )
@@ -22,7 +22,44 @@ import (
 type State struct {
 	Selected int
 	Hidden   map[string]bool
-	Handle   ui.Handle
+	Element  ui.Element
+
+	selVer    *ui.Signal[uint64]
+	filterVer *ui.Signal[uint64]
+}
+
+func (s *State) ensure() {
+	if s == nil {
+		return
+	}
+	if s.selVer == nil {
+		s.selVer = ui.NewSignal[uint64](0)
+	}
+	if s.filterVer == nil {
+		s.filterVer = ui.NewSignal[uint64](0)
+	}
+}
+
+func (s *State) watchSel() {
+	if s != nil {
+		s.ensure()
+		_ = s.selVer.Get()
+	}
+}
+
+func (s *State) bumpSel() {
+	if s != nil {
+		s.ensure()
+		s.selVer.Update(func(v uint64) uint64 { return v + 1 })
+	}
+}
+
+// Refresh notifies charts reading s that series visibility or caller data changed.
+func (s *State) Refresh() {
+	if s != nil {
+		s.ensure()
+		s.filterVer.Update(func(v uint64) uint64 { return v + 1 })
+	}
 }
 
 // Options applies to every chart. Height is unscaled DIPs (default 240).
@@ -48,16 +85,14 @@ type Options struct {
 	// expose sets what assistive technology reads of a chart that is not a
 	// plain group, as a gauge's meter.
 	expose func(ui.Element)
-	// gesture takes the plot's input before inspection does, as a map's
-	// zoom and pan, and reports whether it took it.
-	gesture func(ui.InputEvent, *plotGesture) bool
+	// attachGesture wires plot-specific pointer/scroll/pinch handlers before
+	// hover inspection, and repaintWatch triggers extra repaints.
+	attachGesture func(ui.Element, *plotGesture)
+	repaintWatch  func()
 }
 
-// plotGesture is what a gesture keeps of the plot between frames: its
-// handle, its size as the input comes and the press being dragged.
+// plotGesture tracks dragging state for plots with pan/zoom gestures.
 type plotGesture struct {
-	handle   ui.Handle
-	w, h     float32
 	last     ui.Point
 	dragging bool
 	// dragged marks a press that moved, which then activates nothing.
@@ -65,9 +100,13 @@ type plotGesture struct {
 }
 
 // SeriesColor resolves a series index through the host's coss chart roles.
-func SeriesColor(c *ui.Context, index int) ui.Color {
-	t := theme.Colors(c)
-	colors := [...]ui.Color{t.Chart1, t.Chart2, t.Chart3, t.Chart4, t.Chart5}
+func SeriesColor(index int) mygostyle.Color {
+	return seriesColorFor(ui.Current(), index)
+}
+
+func seriesColorFor(c *ui.Context, index int) mygostyle.Color {
+	t := theme.ColorsFor(c)
+	colors := [...]mygostyle.Color{t.Chart1, t.Chart2, t.Chart3, t.Chart4, t.Chart5}
 	return colors[((index%len(colors))+len(colors))%len(colors)]
 }
 
@@ -82,51 +121,52 @@ func checkOptions(o Options) error {
 	return nil
 }
 
-func chartHeight(c *ui.Context, o Options) float32 {
+func chartHeight(o Options) float32 {
 	h := o.Height
 	if h == 0 {
 		h = 240
 	}
-	return theme.Scale(c, h)
+	return theme.Scale(h)
 }
 
 // surface builds one native focus stop and native text for the current value.
 // Hit coordinates are fractions from the top left. Geometry is build-local.
-func surface(c *ui.Context, o Options, count int, describe func(int) string,
+func surface(o Options, count int, describe func(int) string,
 	draw func(*ui.Painter, ui.Rect, int), hit func(float32, float32) int,
 ) ui.Element {
-	t := theme.Colors(c)
-	root := ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Scale(c, theme.Space(2)))
+	c := ui.Current()
+	root := ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(theme.Scale(theme.Space(2))))
 	root.Children(func() {
-		area := ui.Box(c).FillWidth().MinWidth(0).Height(chartHeight(c, o)).
-			Label(o.Label).Description(o.Description).Role(ui.RoleGroup).Disabled(o.Disabled)
-		active := !area.IsDisabled() && !o.Loading && count > 0
-		var gesture func(ui.InputEvent) bool
+		area := ui.Box().Style(
+			mygostyle.Width(mygostyle.Fill),
+			mygostyle.MinWidth(0),
+			mygostyle.Height(chartHeight(o)),
+		).Label(o.Label).Description(o.Description).Role(ui.RoleGroup).Disabled(o.Disabled)
+
+		active := !o.Disabled && !o.Loading && count > 0
+		areaDisabled := o.Disabled
 		var g *plotGesture
-		if o.gesture != nil && active {
-			g = ui.Local(area, "chart.gesture", func() plotGesture { return plotGesture{} })
-			area.Bind(&g.handle)
-			gesture = func(ev ui.InputEvent) bool {
-				r := g.handle.Bounds(c)
-				g.w, g.h = r.W, r.H
-				return o.gesture(ev, g)
-			}
-			area.HandleInput(gesture)
+		if o.attachGesture != nil && active {
+			g = &plotGesture{}
+			o.attachGesture(area, g)
 		}
-		selected := -1
 		if o.State != nil {
-			area.Bind(&o.State.Handle)
+			o.State.ensure()
+			area.Ref(&o.State.Element)
 			if active {
-				selected = inspect(c, area, o, count, hit, gesture)
+				inspect(area, o, count, hit, g, func() bool { return areaDisabled })
 			}
 		}
 		if o.Loading {
 			// A loading chart is a busy region that keeps its Tab stop.
 			area.Busy(true)
-			if o.State != nil && !area.IsDisabled() {
+			if o.State != nil && !o.Disabled {
 				area.Focusable()
 			}
-			area.Children(func() { mygoui.Skeleton(c, mygoui.SkeletonOptions{}).Fill() })
+			area.Children(func() {
+				mygoui.Skeleton(mygoui.SkeletonOptions{Height: chartHeight(o)}).
+					Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill))
+			})
 			return
 		}
 		if count == 0 {
@@ -134,27 +174,35 @@ func surface(c *ui.Context, o Options, count int, describe func(int) string,
 			if text == "" {
 				text = locale.M().NoData
 			}
-			area.Center().Children(func() {
-				style.Text(ui.Text(c, text), c, theme.SM()).TextColor(t.MutedForeground)
+			area.Style(mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center)).Children(func() {
+				style.Text(ui.Text(text), theme.SM()).
+					Style(mygostyle.TextColor(func() mygostyle.Color { return theme.ColorsFor(c).MutedForeground }))
 			})
 			return
 		}
-		switch {
-		case selected >= 0:
-			area.Value(describe(selected))
-		case count == 1:
-			area.Value(describe(0))
-		default:
-			// Without a selection the value spans the data: its first and
-			// last measurements.
-			area.Value(describe(0) + " – " + describe(count-1))
-		}
+		area.Value(func() string {
+			sel := -1
+			if o.State != nil {
+				o.State.watchSel()
+				sel = o.State.Selected
+			}
+			switch {
+			case sel >= 0 && sel < count:
+				return describe(sel)
+			case count == 1:
+				return describe(0)
+			default:
+				// Without a selection the value spans the data: its first and
+				// last measurements.
+				return describe(0) + " – " + describe(count-1)
+			}
+		})
 		if o.expose != nil {
 			o.expose(area)
 		}
-		if o.State != nil && o.OnActivate != nil && !area.IsDisabled() {
+		if o.State != nil && o.OnActivate != nil && !o.Disabled {
 			activate := func() {
-				if g != nil && g.dragged {
+				if areaDisabled || (g != nil && g.dragged) {
 					return
 				}
 				if i := o.State.Selected; i >= 0 && i < count {
@@ -163,47 +211,77 @@ func surface(c *ui.Context, o Options, count int, describe func(int) string,
 			}
 			area.OnClick(activate).OnShortcut(0, ui.KeyEnter, activate)
 		}
-		area.FocusRing(area.FocusVisible()).Draw(func(p *ui.Painter, r ui.Rect) {
+		ui.Effect(func() {
+			_ = theme.Version()
+			if o.State != nil {
+				o.State.watchSel()
+			}
+			if o.repaintWatch != nil {
+				o.repaintWatch()
+			}
+			area.Repaint()
+		})
+		area.FocusRing(true).Draw(func(p *ui.Painter, r ui.Rect) {
+			areaDisabled = p.Disabled()
+			sel := -1
+			if o.State != nil {
+				sel = o.State.Selected
+				if sel >= count || sel < -1 {
+					sel = -1
+				}
+			}
 			p.Clip(r, 0, func() {
-				draw(p, r, selected)
-				if o.Indicator != nil && selected >= 0 {
-					o.Indicator(p, r, selected)
+				draw(p, r, sel)
+				if o.Indicator != nil && sel >= 0 {
+					o.Indicator(p, r, sel)
 				}
 			})
 		})
-		if selected >= 0 && !o.hideReadout {
-			Tooltip(c, describe(selected))
+		if o.State != nil && !o.hideReadout {
+			showTooltip(o.State, count, describe)
 		}
 	})
 	return root
+}
+
+func showTooltip(st *State, count int, describe func(int) string) {
+	if st == nil || count <= 0 {
+		return
+	}
+	ui.Show(func() bool {
+		st.watchSel()
+		return st.Selected >= 0 && st.Selected < count
+	}, func() {
+		tooltipFunc(func() string {
+			st.watchSel()
+			if st.Selected >= 0 && st.Selected < count {
+				return describe(st.Selected)
+			}
+			return ""
+		})
+	})
 }
 
 // Keep the readout outside Plot's central grid cell, so axes always match the
 // drawing's height rather than growing around a newly selected tooltip.
-func plotFrame(c *ui.Context, o Options, axes native.Axes, count int, describe func(int) string,
+func plotFrame(o Options, axes native.Axes, count int, describe func(int) string,
 	build func(ui.Element, Options),
 ) ui.Element {
-	root := ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space(2))
+	root := ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(theme.Space(2)))
 	root.Children(func() {
 		inner := o
 		inner.hideReadout = true
-		native.Plot(c, axes, func(area ui.Element) { build(area, inner) }).FillWidth().MinWidth(0).
-			Gap(theme.Space(3)).Padding(theme.Space(2), theme.Space(4))
-		if o.State != nil && !root.IsDisabled() && !o.Disabled && !o.Loading {
-			if i := o.State.Selected; i >= 0 && i < count {
-				Tooltip(c, describe(i))
-			}
+		native.Plot(axes, func(area ui.Element) { build(area, inner) }).Style(
+			mygostyle.Width(mygostyle.Fill),
+			mygostyle.MinWidth(0),
+			mygostyle.Gap(theme.Space(3)),
+			mygostyle.Padding(theme.Space(2), theme.Space(4)),
+		)
+		if o.State != nil && !o.Disabled && !o.Loading {
+			showTooltip(o.State, count, describe)
 		}
 	})
 	return root
-}
-
-type pointerState struct {
-	x, y    float32
-	pending bool
-	// chosen marks a selection the pointer made, which ends as the pointer
-	// leaves the plot.
-	chosen bool
 }
 
 // step moves from a selection by delta through count measurements in
@@ -219,121 +297,162 @@ func step(from, delta, count int) int {
 	return max(0, min(count-1, from+delta))
 }
 
-func inspect(c *ui.Context, area ui.Element, o Options, count int, hit func(float32, float32) int,
-	gesture func(ui.InputEvent) bool,
-) int {
+func inspect(area ui.Element, o Options, count int, hit func(float32, float32) int, g *plotGesture, isDisabled func() bool) {
 	area.Focusable()
 	st := o.State
-	old := st.Selected
 	if st.Selected >= count || st.Selected < -1 {
 		st.Selected = -1
 	}
-	ptr := ui.Local(area, "chart.pointer", func() pointerState { return pointerState{} })
-	// Native event routing observes committed disabled ancestors, including
-	// modifiers applied after Children. Polling PointerPosition does not.
-	area.HandleInput(func(event ui.InputEvent) bool {
-		if gesture != nil && gesture(event) {
-			return true
-		}
-		if event.Kind != ui.InputPointerMove {
-			return false
-		}
-		ptr.x, ptr.y, ptr.pending = event.X, event.Y, true
-		return true
-	})
+	var ptrChosen bool
 	choose := func(index int) {
-		ptr.chosen = false
+		ptrChosen = false
 		if st.Selected == index {
 			return
 		}
 		st.Selected = index
+		st.bumpSel()
 		if o.OnSelect != nil {
 			o.OnSelect(index)
 		}
 	}
-	arrow := func(dx, dy int) func() {
-		return func() {
-			if o.navigate != nil {
-				if next := o.navigate(st.Selected, dx, dy); next >= 0 {
-					choose(next)
-				}
-				return
-			}
-			choose(step(st.Selected, dx+dy, count))
+	area.OnPointerMove(func(x, y float32) {
+		if isDisabled() || (g != nil && g.dragging) {
+			return
 		}
+		r := area.Bounds()
+		if r.W <= 0 || r.H <= 0 {
+			return
+		}
+		idx := hit(x/r.W, y/r.H)
+		ptrChosen = idx >= 0
+		if st.Selected != idx {
+			st.Selected = idx
+			st.bumpSel()
+			if o.OnSelect != nil {
+				o.OnSelect(idx)
+			}
+		}
+	})
+	area.OnHover(func(in bool) {
+		if !in && ptrChosen {
+			ptrChosen = false
+			if st.Selected != -1 {
+				st.Selected = -1
+				st.bumpSel()
+				if o.OnSelect != nil {
+					o.OnSelect(-1)
+				}
+			}
+		}
+	})
+	arrow := func(dx, dy int) {
+		if o.navigate != nil {
+			if next := o.navigate(st.Selected, dx, dy); next >= 0 {
+				choose(next)
+			}
+			return
+		}
+		choose(step(st.Selected, dx+dy, count))
 	}
 	page := max(1, count/10)
-	area.OnShortcut(0, ui.KeyRight, arrow(1, 0)).OnShortcut(0, ui.KeyLeft, arrow(-1, 0)).
-		OnShortcut(0, ui.KeyDown, arrow(0, 1)).OnShortcut(0, ui.KeyUp, arrow(0, -1)).
-		OnShortcut(0, ui.KeyPageDown, func() { choose(step(st.Selected, page, count)) }).
-		OnShortcut(0, ui.KeyPageUp, func() { choose(step(st.Selected, -page, count)) }).
-		OnShortcut(0, ui.KeyHome, func() { choose(0) }).
-		OnShortcut(0, ui.KeyEnd, func() { choose(count - 1) })
-	// Escape is taken only when it has something to undo, so that it
-	// otherwise reaches the dialog or popover around the chart.
-	switch {
-	case st.Selected >= 0:
-		area.OnShortcut(0, ui.KeyEscape, func() { choose(-1) })
-	case o.up != nil:
-		area.OnShortcut(0, ui.KeyEscape, o.up)
-	}
-	r := area.Bounds()
-	if ptr.pending {
-		ptr.pending = false
-		if r.W > 0 && r.H > 0 {
-			st.Selected = hit(ptr.x/r.W, ptr.y/r.H)
-			ptr.chosen = st.Selected >= 0
+	area.OnKey(func(e ui.KeyEvent) bool {
+		if isDisabled() {
+			return false
 		}
-	}
-	if ptr.chosen && !area.Hovered() {
-		ptr.chosen = false
-		st.Selected = -1
-	}
-	if st.Selected != old && o.OnSelect != nil {
-		o.OnSelect(st.Selected)
-	}
-	return st.Selected
+		switch e.Key {
+		case ui.KeyRight:
+			arrow(1, 0)
+			return true
+		case ui.KeyLeft:
+			arrow(-1, 0)
+			return true
+		case ui.KeyDown:
+			arrow(0, 1)
+			return true
+		case ui.KeyUp:
+			arrow(0, -1)
+			return true
+		case ui.KeyPageDown:
+			choose(step(st.Selected, page, count))
+			return true
+		case ui.KeyPageUp:
+			choose(step(st.Selected, -page, count))
+			return true
+		case ui.KeyHome:
+			choose(0)
+			return true
+		case ui.KeyEnd:
+			choose(count - 1)
+			return true
+		case ui.KeyEscape:
+			if st.Selected >= 0 {
+				choose(-1)
+				return true
+			}
+			if o.up != nil {
+				o.up()
+				return true
+			}
+			return false
+		}
+		return false
+	})
 }
 
 // Tooltip is a native, wrapping selection readout. Unlike a DOM overlay it
 // participates in layout and cannot be clipped by a short native viewport.
-func Tooltip(c *ui.Context, text string) ui.Element {
-	t := theme.Colors(c)
-	return style.Text(ui.Text(c, text), c, theme.XS()).TextColor(t.PopoverForeground).
-		Background(t.Popover).Padding(theme.Space(2), theme.Space(3)).
-		Radius(theme.RadiusScale().MD).Role(ui.RoleStatus)
+func Tooltip(text string) ui.Element {
+	return tooltipFunc(func() string { return text })
+}
+
+func tooltipFunc(text func() string) ui.Element {
+	c := ui.Current()
+	return style.Text(ui.Text(text), theme.XS()).Style(
+		mygostyle.TextColor(func() mygostyle.Color { return theme.ColorsFor(c).PopoverForeground }),
+		mygostyle.Background(func() mygostyle.Color { return theme.ColorsFor(c).Popover }),
+		mygostyle.Padding(theme.Space(2), theme.Space(3)),
+		mygostyle.Radius(theme.RadiusScale().MD),
+	).Role(ui.RoleStatus)
 }
 
 // LegendItem identifies a series. ID must match the series ID to filter it.
 type LegendItem struct {
 	ID, Label string
-	Color     ui.Color
+	Color     mygostyle.Color
 }
 
 // Legend uses native toggles; nil state gives a read-only legend.
-func Legend(c *ui.Context, state *State, items []LegendItem, disabled bool) ui.Element {
-	return ui.Row(c).FillWidth().Wrap().Gap(theme.Space(2)).Children(func() {
+func Legend(state *State, items []LegendItem, disabled bool) ui.Element {
+	c := ui.Current()
+	return ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Wrap(true), mygostyle.Gap(theme.Space(2))).Children(func() {
 		for i, item := range items {
-			color := item.Color
-			if color == (ui.Color{}) {
-				color = SeriesColor(c, i)
+			idx := i
+			it := item
+			dotColor := func() mygostyle.Color {
+				if it.Color != (mygostyle.Color{}) {
+					return it.Color
+				}
+				return seriesColorFor(c, idx)
 			}
-			visible := state == nil || !state.Hidden[item.ID]
-			ui.Row(c.Key(item.ID)).Gap(theme.Space(1.5)).AlignItems(ui.Center).Children(func() {
-				ui.Box(c).Size(8, 8).Radius(2).Background(color)
+			ui.Row().Key(it.ID).Style(mygostyle.Gap(theme.Space(1.5)), mygostyle.Align(mygostyle.Center)).Children(func() {
+				ui.Box().Style(mygostyle.Width(8), mygostyle.Height(8), mygostyle.Radius(2), mygostyle.Background(dotColor))
 				if state == nil {
-					style.Text(ui.Text(c, item.Label), c, theme.XS())
+					style.Text(ui.Text(it.Label), theme.XS())
 					return
 				}
-				mygoui.ToggleButton(c, mygoui.ToggleButtonOptions{
-					Label: item.Label, Selected: &visible, Disabled: disabled,
+				state.ensure()
+				visible := ui.NewSignal(!state.Hidden[it.ID])
+				mygoui.ToggleButton(mygoui.ToggleButtonOptions{
+					Label: it.Label, Selected: visible, Disabled: disabled,
 					Size: theme.ButtonSmall, Variant: mygoui.ToggleGhost,
 					OnChange: func(on bool) {
 						if state.Hidden == nil {
 							state.Hidden = map[string]bool{}
 						}
-						state.Hidden[item.ID] = !on
+						state.Hidden[it.ID] = !on
 						state.Selected = -1
+						state.bumpSel()
+						state.Refresh()
 					}})
 			})
 		}
@@ -341,45 +460,70 @@ func Legend(c *ui.Context, state *State, items []LegendItem, disabled bool) ui.E
 }
 
 // BrushState is an inclusive data-coordinate viewport, not a copy of samples.
-type BrushState struct{ From, To float64 }
+type BrushState struct {
+	From, To  float64
+	low, high *ui.Signal[float64]
+	ver       *ui.Signal[uint64]
+}
+
+func (s *BrushState) ensure() {
+	if s == nil {
+		return
+	}
+	if s.low == nil {
+		s.low = ui.NewSignal(s.From)
+	}
+	if s.high == nil {
+		s.high = ui.NewSignal(s.To)
+	}
+	if s.ver == nil {
+		s.ver = ui.NewSignal[uint64](0)
+	}
+}
+
+func (s *BrushState) watch() {
+	if s != nil {
+		s.ensure()
+		_ = s.low.Get()
+		_ = s.high.Get()
+		_ = s.ver.Get()
+	}
+}
+
+// Set updates the brush bounds and notifies reactive charts.
+func (s *BrushState) Set(from, to float64) {
+	if s == nil {
+		return
+	}
+	s.ensure()
+	s.From, s.To = from, to
+	s.low.Set(from)
+	s.high.Set(to)
+	s.ver.Update(func(v uint64) uint64 { return v + 1 })
+}
 
 // Brush selects an ordered domain through a native two-thumb range slider.
-func Brush(c *ui.Context, state *BrushState, min, max float64, disabled bool) (ui.Element, error) {
+func Brush(state *BrushState, min, max float64, disabled bool) (ui.Element, error) {
 	if state == nil || !finite(min) || !finite(max) || max <= min {
 		return ui.Element{}, fmt.Errorf("chart brush: state and a finite increasing domain are required")
 	}
 	if !finite(state.From) || !finite(state.To) {
 		return ui.Element{}, fmt.Errorf("chart brush: selection must be finite")
 	}
-	return form.Slider(c, form.SliderOptions{
-		Label: locale.M().Range, State: form.SliderState{Low: &state.From, High: &state.To},
+	state.ensure()
+	ui.Watch(func() [2]float64 {
+		return [2]float64{state.low.Get(), state.high.Get()}
+	}, func(v, _ [2]float64) {
+		state.From, state.To = v[0], v[1]
+		state.ver.Update(func(n uint64) uint64 { return n + 1 })
+	})
+	return form.Slider(form.SliderOptions{
+		Label: locale.M().Range, State: form.SliderState{Low: state.low, High: state.high},
 		Min: min, Max: max, Disabled: disabled, HideOutput: true,
 	}), nil
 }
 
-// shapedText keeps an element's shaped labels between frames: ui.ShapeText
-// shapes anew on every call, and a chart's labels rarely change.
-type shapedText struct {
-	font    ui.Font
-	texts   []string
-	layouts []*ui.TextLayout
-}
-
-// shaped returns the layouts of texts in font, kept in e's window state under
-// key and shaped again only when the font or the texts change.
-func shaped(e ui.Element, key string, font ui.Font, texts ...string) []*ui.TextLayout {
-	s := ui.Local(e, key, func() shapedText { return shapedText{} })
-	if s.layouts == nil || s.font != font || !slices.Equal(s.texts, texts) {
-		s.font, s.texts = font, slices.Clone(texts)
-		s.layouts = make([]*ui.TextLayout, len(texts))
-		for i, text := range texts {
-			s.layouts[i] = ui.ShapeText(text, font, 0)
-		}
-	}
-	return s.layouts
-}
-
-func line(p *ui.Painter, a, b ui.Point, width float32, color ui.Color) {
+func line(p *ui.Painter, a, b ui.Point, width float32, color mygostyle.Color) {
 	p.StrokePolyline([][2]float32{{a.X, a.Y}, {b.X, b.Y}}, width, color)
 }
 

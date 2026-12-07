@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/Cyenoch/mygoui/theme"
-	"github.com/egoist/mygo/ui"
 )
 
 // languageToken is one non-color theme token: its role and the value the
@@ -94,12 +93,12 @@ func languageValue(name string) (string, bool) {
 }
 
 // languageTokenCards is the theming page's specimen of every language token.
-func languageTokenCards(c *ui.Context, s *State) {
+func languageTokenCards(s *State) {
 	names := make([]string, len(languageTokens))
 	for i, token := range languageTokens {
 		names[i] = token.name
 	}
-	tokenCards(c, s, names)
+	tokenCards(s, names)
 }
 
 func ms(d time.Duration) string { return strconv.FormatInt(d.Milliseconds(), 10) + " ms" }

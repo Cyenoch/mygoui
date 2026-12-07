@@ -5,6 +5,7 @@ import (
 
 	"github.com/Cyenoch/mygoui/data"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -19,33 +20,33 @@ func TestTableColumnResize(t *testing.T) {
 		Columns: []data.TableColumnOptions{
 			{
 				ID: "name", Header: "Name", Resizable: true,
-				Cell: func(c *ui.Context, cell data.TableCell) ui.Element {
-					return ui.Text(c, rows[cell.Row.Index].name)
+				Cell: func(cell data.TableCell) ui.Element {
+					return ui.Text(rows[cell.Row.Index].name)
 				},
 			},
 			{
-				ID: "size", Header: "Size", Width: 90, MinWidth: 60, Resizable: true, Align: ui.End,
-				Cell: func(c *ui.Context, cell data.TableCell) ui.Element {
-					return ui.Text(c, "1234")
+				ID: "size", Header: "Size", Width: 90, MinWidth: 60, Resizable: true, Align: s.End,
+				Cell: func(cell data.TableCell) ui.Element {
+					return ui.Text("1234")
 				},
 			},
 		},
 		Rows: len(rows), State: st,
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		data.Table(c, o).Grow(1)
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		data.Table(o).Style(s.Grow(1))
 	}, 520, 320)
 	rect, ok := tt.Find("Size")
 	if !ok {
 		t.Fatal("Size header missing")
 	}
-	edge := rect.X + rect.W + theme.Space(2.5) - 2
+	edge := rect.X + rect.W - 2
 	y := rect.Y + rect.H/2
-	tt.Press(edge, y)
-	tt.Move(edge+30, y)
-	tt.Release(edge+30, y)
-	if w := st.List.Columns.Widths["size"]; w != 120 {
+	tt.Press(ui.Point{X: edge, Y: y}, 0)
+	tt.MoveTo(ui.Point{X: edge + 30, Y: y})
+	tt.Release(ui.Point{X: edge + 30, Y: y})
+	if w := st.Columns.Peek().Widths["size"]; w != 120 {
 		t.Fatalf("resized width = %v, want 120", w)
 	}
 }

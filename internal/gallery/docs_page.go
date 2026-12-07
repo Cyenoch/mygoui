@@ -4,13 +4,13 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
-	"time"
 
 	"github.com/Cyenoch/mygoicons/lucide"
 	"github.com/Cyenoch/mygoui"
 	"github.com/Cyenoch/mygoui/internal/style"
 	"github.com/Cyenoch/mygoui/locale"
 	"github.com/Cyenoch/mygoui/theme"
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -30,34 +30,38 @@ type apiSection struct {
 // docsPageState is one component page's retained reading state: copy
 // feedback, the derived reference and where its sections were last laid out.
 type docsPageState struct {
-	MarkdownCopiedAt time.Time
-	InstallCopiedAt  time.Time
-	ImportCopiedAt   time.Time
-	Index            ui.ScrollState
+	MarkdownCopied copyFeedback
+	InstallCopied  copyFeedback
+	ImportCopied   copyFeedback
+	Index          *ui.ScrollState
 
-	derived bool
-	api     []apiSection
-	entries []docsEntry
-	imports string
-	// tops is each section's top edge in the scrolled content, in DIPs. It
-	// comes from the previous frame's layout: origin is where that frame put
-	// the content's own top edge in the window, and offset how far this
-	// build finds the content scrolled.
-	tops           map[string]float32
-	origin, offset float32
+	derived  bool
+	api      []apiSection
+	entries  []docsEntry
+	imports  string
+	pageRoot *ui.Element
+	sections map[string]ui.Element
 }
 
 // exampleViewState is the Preview or Code choice of one example.
-type exampleViewState struct{ Tab int }
+type exampleViewState struct{ Tab *ui.Signal[int] }
+
+func (v *exampleViewState) tab() *ui.Signal[int] {
+	if v.Tab == nil {
+		v.Tab = ui.NewSignal(0)
+	}
+	return v.Tab
+}
 
 func docsPageOf(s *State, p ComponentPage) *docsPageState {
 	doc := StateOf[docsPageState](s, "docs:"+p.ID)
 	if !doc.derived {
 		doc.derived = true
+		doc.Index = ui.NewScrollState()
 		doc.api = p.apiSections()
 		doc.entries = p.entries(doc.api)
 		doc.imports = p.importStatement()
-		doc.tops = map[string]float32{}
+		doc.sections = map[string]ui.Element{}
 	}
 	return doc
 }
@@ -169,46 +173,44 @@ func (p ComponentPage) entries(api []apiSection) []docsEntry {
 
 // buildComponentPage is one component's document: its lead example, how to
 // install and use it, its reference, the remaining examples and its tokens.
-func buildComponentPage(c *ui.Context, s *State, p ComponentPage) ui.Element {
+func buildComponentPage(s *State, p ComponentPage) ui.Element {
 	doc := docsPageOf(s, p)
-	// Bounds are the previous frame's, laid out with the previous offset.
-	doc.origin = s.Content.Bounds(c).Y - doc.offset
-	doc.offset = s.Content.Y
-	return ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Scale(c, theme.Space40)).
+	doc.pageRoot = &s.docRoot
+	return ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(theme.Scale(theme.Space40))).
 		Children(func() {
-			ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Scale(c, theme.Space24)).Children(func() {
-				docsActions(c, s, doc, p)
+			ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(theme.Scale(theme.Space24))).Children(func() {
+				docsActions(s, doc, p)
 				if len(p.Examples) > 0 {
-					exampleFrame(c, s, doc, p, p.Examples[0], true)
+					exampleFrame(s, doc, p, p.Examples[0], true)
 				}
 			})
 			for _, entry := range doc.entries {
 				if entry.Nested {
 					continue
 				}
-				docsSection(c, doc, entry, func() {
+				docsSection(doc, entry, func() {
 					switch entry.ID {
 					case "installation":
-						codeBlock(c, s, codeBlockOptions{
+						codeBlock(s, codeBlockOptions{
 							Key: p.ID + ":install", Code: installCommand,
 							Label: "Install command", CopyLabel: "Copy install command", Plain: true,
 						})
 					case "usage":
-						codeBlock(c, s, codeBlockOptions{
+						codeBlock(s, codeBlockOptions{
 							Key: p.ID + ":import", Code: doc.imports,
 							Label: "Usage import", CopyLabel: "Copy import line",
 						})
-						codeBlock(c, s, codeBlockOptions{Key: p.ID, Code: p.Code})
+						codeBlock(s, codeBlockOptions{Key: p.ID, Code: p.Code})
 					case "api":
 						for _, section := range doc.api {
-							apiReference(c, s, doc, section)
+							apiReference(s, doc, section)
 						}
 					case "examples":
 						for _, example := range p.Examples[1:] {
-							exampleFrame(c, s, doc, p, example, false)
+							exampleFrame(s, doc, p, example, false)
 						}
 					case "tokens":
-						tokenCards(c, s, p.Tokens)
+						tokenCards(s, p.Tokens)
 					}
 				})
 			}
@@ -216,23 +218,23 @@ func buildComponentPage(c *ui.Context, s *State, p ComponentPage) ui.Element {
 }
 
 // docsActions are the page-level actions under the title.
-func docsActions(c *ui.Context, s *State, doc *docsPageState, p ComponentPage) {
-	ui.Row(c).FillWidth().Wrap().Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
+func docsActions(s *State, doc *docsPageState, p ComponentPage) {
+	c := ui.Current()
+	ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Wrap(true), mygostyle.Gap(theme.Space8), mygostyle.Align(mygostyle.Center)).Children(func() {
 		if len(doc.api) > 0 {
-			mygoui.Button(c, mygoui.ButtonOptions{
+			mygoui.Button(mygoui.ButtonOptions{
 				Label: "API Reference", Icon: lucide.BookOpen(),
 				Variant: mygoui.ButtonSecondary, Size: theme.ButtonSmall,
-				OnClick: func() { scrollToSection(c, s, doc, "api") },
+				OnClick: func() { scrollToSection(s, doc, "api") },
 			})
 		}
-		docsCopyPill(c, &doc.MarkdownCopiedAt, "Copy Markdown", lucide.FileText(),
+		docsCopyPill(&doc.MarkdownCopied, "Copy Markdown", lucide.FileText(),
 			func() string { return markdownDoc(p) })
 		if url := sourceURL(p.ID); url != "" {
-			services := c.Services()
-			mygoui.Link(c, mygoui.LinkOptions{
+			mygoui.Link(mygoui.LinkOptions{
 				Label: referenceLabel(p.ID), Icon: lucide.ExternalLink(),
-				OnClick: func() { services.OpenURL(url) },
-			}).AlignSelf(ui.Center)
+				OnClick: func() { c.OpenURL(url) },
+			}).Style(mygostyle.AlignSelf(mygostyle.Center))
 		}
 	})
 }
@@ -240,110 +242,150 @@ func docsActions(c *ui.Context, s *State, doc *docsPageState, p ComponentPage) {
 // docsSectionInset is the space kept above a section the reader jumps to.
 const docsSectionInset = 16
 
+func (doc *docsPageState) sectionTop(id string) (float32, bool) {
+	sec, ok := doc.sections[id]
+	if !ok || !sec.Valid() || doc.pageRoot == nil || !doc.pageRoot.Valid() {
+		return 0, false
+	}
+	sr, rr := sec.LayoutBounds(), doc.pageRoot.LayoutBounds()
+	if sr.W <= 0 || rr.W <= 0 {
+		return 0, false
+	}
+	return sr.Y - rr.Y, true
+}
+
 // scrollToSection brings a section's heading to the top of the content.
-func scrollToSection(c *ui.Context, s *State, doc *docsPageState, id string) {
-	top, ok := doc.tops[id]
+func scrollToSection(s *State, doc *docsPageState, id string) {
+	top, ok := doc.sectionTop(id)
 	if !ok {
 		return
 	}
-	s.Content.Y = max(0, top-theme.Scale(c, docsSectionInset))
-	c.Invalidate()
+	s.Content.ScrollTo(0, max(0, top-theme.Scale(docsSectionInset)))
 }
 
 // docsSection is a headed part of the page. It records where the content
 // holds it, which the page index reads to follow and move the reader.
-func docsSection(c *ui.Context, doc *docsPageState, entry docsEntry, body func()) {
-	section := ui.Column(c.Key("section:" + entry.ID)).FillWidth().MinWidth(0).
-		Gap(theme.Scale(c, theme.Space12))
-	if r := section.Bounds(); r.W > 0 {
-		doc.tops[entry.ID] = r.Y - doc.origin
-	} else {
-		delete(doc.tops, entry.ID)
-	}
+func docsSection(doc *docsPageState, entry docsEntry, body func()) {
+	section := ui.Column().Key("section:"+entry.ID).Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(theme.Scale(theme.Space12)))
+	doc.sections[entry.ID] = section
 	heading := theme.TypeH4
 	if entry.Nested {
 		heading = theme.TypeH5
 	}
 	section.Children(func() {
-		mygoui.Typography(c, entry.Title, mygoui.TypographyOptions{Type: heading})
+		mygoui.Typography(entry.Title, mygoui.TypographyOptions{Type: heading})
 		body()
 	})
 }
 
 // apiReference is one type of the reference: its name, Go doc and fields.
-func apiReference(c *ui.Context, s *State, doc *docsPageState, section apiSection) {
+func apiReference(s *State, doc *docsPageState, section apiSection) {
 	if section.Name == "" {
-		apiTable(c, s, section.Rows)
+		apiTable(s, section.Rows)
 		return
 	}
-	docsSection(c, doc, docsEntry{ID: "api:" + section.Name, Title: section.Name, Nested: true}, func() {
+	docsSection(doc, docsEntry{ID: "api:" + section.Name, Title: section.Name, Nested: true}, func() {
 		if section.Doc != "" {
-			mygoui.Typography(c, section.Doc, mygoui.TypographyOptions{Type: theme.TypeBodySM, Muted: true})
+			mygoui.Typography(section.Doc, mygoui.TypographyOptions{Type: theme.TypeBodySM, Muted: true})
 		}
-		apiTable(c, s, section.Rows)
+		apiTable(s, section.Rows)
 	})
 }
 
 // exampleFrame is one live example. One whose source the page files spell
 // out shows it behind a Code tab. The lead example opens the page untitled;
 // the others are indexed sections.
-func exampleFrame(c *ui.Context, s *State, doc *docsPageState, p ComponentPage, example ComponentExample, lead bool) {
+func exampleFrame(s *State, doc *docsPageState, p ComponentPage, example ComponentExample, lead bool) {
 	view := StateOf[exampleViewState](s, "example:"+p.ID+":"+example.Title)
 	code := exampleSource(p.ID, example.Title)
 	body := func() {
 		if example.Description != "" && !lead {
-			mygoui.Typography(c, example.Description, mygoui.TypographyOptions{Type: theme.TypeBodySM, Muted: true})
+			mygoui.Typography(example.Description, mygoui.TypographyOptions{Type: theme.TypeBodySM, Muted: true})
 		}
 		if code != "" {
-			viewTabs(c, &view.Tab, "Example view: "+example.Title)
-			if view.Tab == 1 {
-				codeBlock(c, s, codeBlockOptions{Key: p.ID + ":" + example.Title, Code: code, Numbered: true})
-				return
-			}
+			tab := view.tab()
+			viewTabs(tab, "Example view: "+example.Title)
+			ui.DynamicOn(tab.Get, func(t int) {
+				if t == 1 {
+					codeBlock(s, codeBlockOptions{Key: p.ID + ":" + example.Title, Code: code, Numbered: true})
+					return
+				}
+				demoPanel("Example panel: "+example.Title, func() {
+					if example.Demo != nil {
+						example.Demo(s)
+					}
+				})
+			})
+			return
 		}
-		demoPanel(c, "Example panel: "+example.Title, func() {
+		demoPanel("Example panel: "+example.Title, func() {
 			if example.Demo != nil {
-				example.Demo(c, s)
+				example.Demo(s)
 			}
 		})
 	}
 	if lead {
-		ui.Column(c.Key(example.Title)).FillWidth().MinWidth(0).
-			Gap(theme.Scale(c, theme.Space12)).Children(body)
+		ui.Column().Key(example.Title).Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(theme.Scale(theme.Space12))).Children(body)
 		return
 	}
-	docsSection(c, doc, docsEntry{ID: "example:" + example.Title, Title: example.Title, Nested: true}, body)
+	docsSection(doc, docsEntry{ID: "example:" + example.Title, Title: example.Title, Nested: true}, body)
 }
 
 var viewTabLabels = [...]string{"Preview", "Code"}
 
 // viewTabs switches one example between its live preview and its source.
-func viewTabs(c *ui.Context, selected *int, label string) {
-	t := theme.Colors(c)
-	parts := ui.SegmentedBase(c.Key("view"), selected, len(viewTabLabels))
-	parts.Track.AlignSelf(ui.Start).MinWidth(0).MaxWidthPercent(100).Wrap().
-		Padding(theme.Scale(c, 2)).Gap(theme.Scale(c, 2)).
-		Radius(theme.RadiusScale().LG).Background(t.MutedBackground).Label(label).
+func viewTabs(selected *ui.Signal[int], label string) {
+	c := ui.Current()
+	parts := ui.SegmentedBase(selected)
+	parts.Group.Key("view").Style(
+		mygostyle.AlignSelf(mygostyle.Start),
+		mygostyle.MinWidth(0),
+		mygostyle.MaxWidth(mygostyle.Percent(100)),
+		mygostyle.Wrap(true),
+		mygostyle.Padding(func() float32 { return theme.ScaleFor(c, 2) }),
+		mygostyle.Gap(func() float32 { return theme.ScaleFor(c, 2) }),
+		mygostyle.Radius(func() float32 { _ = theme.Version(); return theme.RadiusScale().LG }),
+		mygostyle.Background(func() mygostyle.Color { return theme.ColorsFor(c).MutedBackground }),
+	).Label(label).
 		Children(func() {
 			for i, text := range viewTabLabels {
-				segment := parts.Segment(i).Shrink(0).Height(theme.Scale(c, 30)).
-					PaddingX(theme.Scale(c, 10)).Radius(theme.RadiusScale().MD).
-					FocusRing(true).Label(text)
-				ink := t.MutedForeground.Alpha(0.72)
-				if segment.Hovered() {
-					ink = t.MutedForeground
-				}
-				if i == *selected {
-					ink = t.Foreground
-					face := t.Background
-					if c.Theme().Dark {
-						face = t.Input
-					}
-					segment = style.Shadow(segment.Background(face), c, theme.SurfaceShadows(c.Theme().Dark))
-				}
+				hovered := ui.NewSignal(false)
+				segment := parts.Segment().Style(
+					mygostyle.NoShrink(true),
+					mygostyle.Height(func() float32 { return theme.ScaleFor(c, 30) }),
+					mygostyle.PaddingX(func() float32 { return theme.ScaleFor(c, 10) }),
+					mygostyle.Radius(func() float32 { _ = theme.Version(); return theme.RadiusScale().MD }),
+					mygostyle.Dynamic(func() mygostyle.Attr {
+						if selected.Get() != i {
+							return mygostyle.Of()
+						}
+						t := theme.ColorsFor(c)
+						face := t.Background
+						if c.Theme().Dark {
+							face = t.Input
+						}
+						return mygostyle.Of(
+							mygostyle.Background(face),
+							mygostyle.Shadow(style.BoxShadows(theme.SurfaceShadows(c.Theme().Dark))),
+						)
+					}),
+				).FocusRing(true).Label(text).OnHover(hovered.Set)
 				segment.Children(func() {
-					style.Text(ui.Text(c, text), c, theme.SM()).
-						FontWeight(theme.WeightMedium).TextColor(ink).SingleLine()
+					style.Text(ui.Text(text), theme.SM()).Style(
+						mygostyle.FontWeight(mygostyle.Weight(theme.WeightMedium)),
+						mygostyle.TextColor(func() mygostyle.Color {
+							t := theme.ColorsFor(c)
+							switch {
+							case selected.Get() == i:
+								return t.Foreground
+							case hovered.Get():
+								return t.MutedForeground
+							default:
+								return t.MutedForeground.Alpha(0.72)
+							}
+						}),
+						mygostyle.SingleLine(true),
+					)
 				})
 			}
 		})
@@ -359,13 +401,14 @@ func activeSection(c *ui.Context, s *State, doc *docsPageState) string {
 	if len(doc.entries) == 0 {
 		return ""
 	}
-	if s.Content.MaxY > 0 && s.Content.Y >= s.Content.MaxY-1 {
+	y, maxY := s.Content.Y(), s.Content.MaxY()
+	if maxY > 0 && y >= maxY-1 {
 		return doc.entries[len(doc.entries)-1].ID
 	}
-	line := s.Content.Y + theme.Scale(c, docsIndexReach)
+	line := y + theme.ScaleFor(c, docsIndexReach)
 	active := ""
 	for _, entry := range doc.entries {
-		if top, ok := doc.tops[entry.ID]; ok && top <= line {
+		if top, ok := doc.sectionTop(entry.ID); ok && top <= line {
 			active = entry.ID
 		}
 	}
@@ -374,53 +417,74 @@ func activeSection(c *ui.Context, s *State, doc *docsPageState) string {
 
 // docsIndex lists the page's sections beside the content, marks the one
 // being read and scrolls to the one the reader picks.
-func docsIndex(c *ui.Context, s *State, p ComponentPage) {
+func docsIndex(s *State, p ComponentPage) {
+	c := ui.Current()
 	doc := docsPageOf(s, p)
-	active := activeSection(c, s, doc)
-	pad := docsPadding(c)
-	ui.Column(c.Key("index:"+p.ID)).Width(theme.Scale(c, docsIndexWidth)).Shrink(0).FillHeight().
-		Padding(pad, pad, 0, 0).Gap(theme.Scale(c, theme.Space8)).Children(func() {
-		mygoui.Typography(c, "On this page", mygoui.TypographyOptions{
+	active := func() string { return activeSection(c, s, doc) }
+	pad := docsPadding()
+	ui.Column().Key("index:"+p.ID).Style(mygostyle.Width(theme.Scale(docsIndexWidth)), mygostyle.NoShrink(true), mygostyle.Height(mygostyle.Fill), mygostyle.Padding(pad, pad, 0, 0), mygostyle.Gap(theme.Scale(theme.Space8))).Children(func() {
+		mygoui.Typography("On this page", mygoui.TypographyOptions{
 			Type: theme.TypeBodyXS, Weight: theme.WeightMedium,
 		})
-		mygoui.ScrollArea(c, &doc.Index, mygoui.ScrollAreaOptions{
+		mygoui.ScrollArea(doc.Index, mygoui.ScrollAreaOptions{
 			Axis: mygoui.ScrollVertical, Label: "Page index",
 		}, func() {
-			ui.Column(c).FillWidth().MinWidth(0).Children(func() {
+			ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0)).Children(func() {
 				for _, entry := range doc.entries {
-					indexRow(c, entry, entry.ID == active, func() {
-						scrollToSection(c, s, doc, entry.ID)
+					indexRow(entry, func() bool { return active() == entry.ID }, func() {
+						scrollToSection(s, doc, entry.ID)
 					})
 				}
 			})
-		}).Grow(1).Basis(0).MinHeight(0)
+		}).Style(mygostyle.Grow(1), mygostyle.Basis(0), mygostyle.MinHeight(0))
 	})
 }
 
 // indexRow is one index link; the section being read takes the foreground.
-func indexRow(c *ui.Context, entry docsEntry, active bool, onClick func()) {
-	t := theme.Colors(c)
+func indexRow(entry docsEntry, isActive func() bool, onClick func()) {
+	c := ui.Current()
 	ts := theme.SM()
 	start := float32(0)
 	if entry.Nested {
 		ts = theme.XS()
-		start = theme.Scale(c, theme.Space12)
+		start = theme.Scale(theme.Space12)
 	}
-	row := ui.ButtonBase(c.Key(entry.ID)).FillWidth().MinWidth(0).
-		MinHeight(theme.Scale(c, 28)).Padding(0, 0, 0, start).
-		Radius(theme.RadiusScale().SM).Justify(ui.Start).AlignItems(ui.Center).
-		FocusRing(true).Shrink(0).Role(ui.RoleButton).Checked(active).
-		Label("Section: " + entry.Title)
-	ink := t.MutedForeground
-	if active {
-		ink = t.Foreground
-		ts.Weight = theme.WeightMedium
-		row.Description(locale.M().Selected)
-	} else if row.Hovered() {
-		ink = t.Foreground
-	}
+	hovered := ui.NewSignal(false)
+	row := ui.ButtonBase().Key(entry.ID).Style(
+		mygostyle.Width(mygostyle.Fill),
+		mygostyle.MinWidth(0),
+		mygostyle.MinHeight(theme.Scale(28)),
+		mygostyle.Padding(0, 0, 0, start),
+		mygostyle.Radius(func() float32 { _ = theme.Version(); return theme.RadiusScale().SM }),
+		mygostyle.Justify(mygostyle.Start),
+		mygostyle.Align(mygostyle.Center),
+		mygostyle.NoShrink(true),
+	).FocusRing(true).Role(ui.RoleButton).Checked(isActive).
+		Description(func() string {
+			if isActive() {
+				return locale.M().Selected
+			}
+			return ""
+		}).
+		Label("Section: " + entry.Title).
+		OnHover(hovered.Set)
 	row.Children(func() {
-		style.Text(ui.Text(c, entry.Title), c, ts).TextColor(ink).SingleLine()
+		style.Text(ui.Text(entry.Title), ts).Style(
+			mygostyle.TextColor(func() mygostyle.Color {
+				t := theme.ColorsFor(c)
+				if isActive() || hovered.Get() {
+					return t.Foreground
+				}
+				return t.MutedForeground
+			}),
+			mygostyle.FontWeight(func() mygostyle.Weight {
+				if isActive() {
+					return mygostyle.Weight(theme.WeightMedium)
+				}
+				return mygostyle.Weight(ts.Weight)
+			}),
+			mygostyle.SingleLine(true),
+		)
 	})
 	row.OnClick(onClick)
 }

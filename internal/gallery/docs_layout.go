@@ -4,6 +4,7 @@ import (
 	"github.com/Cyenoch/mygoui"
 	"github.com/Cyenoch/mygoui/layout"
 	"github.com/Cyenoch/mygoui/theme"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -18,13 +19,17 @@ const (
 	docsIndexAbove = 900
 )
 
-func docsCompact(c *ui.Context) bool { return layout.Compact(c, layout.CompactAuto) }
+func docsCompactFor(c *ui.Context) bool {
+	return c.Size().Get().Width < theme.ScaleFor(c, docsCompactBelow)
+}
 
-func docsPadding(c *ui.Context) float32 {
-	if docsCompact(c) {
-		return theme.Scale(c, theme.Space16)
+func docsPadding() float32 { return docsPaddingFor(ui.Current()) }
+
+func docsPaddingFor(c *ui.Context) float32 {
+	if docsCompactFor(c) {
+		return theme.ScaleFor(c, theme.Space16)
 	}
-	return theme.Scale(c, theme.Space32)
+	return theme.ScaleFor(c, theme.Space32)
 }
 
 // isLanding reports whether the landing page is showing. It owns the whole
@@ -34,27 +39,27 @@ func isLanding(s *State) bool {
 	return ok && page.ID == "overview"
 }
 
-// sidebarShown reports whether the sidebar sits beside the content.
-func sidebarShown(c *ui.Context, s *State) bool {
-	return !docsCompact(c) && !s.SidebarClosed && !isLanding(s)
+// sidebarShownFor reports whether the sidebar sits beside the content.
+func sidebarShownFor(c *ui.Context, s *State) bool {
+	return !docsCompactFor(c) && !s.SidebarClosed.Get() && !isLanding(s)
 }
 
-// docsAreaWidth is the width right of the sidebar. A sidebar folding away
+// docsAreaWidthFor is the width right of the sidebar. A sidebar folding away
 // has not given its room up yet: the area is then what was laid out last.
-func docsAreaWidth(c *ui.Context, s *State) float32 {
-	width, _ := c.Size()
-	if sidebarShown(c, s) {
-		width -= theme.Scale(c, docsSidebarWidth)
+func docsAreaWidthFor(c *ui.Context, s *State) float32 {
+	width := c.Size().Get().Width
+	if sidebarShownFor(c, s) {
+		width -= theme.ScaleFor(c, docsSidebarWidth)
 	}
-	if s.areaLaid > 0 && s.areaLaid < width {
-		return s.areaLaid
+	if laid := s.areaLaid.Get(); laid > 0 && laid < width {
+		return laid
 	}
 	return width
 }
 
-// indexedPage is the component page whose index shows beside the content.
-func indexedPage(c *ui.Context, s *State) (ComponentPage, bool) {
-	if docsAreaWidth(c, s) < theme.Scale(c, docsIndexAbove) {
+// indexedPageFor is the component page whose index shows beside the content.
+func indexedPageFor(c *ui.Context, s *State) (ComponentPage, bool) {
+	if docsAreaWidthFor(c, s) < theme.ScaleFor(c, docsIndexAbove) {
 		return ComponentPage{}, false
 	}
 	page, ok := currentPage(s)
@@ -64,52 +69,73 @@ func indexedPage(c *ui.Context, s *State) (ComponentPage, bool) {
 	return componentPage(page.ID)
 }
 
-func docsContentWidth(c *ui.Context, s *State) float32 {
-	width := docsAreaWidth(c, s)
-	if _, ok := indexedPage(c, s); ok {
-		width -= theme.Scale(c, docsIndexWidth)
+func docsContentWidthFor(c *ui.Context, s *State) float32 {
+	width := docsAreaWidthFor(c, s)
+	if _, ok := indexedPageFor(c, s); ok {
+		width -= theme.ScaleFor(c, docsIndexWidth)
 	}
-	return max(0, min(theme.Scale(c, docsMaxWidth), width)-2*docsPadding(c))
+	return max(0, min(theme.ScaleFor(c, docsMaxWidth), width)-2*docsPaddingFor(c))
 }
 
-func pageWidth(c *ui.Context, s *State) float32 { return docsContentWidth(c, s) }
+func pageWidth(s *State) float32 { return docsContentWidthFor(ui.Current(), s) }
+
+func pageWidthFor(c *ui.Context, s *State) float32 { return docsContentWidthFor(c, s) }
 
 // overviewWidth is the landing page's centered column.
-func overviewWidth(c *ui.Context, _ *State) float32 {
-	width, _ := c.Size()
-	return max(0, min(theme.Scale(c, landingMaxWidth), width)-2*docsPadding(c))
+func overviewWidth(_ *State) float32 {
+	c := ui.Current()
+	width := c.Size().Get().Width
+	return max(0, min(theme.Scale(landingMaxWidth), width)-2*docsPaddingFor(c))
 }
 
 // docsPageColumn is the page itself: title, description and content, all on
 // the content column's left edge.
-func docsPageColumn(c *ui.Context, s *State) {
-	page, ok := currentPage(s)
-	pad := docsPadding(c)
-	maxWidth := float32(docsMaxWidth)
-	if ok && page.ID == "overview" {
-		maxWidth = landingMaxWidth
-	}
-	// The column sits in the middle of the room between the sidebar and
-	// the page index, as the coss docs do, not against the sidebar.
-	ui.Column(c).FillWidth().MinWidth(0).MaxWidth(theme.Scale(c, maxWidth)).
-		AlignSelf(ui.Center).Padding(pad, pad, theme.Scale(c, theme.Space64), pad).
-		Gap(theme.Scale(c, theme.Space24)).Children(func() {
+func docsPageColumn(s *State) {
+	c := ui.Current()
+	ui.DynamicOn(func() string {
+		if page, ok := currentPage(s); ok {
+			return page.ID
+		}
+		return ""
+	}, func(id string) {
+		page, ok := pageFor(id)
 		if !ok {
-			mygoui.EmptyState(c, mygoui.EmptyStateOptions{Title: "No components found"})
-			return
+			page, ok = currentPage(s)
 		}
-		if page.ID != "overview" {
-			ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space8).Children(func() {
-				mygoui.Typography(c, page.Title, mygoui.TypographyOptions{Type: theme.TypeH2})
-				if page.Description != "" {
-					mygoui.Typography(c, page.Description, mygoui.TypographyOptions{
-						Type: theme.TypeBody, Muted: true,
-					})
-				}
+		maxWidth := float32(docsMaxWidth)
+		if ok && page.ID == "overview" {
+			maxWidth = landingMaxWidth
+		}
+		// The column sits in the middle of the room between the sidebar and
+		// the page index, as the coss docs do, not against the sidebar.
+		ui.Column().Ref(&s.docRoot).Style(
+			style.Width(style.Fill),
+			style.MinWidth(0),
+			style.MaxWidth(theme.ScaleFor(c, maxWidth)),
+			style.AlignSelf(style.Center),
+			style.Dynamic(func() style.Attr {
+				pad := docsPaddingFor(c)
+				return style.Padding(pad, pad, theme.ScaleFor(c, theme.Space64), pad)
+			}),
+			style.Gap(theme.ScaleFor(c, theme.Space24)),
+		).Children(func() {
+			if !ok {
+				mygoui.EmptyState(mygoui.EmptyStateOptions{Title: "No components found"})
+				return
+			}
+			if page.ID != "overview" {
+				ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(theme.Space8)).Children(func() {
+					mygoui.Typography(page.Title, mygoui.TypographyOptions{Type: theme.TypeH2})
+					if page.Description != "" {
+						mygoui.Typography(page.Description, mygoui.TypographyOptions{
+							Type: theme.TypeBody, Muted: true,
+						})
+					}
+				})
+			}
+			ui.Column().Key(page.ID).Style(style.Width(style.Fill), style.MinWidth(0)).Children(func() {
+				page.Build(s)
 			})
-		}
-		ui.Column(c.Key(page.ID)).FillWidth().MinWidth(0).Children(func() {
-			page.Build(c, s)
 		})
 	})
 }

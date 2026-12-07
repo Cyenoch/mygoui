@@ -5,16 +5,18 @@ import (
 	"testing"
 
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestAboutDialogKeepsIdentityInPlaceWhileSectionsScroll(t *testing.T) {
-	open, visited := false, 0
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Button(c, "About").OnClick(func() { open = true })
-		AboutDialog(c, &open, AboutDialogOptions{
-			Icon: func() { ui.Box(c).Size(48, 48).Label("App icon") },
+	open := ui.NewSignal(false)
+	visited := 0
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Button("About").OnClick(func() { open.Set(true) })
+		AboutDialog(open, AboutDialogOptions{
+			Icon: func() { ui.Box().Label("App icon").Style(s.Width(48), s.Height(48)) },
 			Name: "Notes", Version: "Version 2.4.1", Description: "Plain text, everywhere.",
 			Links: []AboutLink{{Label: "Website", OnClick: func() { visited++ }}},
 			Sections: []AboutSection{
@@ -34,12 +36,12 @@ func TestAboutDialogKeepsIdentityInPlaceWhileSectionsScroll(t *testing.T) {
 	if err := tt.Click("Website"); err != nil {
 		t.Fatal(err)
 	}
-	if visited != 1 || !open {
-		t.Fatalf("link: visited=%d open=%v", visited, open)
+	if visited != 1 || !open.Peek() {
+		t.Fatalf("link: visited=%d open=%v", visited, open.Peek())
 	}
 	name, _ := tt.Find("Notes")
 	credits, _ := tt.Find("Credits")
-	tt.Wheel(credits.X+10, credits.Y+10, 0, 600)
+	tt.Wheel(ui.Point{X: credits.X + 10, Y: credits.Y + 10}, 0, 600, false, 0)
 	tt.Frame()
 	after, _ := tt.Find("Notes")
 	scrolled, _ := tt.Find("Credits")
@@ -51,18 +53,18 @@ func TestAboutDialogKeepsIdentityInPlaceWhileSectionsScroll(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if open || !tt.Focused("About") {
-		t.Fatalf("Escape: open=%v opener focused=%v", open, tt.Focused("About"))
+	if open.Peek() || !tt.Focused("About") {
+		t.Fatalf("Escape: open=%v opener focused=%v", open.Peek(), tt.Focused("About"))
 	}
 }
 
 // A bug report needs the version, and a licence is long enough to push
 // everything else out of sight.
 func TestAboutDialogCopiesInfoAndFoldsLongSections(t *testing.T) {
-	open := true
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		AboutDialog(c, &open, AboutDialogOptions{
+	open := ui.NewSignal(true)
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		AboutDialog(open, AboutDialogOptions{
 			Name: "Notes", Version: "Version 2.4.1", CopyInfo: "Notes 2.4.1 (318)",
 			Sections: []AboutSection{{Title: "Licence", Body: "Permission is hereby granted.", Collapsible: true}},
 		})

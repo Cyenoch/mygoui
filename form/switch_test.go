@@ -6,16 +6,17 @@ import (
 
 	"github.com/Cyenoch/mygoui/locale"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestSwitchTogglesAndReports(t *testing.T) {
-	on := false
+	on := ui.NewSignal(false)
 	var reports []bool
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Padding(20).Children(func() {
-			Switch(c, SwitchOptions{
-				On:       &on,
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Padding(20)).Children(func() {
+			Switch(SwitchOptions{
+				On:       on,
 				Label:    "Wi-Fi",
 				Size:     SwitchMedium,
 				OnChange: func(v bool) { reports = append(reports, v) },
@@ -26,7 +27,7 @@ func TestSwitchTogglesAndReports(t *testing.T) {
 	if err := tt.Click("Wi-Fi"); err != nil {
 		t.Fatal(err)
 	}
-	if !on {
+	if !on.Peek() {
 		t.Fatal("a click did not turn the switch on")
 	}
 	if len(reports) != 1 || !reports[0] {
@@ -36,49 +37,52 @@ func TestSwitchTogglesAndReports(t *testing.T) {
 		t.Fatal("the switch does not have the focus")
 	}
 	tt.Key(0, ui.KeySpace)
-	if on || len(reports) != 2 || reports[1] {
-		t.Fatalf("Space: on %v, reports %v", on, reports)
+	if on.Peek() || len(reports) != 2 || reports[1] {
+		t.Fatalf("Space: on %v, reports %v", on.Peek(), reports)
 	}
 }
 
 func TestSwitchLabelPositionAndDisabled(t *testing.T) {
-	small, large, locked := false, true, false
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Padding(20).Gap(12).Children(func() {
-			Switch(c, SwitchOptions{On: &small, Label: "Small", Size: SwitchSmall})
-			Switch(c, SwitchOptions{
-				On: &large, Label: "Before", Size: SwitchLarge,
+	small := ui.NewSignal(false)
+	large := ui.NewSignal(true)
+	locked := ui.NewSignal(false)
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Padding(20), s.Gap(12)).Children(func() {
+			Switch(SwitchOptions{On: small, Label: "Small", Size: SwitchSmall})
+			Switch(SwitchOptions{
+				On: large, Label: "Before", Size: SwitchLarge,
 				LabelPosition: SwitchLabelBefore,
 			})
-			Switch(c, SwitchOptions{On: &locked, Label: "Locked", Disabled: true})
+			Switch(SwitchOptions{On: locked, Label: "Locked", Disabled: true})
 		})
 	}, 320, 220)
 
 	if err := tt.Click("Locked"); err != nil {
 		t.Fatal(err)
 	}
-	if locked {
+	if locked.Peek() {
 		t.Fatal("a disabled switch toggled")
 	}
 	// The label-before row still toggles from the label.
 	if err := tt.Click("Before"); err != nil {
 		t.Fatal(err)
 	}
-	if large {
+	if large.Peek() {
 		t.Fatal("the label-before switch did not toggle")
 	}
 }
 
 func TestSwitchGroup(t *testing.T) {
-	a, b := false, true
-	tt := ui.NewTester(func(c *ui.Context) {
-		SwitchGroup(c, SwitchGroupOptions{
+	a := ui.NewSignal(false)
+	b := ui.NewSignal(true)
+	tt := ui.NewTester(func() {
+		SwitchGroup(SwitchGroupOptions{
 			Label:       "Alerts",
 			Description: "Choose alerts",
 			Orientation: GroupVertical,
 		}, func() {
-			Switch(c, SwitchOptions{On: &a, Label: "Email"})
-			Switch(c, SwitchOptions{On: &b, Label: "SMS"})
+			Switch(SwitchOptions{On: a, Label: "Email"})
+			Switch(SwitchOptions{On: b, Label: "SMS"})
 		})
 	}, 320, 240)
 	if !tt.HasText("Alerts") {
@@ -87,7 +91,7 @@ func TestSwitchGroup(t *testing.T) {
 	if err := tt.Click("Email"); err != nil {
 		t.Fatal(err)
 	}
-	if !a {
+	if !a.Peek() {
 		t.Fatal("a group switch did not toggle")
 	}
 }
@@ -97,11 +101,11 @@ func TestSwitchGroup(t *testing.T) {
 // held state without animating it.
 func TestSwitchThumbStretchesWhilePressed(t *testing.T) {
 	for _, reduced := range []bool{false, true} {
-		on := false
-		tt := ui.NewTester(func(c *ui.Context) {
-			theme.ApplyMode(c, false)
-			ui.Column(c).Padding(20).Children(func() {
-				Switch(c, SwitchOptions{On: &on, Label: "Wi-Fi"})
+		on := ui.NewSignal(false)
+		tt := ui.NewTester(func() {
+			theme.ApplyMode(false)
+			ui.Column().Style(s.Padding(20)).Children(func() {
+				Switch(SwitchOptions{On: on, Label: "Wi-Fi"})
 			})
 		}, 280, 120)
 		tt.SetPreferences(ui.Preferences{TextScale: 1, ReduceMotion: reduced})
@@ -121,10 +125,10 @@ func TestSwitchThumbStretchesWhilePressed(t *testing.T) {
 			return n
 		}
 		rest := trackPixels()
-		tt.Press(r.X+8, y)
+		tt.Press(ui.Point{X: r.X + 8, Y: y}, 0)
 		tt.Advance(300 * time.Millisecond)
 		held := trackPixels()
-		tt.Release(r.X+8, y)
+		tt.Release(ui.Point{X: r.X + 8, Y: y})
 		tt.Advance(300 * time.Millisecond)
 		if held >= rest {
 			t.Fatalf("reduced=%v: held thumb did not widen: track pixels rest=%d held=%d", reduced, rest, held)
@@ -135,11 +139,11 @@ func TestSwitchThumbStretchesWhilePressed(t *testing.T) {
 // A held thumb takes the slider's press treatment: 1.2 times its width
 // within the State duration, with no delay.
 func TestSwitchHeldThumbGrowsAsASliderThumb(t *testing.T) {
-	on := false
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		ui.Column(c).Padding(20).Children(func() {
-			Switch(c, SwitchOptions{On: &on, Label: "Wi-Fi"})
+	on := ui.NewSignal(false)
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		ui.Column().Style(s.Padding(20)).Children(func() {
+			Switch(SwitchOptions{On: on, Label: "Wi-Fi"})
 		})
 	}, 280, 120)
 	r, ok := tt.Find("Wi-Fi")
@@ -157,10 +161,10 @@ func TestSwitchHeldThumbGrowsAsASliderThumb(t *testing.T) {
 		return n
 	}
 	rest := trackPixels()
-	tt.Press(r.X+8, float32(y))
+	tt.Press(ui.Point{X: r.X + 8, Y: float32(y)}, 0)
 	tt.Advance(theme.Motion().State)
 	covered := rest - trackPixels()
-	tt.Release(r.X+8, float32(y))
+	tt.Release(ui.Point{X: r.X + 8, Y: float32(y)})
 	// The 16-pixel thumb grows by 3.2 pixels over the track.
 	if covered < 2 || covered > 4 {
 		t.Fatalf("held thumb covers %d more track pixels, want 3", covered)
@@ -170,12 +174,13 @@ func TestSwitchHeldThumbGrowsAsASliderThumb(t *testing.T) {
 // TestSwitchLoadingKeepsValueAndBlocksPress pins the pending contract: the
 // value stays, no change is reported, the row stays focusable and busy.
 func TestSwitchLoadingKeepsValueAndBlocksPress(t *testing.T) {
-	on, loading := true, true
+	on := ui.NewSignal(true)
+	loading := ui.NewSignal(true)
 	var reports int
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Padding(20).Children(func() {
-			Switch(c, SwitchOptions{
-				On: &on, Label: "Sync", Loading: loading,
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Padding(20)).Children(func() {
+			Switch(SwitchOptions{
+				On: on, Label: "Sync", LoadingFunc: loading.Get,
 				OnChange: func(bool) { reports++ },
 			})
 		})
@@ -185,8 +190,8 @@ func TestSwitchLoadingKeepsValueAndBlocksPress(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Key(0, ui.KeySpace)
-	if !on || reports != 0 {
-		t.Fatalf("pending switch: on=%v reports=%d", on, reports)
+	if !on.Peek() || reports != 0 {
+		t.Fatalf("pending switch: on=%v reports=%d", on.Peek(), reports)
 	}
 	if a, ok := tt.AccessByRole(ui.RoleSwitch, "Sync"); !ok || !a.Busy {
 		t.Fatalf("pending switch busy=%v found=%v", a.Busy, ok)
@@ -194,12 +199,12 @@ func TestSwitchLoadingKeepsValueAndBlocksPress(t *testing.T) {
 	if _, ok := tt.Find(locale.M().Loading); !ok {
 		t.Fatal("no spinner on the thumb")
 	}
-	loading = false
+	loading.Set(false)
 	tt.Frame()
 	if err := tt.Click("Sync"); err != nil {
 		t.Fatal(err)
 	}
-	if on || reports != 1 {
-		t.Fatalf("after loading: on=%v reports=%d", on, reports)
+	if on.Peek() || reports != 1 {
+		t.Fatalf("after loading: on=%v reports=%d", on.Peek(), reports)
 	}
 }

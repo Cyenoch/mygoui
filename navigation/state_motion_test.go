@@ -6,15 +6,16 @@ import (
 	"time"
 
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // State changes of navigation controls pass through intermediate frames:
 // these tests read pixels a quarter of the way and at the end of a change.
 
-const stepFrame = 70 * time.Millisecond
+const stepFrame = 24 * time.Millisecond
 
-func sum(c ui.Color) int { return int(c.R) + int(c.G) + int(c.B) }
+func sum(c s.Color) int { return int(c.R) + int(c.G) + int(c.B) }
 
 func rgbSum(img *image.RGBA, x, y int) int {
 	c := img.RGBAAt(x, y)
@@ -53,10 +54,10 @@ func between(t *testing.T, what string, from, mid, to int) {
 func TestTabLabelInkFadesToTheChosenTab(t *testing.T) {
 	// Colours fade under reduced motion too.
 	for _, reduced := range []bool{false, true} {
-		selected := 0
-		tt := ui.NewTester(func(c *ui.Context) {
-			theme.ApplyMode(c, false)
-			Tabs(c, TabsOptions{Selected: &selected, Items: []TabOptions{
+		selected := ui.NewSignal(0)
+		tt := ui.NewTester(func() {
+			theme.ApplyMode(false)
+			Tabs(TabsOptions{Selected: selected, Items: []TabOptions{
 				{Label: "One"}, {Label: "Two"}, {Label: "Three"},
 			}})
 		}, 480, 120)
@@ -75,10 +76,10 @@ func TestTabLabelInkFadesToTheChosenTab(t *testing.T) {
 }
 
 func TestSegmentLabelInkFadesToTheChosenSegment(t *testing.T) {
-	selected := 0
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		SegmentedControl(c, SegmentedControlOptions{Selected: &selected, Items: []TabOptions{
+	selected := ui.NewSignal(0)
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		SegmentedControl(SegmentedControlOptions{Selected: selected, Items: []TabOptions{
 			{Label: "Day"}, {Label: "Week"}, {Label: "Month"},
 		}})
 	}, 480, 120)
@@ -94,13 +95,13 @@ func TestSegmentLabelInkFadesToTheChosenSegment(t *testing.T) {
 }
 
 func TestPaginationActivePageFaceFades(t *testing.T) {
-	page := 1
+	page := ui.NewSignal(1)
 	var colors theme.Palette
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, true)
-		colors = theme.Colors(c)
-		ui.Column(c).FillWidth().FillHeight().Background(colors.Background).Children(func() {
-			Pagination(c, PaginationOptions{Page: &page, Pages: 3})
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(true)
+		colors = theme.Colors()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(colors.Background)).Children(func() {
+			Pagination(PaginationOptions{Page: page, Pages: 3})
 		})
 	}, 480, 120)
 	label := textBox(t, tt, "3")
@@ -109,29 +110,28 @@ func TestPaginationActivePageFaceFades(t *testing.T) {
 	if err := tt.Click("3"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Move(2, 2)
+	tt.MoveTo(ui.Point{X: 2, Y: 2})
 	tt.Frame()
-	tt.Advance(25 * time.Millisecond)
 	mid := rgbSum(tt.Image(), x, y)
 	tt.Advance(400 * time.Millisecond)
 	between(t, "active page face", rest, mid, rgbSum(tt.Image(), x, y))
 }
 
 func TestPipsPagerCurrentPipDarkens(t *testing.T) {
-	index := 0
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		ui.Column(c).Padding(24).Children(func() {
-			PipsPager(c, PipsPagerOptions{Index: &index, Count: 3})
+	index := ui.NewSignal(0)
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		ui.Column().Style(s.Padding(24)).Children(func() {
+			PipsPager(PipsPagerOptions{Index: index, Count: 3})
 		})
 	}, 200, 80)
-	pip, ok := tt.Access("Page 2")
+	pip, ok := tt.AccessNamed("Page 2")
 	if !ok {
 		t.Fatal("no second pip")
 	}
 	x, y := int(pip.Bounds.X+pip.Bounds.W/2), int(pip.Bounds.Y+pip.Bounds.H/2)
 	rest := rgbSum(tt.Image(), x, y)
-	index = 1
+	index.Set(1)
 	tt.Frame()
 	tt.Advance(stepFrame)
 	mid := rgbSum(tt.Image(), x, y)
@@ -140,13 +140,13 @@ func TestPipsPagerCurrentPipDarkens(t *testing.T) {
 }
 
 func TestStatusBarMessageCrossfades(t *testing.T) {
-	message := "Saved"
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		StatusBar(c, StatusBarOptions{Message: message})
+	message := ui.NewSignal("Saved")
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		StatusBar(StatusBarOptions{MessageFunc: message.Get})
 	}, 480, 60)
 	region := ui.Rect{X: 0, Y: 4, W: 120, H: 16}
-	message = "Syncing"
+	message.Set("Syncing")
 	tt.Frame()
 	tt.Advance(stepFrame)
 	mid := inkSum(tt.Image(), region)
@@ -158,16 +158,16 @@ func TestStatusBarMessageCrossfades(t *testing.T) {
 }
 
 func TestAccordionPanelFadesWithItsHeight(t *testing.T) {
-	var expanded []string
+	expanded := ui.NewSignalFunc([]string{}, nil)
 	var colors theme.Palette
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		colors = theme.Colors(c)
-		ui.Column(c).FillWidth().FillHeight().Background(colors.Background).Children(func() {
-			Accordion(c, AccordionOptions{Expanded: &expanded, Items: []AccordionItemOptions{{
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		colors = theme.Colors()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(colors.Background)).Children(func() {
+			Accordion(AccordionOptions{Expanded: expanded, Items: []AccordionItemOptions{{
 				Key: "s", Title: "Section",
 				Body: func() {
-					ui.Box(c).FillWidth().Height(60).Background(ui.RGB(255, 0, 0))
+					ui.Box().Style(s.Width(s.Fill), s.Height(60), s.Background(s.RGB(255, 0, 0)))
 				},
 			}}})
 		})
@@ -201,11 +201,11 @@ func TestAccordionPanelFadesWithItsHeight(t *testing.T) {
 
 func TestMenuCheckDrawsInAndFadesOut(t *testing.T) {
 	for _, reduced := range []bool{false, true} {
-		selected := []string{}
-		tt := ui.NewTester(func(c *ui.Context) {
-			theme.ApplyMode(c, false)
-			Menu(c, MenuOptions{
-				Selection: MenuSelectMultiple, Selected: &selected,
+		selected := ui.NewSignalFunc([]string{}, nil)
+		tt := ui.NewTester(func() {
+			theme.ApplyMode(false)
+			Menu(MenuOptions{
+				Selection: MenuSelectMultiple, Selected: selected,
 				Sections: []MenuSectionOptions{{Items: []MenuItemOptions{
 					{Key: "a", Label: "Alpha"}, {Key: "b", Label: "Bravo"},
 				}}},
@@ -232,7 +232,7 @@ func TestMenuCheckDrawsInAndFadesOut(t *testing.T) {
 		if inked() != 0 {
 			t.Fatalf("reduced=%v: an unchecked item shows a mark", reduced)
 		}
-		selected = []string{"a"}
+		selected.Set([]string{"a"})
 		tt.Frame()
 		tt.Advance(stepFrame / 2)
 		mid := inked()
@@ -241,8 +241,7 @@ func TestMenuCheckDrawsInAndFadesOut(t *testing.T) {
 		if mid <= 0 || mid >= full {
 			t.Fatalf("reduced=%v: mark has %d inked pixels partway and %d settled", reduced, mid, full)
 		}
-		selected = nil
-		tt.Frame()
+		selected.Set(nil)
 		tt.Advance(stepFrame / 2)
 		leaving := inked()
 		if leaving <= 0 || leaving > full {
@@ -256,13 +255,13 @@ func TestMenuCheckDrawsInAndFadesOut(t *testing.T) {
 }
 
 func TestStepsFaceFadesAndTickDrawsIn(t *testing.T) {
-	current := 0
+	current := ui.NewSignal(0)
 	var colors theme.Palette
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		colors = theme.Colors(c)
-		ui.Column(c).FillWidth().FillHeight().Background(colors.Background).Padding(16).Children(func() {
-			Steps(c, StepsOptions{Items: stepItems(), Current: current})
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		colors = theme.Colors()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(colors.Background), s.Padding(16)).Children(func() {
+			Steps(StepsOptions{Items: stepItems(), CurrentFunc: current.Get})
 		})
 	}, 480, 120)
 	bright := func(box ui.Rect) int {
@@ -282,7 +281,7 @@ func TestStepsFaceFadesAndTickDrawsIn(t *testing.T) {
 	rest := rgbSum(tt.Image(), x, y)
 	one := textBox(t, tt, "1")
 	dot := ui.Rect{X: one.X - 8, Y: one.Y - 8, W: 24, H: 24}
-	current = 1
+	current.Set(1)
 	tt.Frame()
 	tt.Advance(stepFrame)
 	between(t, "step face", rest, rgbSum(tt.Image(), x, y), sum(colors.Primary))
@@ -297,10 +296,10 @@ func TestStepsFaceFadesAndTickDrawsIn(t *testing.T) {
 	}
 
 	// A step built completed shows its tick at once.
-	built := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		ui.Column(c).FillWidth().FillHeight().Background(theme.Colors(c).Background).Padding(16).Children(func() {
-			Steps(c, StepsOptions{Items: stepItems(), Current: 1})
+	built := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(theme.Colors().Background), s.Padding(16)).Children(func() {
+			Steps(StepsOptions{Items: stepItems(), Current: 1})
 		})
 	}, 480, 120)
 	tt = built
@@ -311,11 +310,11 @@ func TestStepsFaceFadesAndTickDrawsIn(t *testing.T) {
 
 func TestDocumentTabActiveFaceFadesAndClosedTabLeaves(t *testing.T) {
 	f := newDocTabsFixture()
-	f.tabs = f.tabs[:2]
+	f.tabs.Set(f.tabs.Peek()[:2])
 	var colors theme.Palette
-	tt := ui.NewTester(func(c *ui.Context) {
-		f.view(c)
-		colors = theme.Colors(c)
+	tt := ui.NewTester(func() {
+		f.view()
+		colors = theme.Colors()
 	}, 480, 80)
 	tab, ok := tt.AccessByRole(ui.RoleTab, "notes.md")
 	if !ok {
@@ -323,7 +322,7 @@ func TestDocumentTabActiveFaceFadesAndClosedTabLeaves(t *testing.T) {
 	}
 	x, y := int(tab.Bounds.X)+3, int(tab.Bounds.Y+tab.Bounds.H/2)
 	rest := rgbSum(tt.Image(), x, y)
-	f.active = "b"
+	f.active.Set("b")
 	tt.Frame()
 	tt.Advance(stepFrame)
 	mid := rgbSum(tt.Image(), x, y)
@@ -333,8 +332,8 @@ func TestDocumentTabActiveFaceFadesAndClosedTabLeaves(t *testing.T) {
 
 	// A tab the caller closes shrinks away rather than vanishing.
 	closed := tab.Bounds.W
-	f.tabs = f.tabs[:1]
-	f.active = "a"
+	f.tabs.Set(f.tabs.Peek()[:1])
+	f.active.Set("a")
 	tt.Frame()
 	tt.Advance(stepFrame)
 	left, ok := tt.AccessByRole(ui.RoleTab, "notes.md")

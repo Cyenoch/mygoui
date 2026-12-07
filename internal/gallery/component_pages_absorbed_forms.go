@@ -9,6 +9,7 @@ import (
 
 	"github.com/Cyenoch/mygoui/form"
 	"github.com/Cyenoch/mygoui/theme"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -16,42 +17,47 @@ import (
 type absorbedFormsState struct {
 	ready bool
 
-	title, emptyTitle string
-	titleCommits      int
+	title, emptyTitle *ui.Signal[string]
+	titleCommits      *ui.Signal[int]
 
-	hotkey, clearable form.Hotkey
+	hotkey, clearable *ui.Signal[form.Hotkey]
 
-	rating, halfRating float64
+	rating, halfRating *ui.Signal[float64]
 
-	layout  string
-	layouts []string
+	layout  *ui.Signal[string]
+	layouts *ui.Signal[[]string]
 
-	files     []form.UploadFile
-	pickError string
-	statuses  []form.UploadFile
+	files     *ui.Signal[[]form.UploadFile]
+	pickError *ui.Signal[string]
+	statuses  *ui.Signal[[]form.UploadFile]
 }
 
 func absorbedFormsStateOf(s *State) *absorbedFormsState {
 	st := StateOf[absorbedFormsState](s, "absorbed-forms")
 	if !st.ready {
 		st.ready = true
-		st.title = "Quarterly report"
-		st.hotkey = form.Hotkey{Mods: ui.Ctrl, Key: ui.KeyK}
-		st.clearable = form.Hotkey{Mods: ui.Ctrl | ui.Shift, Key: ui.KeyP}
-		st.rating, st.halfRating = 3, 2.5
-		st.layout = "Dawn"
-		st.layouts = []string{"grid"}
-		st.statuses = []form.UploadFile{
+		st.title = ui.NewSignal("Quarterly report")
+		st.emptyTitle = ui.NewSignal("")
+		st.titleCommits = ui.NewSignal(0)
+		st.hotkey = ui.NewSignal(form.Hotkey{Mods: ui.Ctrl, Key: ui.KeyK})
+		st.clearable = ui.NewSignal(form.Hotkey{Mods: ui.Ctrl | ui.Shift, Key: ui.KeyP})
+		st.rating = ui.NewSignal(3.0)
+		st.halfRating = ui.NewSignal(2.5)
+		st.layout = ui.NewSignal("Dawn")
+		st.layouts = ui.NewSignalFunc([]string{"grid"}, slices.Equal)
+		st.files = ui.NewSignalFunc([]form.UploadFile(nil), slices.Equal)
+		st.pickError = ui.NewSignal("")
+		st.statuses = ui.NewSignalFunc([]form.UploadFile{
 			{Name: "brief.pdf", Detail: "1.2 MB", Status: form.UploadDone},
 			{Name: "mockups.zip", Detail: "48 MB", Status: form.UploadUploading, Progress: 0.6},
 			{Name: "notes.txt", Detail: "Upload failed", Status: form.UploadFailed},
-		}
+		}, slices.Equal)
 	}
 	return st
 }
 
-func absorbedFormsDemo(body func(c *ui.Context, s *State, st *absorbedFormsState)) func(*ui.Context, *State) {
-	return func(c *ui.Context, s *State) { body(c, s, absorbedFormsStateOf(s)) }
+func absorbedFormsDemo(body func(s *State, st *absorbedFormsState)) func(*State) {
+	return func(s *State) { body(s, absorbedFormsStateOf(s)) }
 }
 
 func init() {
@@ -61,16 +67,16 @@ func init() {
 		Examples: []ComponentExample{
 			{Title: "Inline edit", Description: "Enter or blur commits; Escape drops the draft.",
 				Demo: absorbedFormsDemo(editableTextBasicBody)},
-			{Title: "Placeholder", Demo: absorbedFormsDemo(func(c *ui.Context, _ *State, st *absorbedFormsState) {
-				form.EditableText(c, &st.emptyTitle, form.EditableTextOptions{
+			{Title: "Placeholder", Demo: absorbedFormsDemo(func(_ *State, st *absorbedFormsState) {
+				form.EditableText(st.emptyTitle, form.EditableTextOptions{
 					Placeholder: "Untitled", AriaLabel: "Document title",
 				})
 			})},
-			{Title: "Disabled", Demo: absorbedFormsDemo(func(c *ui.Context, _ *State, st *absorbedFormsState) {
-				form.EditableText(c, &st.title, form.EditableTextOptions{AriaLabel: "Locked title", Disabled: true})
+			{Title: "Disabled", Demo: absorbedFormsDemo(func(_ *State, st *absorbedFormsState) {
+				form.EditableText(st.title, form.EditableTextOptions{AriaLabel: "Locked title", Disabled: true})
 			})},
 		},
-		Code: `form.EditableText(c, &name, form.EditableTextOptions{
+		Code: `form.EditableText(name, form.EditableTextOptions{
     Placeholder: "Untitled",
     AriaLabel:   "Project name",
     OnChange:    save,
@@ -90,21 +96,21 @@ func init() {
 		Description: "Records a keyboard shortcut and shows it as key caps.",
 		Examples: []ComponentExample{
 			{Title: "Recorder", Description: "Click, then press a key with a modifier.",
-				Demo: absorbedFormsDemo(func(c *ui.Context, _ *State, st *absorbedFormsState) {
-					form.HotkeyInput(c, &st.hotkey, form.HotkeyInputOptions{
+				Demo: absorbedFormsDemo(func(_ *State, st *absorbedFormsState) {
+					form.HotkeyInput(st.hotkey, form.HotkeyInputOptions{
 						Placeholder: "Press shortcut", AriaLabel: "Search shortcut",
 					})
 				})},
-			{Title: "Clearable", Demo: absorbedFormsDemo(func(c *ui.Context, _ *State, st *absorbedFormsState) {
-				form.HotkeyInput(c, &st.clearable, form.HotkeyInputOptions{
+			{Title: "Clearable", Demo: absorbedFormsDemo(func(_ *State, st *absorbedFormsState) {
+				form.HotkeyInput(st.clearable, form.HotkeyInputOptions{
 					Placeholder: "Press shortcut", AriaLabel: "Palette shortcut", Clearable: true,
 				})
 			})},
-			{Title: "Disabled", Demo: absorbedFormsDemo(func(c *ui.Context, _ *State, st *absorbedFormsState) {
-				form.HotkeyInput(c, &st.hotkey, form.HotkeyInputOptions{AriaLabel: "Locked shortcut", Disabled: true})
+			{Title: "Disabled", Demo: absorbedFormsDemo(func(_ *State, st *absorbedFormsState) {
+				form.HotkeyInput(st.hotkey, form.HotkeyInputOptions{AriaLabel: "Locked shortcut", Disabled: true})
 			})},
 		},
-		Code: `form.HotkeyInput(c, &shortcut, form.HotkeyInputOptions{
+		Code: `form.HotkeyInput(shortcut, form.HotkeyInputOptions{
     Placeholder: "Press shortcut",
     AriaLabel:   "Search shortcut",
     Clearable:   true,
@@ -125,21 +131,20 @@ func init() {
 		ID: "rate", Title: "Rate", Group: "Forms", Order: 250,
 		Description: "A star rating set by pointer or arrow keys.",
 		Examples: []ComponentExample{
-			{Title: "Stars", Demo: absorbedFormsDemo(func(c *ui.Context, _ *State, st *absorbedFormsState) {
-				rateBody(c, &st.rating, form.RateOptions{AriaLabel: "Rating"})
+			{Title: "Stars", Demo: absorbedFormsDemo(func(_ *State, st *absorbedFormsState) {
+				rateBody(st.rating, form.RateOptions{AriaLabel: "Rating"})
 			})},
 			{Title: "Half steps", Description: "A click on the current rating clears it.",
-				Demo: absorbedFormsDemo(func(c *ui.Context, _ *State, st *absorbedFormsState) {
-					rateBody(c, &st.halfRating, form.RateOptions{
+				Demo: absorbedFormsDemo(func(_ *State, st *absorbedFormsState) {
+					rateBody(st.halfRating, form.RateOptions{
 						AriaLabel: "Half-step rating", AllowHalf: true, AllowClear: true,
 					})
 				})},
-			{Title: "Read only", Demo: absorbedFormsDemo(func(c *ui.Context, _ *State, st *absorbedFormsState) {
-				average := 4.5
-				form.Rate(c, &average, form.RateOptions{AriaLabel: "Average rating", ReadOnly: true})
+			{Title: "Read only", Demo: absorbedFormsDemo(func(_ *State, st *absorbedFormsState) {
+				form.Rate(ui.NewSignal(4.5), form.RateOptions{AriaLabel: "Average rating", ReadOnly: true})
 			})},
 		},
-		Code: `form.Rate(c, &rating, form.RateOptions{
+		Code: `form.Rate(rating, form.RateOptions{
     AriaLabel:  "Rating",
     AllowHalf:  true,
     AllowClear: true,
@@ -166,13 +171,13 @@ func init() {
 			{Title: "Multiple", Description: "Each tile toggles; Content draws the picture.",
 				Demo: absorbedFormsDemo(imageSelectMultipleBody)},
 		},
-		Code: `form.ImageSelect(c, form.ImageSelectOptions{
+		Code: `form.ImageSelect(form.ImageSelectOptions{
     AriaLabel: "Layout",
     Items: []form.ImageSelectItem{
         {Value: "grid", Label: "Grid", Image: grid},
         {Value: "rows", Label: "Rows", Image: rows},
     },
-    Value:    &arrangement,
+    Value:    arrangement,
     OnChange: save,
 })`,
 		Params: []ComponentParam{
@@ -194,18 +199,22 @@ func init() {
 		Examples: []ComponentExample{
 			{Title: "Drop zone", Demo: absorbedFormsDemo(uploadZoneBody)},
 			{Title: "File states", Description: "Uploading, done and failed rows.",
-				Demo: absorbedFormsDemo(func(c *ui.Context, _ *State, st *absorbedFormsState) {
-					formsFieldStack(c, func() {
-						form.Upload(c, form.UploadOptions{
-							Title: "Drop files here", Multiple: true, Files: st.statuses,
-							OnFiles:  func(paths []string) { st.statuses = append(st.statuses, uploadRows(paths)...) },
-							OnRemove: func(i int) { st.statuses = slices.Delete(st.statuses, i, i+1) },
+				Demo: absorbedFormsDemo(func(_ *State, st *absorbedFormsState) {
+					formsFieldStack(func() {
+						form.Upload(form.UploadOptions{
+							Title: "Drop files here", Multiple: true, FilesFunc: st.statuses.Get,
+							OnFiles: func(paths []string) {
+								st.statuses.Set(append(slices.Clone(st.statuses.Peek()), uploadRows(paths)...))
+							},
+							OnRemove: func(i int) {
+								st.statuses.Set(slices.Delete(slices.Clone(st.statuses.Peek()), i, i+1))
+							},
 						})
 					})
 				})},
 		},
 		Code: `accept := []string{"png", "jpg"}
-form.Upload(c, form.UploadOptions{
+form.Upload(form.UploadOptions{
     Title:       "Drop images here",
     Description: "PNG or JPG",
     ChooseLabel: "Browse",
@@ -240,69 +249,78 @@ form.Upload(c, form.UploadOptions{
 	})
 }
 
-func editableTextBasicBody(c *ui.Context, _ *State, st *absorbedFormsState) {
-	ui.Column(c).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
-		form.EditableText(c, &st.title, form.EditableTextOptions{
-			AriaLabel: "Report title", OnChange: func() { st.titleCommits++ },
+func editableTextBasicBody(_ *State, st *absorbedFormsState) {
+	ui.Column().Style(style.Gap(theme.Space8), style.Align(style.Center)).Children(func() {
+		form.EditableText(st.title, form.EditableTextOptions{
+			AriaLabel: "Report title", OnChange: func() { st.titleCommits.Update(func(n int) int { return n + 1 }) },
 		})
-		formsMutedText(c, strconv.Itoa(st.titleCommits)+" commits")
+		ui.DynamicOn(st.titleCommits.Get, func(n int) {
+			formsMutedText(strconv.Itoa(n) + " commits")
+		})
 	})
 }
 
-func rateBody(c *ui.Context, value *float64, o form.RateOptions) {
-	ui.Row(c).Gap(theme.Space12).AlignItems(ui.Center).Children(func() {
-		form.Rate(c, value, o)
-		formsMutedText(c, strconv.FormatFloat(*value, 'f', -1, 64))
+func rateBody(value *ui.Signal[float64], o form.RateOptions) {
+	ui.Row().Style(style.Gap(theme.Space12), style.Align(style.Center)).Children(func() {
+		form.Rate(value, o)
+		ui.DynamicOn(value.Get, func(v float64) {
+			formsMutedText(strconv.FormatFloat(v, 'f', -1, 64))
+		})
 	})
 }
 
-func imageSelectSingleBody(c *ui.Context, s *State, st *absorbedFormsState) {
+func imageSelectSingleBody(s *State, st *absorbedFormsState) {
 	pictures := demoPictures(s)
 	items := make([]form.ImageSelectItem, len(pictures))
 	for i, p := range pictures {
 		items[i] = form.ImageSelectItem{Value: p.Label, Label: p.Label, Image: p.Source}
 	}
 	items[len(items)-1].Disabled = true
-	form.ImageSelect(c, form.ImageSelectOptions{AriaLabel: "Wallpaper", Items: items, Value: &st.layout}).
-		Justify(ui.Center)
+	form.ImageSelect(form.ImageSelectOptions{AriaLabel: "Wallpaper", Items: items, Value: st.layout}).
+		Style(style.Justify(style.Center))
 }
 
-func imageSelectMultipleBody(c *ui.Context, _ *State, st *absorbedFormsState) {
-	t := theme.Colors(c)
+func imageSelectMultipleBody(_ *State, st *absorbedFormsState) {
 	// layoutTile sketches a layout as blocks of cols by rows.
 	layoutTile := func(cols, rows int) func() {
 		return func() {
-			ui.Column(c).Fill().Padding(theme.Space12).Gap(theme.Space6).Children(func() {
+			c := ui.Current()
+			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(theme.Space12), style.Gap(theme.Space6)).Children(func() {
 				for range rows {
-					ui.Row(c).FillWidth().Grow(1).Gap(theme.Space6).Children(func() {
+					ui.Row().Style(style.Width(style.Fill), style.Grow(1), style.Gap(theme.Space6)).Children(func() {
 						for range cols {
-							ui.Box(c).Grow(1).Basis(0).AlignSelf(ui.Stretch).
-								Radius(theme.RadiusScale().SM).Background(t.Border)
+							ui.Box().Style(
+								style.Grow(1), style.Basis(0), style.AlignSelf(style.Stretch),
+								style.Radius(func() float32 { return theme.RadiusScale().SM }),
+								style.Background(func() style.Color { return theme.ColorsFor(c).Border }),
+							)
 						}
 					})
 				}
 			})
 		}
 	}
-	form.ImageSelect(c, form.ImageSelectOptions{
+	form.ImageSelect(form.ImageSelectOptions{
 		AriaLabel: "Views",
 		Items: []form.ImageSelectItem{
 			{Value: "grid", Label: "Grid", Content: layoutTile(3, 2)},
 			{Value: "rows", Label: "Rows", Content: layoutTile(1, 3)},
 			{Value: "columns", Label: "Columns", Content: layoutTile(3, 1)},
 		},
-		Values: &st.layouts, Width: 120, Height: 76,
-	}).Justify(ui.Center)
+		Values: st.layouts, Width: 120, Height: 76,
+	}).Style(style.Justify(style.Center))
 }
 
-func uploadZoneBody(c *ui.Context, s *State, st *absorbedFormsState) {
+func uploadZoneBody(s *State, st *absorbedFormsState) {
 	accept := []string{"png", "jpg", "pdf"}
-	add := func(paths []string) { st.files = append(st.files, uploadRows(paths)...) }
+	add := func(paths []string) {
+		st.files.Set(append(slices.Clone(st.files.Peek()), uploadRows(paths)...))
+	}
 	o := form.UploadOptions{
 		Title: "Drop files here", Description: "PNG, JPG or PDF",
-		Accept: accept, Multiple: true, Files: st.files,
+		Accept: accept, Multiple: true, FilesFunc: st.files.Get,
 		OnFiles:  add,
-		OnRemove: func(i int) { st.files = slices.Delete(st.files, i, i+1) },
+		OnRemove: func(i int) { st.files.Set(slices.Delete(slices.Clone(st.files.Peek()), i, i+1)) },
 	}
 	// Browsers have no native dialog, and a view built without a window has
 	// nothing to publish the result through.
@@ -312,18 +330,21 @@ func uploadZoneBody(c *ui.Context, s *State, st *absorbedFormsState) {
 			go func() {
 				paths, err := form.PickFiles(form.PickFilesOptions{Parent: window, Accept: accept, Multiple: true})
 				window.Update(func() {
-					st.pickError = ""
 					if err != nil {
-						st.pickError = err.Error()
+						st.pickError.Set(err.Error())
+					} else {
+						st.pickError.Set("")
 					}
 					add(paths)
 				})
 			}()
 		}
 	}
-	formsFieldStack(c, func() {
-		form.Upload(c, o)
-		form.FieldError(c, st.pickError)
+	formsFieldStack(func() {
+		form.Upload(o)
+		ui.Dynamic(func() {
+			form.FieldError(st.pickError.Get())
+		})
 	})
 }
 

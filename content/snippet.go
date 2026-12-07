@@ -3,6 +3,7 @@ package content
 import (
 	"github.com/Cyenoch/mygoui/internal/style"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -18,37 +19,50 @@ type SnippetOptions struct {
 
 // Snippet shows one line of monospace text with a copy button. Text that
 // does not fit ends with an ellipsis; the whole text is still copied.
-func Snippet(c *ui.Context, o SnippetOptions) ui.Element {
-	t := theme.Colors(c)
+func Snippet(o SnippetOptions) ui.Element {
+	c := ui.Current()
 	ts := theme.Code()
 	ts.Size = codeFontSize
 	// The copy button sits closer to the edge than text does.
-	end := theme.Scale(c, 10)
+	end := theme.Scale(10)
 	if o.NoCopy {
-		end = theme.Scale(c, theme.Space(4))
+		end = theme.Scale(theme.Space(4))
 	}
-	e := ui.Row(c).MinWidth(0).MinHeight(theme.Scale(c, 44)).
-		AlignItems(ui.Center).Gap(theme.Scale(c, theme.Space(2))).
-		Padding(0, end, 0, theme.Scale(c, theme.Space(4))).
-		Radius(theme.RadiusScale().XL).Clip().Background(t.SurfaceSecondary).
-		BorderWidth(theme.Hairline).BorderColor(t.Border)
+	e := ui.Row().Style(
+		s.MinWidth(0),
+		s.MinHeight(theme.Scale(44)),
+		s.Align(s.Center),
+		s.Gap(theme.Scale(theme.Space(2))),
+		s.Padding(0, end, 0, theme.Scale(theme.Space(4))),
+		s.Radius(func() float32 { return theme.RadiusScale().XL }),
+		s.Overflow(s.Clip),
+		s.Background(func() s.Color { return theme.ColorsFor(c).SurfaceSecondary }),
+		s.BorderWidth(theme.Hairline),
+		s.BorderColor(func() s.Color { return theme.ColorsFor(c).Border }),
+	)
 	if o.Label != "" {
 		e.Role(ui.RoleGroup).Label(o.Label)
 	}
 	return e.Children(func() {
 		// Code reads left to right in a right-to-left interface too.
-		line := ui.Row(c).Grow(1).MinWidth(0).AlignItems(ui.Center).
-			Gap(theme.Scale(c, theme.Space(2))).Direction(ui.LeftToRight)
+		line := ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Align(s.Center), s.Gap(theme.Scale(theme.Space(2)))).Direction(ui.LeftToRight)
 		line.Children(func() {
 			if o.Prefix != "" {
-				style.Text(ui.Text(c, o.Prefix), c, ts).TextColor(t.Muted).
-					Shrink(0).Unselectable()
+				style.Text(ui.Text(o.Prefix), ts).
+					Style(
+						s.TextColor(func() s.Color { return theme.ColorsFor(c).Muted }),
+						s.NoShrink(true),
+					).Unselectable()
 			}
-			style.Text(ui.Text(c, o.Text), c, ts).TextColor(t.Foreground).
-				MinWidth(0).Selectable().SingleLine()
+			style.Text(ui.Text(o.Text), ts).
+				Style(
+					s.TextColor(func() s.Color { return theme.ColorsFor(c).Foreground }),
+					s.MinWidth(0),
+					s.SingleLine(true),
+				).Selectable()
 		})
 		if !o.NoCopy {
-			CopyButton(c, CopyButtonOptions{Text: o.Text, Label: copyLabel(o.Label), Size: theme.ButtonSmall})
+			CopyButton(CopyButtonOptions{Text: o.Text, Label: copyLabel(o.Label), Size: theme.ButtonSmall})
 		}
 	})
 }

@@ -22,7 +22,7 @@ type CandlestickOptions struct {
 	YAxis   Axis
 }
 
-func Candlestick(c *ui.Context, o CandlestickOptions) (ui.Element, error) {
+func Candlestick(o CandlestickOptions) (ui.Element, error) {
 	if err := checkOptions(o.Options); err != nil {
 		return ui.Element{}, err
 	}
@@ -54,14 +54,14 @@ func Candlestick(c *ui.Context, o CandlestickOptions) (ui.Element, error) {
 		x.Hi += step / 2
 	}
 	ctx := PlotContext{X: x, Y: y}
-	t := theme.Colors(c)
+	t := theme.Colors()
 	describe := func(i int) string {
 		v := o.Candles[i]
 		return fmt.Sprintf("%s: open %s, high %s, low %s, close %s", v.Label, number(v.Open), number(v.High), number(v.Low), number(v.Close))
 	}
-	return plotFrame(c, o.Options, Axes(c, ctx, o.XAxis, o.YAxis), len(xs), describe, func(area ui.Element, inner Options) {
+	return plotFrame(o.Options, Axes(ctx, o.XAxis, o.YAxis), len(xs), describe, func(area ui.Element, inner Options) {
 		area.Children(func() {
-			surface(c, inner, len(xs), describe, func(p *ui.Painter, r ui.Rect, selected int) {
+			surface(inner, len(xs), describe, func(p *ui.Painter, r ui.Rect, selected int) {
 				Grid(p, r, ctx, t.Border)
 				w := float32(step/(x.Hi-x.Lo)) * r.W * .55
 				for i, candle := range o.Candles {

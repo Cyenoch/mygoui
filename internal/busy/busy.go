@@ -9,6 +9,7 @@ import (
 	"github.com/Cyenoch/mygoui/locale"
 	"github.com/Cyenoch/mygoui/theme"
 	"github.com/egoist/mygo/plugins/loading"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -25,33 +26,28 @@ func fade() ui.Animation {
 	return ui.Animation{Duration: m.State, Ease: m.Ease, NonMotion: true}
 }
 
-type (
-	swapKey  struct{}
-	showKey  struct{}
-	startKey struct{}
-	builtKey struct{}
-)
-
-// Swap returns how far e has gone from its content (0) to its indicator
-// (1). A press is answered at once, so there is no wait.
-func Swap(e ui.Element, on bool) float32 {
-	return e.AnimateTo(swapKey{}, target(on), fade())
+// Swap returns an animated value moving between content (0) and its indicator
+// (1) as on changes. A press is answered at once, so there is no wait.
+func Swap(on func() bool) *ui.Animated {
+	return ui.AnimateTo(func() float32 { return target(on()) }, fade())
 }
 
 // Show returns the opacity of a region's indicator. It waits before fading
 // in and leaves at once, so content that arrives is not held back. A region
-// built already loading waits too: an animation starts at its first target,
-// so the first build names the hidden one.
-func Show(e ui.Element, on bool) float32 {
-	a := fade()
-	if on {
-		a.Delay = theme.Effects().LoadingDelay
-	}
-	if built := ui.Local(e, builtKey{}, func() bool { return false }); !*built {
-		*built = true
-		e.AnimateTo(showKey{}, 0, a)
-	}
-	return e.AnimateTo(showKey{}, target(on), a)
+// built already loading waits too: the animation starts at 0 and targets 1
+// after LoadingDelay.
+func Show(on func() bool) *ui.Animated {
+	a := ui.NewAnimated(0, fade())
+	ui.Watch(on, func(v, _ bool) {
+		anim := fade()
+		if v {
+			anim.Delay = theme.Effects().LoadingDelay
+			a.Animate(1, anim)
+		} else {
+			a.Animate(0, anim)
+		}
+	})
+	return a
 }
 
 func target(on bool) float32 {
@@ -63,24 +59,24 @@ func target(on bool) float32 {
 
 // Dim fades content under a refresh by shown, the value Show returned, and
 // takes its input away while on.
-func Dim(content ui.Element, on bool, shown float32) ui.Element {
-	return content.Opacity(Dimmed(shown)).IgnoreInput(on)
+func Dim[V ui.BoolValue](content ui.Element, on V, shown *ui.Animated) ui.Element {
+	return content.Style(ui.LiveOpacity(func() float32 { return Dimmed(shown.Get()) })).IgnoreInput(on)
 }
 
 // Dimmed is the opacity content takes under a refresh shown this far.
 func Dimmed(shown float32) float32 { return 1 - (1-theme.Effects().RefreshOpacity)*shown }
 
 // Spinner is the arc indicator at size DIPs, before scaling, named Loading.
-func Spinner(c *ui.Context, size float32, ink ui.Color) ui.Element {
-	return loading.Arc(c, loading.Options{
-		Size: theme.Scale(c, size), Color: ink, Duration: theme.Effects().SpinnerPeriod,
+func Spinner(size float32, ink s.Color) ui.Element {
+	return loading.Arc(loading.Options{
+		Size: theme.Scale(size), Color: ink, Duration: theme.Effects().SpinnerPeriod,
 	}).Label(locale.M().Loading)
 }
 
 // PaintSpinner paints the arc indicator centered on (x, y) for a control
 // that cannot hold a child, such as a native editor. It turns once a spinner
 // period and rests still under reduced motion.
-func PaintSpinner(p *ui.Painter, x, y, size float32, ink ui.Color, still bool) {
+func PaintSpinner(p *ui.Painter, x, y, size float32, ink s.Color, still bool) {
 	const steps = 12
 	turn := 0.0
 	if !still {
@@ -114,30 +110,30 @@ func Sweep(x, w float32, elapsed time.Duration, reduced bool) (from, band float3
 	return x - band + ui.EaseInOut(phase)*max(band*4.5, w+band), band
 }
 
-// Line lays an indeterminate line over the top edge of the region being
-// built, inset by its corner radius so it needs no clip. Call it among the
-// region's children while shown, the value Show returned, is above zero.
-func Line(c *ui.Context, shown, inset float32) {
-	if shown <= 0 {
-		return
-	}
-	ink := theme.Colors(c).Primary
-	reduced := theme.ReduceMotion(c)
-	height := theme.Scale(c, LineHeight)
-	line := ui.Box(c).Absolute().Top(0).Left(inset).Right(inset).Height(height).
-		PassThrough().Role(ui.RoleStatus).Label(locale.M().Loading).Opacity(shown)
-	start := ui.Local(line, startKey{}, func() time.Time { return c.Now() })
-	line.Draw(func(p *ui.Painter, r ui.Rect) {
-		if r.W <= 0 {
-			return
-		}
-		x, band := Sweep(r.X, r.W, p.Now().Sub(*start), reduced)
-		left, right := max(x, r.X), min(x+band, r.X+r.W)
-		if right > left {
-			p.Fill(ui.Rect{X: left, Y: r.Y, W: right - left, H: r.H}, ink, r.H/2)
-		}
-		if !reduced {
-			p.AnimationFrameRate(frameRate)
-		}
+// Line lays an indeterminate line over the top edge of the region while shown
+// is above zero, inset by its corner radius so it needs no clip.
+func Line(shown *ui.Animated, inset float32) {
+	c := ui.Current()
+	start := c.Now()
+	ui.Show(func() bool { return shown.Get() > 0 }, func() {
+		ui.Box().Style(
+			s.Position(s.Absolute), s.Top(0), s.Left(inset), s.Right(inset),
+			s.Height(func() float32 { return theme.Scale(LineHeight) }),
+			ui.LiveOpacity(shown),
+		).PassThrough(true).Role(ui.RoleStatus).Label(locale.M().Loading).Draw(func(p *ui.Painter, r ui.Rect) {
+			if r.W <= 0 {
+				return
+			}
+			reduced := p.ReduceMotion()
+			ink := theme.ColorsForMode(p.Theme().Dark).Primary
+			x, band := Sweep(r.X, r.W, p.Now().Sub(start), reduced)
+			left, right := max(x, r.X), min(x+band, r.X+r.W)
+			if right > left {
+				p.Fill(ui.Rect{X: left, Y: r.Y, W: right - left, H: r.H}, ink, r.H/2)
+			}
+			if !reduced {
+				p.AnimationFrameRate(frameRate)
+			}
+		})
 	})
 }

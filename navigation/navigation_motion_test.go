@@ -6,6 +6,7 @@ import (
 
 	"github.com/Cyenoch/mygoui/navigation"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -31,21 +32,22 @@ func linesShow(got [4]float32, want float32) bool {
 	return true
 }
 
-func fourLineAccordion(c *ui.Context, expanded *[]string) {
-	ui.Column(c).Fill().Padding(16).Children(func() {
-		navigation.Accordion(c, navigation.AccordionOptions{
+func fourLineAccordion(expanded *ui.Signal[[]string]) {
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16)).Children(func() {
+		navigation.Accordion(navigation.AccordionOptions{
 			Expanded: expanded,
 			Items: []navigation.AccordionItemOptions{{
 				Key: "section", Title: "Section",
 				Body: func() {
-					ui.Column(c).Shrink(0).Children(func() {
+					ui.Column().Style(s.NoShrink(true)).Children(func() {
 						for _, line := range []string{"Alpha line", "Bravo line", "Charlie line", "Delta line"} {
-							ui.Text(c, line).FontSize(14).FixedLineHeight(20)
+							ui.Text(line).Style(s.FontSize(14), s.FixedLineHeight(20))
 						}
 					})
 				},
 			}},
 		})
+		ui.Box().Label("below").Style(s.Height(4))
 	})
 }
 
@@ -53,10 +55,10 @@ func fourLineAccordion(c *ui.Context, expanded *[]string) {
 // between frames: the first line shows whole, the next is partly revealed and
 // the rest are not yet, so the panel grows instead of appearing.
 func TestAccordionPanelGrowsContinuously(t *testing.T) {
-	var expanded []string
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		fourLineAccordion(c, &expanded)
+	expanded := ui.NewSignalFunc([]string{}, nil)
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		fourLineAccordion(expanded)
 	}, 480, 360)
 	if got := sectionLines(tt); got != [4]float32{} {
 		t.Fatalf("closed section shows lines of %v", got)
@@ -65,8 +67,8 @@ func TestAccordionPanelGrowsContinuously(t *testing.T) {
 	if err := tt.Click("Section"); err != nil {
 		t.Fatal(err)
 	}
-	if len(expanded) != 1 || expanded[0] != "section" {
-		t.Fatalf("the header did not expand the section: %v", expanded)
+	if got := expanded.Get(); len(got) != 1 || got[0] != "section" {
+		t.Fatalf("the header did not expand the section: %v", got)
 	}
 	tt.Advance(40 * time.Millisecond)
 	mid := sectionLines(tt)
@@ -93,35 +95,47 @@ func TestAccordionPanelGrowsContinuously(t *testing.T) {
 // panel carries on from the height it reached instead of snapping shut or
 // jumping open, and it settles where the last choice put it.
 func TestAccordionReversalKeepsItsProgress(t *testing.T) {
-	var expanded []string
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		fourLineAccordion(c, &expanded)
+	expanded := ui.NewSignalFunc([]string{}, nil)
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		fourLineAccordion(expanded)
 	}, 480, 360)
+	panelH := func() float32 {
+		b, ok := tt.Find("below")
+		if !ok {
+			t.Fatal("missing below sentinel")
+		}
+		return b.Y
+	}
+	baseY := panelH()
 	if err := tt.Click("Section"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(400 * time.Millisecond)
+	openY := panelH()
+	if openY-baseY < 90 {
+		t.Fatalf("open panel height %v, want >= 90", openY-baseY)
+	}
 
 	// Closing, then reopening 48 ms in.
 	if err := tt.Click("Section"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(48 * time.Millisecond)
-	closing := sectionLines(tt)
-	if closing[0] < 19.5 || closing[3] != 0 {
-		t.Fatalf("the closing panel did not keep a partial height: %v", closing)
+	closingH := panelH() - baseY
+	if closingH <= 20 || closingH >= openY-baseY-1 {
+		t.Fatalf("the closing panel did not keep a partial height: %v of %v", closingH, openY-baseY)
 	}
 	if err := tt.Click("Section"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	reopened := sectionLines(tt)
-	if reopened[0] < 19.5 {
-		t.Fatalf("reopening started at %v DIP, not where the close left it", reopened[0])
+	reopenedH := panelH() - baseY
+	if reopenedH < closingH-2 {
+		t.Fatalf("reopening started at %v DIP, below where the close left it (%v)", reopenedH, closingH)
 	}
-	if reopened[3] != 0 {
-		t.Fatalf("reopening jumped open: %v", reopened)
+	if reopenedH >= openY-baseY-1 {
+		t.Fatalf("reopening jumped open: %v of %v", reopenedH, openY-baseY)
 	}
 
 	tt.Advance(400 * time.Millisecond)
@@ -145,10 +159,10 @@ func TestAccordionReversalKeepsItsProgress(t *testing.T) {
 // TestAccordionReducedMotionOpensAtOnce pins the reduced-motion contract: the
 // panel is fully open in the next frame, with no reveal in between.
 func TestAccordionReducedMotionOpensAtOnce(t *testing.T) {
-	var expanded []string
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		fourLineAccordion(c, &expanded)
+	expanded := ui.NewSignalFunc([]string{}, nil)
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		fourLineAccordion(expanded)
 	}, 480, 360)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
 	if err := tt.Click("Section"); err != nil {
@@ -160,9 +174,9 @@ func TestAccordionReducedMotionOpensAtOnce(t *testing.T) {
 	}
 }
 
-func threeTabs(c *ui.Context, selected *int) {
-	ui.Column(c).FillWidth().FillHeight().Padding(24).Children(func() {
-		navigation.Tabs(c, navigation.TabsOptions{
+func threeTabs(selected *ui.Signal[int]) {
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24)).Children(func() {
+		navigation.Tabs(navigation.TabsOptions{
 			Selected: selected,
 			Items: []navigation.TabOptions{
 				{Label: "One", Content: func() {}},
@@ -183,12 +197,12 @@ func pillPixel(tab ui.Rect) (int, int) {
 // on the frame the new one is chosen, and that it is gone from there once the
 // slide settles on the new tab.
 func TestTabsIndicatorSlidesAndSettles(t *testing.T) {
-	selected := 0
+	selected := ui.NewSignal(0)
 	var colors theme.Palette
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		colors = theme.Colors(c)
-		threeTabs(c, &selected)
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		colors = theme.Colors()
+		threeTabs(selected)
 	}, 640, 320)
 
 	one := mustFind(t, tt, "One")
@@ -199,8 +213,8 @@ func TestTabsIndicatorSlidesAndSettles(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if selected != 1 {
-		t.Fatalf("selection=%d, want 1", selected)
+	if selected.Get() != 1 {
+		t.Fatalf("selection=%d, want 1", selected.Get())
 	}
 	one, two := mustFind(t, tt, "One"), mustFind(t, tt, "Two")
 	x, y = pillPixel(one)
@@ -218,12 +232,12 @@ func TestTabsIndicatorSlidesAndSettles(t *testing.T) {
 // TestTabsIndicatorSettlesAfterReversal chooses a third tab mid-slide and
 // checks the indicator ends on it.
 func TestTabsIndicatorSettlesAfterReversal(t *testing.T) {
-	selected := 0
+	selected := ui.NewSignal(0)
 	var colors theme.Palette
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		colors = theme.Colors(c)
-		threeTabs(c, &selected)
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		colors = theme.Colors()
+		threeTabs(selected)
 	}, 640, 320)
 	if err := tt.Click("Two"); err != nil {
 		t.Fatal(err)
@@ -242,12 +256,12 @@ func TestTabsIndicatorSettlesAfterReversal(t *testing.T) {
 
 // TestTabsIndicatorReducedMotion snaps the pill to a new choice at once.
 func TestTabsIndicatorReducedMotion(t *testing.T) {
-	selected := 0
+	selected := ui.NewSignal(0)
 	var colors theme.Palette
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		colors = theme.Colors(c)
-		threeTabs(c, &selected)
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		colors = theme.Colors()
+		threeTabs(selected)
 	}, 640, 320)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
 	if err := tt.Click("Two"); err != nil {
@@ -264,15 +278,15 @@ func TestTabsIndicatorReducedMotion(t *testing.T) {
 // TestTabsSecondaryUnderline checks the accent rule sits on the selected tab's
 // bottom edge, two DIP thick, and that the tab is square rather than a pill.
 func TestTabsSecondaryUnderline(t *testing.T) {
-	selected := 0
+	selected := ui.NewSignal(0)
 	var colors theme.Palette
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		colors = theme.Colors(c)
-		ui.Column(c).FillWidth().FillHeight().Padding(24).Background(colors.Background).Children(func() {
-			navigation.Tabs(c, navigation.TabsOptions{
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		colors = theme.Colors()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Background(colors.Background)).Children(func() {
+			navigation.Tabs(navigation.TabsOptions{
 				Variant:  navigation.TabsSecondary,
-				Selected: &selected,
+				Selected: selected,
 				Items: []navigation.TabOptions{
 					{Label: "One", Content: func() {}},
 					{Label: "Two", Content: func() {}},
@@ -290,11 +304,11 @@ func TestTabsSecondaryUnderline(t *testing.T) {
 // TestDropdownEscapeCloses checks Escape dismisses the panel and keeps a
 // caller-owned open flag in step.
 func TestDropdownEscapeCloses(t *testing.T) {
-	open := false
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		navigation.Dropdown(c, navigation.DropdownOptions{
-			Open: &open, Label: "Actions",
+	open := ui.NewSignal(false)
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		navigation.Dropdown(navigation.DropdownOptions{
+			Open: open, Label: "Actions",
 			Menu: navigation.MenuOptions{Sections: []navigation.MenuSectionOptions{{
 				Items: []navigation.MenuItemOptions{{Key: "edit", Label: "Edit"}},
 			}}},
@@ -303,12 +317,12 @@ func TestDropdownEscapeCloses(t *testing.T) {
 	if err := tt.Click("Actions"); err != nil {
 		t.Fatal(err)
 	}
-	if !open || !tt.HasText("Edit") {
+	if !open.Get() || !tt.HasText("Edit") {
 		t.Fatal("the trigger did not open the menu")
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if open || tt.HasText("Edit") {
+	if open.Get() || tt.HasText("Edit") {
 		t.Fatal("Escape did not close the panel")
 	}
 }
@@ -317,10 +331,10 @@ func TestDropdownEscapeCloses(t *testing.T) {
 // both normal and reduced motion; it shares the page background color.
 func TestDropdownEntryFade(t *testing.T) {
 	for _, reduced := range []bool{false, true} {
-		open := false
-		tt := ui.NewTester(func(c *ui.Context) {
-			theme.ApplyMode(c, false)
-			navigation.Dropdown(c, navigation.DropdownOptions{Open: &open, Label: "Actions",
+		open := ui.NewSignal(false)
+		tt := ui.NewTester(func() {
+			theme.ApplyMode(false)
+			navigation.Dropdown(navigation.DropdownOptions{Open: open, Label: "Actions",
 				Menu: navigation.MenuOptions{Sections: []navigation.MenuSectionOptions{{Items: []navigation.MenuItemOptions{{Label: "Edit"}}}}}})
 		}, 640, 480)
 		if reduced {
@@ -330,7 +344,7 @@ func TestDropdownEntryFade(t *testing.T) {
 			t.Fatal(err)
 		}
 		tt.Advance(300 * time.Millisecond)
-		if !open || !tt.HasText("Edit") {
+		if !open.Get() || !tt.HasText("Edit") {
 			t.Fatal("menu did not settle open")
 		}
 	}
@@ -339,13 +353,13 @@ func TestDropdownEntryFade(t *testing.T) {
 // TestPaginationSummaryLayout checks the summary shares the row on a wide
 // pagination and stacks above the controls below the 640 DIP breakpoint.
 func TestPaginationSummaryLayout(t *testing.T) {
-	page := 2
-	view := func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		ui.Column(c).FillWidth().Padding(24).Children(func() {
-			navigation.Pagination(c, navigation.PaginationOptions{
-				Page: &page, Pages: 12, Siblings: 1,
-				Summary: func() { ui.Text(c, "Showing 11-20 of 120 results") },
+	page := ui.NewSignal(2)
+	view := func() {
+		theme.ApplyMode(false)
+		ui.Column().Style(s.Width(s.Fill), s.Padding(24)).Children(func() {
+			navigation.Pagination(navigation.PaginationOptions{
+				Page: page, Pages: 12, Siblings: 1,
+				Summary: func() { ui.Text("Showing 11-20 of 120 results") },
 			})
 		})
 	}

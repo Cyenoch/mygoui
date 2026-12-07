@@ -7,37 +7,38 @@ import (
 	"github.com/Cyenoch/mygoui"
 	"github.com/Cyenoch/mygoui/theme"
 	"github.com/egoist/mygo/plugins/glass"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestModalBackdrops(t *testing.T) {
 	const width, height, edge, row = 320, 240, 48, 16
-	background := func(c *ui.Context) {
-		ui.Box(c).Fill().Background(ui.RGB(255, 255, 255)).Children(func() {
-			ui.Box(c).Absolute().Left(0).Top(0).Width(edge).Height(height).Background(ui.RGB(0, 0, 0))
+	background := func() {
+		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.RGB(255, 255, 255))).Children(func() {
+			ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Width(edge), s.Height(height), s.Background(s.RGB(0, 0, 0)))
 		})
 	}
 	builders := []struct {
 		name  string
-		build func(*ui.Context, *bool, ModalBackdrop)
+		build func(*ui.Signal[bool], ModalBackdrop)
 	}{
-		{"dialog", func(c *ui.Context, open *bool, backdrop ModalBackdrop) {
-			Dialog(c, open, DialogOptions{Backdrop: backdrop, HideClose: true})
+		{"dialog", func(open *ui.Signal[bool], backdrop ModalBackdrop) {
+			Dialog(open, DialogOptions{Backdrop: backdrop, HideClose: true})
 		}},
-		{"alert", func(c *ui.Context, open *bool, backdrop ModalBackdrop) {
-			AlertDialog(c, open, AlertDialogOptions{Backdrop: backdrop, HideClose: true, HideIcon: true})
+		{"alert", func(open *ui.Signal[bool], backdrop ModalBackdrop) {
+			AlertDialog(open, AlertDialogOptions{Backdrop: backdrop, HideClose: true, HideIcon: true})
 		}},
-		{"sheet", func(c *ui.Context, open *bool, backdrop ModalBackdrop) {
-			Sheet(c, open, SheetOptions{Backdrop: backdrop, Width: 96, HideClose: true})
+		{"sheet", func(open *ui.Signal[bool], backdrop ModalBackdrop) {
+			Sheet(open, SheetOptions{Backdrop: backdrop, Width: 96, HideClose: true})
 		}},
-		{"drawer", func(c *ui.Context, open *bool, backdrop ModalBackdrop) {
-			Drawer(c, open, DrawerOptions{Side: DrawerRight, Backdrop: backdrop, Width: 96, HideClose: true})
+		{"drawer", func(open *ui.Signal[bool], backdrop ModalBackdrop) {
+			Drawer(open, DrawerOptions{Side: DrawerRight, Backdrop: backdrop, Width: 96, HideClose: true})
 		}},
-		{"modal", func(c *ui.Context, open *bool, backdrop ModalBackdrop) {
-			Modal(c, open, ModalOptions{Backdrop: backdrop, HideClose: true})
+		{"modal", func(open *ui.Signal[bool], backdrop ModalBackdrop) {
+			Modal(open, ModalOptions{Backdrop: backdrop, HideClose: true})
 		}},
-		{"bottom sheet", func(c *ui.Context, open *bool, backdrop ModalBackdrop) {
-			BottomSheet(c, open, BottomSheetOptions{
+		{"bottom sheet", func(open *ui.Signal[bool], backdrop ModalBackdrop) {
+			BottomSheet(open, BottomSheetOptions{
 				Backdrop: backdrop, Height: 80, HideHandle: true, HideClose: true,
 			})
 		}},
@@ -48,17 +49,17 @@ func TestModalBackdrops(t *testing.T) {
 			name = "dark"
 		}
 		t.Run(name, func(t *testing.T) {
-			reference := ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c)
-				background(c)
-				ui.Overlay(c, func() {
-					ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).
+			reference := ui.NewTester(func() {
+				theme.Apply()
+				background()
+				ui.Overlay(func() {
+					ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0)).
 						Material(glass.Blur{Radius: 4}).
 						Draw(func(p *ui.Painter, r ui.Rect) {
-							p.Fill(r, ui.RGB(0, 0, 0).Alpha(0.32), 0)
+							p.Fill(r, s.RGB(0, 0, 0).Alpha(0.32), 0)
 						})
 				})
-			}, width, height)
+			}, float32(width), float32(height))
 			reference.SetDark(dark)
 			want := image.NewRGBA(image.Rect(0, 0, width, height))
 			copy(want.Pix, reference.Image().Pix)
@@ -67,15 +68,15 @@ func TestModalBackdrops(t *testing.T) {
 			}
 			for _, builder := range builders {
 				t.Run(builder.name, func(t *testing.T) {
-					open := false
-					tt := ui.NewTester(func(c *ui.Context) {
-						theme.Apply(c)
-						background(c)
-						builder.build(c, &open, ModalBackdrop(0))
-					}, width, height)
+					open := ui.NewSignal(false)
+					tt := ui.NewTester(func() {
+						theme.Apply()
+						background()
+						builder.build(open, ModalBackdrop(0))
+					}, float32(width), float32(height))
 					tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
 					tt.SetDark(dark)
-					open = true
+					open.Set(true)
 					tt.Frame()
 					got := tt.Image()
 					for x := edge - 8; x < edge+8; x++ {
@@ -94,15 +95,15 @@ func TestModalBackdrops(t *testing.T) {
 				{"transparent", ModalBackdropTransparent, 255},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
-					open := false
-					tt := ui.NewTester(func(c *ui.Context) {
-						theme.Apply(c)
-						background(c)
-						Dialog(c, &open, DialogOptions{Backdrop: tc.backdrop, HideClose: true})
-					}, width, height)
+					open := ui.NewSignal(false)
+					tt := ui.NewTester(func() {
+						theme.Apply()
+						background()
+						Dialog(open, DialogOptions{Backdrop: tc.backdrop, HideClose: true})
+					}, float32(width), float32(height))
 					tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
 					tt.SetDark(dark)
-					open = true
+					open.Set(true)
 					tt.Frame()
 					img := tt.Image()
 					if left, right := img.RGBAAt(edge-1, row).R, img.RGBAAt(edge, row).R; left != 0 || right != tc.white {
@@ -123,32 +124,29 @@ func TestCOSSFooterFullBleed(t *testing.T) {
 				name = kind + "/dark"
 			}
 			t.Run(name, func(t *testing.T) {
-				open := true
-				var panel ui.Rect
-				tt := ui.NewTester(func(c *ui.Context) {
-					theme.Apply(c)
-					footer := func() { mygoui.Button(c, mygoui.ButtonOptions{Label: "Continue"}) }
-					var p ui.Element
+				open := ui.NewSignal(true)
+				var panelEl ui.Element
+				tt := ui.NewTester(func() {
+					theme.Apply()
+					footer := func() { mygoui.Button(mygoui.ButtonOptions{Label: "Continue"}) }
 					switch kind {
 					case "dialog":
-						p = Dialog(c, &open, DialogOptions{Title: "Panel", Footer: footer})
+						Dialog(open, DialogOptions{Title: "Panel", Footer: footer, Ref: &panelEl})
 					case "alert":
-						p = AlertDialog(c, &open, AlertDialogOptions{
+						AlertDialog(open, AlertDialogOptions{
 							Title: "Panel", CancelLabel: "Cancel", ActionLabel: "Continue",
-							OnAction: func() {},
+							OnAction: func() {}, Ref: &panelEl,
 						})
 					case "sheet":
-						p = Sheet(c, &open, SheetOptions{Title: "Panel", Footer: footer})
+						Sheet(open, SheetOptions{Title: "Panel", Footer: footer, Ref: &panelEl})
 					case "drawer":
-						p = Drawer(c, &open, DrawerOptions{Side: DrawerRight, Title: "Panel", Footer: footer})
-					}
-					if p.Valid() {
-						panel = p.Bounds()
+						Drawer(open, DrawerOptions{Side: DrawerRight, Title: "Panel", Footer: footer, Ref: &panelEl})
 					}
 				}, 800, 600)
 				tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
 				tt.SetDark(dark)
 				tt.Frame()
+				panel := panelEl.Bounds()
 				action, ok := tt.Find("Continue")
 				if !ok {
 					t.Fatal("footer action is missing")
@@ -183,38 +181,34 @@ func TestCOSSFooterFullBleed(t *testing.T) {
 func TestCOSSFooterNarrowScrollAndActions(t *testing.T) {
 	for _, kind := range []string{"dialog", "alert", "sheet", "drawer"} {
 		t.Run(kind, func(t *testing.T) {
-			var open bool
-			var panel ui.Rect
+			open := ui.NewSignal(false)
+			var panelEl ui.Element
 			bodyActions, footerActions := 0, 0
-			tt := ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c)
-				ui.Button(c, "Open").OnClick(func() { open = true })
+			tt := ui.NewTester(func() {
+				theme.Apply()
+				ui.Button("Open").OnClick(func() { open.Set(true) })
 				body := func() {
 					for range 25 {
-						ui.Text(c, "Scrollable row")
+						ui.Text("Scrollable row")
 					}
-					mygoui.Button(c, mygoui.ButtonOptions{Label: "Body action", OnClick: func() { bodyActions++ }})
+					mygoui.Button(mygoui.ButtonOptions{Label: "Body action", OnClick: func() { bodyActions++ }})
 				}
 				footer := func() {
-					mygoui.Button(c, mygoui.ButtonOptions{Label: "Cancel", Variant: mygoui.ButtonGhost})
-					mygoui.Button(c, mygoui.ButtonOptions{Label: "Save", OnClick: func() { footerActions++ }})
+					mygoui.Button(mygoui.ButtonOptions{Label: "Cancel", Variant: mygoui.ButtonGhost})
+					mygoui.Button(mygoui.ButtonOptions{Label: "Save", OnClick: func() { footerActions++ }})
 				}
-				var p ui.Element
 				switch kind {
 				case "dialog":
-					p = Dialog(c, &open, DialogOptions{Title: "Panel", Body: body, Footer: footer})
+					Dialog(open, DialogOptions{Title: "Panel", Body: body, Footer: footer, Ref: &panelEl})
 				case "alert":
-					p = AlertDialog(c, &open, AlertDialogOptions{
+					AlertDialog(open, AlertDialogOptions{
 						Title: "Panel", Body: body, CancelLabel: "Cancel", ActionLabel: "Save",
-						OnAction: func() { footerActions++ },
+						OnAction: func() { footerActions++ }, Ref: &panelEl,
 					})
 				case "sheet":
-					p = Sheet(c, &open, SheetOptions{Title: "Panel", Body: body, Footer: footer})
+					Sheet(open, SheetOptions{Title: "Panel", Body: body, Footer: footer, Ref: &panelEl})
 				case "drawer":
-					p = Drawer(c, &open, DrawerOptions{Side: DrawerRight, Title: "Panel", Body: body, Footer: footer})
-				}
-				if p.Valid() {
-					panel = p.Bounds()
+					Drawer(open, DrawerOptions{Side: DrawerRight, Title: "Panel", Body: body, Footer: footer, Ref: &panelEl})
 				}
 			}, 320, 480)
 			tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
@@ -222,6 +216,7 @@ func TestCOSSFooterNarrowScrollAndActions(t *testing.T) {
 				t.Fatal(err)
 			}
 			tt.Frame()
+			panel := panelEl.Bounds()
 			save, ok := tt.Find("Save")
 			if !ok {
 				t.Fatal("missing Save")
@@ -239,7 +234,7 @@ func TestCOSSFooterNarrowScrollAndActions(t *testing.T) {
 				t.Fatalf("alert actions do not fill the footer: panel=%+v save=%+v cancel=%+v", panel, save, cancel)
 			}
 
-			tt.Scroll(panel.X+80, panel.Y+100, 0, 1000)
+			tt.Scroll(ui.Point{X: panel.X + 80, Y: panel.Y + 100}, 0, 1000)
 			tt.Frame()
 			bodyButton, ok := tt.Find("Body action")
 			if !ok || bodyButton.Y+bodyButton.H > save.Y-16 {
@@ -260,8 +255,8 @@ func TestCOSSFooterNarrowScrollAndActions(t *testing.T) {
 			if err := tt.Click("Body action"); err != nil {
 				t.Fatal(err)
 			}
-			if bodyActions != 1 || !open {
-				t.Fatalf("body action: open=%v calls=%d", open, bodyActions)
+			if bodyActions != 1 || !open.Peek() {
+				t.Fatalf("body action: open=%v calls=%d", open.Peek(), bodyActions)
 			}
 			if err := tt.Click("Save"); err != nil {
 				t.Fatal(err)

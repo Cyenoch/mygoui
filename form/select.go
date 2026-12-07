@@ -13,6 +13,7 @@ import (
 	"github.com/Cyenoch/mygoui/list"
 	"github.com/Cyenoch/mygoui/locale"
 	"github.com/Cyenoch/mygoui/theme"
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -22,47 +23,71 @@ import (
 // State is required and caller-owned. OnChange reports the chosen keys in item
 // order after a user change.
 type SelectOptions struct {
-	Label       string
-	Description string
-	Error       string
-	Placeholder string
-	Required    bool
-	Disabled    bool
-	Invalid     bool
-	FullWidth   bool
-	Clearable   bool
-	// Loading crossfades the chevron to a spinner and shows a Loading row
-	// when the popup has no options. The select stays usable.
-	Loading   bool
-	Selection list.SelectionMode
-	Variant   ControlVariant
-	Items     []list.ListBoxItem
-	Sections  []list.ListBoxSection
-	State     *SelectState
-	MaxHeight float32
-	Placement mygoui.Placement
-	OnChange  func(keys []string)
+	Label        string
+	Description  string
+	Error        string
+	Placeholder  string
+	Required     bool
+	Disabled     bool
+	Invalid      bool
+	FullWidth    bool
+	Clearable    bool
+	Loading      bool
+	LoadingFunc  func() bool
+	Selection    list.SelectionMode
+	Variant      ControlVariant
+	Items        []list.ListBoxItem
+	ItemsFunc    func() []list.ListBoxItem
+	Sections     []list.ListBoxSection
+	SectionsFunc func() []list.ListBoxSection
+	State        *SelectState
+	MaxHeight    float32
+	Placement    mygoui.Placement
+	OnChange     func(keys []string)
 	// Flyout opens the list as a native flyout of the host's window.
 	Flyout *mygoui.FlyoutHost
 }
 
-// SelectState is the caller-owned open flag, focus handle and list selection
+// SelectState is the caller-owned open flag, focus element and list selection
 // of one Select.
 type SelectState struct {
 	// List keeps the popup list's place, highlight and selection.
 	List list.ListBoxState
-	// Open reports whether the popup shows.
-	Open bool
 	// Trigger focuses the trigger, as it returns after a choice or a clear.
-	Trigger ui.Handle
+	Trigger ui.Element
 
+	open      *ui.Signal[bool]
 	focusList bool
+}
+
+func (s *SelectState) init() {
+	if s.open == nil {
+		s.open = ui.NewSignal(false)
+	}
+}
+
+// Open reports whether the popup shows.
+func (s *SelectState) Open() bool {
+	s.init()
+	return s.open.Get()
+}
+
+// SetOpen opens or closes the popup.
+func (s *SelectState) SetOpen(open bool) {
+	s.init()
+	s.open.Set(open)
+}
+
+// OpenSignal returns the signal controlling whether the popup shows.
+func (s *SelectState) OpenSignal() *ui.Signal[bool] {
+	s.init()
+	return s.open
 }
 
 // SelectedKeys returns the chosen keys, single choice first.
 func (s *SelectState) SelectedKeys() []string {
 	keys := s.List.SelectedKeys(list.SelectionMultiple)
-	if k := s.List.SelectedKey; k != "" {
+	if k := s.List.SelectedKey(); k != "" {
 		return append([]string{k}, keys...)
 	}
 	return keys
@@ -70,6 +95,25 @@ func (s *SelectState) SelectedKeys() []string {
 
 // Clear removes every choice.
 func (s *SelectState) Clear() { s.List.ClearSelection() }
+
+func selectItemsOf(o SelectOptions) ([]list.ListBoxItem, []list.ListBoxSection) {
+	items := o.Items
+	if o.ItemsFunc != nil {
+		items = o.ItemsFunc()
+	}
+	sections := o.Sections
+	if o.SectionsFunc != nil {
+		sections = o.SectionsFunc()
+	}
+	return items, sections
+}
+
+func selectLoadingOf(o SelectOptions) func() bool {
+	if o.LoadingFunc != nil {
+		return o.LoadingFunc
+	}
+	return func() bool { return o.Loading }
+}
 
 // selectMode resolves an unset mode to single choice.
 func selectMode(m list.SelectionMode) list.SelectionMode {
@@ -96,7 +140,8 @@ func eachSelectItem(items []list.ListBoxItem, sections []list.ListBoxSection, fn
 }
 
 func selectNotify(o SelectOptions, s *SelectState) {
-	listNotify(o.Items, o.Sections, &s.List, o.OnChange)
+	items, sections := selectItemsOf(o)
+	listNotify(items, sections, &s.List, o.OnChange)
 }
 
 // sectionItemCount counts rows for the filtered list's scratch storage.
@@ -151,8 +196,8 @@ func (p *pendingFilter) apply(s *list.ListBoxState, items []list.ListBoxItem, se
 	index := 0
 	for i := range items {
 		if itemKey(&items[i]) == key {
-			s.Highlight = index
-			s.List.ScrollIntoView(index)
+			s.SetHighlightIndex(index)
+			s.ScrollTo(index, mygostyle.Start)
 			return
 		}
 		index++
@@ -164,14 +209,14 @@ func (p *pendingFilter) apply(s *list.ListBoxState, items []list.ListBoxItem, se
 		}
 		for j := range section.Items {
 			if itemKey(&section.Items[j]) == key {
-				s.Highlight = index
-				s.List.ScrollIntoView(index)
+				s.SetHighlightIndex(index)
+				s.ScrollTo(index, mygostyle.Start)
 				return
 			}
 			index++
 		}
 	}
-	s.Highlight = 0
+	s.SetHighlightIndex(0)
 }
 
 // filterMatch resolves the option predicate for a query, lowering it once
@@ -257,110 +302,155 @@ func itemKey(it *list.ListBoxItem) string {
 // Select renders a field-styled trigger opening a virtualized
 // list box. The trigger keeps the tab stop; the list receives the keyboard when
 // the popup opens, so its own navigation, typeahead and selection apply.
-func Select(c *ui.Context, o SelectOptions) ui.Element {
+func Select(o SelectOptions) ui.Element {
 	// An error message implies the invalid state.
+	c := ui.Current()
 	o.Invalid = o.Invalid || o.Error != ""
 	s := o.State
 	if s == nil {
 		panic("form: Select requires a caller-owned State")
 	}
+	s.init()
 	mode := selectMode(o.Selection)
-	t := theme.Colors(c)
 	invalid := o.Invalid
 	errText := formstyle.ErrorText(invalid, o.Error)
+	isLoading := selectLoadingOf(o)
 
-	root := ui.Column(c).MinWidth(0).Gap(theme.Space(1))
+	rootAttrs := []mygostyle.Attr{mygostyle.MinWidth(0), mygostyle.Gap(theme.Space(1))}
 	if o.FullWidth {
-		root.FillWidth()
+		rootAttrs = append(rootAttrs, mygostyle.Width(mygostyle.Fill))
 	}
+	root := ui.Column().Style(rootAttrs...)
 	root.Children(func() {
 		if o.Label != "" {
-			fieldLabel(c, o.Label, o.Required, invalid, o.Disabled, &s.Trigger)
+			fieldLabel(o.Label, o.Required, invalid, o.Disabled, &s.Trigger)
 		}
 
-		keys, labels := listChosen(o.Items, o.Sections, &s.List)
-		value := strings.Join(labels, ", ")
-		placeholder := value == ""
+		type chosenState struct {
+			value   string
+			hasKeys bool
+		}
+		chosen := ui.NewMemo(func() chosenState {
+			items, sections := selectItemsOf(o)
+			keys, labels := listChosen(items, sections, &s.List)
+			return chosenState{value: strings.Join(labels, ", "), hasKeys: len(keys) > 0}
+		})
+		keysFn := func() []string {
+			items, sections := selectItemsOf(o)
+			keys, _ := listChosen(items, sections, &s.List)
+			return keys
+		}
 
-		trigger := ui.ButtonBase(c).MinHeight(theme.Scale(c, 32)).
-			Padding(0, theme.Space(3), 0, theme.Space(3)).Gap(theme.Space(2)).
-			AlignItems(ui.Center).Shrink(0).FocusRing(false).
-			Role(ui.RolePopUpButton).Expanded(s.Open).Value(value)
+		trigAttrs := []mygostyle.Attr{
+			mygostyle.MinHeight(theme.Scale(32)),
+			mygostyle.Padding(0, theme.Space(3), 0, theme.Space(3)),
+			mygostyle.Gap(theme.Space(2)),
+			mygostyle.Align(mygostyle.Center),
+			mygostyle.NoShrink(true),
+		}
 		if o.FullWidth {
-			trigger.FillWidth()
+			trigAttrs = append(trigAttrs, mygostyle.Width(mygostyle.Fill))
 		}
 		name := o.Label
 		if name == "" {
 			name = o.Placeholder
 		}
-		trigger.Label(name).Description(o.Description).Error(errText).Busy(o.Loading)
-		shown := busy.Swap(trigger, o.Loading)
-		trigger = triggerSurface(trigger, c, o.Variant, invalid, o.Disabled)
-		trigger.Bind(&s.Trigger)
+		trigger := ui.ButtonBase().Style(trigAttrs...).FocusRing(false).
+			Role(ui.RolePopUpButton).Expanded(s.open).Value(func() string { return chosen.Get().value }).
+			Label(name).Description(o.Description).Error(errText)
+		if o.LoadingFunc != nil {
+			trigger.Busy(isLoading)
+		} else {
+			trigger.Busy(o.Loading)
+		}
+		shown := busy.Swap(isLoading)
+		trigger = triggerSurface(trigger, o.Variant, invalid, o.Disabled).Ref(&s.Trigger)
+		triggerSize := trigger.Size()
 
 		trigger.OnClick(func() {
 			if o.Disabled {
 				return
 			}
-			s.Open = !s.Open
-			if s.Open {
+			next := !s.open.Peek()
+			s.open.Set(next)
+			if next {
 				s.focusList = true
-				if key := selectPreferred(o, s, keys); key != "" {
+				if key := selectPreferred(o, keysFn()); key != "" {
 					s.List.SetHighlight(key)
 				}
 			}
 		})
-		trigger.OnShortcut(0, ui.KeyDown, func() { selectOpen(o, s, keys, true) })
-		trigger.OnShortcut(0, ui.KeyUp, func() { selectOpen(o, s, keys, false) })
-		trigger.OnShortcut(0, ui.KeyEnter, func() { selectOpen(o, s, keys, true) })
-		trigger.OnShortcut(0, ui.KeySpace, func() { selectOpen(o, s, keys, true) })
+		trigger.OnShortcut(0, ui.KeyDown, func() { selectOpen(o, s, keysFn(), true) })
+		trigger.OnShortcut(0, ui.KeyUp, func() { selectOpen(o, s, keysFn(), false) })
+		trigger.OnShortcut(0, ui.KeyEnter, func() { selectOpen(o, s, keysFn(), true) })
+		trigger.OnShortcut(0, ui.KeySpace, func() { selectOpen(o, s, keysFn(), true) })
 		if o.Clearable {
-			trigger.OnShortcut(0, ui.KeyBackspace, func() { selectClear(c, o, s) })
-			trigger.OnShortcut(0, ui.KeyDelete, func() { selectClear(c, o, s) })
+			trigger.OnShortcut(0, ui.KeyBackspace, func() { selectClear(o, s) })
+			trigger.OnShortcut(0, ui.KeyDelete, func() { selectClear(o, s) })
 		}
 		if mode == list.SelectionSingle && !o.Disabled {
-			typeahead := *ui.Local(trigger, "typeahead", newTypeaheadHandlers)
-			typeahead.options, typeahead.now = o, c.Now()
-			for i, fn := range typeahead.handlers {
-				trigger.OnShortcut(0, selectTypeKeys[i], fn)
-			}
+			typeahead := &typeaheadHandlers{options: o}
+			trigger.OnKey(func(ev ui.KeyEvent) bool {
+				if ev.Mods != 0 || ev.Key < ui.KeyA || ev.Key > ui.KeyZ {
+					return false
+				}
+				r := rune('a' + (ev.Key - ui.KeyA))
+				typeahead.choose(c.Now(), r)
+				return true
+			})
 		}
 
 		trigger.Children(func() {
-			if !placeholder {
-				style.Text(ui.Text(c, value), c, theme.SM()).
-					TextColor(t.FieldForeground).SingleLine().Grow(1).Shrink(1)
-			} else {
-				style.Text(ui.Text(c, o.Placeholder), c, theme.SM()).
-					TextColor(t.FieldPlaceholder).SingleLine().Grow(1).Shrink(1)
-			}
-			if o.Clearable {
-				if len(keys) > 0 && !o.Disabled {
-					selectClearButton(c, func() { selectClear(c, o, s) })
-				} else {
-					ui.Box(c).Width(theme.Scale(c, 20)).Height(theme.Scale(c, 20)).Shrink(0)
+			text := func() string {
+				v := chosen.Get().value
+				if v == "" {
+					return o.Placeholder
 				}
+				return v
 			}
-			selectIndicator(c, shown)
+			ink := func() mygostyle.Color {
+				t := theme.ColorsFor(c)
+				if chosen.Get().value == "" {
+					return t.FieldPlaceholder
+				}
+				return t.FieldForeground
+			}
+			style.Text(ui.Text(text), theme.SM()).Style(
+				mygostyle.TextColor(ink),
+				mygostyle.SingleLine(true),
+				mygostyle.Grow(1),
+				mygostyle.Shrink(1),
+			)
+			if o.Clearable {
+				ui.Show(func() bool {
+					return chosen.Get().hasKeys && !o.Disabled
+				}, func() {
+					selectClearButton(func() { selectClear(o, s) })
+				}, func() {
+					ui.Box().Style(mygostyle.Width(theme.Scale(20)), mygostyle.Height(theme.Scale(20)), mygostyle.NoShrink(true))
+				})
+			}
+			selectIndicator(shown)
 		})
-		selectPopup(c, o, s, trigger, mode)
+		selectPopup(o, s, trigger, triggerSize, mode)
 		if o.Description != "" && !invalid {
-			Description(c, o.Description)
+			Description(o.Description)
 		}
 		if errText != "" {
-			FieldError(c, errText)
+			FieldError(errText)
 		}
 	})
 	return root
 }
 
 // selectPreferred returns the key the popup should highlight when it opens.
-func selectPreferred(o SelectOptions, s *SelectState, keys []string) string {
+func selectPreferred(o SelectOptions, keys []string) string {
 	if len(keys) > 0 {
 		return keys[0]
 	}
+	items, sections := selectItemsOf(o)
 	key := ""
-	eachSelectItem(o.Items, o.Sections, func(it *list.ListBoxItem) bool {
+	eachSelectItem(items, sections, func(it *list.ListBoxItem) bool {
 		if it.Disabled {
 			return true
 		}
@@ -372,12 +462,12 @@ func selectPreferred(o SelectOptions, s *SelectState, keys []string) string {
 
 // selectOpen opens the popup from the trigger.
 func selectOpen(o SelectOptions, s *SelectState, keys []string, first bool) {
-	if o.Disabled || s.Open {
+	if o.Disabled || s.open.Peek() {
 		return
 	}
-	s.Open = true
+	s.open.Set(true)
 	s.focusList = true
-	key := selectPreferred(o, s, keys)
+	key := selectPreferred(o, keys)
 	if !first {
 		key = selectLast(o)
 	}
@@ -388,8 +478,9 @@ func selectOpen(o SelectOptions, s *SelectState, keys []string, first bool) {
 
 // selectLast returns the last selectable item's key.
 func selectLast(o SelectOptions) string {
+	items, sections := selectItemsOf(o)
 	key := ""
-	eachSelectItem(o.Items, o.Sections, func(it *list.ListBoxItem) bool {
+	eachSelectItem(items, sections, func(it *list.ListBoxItem) bool {
 		if !it.Disabled {
 			key = itemKey(it)
 		}
@@ -399,60 +490,53 @@ func selectLast(o SelectOptions) string {
 }
 
 // selectClear clears the choice and reports it.
-func selectClear(c *ui.Context, o SelectOptions, s *SelectState) {
+func selectClear(o SelectOptions, s *SelectState) {
 	if o.Disabled || s.List.SelectionCount(selectMode(o.Selection)) == 0 {
 		return
 	}
 	s.List.ClearSelection()
-	s.Trigger.Focus(c)
+	if s.Trigger.Valid() {
+		s.Trigger.Focus()
+	}
 	selectNotify(o, s)
 }
 
 // selectTypePause ends a typed prefix, as the toolkit's list typeahead does.
 const selectTypePause = time.Second
 
-// typeaheadHandlers are one Select's letter shortcuts, made once so frames
-// do not allocate them; each build gives them its options and time. typed
-// is the prefix being typed and at when its last letter came.
+// typeaheadHandlers are one Select's letter shortcuts. typed is the prefix
+// being typed and at when its last letter came.
 type typeaheadHandlers struct {
-	options  SelectOptions
-	now, at  time.Time
-	typed    string
-	handlers [len(selectTypeKeys)]func()
-}
-
-func newTypeaheadHandlers() *typeaheadHandlers {
-	t := &typeaheadHandlers{}
-	for i := range t.handlers {
-		r := selectTypeRunes[i]
-		t.handlers[i] = func() { t.choose(r) }
-	}
-	return t
+	options SelectOptions
+	at      time.Time
+	typed   string
 }
 
 // choose extends the typed prefix with r and selects the item it names. A
 // letter typed again cycles through the items starting with it; a longer
 // prefix keeps the current item while it still matches.
-func (t *typeaheadHandlers) choose(r rune) {
+func (t *typeaheadHandlers) choose(now time.Time, r rune) {
 	o, s := t.options, t.options.State
 	if o.Disabled {
 		return
 	}
-	if t.now.Sub(t.at) > selectTypePause {
+	if now.Sub(t.at) > selectTypePause {
 		t.typed = ""
 	}
-	t.at = t.now
+	t.at = now
 	letter := strings.ToLower(string(r))
 	t.typed += letter
 	prefix, skip := t.typed, 0
 	if strings.Count(t.typed, letter) == len(t.typed) {
 		prefix, skip = letter, 1
 	}
+	items, sections := selectItemsOf(o)
 	var keys []string
 	current := -1
-	eachSelectItem(o.Items, o.Sections, func(it *list.ListBoxItem) bool {
+	curSel := s.List.SelectedKey()
+	eachSelectItem(items, sections, func(it *list.ListBoxItem) bool {
 		if !it.Disabled && hasPrefixFold(it.Label, prefix) {
-			if itemKey(it) == s.List.SelectedKey {
+			if itemKey(it) == curSel {
 				current = len(keys)
 			}
 			keys = append(keys, itemKey(it))
@@ -466,132 +550,186 @@ func (t *typeaheadHandlers) choose(r rune) {
 	if current >= 0 {
 		found = keys[(current+skip)%len(keys)]
 	}
-	if s.List.SelectedKey == found {
+	if curSel == found {
 		return
 	}
-	s.List.SelectedKey = found
+	s.List.SetSelectedKey(found)
 	selectNotify(o, s)
 }
 
 // selectPopup builds the anchored popup while it is open.
-func selectPopup(c *ui.Context, o SelectOptions, s *SelectState, trigger ui.Element, mode list.SelectionMode) {
+func selectPopup(o SelectOptions, s *SelectState, trigger ui.Element, triggerSize ui.Reader[ui.Size], mode list.SelectionMode) {
 	maxHeight := o.MaxHeight
 	if maxHeight == 0 {
 		maxHeight = 320
 	}
-	popupList := func(c *ui.Context, refocus func()) {
-		loadingList(c, list.ListBoxOptions{
+	isLoading := selectLoadingOf(o)
+	popupList := func(refocus func()) {
+		loadingList(list.ListBoxOptions{
 			Label:          o.Label,
-			Items:          o.Items,
-			Sections:       o.Sections,
+			ItemsFunc:      func() []list.ListBoxItem { items, _ := selectItemsOf(o); return items },
+			SectionsFunc:   func() []list.ListBoxSection { _, sections := selectItemsOf(o); return sections },
 			Selection:      mode,
 			State:          &s.List,
 			Padding:        theme.Space(1),
 			MaxHeight:      maxHeight,
 			Empty:          locale.M().NoResults,
+			LoadingFunc:    isLoading,
 			IndicatorStart: true,
 			OnSelectionChange: func(keys []string) {
 				selectNotify(o, s)
 				if mode == list.SelectionSingle {
-					s.Open = false
+					s.open.Set(false)
 					refocus()
 				}
 			},
 			OnAction: func(key string) {
 				if mode == list.SelectionSingle {
-					s.Open = false
+					s.open.Set(false)
 					refocus()
 				}
 			},
-		}, o.Loading, len(o.Items)+sectionItemCount(o.Sections))
+		}, isLoading, func() int {
+			items, sections := selectItemsOf(o)
+			return len(items) + sectionItemCount(sections)
+		})
 		if s.focusList {
 			s.focusList = false
-			s.List.Focus(c)
+			s.List.Focus()
 		}
 	}
 	// The trigger keeps the parent window's focus while a flyout shows.
-	if anchored.Flyout(c, o.Flyout, trigger, &s.Open, anchored.FlyoutSpec{
+	if anchored.Flyout(o.Flyout, trigger, s.open, anchored.FlyoutSpec{
 		Placement: o.Placement, Fallback: mygoui.SideBottom, Label: o.Label,
-		MinWidth: trigger.Bounds().W,
-		Body: func(c *ui.Context) {
+		MinWidth: triggerSize.Peek().Width,
+		Body: func() {
 			// The flyout has the keyboard and holds only the list.
-			s.focusList = s.focusList || !s.List.FocusWithin(c)
-			popupList(c, func() {})
+			s.focusList = s.focusList || !s.List.FocusWithin()
+			popupList(func() {})
 		},
 	}) {
 		return
 	}
 	radius := theme.RadiusScale().LG
-	anchor := trigger
-	panel := ui.PopoverBase(c, trigger, &s.Open, func(panel ui.Element) {
-		panel.MinWidth(anchor.Bounds().W)
-		panel = anchored.Surface(c, panel.Padding(0).Clip(), radius)
-		anchored.Apply(panel, anchor, o.Placement, mygoui.SideBottom)
-		popupList(c, func() { s.Trigger.Focus(c) })
-	})
-	// Escape, or a press on nothing focusable, leaves the focus to the trigger.
-	if panel.Valid() && panel.Dismissed() && s.List.FocusWithin(c) {
-		s.Trigger.Focus(c)
-	}
+	ui.PopoverBase(trigger, s.open, func(panel ui.Element) {
+		panel = panel.Style(
+			mygostyle.MinWidth(func() mygostyle.Length {
+				if w := triggerSize.Get().Width; w > 0 {
+					return mygostyle.Px(w)
+				}
+				return mygostyle.Px(theme.Scale(inputDefaultWidth))
+			}),
+			mygostyle.Padding(0),
+			mygostyle.Overflow(mygostyle.Clip),
+		)
+		anchored.Surface(panel, radius)
+		popupList(func() {
+			if s.Trigger.Valid() {
+				s.Trigger.Focus()
+			}
+		})
+	}, anchored.Placement(o.Placement, mygoui.SideBottom))
 }
 
-func selectClearButton(c *ui.Context, clear func()) {
-	t := theme.Colors(c)
+func selectClearButton(clear func()) {
+	c := ui.Current()
 	radius := theme.RadiusScale().XL
-	btn := ui.ButtonBase(c).Width(theme.Scale(c, 20)).Height(theme.Scale(c, 20)).
-		Shrink(0).Center().Padding(0).Radius(radius).FocusRing(true).
-		Label(locale.M().Clear).Cursor(ui.CursorPointer)
-	style.Background(btn, radius, ui.Transparent, t.Accent, t.Accent)
+	btn := ui.ButtonBase().Style(
+		mygostyle.Width(theme.Scale(20)),
+		mygostyle.Height(theme.Scale(20)),
+		mygostyle.NoShrink(true),
+		mygostyle.Align(mygostyle.Center),
+		mygostyle.Justify(mygostyle.Center),
+		mygostyle.Padding(0),
+		mygostyle.Radius(radius),
+		mygostyle.Overflow(mygostyle.Clip),
+		mygostyle.Cursor(mygostyle.CursorPointer),
+		style.DynamicBackgroundAttr(func() (normal, hover, pressed mygostyle.Color) {
+			acc := theme.ColorsFor(c).Accent
+			return mygostyle.Transparent, acc, acc
+		}),
+	).FocusRing(true).Label(locale.M().Clear)
 	btn.OnClick(clear)
 	btn.Children(func() {
-		ui.Icon(c, selectClearIcon).Size(theme.Scale(c, 14), theme.Scale(c, 14)).
-			TextColor(t.Muted)
+		sz14 := theme.Scale(14)
+		ui.Icon(selectClearIcon).Style(
+			mygostyle.Width(sz14),
+			mygostyle.Height(sz14),
+			mygostyle.TextColor(func() mygostyle.Color { return theme.ColorsFor(c).Muted }),
+		)
 	})
 }
 
 // selectIndicator is the trigger's static up-down chevron, as in coss. While
 // the field loads, the chevron crossfades to a spinner in the same box;
 // shown is busy.Swap of the field.
-func selectIndicator(c *ui.Context, shown float32) ui.Element {
-	return swapGlyph(c, 16, shown, func() {
-		ui.Icon(c, selectChevron).
-			Size(theme.Scale(c, 16), theme.Scale(c, 16)).
-			TextColor(theme.Colors(c).FieldPlaceholder).Opacity(1 - shown)
+func selectIndicator(shown *ui.Animated) ui.Element {
+	c := ui.Current()
+	return swapGlyph(16, shown, func() {
+		sz16 := theme.Scale(16)
+		ui.Icon(selectChevron).Style(
+			mygostyle.Width(sz16),
+			mygostyle.Height(sz16),
+			mygostyle.TextColor(func() mygostyle.Color { return theme.ColorsFor(c).FieldPlaceholder }),
+			ui.LiveOpacity(func() float32 { return 1 - shown.Get() }),
+		)
 	})
 }
 
 // swapGlyph is a size DIP box holding glyph, crossfaded to a spinner by
 // shown. The spinner exists only while shown is above zero.
-func swapGlyph(c *ui.Context, size, shown float32, glyph func()) ui.Element {
-	box := ui.Box(c).Width(theme.Scale(c, size)).Height(theme.Scale(c, size)).Shrink(0)
+func swapGlyph(size float32, shown *ui.Animated, glyph func()) ui.Element {
+	c := ui.Current()
+	px := theme.Scale(size)
+	box := ui.Box().Style(mygostyle.Width(px), mygostyle.Height(px), mygostyle.NoShrink(true))
 	return box.Children(func() {
 		glyph()
-		if shown > 0 {
-			busy.Spinner(c, size, theme.Colors(c).MutedForeground).Absolute().Top(0).Left(0).Opacity(shown)
-		}
+		ui.Show(func() bool { return shown.Get() > 0 }, func() {
+			busy.Spinner(size, theme.ColorsFor(c).MutedForeground).Style(
+				mygostyle.Position(mygostyle.Absolute),
+				mygostyle.Top(0),
+				mygostyle.Left(0),
+				ui.LiveOpacity(shown),
+			)
+		})
 	})
 }
 
 // loadingList builds a popup ListBox. A loading list without rows shows one
 // muted Loading row in place of the empty message; with rows it keeps them.
-func loadingList(c *ui.Context, o list.ListBoxOptions, loading bool, rows int) ui.Element {
-	pending := loading && rows == 0
-	if pending {
-		o.Empty = ""
-	}
-	box := list.ListBox(c, o)
-	if pending {
-		box.Children(func() { loadingRow(c) })
-	}
+func loadingList(o list.ListBoxOptions, loading func() bool, rows func() int) ui.Element {
+	c := ui.Current()
+	pending := func() bool { return loading() && rows() == 0 }
+	empty := o.Empty
+	o.Empty = ""
+	box := list.ListBox(o)
+	box.Children(func() {
+		ui.Show(pending, func() { loadingRow() })
+		if empty != "" {
+			ui.Show(func() bool { return !loading() && rows() == 0 }, func() {
+				style.Text(ui.Text(empty), theme.SM()).Style(
+					mygostyle.TextColor(func() mygostyle.Color { return theme.ColorsFor(c).Muted }),
+					mygostyle.Padding(theme.Space(4)),
+					mygostyle.TextAlign(mygostyle.Center),
+				)
+			})
+		}
+	})
 	return box
 }
 
 // loadingRow is the popup's muted Loading row.
-func loadingRow(c *ui.Context) {
-	ui.Row(c).Gap(theme.Space(2)).AlignItems(ui.Center).
-		Padding(theme.Space(2), theme.Space(2), theme.Space(2), theme.Space(2)).Children(func() {
-		busy.Spinner(c, busySize, theme.Colors(c).MutedForeground)
-		style.Text(ui.Text(c, locale.M().Loading), c, theme.SM()).TextColor(theme.Colors(c).Muted)
+func loadingRow() {
+	c := ui.Current()
+	ui.Row().Style(
+		mygostyle.Gap(theme.Space(2)),
+		mygostyle.Align(mygostyle.Center),
+		mygostyle.Padding(theme.Space(2), theme.Space(2), theme.Space(2), theme.Space(2)),
+	).Children(func() {
+		busy.Spinner(busySize, theme.ColorsFor(c).MutedForeground)
+		style.Text(ui.Text(locale.M().Loading), theme.SM()).Style(
+			mygostyle.TextColor(func() mygostyle.Color { return theme.ColorsFor(c).Muted }),
+		)
 	})
 }
 
@@ -599,15 +737,3 @@ var (
 	selectChevron   = lucide.ChevronsUpDown()
 	selectClearIcon = lucide.X()
 )
-
-var selectTypeKeys = [...]ui.Key{
-	ui.KeyA, ui.KeyB, ui.KeyC, ui.KeyD, ui.KeyE, ui.KeyF, ui.KeyG, ui.KeyH,
-	ui.KeyI, ui.KeyJ, ui.KeyK, ui.KeyL, ui.KeyM, ui.KeyN, ui.KeyO, ui.KeyP,
-	ui.KeyQ, ui.KeyR, ui.KeyS, ui.KeyT, ui.KeyU, ui.KeyV, ui.KeyW, ui.KeyX,
-	ui.KeyY, ui.KeyZ,
-}
-
-var selectTypeRunes = [...]rune{
-	'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm',
-	'n', 'o', 'p', 'q', 'r', 's', 't', 'u', 'v', 'w', 'x', 'y', 'z',
-}

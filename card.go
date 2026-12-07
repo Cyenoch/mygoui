@@ -3,6 +3,7 @@ package mygoui
 import (
 	"github.com/Cyenoch/mygoui/internal/style"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -27,28 +28,36 @@ type SurfaceOptions struct {
 }
 
 // Surface paints a theme surface and exposes the matching foreground.
-func Surface(c *ui.Context, o SurfaceOptions, body func()) ui.Element {
-	t := theme.Colors(c)
-	e := ui.Column(c).MinWidth(0)
-	if o.FillWidth {
-		e.FillWidth()
+func Surface(o SurfaceOptions, body func()) ui.Element {
+	c := ui.Current()
+	surfaceColors := func() (bg, fg s.Color) {
+		t := theme.ColorsFor(c)
+		switch o.Variant {
+		case SurfaceSecondary:
+			return t.SurfaceSecondary, t.SurfaceSecondaryForeground
+		case SurfaceTertiary:
+			return t.SurfaceTertiary, t.SurfaceTertiaryForeground
+		case SurfaceTransparent:
+			return s.Transparent, t.Foreground
+		default:
+			return t.Surface, t.SurfaceForeground
+		}
 	}
-	switch o.Variant {
-	case SurfaceSecondary:
-		e.Background(t.SurfaceSecondary).TextColor(t.SurfaceSecondaryForeground)
-	case SurfaceTertiary:
-		e.Background(t.SurfaceTertiary).TextColor(t.SurfaceTertiaryForeground)
-	case SurfaceTransparent:
-		e.Background(ui.Transparent).TextColor(t.Foreground)
-	default:
-		e.Background(t.Surface).TextColor(t.SurfaceForeground)
+	attrs := []s.Attr{
+		s.MinWidth(0),
+		s.Background(func() s.Color { bg, _ := surfaceColors(); return bg }),
+		s.TextColor(func() s.Color { _, fg := surfaceColors(); return fg }),
+	}
+	if o.FillWidth {
+		attrs = append(attrs, s.Width(s.Fill))
 	}
 	if o.Padding > 0 {
-		e.Padding(o.Padding)
+		attrs = append(attrs, s.Padding(o.Padding))
 	}
 	if o.Radius > 0 {
-		e.Radius(o.Radius).Clip()
+		attrs = append(attrs, s.Radius(o.Radius), s.Overflow(s.Clip))
 	}
+	e := ui.Column().Style(attrs...)
 	if o.Label != "" {
 		e.Label(o.Label)
 	}
@@ -71,33 +80,46 @@ type CardOptions struct {
 	Variant CardVariant
 	Label   string
 	OnClick func()
-	Handle  *ui.Handle
 }
 
 // Card is a bordered rounded surface. Each section owns its padding.
-func Card(c *ui.Context, o CardOptions, body func()) ui.Element {
-	t := theme.Colors(c)
+func Card(o CardOptions, body func()) ui.Element {
+	c := ui.Current()
 	radius := theme.RadiusScale().XXL
-	e := ui.Column(c).FillWidth().MinWidth(0).Radius(radius).Clip().
-		Border(theme.Hairline, t.Border)
-	switch o.Variant {
-	case CardSecondary:
-		e.Background(t.SurfaceSecondary).TextColor(t.SurfaceSecondaryForeground)
-		e = style.Shadow(e, c, theme.SurfaceShadows(c.Theme().Dark))
-	case CardTertiary:
-		e.Background(t.SurfaceTertiary).TextColor(t.SurfaceTertiaryForeground)
-		e = style.Shadow(e, c, theme.SurfaceShadows(c.Theme().Dark))
-	case CardTransparent:
-		e.Background(ui.Transparent).TextColor(t.Foreground)
-	default:
-		e.Background(t.Surface).TextColor(t.SurfaceForeground)
-		e = style.Shadow(e, c, theme.SurfaceShadows(c.Theme().Dark))
+	cardColors := func() (bg, fg s.Color) {
+		t := theme.ColorsFor(c)
+		switch o.Variant {
+		case CardSecondary:
+			return t.SurfaceSecondary, t.SurfaceSecondaryForeground
+		case CardTertiary:
+			return t.SurfaceTertiary, t.SurfaceTertiaryForeground
+		case CardTransparent:
+			return s.Transparent, t.Foreground
+		default:
+			return t.Surface, t.SurfaceForeground
+		}
+	}
+	attrs := []s.Attr{
+		s.Width(s.Fill),
+		s.MinWidth(0),
+		s.Radius(radius),
+		s.Overflow(s.Clip),
+		s.BorderWidth(theme.Hairline),
+		s.BorderColor(func() s.Color { return theme.ColorsFor(c).Border }),
+		s.Background(func() s.Color { bg, _ := cardColors(); return bg }),
+		s.TextColor(func() s.Color { _, fg := cardColors(); return fg }),
+	}
+	if o.Variant != CardTransparent {
+		attrs = append(attrs, s.Shadow(func() []s.BoxShadow {
+			return style.BoxShadows(theme.SurfaceShadows(c.Theme().Dark))
+		}))
 	}
 	if o.OnClick != nil {
-		e.Focusable().FocusRing(true).Cursor(ui.CursorPointer).OnClick(o.OnClick)
-		if o.Handle != nil {
-			e.Bind(o.Handle)
-		}
+		attrs = append(attrs, s.Cursor(s.CursorPointer))
+	}
+	e := ui.Column().Style(attrs...)
+	if o.OnClick != nil {
+		e.Role(ui.RoleButton).Focusable().FocusRing(true).OnClick(o.OnClick)
 	}
 	if o.Label != "" {
 		e.Label(o.Label)
@@ -106,37 +128,37 @@ func Card(c *ui.Context, o CardOptions, body func()) ui.Element {
 }
 
 // CardHeader groups a title and description.
-func CardHeader(c *ui.Context, body func()) ui.Element {
-	return ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space(1.5)).Padding(theme.Space(6)).Children(body)
+func CardHeader(body func()) ui.Element {
+	return ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(theme.Space(1.5)), s.Padding(theme.Space(6))).Children(body)
 }
 
 // CardTitle renders coss ui's 18 DIP semibold heading, a level-3 heading;
 // set another with Level on the returned element.
-func CardTitle(c *ui.Context, text string) ui.Element {
+func CardTitle(text string) ui.Element {
+	c := ui.Current()
 	ts := theme.LG()
 	ts.LineHeight, ts.Weight, ts.Heading = 20, theme.WeightSemibold, true
-	return style.Text(ui.Text(c, text), c, ts).TextColor(theme.Colors(c).Foreground).
+	return style.Text(ui.Text(text), ts).Style(s.TextColor(func() s.Color { return theme.ColorsFor(c).Foreground })).
 		Role(ui.RoleHeading).Level(3)
 }
 
 // CardDescription renders coss ui's 14/20 muted card description.
-func CardDescription(c *ui.Context, text string) ui.Element {
+func CardDescription(text string) ui.Element {
+	c := ui.Current()
 	ts := theme.SM()
 	ts.LineHeight = 20
-	return style.Text(ui.Text(c, text), c, ts).TextColor(theme.Colors(c).Muted)
+	return style.Text(ui.Text(text), ts).Style(s.TextColor(func() s.Color { return theme.ColorsFor(c).Muted }))
 }
 
 // CardContent grows to fill the card, with horizontal padding and a 4 DIP gap.
 // Standalone content can set vertical padding on the returned element.
-func CardContent(c *ui.Context, body func()) ui.Element {
-	return ui.Column(c).FillWidth().MinWidth(0).Grow(1).Gap(theme.Space(1)).
-		Padding(0, theme.Space(6)).Children(body)
+func CardContent(body func()) ui.Element {
+	return ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Grow(1), s.Gap(theme.Space(1)), s.Padding(0, theme.Space(6))).Children(body)
 }
 
 // CardFooter aligns actions in a wrapping row.
-func CardFooter(c *ui.Context, body func()) ui.Element {
-	return ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Wrap().
-		Gap(theme.Space(2)).Padding(theme.Space(6)).Children(body)
+func CardFooter(body func()) ui.Element {
+	return ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Align(s.Center), s.Wrap(true), s.Gap(theme.Space(2)), s.Padding(theme.Space(6))).Children(body)
 }
 
 // CardFrameOptions configures a framed group of cards and supporting content.
@@ -145,32 +167,43 @@ type CardFrameOptions struct {
 }
 
 // CardFrame builds a muted, bordered container for cards and frame sections.
-func CardFrame(c *ui.Context, o CardFrameOptions, body func()) ui.Element {
-	t := theme.Colors(c)
-	e := ui.Column(c).FillWidth().MinWidth(0).Radius(theme.RadiusScale().XXL).Clip().
-		Border(theme.Hairline, t.Border).
-		Background(t.MutedBackground.Alpha(0.72).Over(t.Card)).
-		TextColor(t.CardForeground).Label(o.Label)
-	return style.Shadow(e, c, theme.SurfaceShadows(c.Theme().Dark)).Children(body)
+func CardFrame(o CardFrameOptions, body func()) ui.Element {
+	c := ui.Current()
+	e := ui.Column().Style(
+		s.Width(s.Fill),
+		s.MinWidth(0),
+		s.Radius(theme.RadiusScale().XXL),
+		s.Overflow(s.Clip),
+		s.BorderWidth(theme.Hairline),
+		s.BorderColor(func() s.Color { return theme.ColorsFor(c).Border }),
+		s.Background(func() s.Color {
+			t := theme.ColorsFor(c)
+			return t.MutedBackground.Alpha(0.72).Over(t.Card)
+		}),
+		s.TextColor(func() s.Color { return theme.ColorsFor(c).CardForeground }),
+		s.Shadow(func() []s.BoxShadow {
+			return style.BoxShadows(theme.SurfaceShadows(c.Theme().Dark))
+		}),
+	).Label(o.Label)
+	return e.Children(body)
 }
 
 // CardFrameHeader groups frame metadata above its cards.
-func CardFrameHeader(c *ui.Context, body func()) ui.Element {
-	return ui.Column(c).FillWidth().MinWidth(0).Padding(theme.Space(4), theme.Space(6)).Children(body)
+func CardFrameHeader(body func()) ui.Element {
+	return ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(theme.Space(4), theme.Space(6))).Children(body)
 }
 
 // CardFrameTitle renders a compact semibold frame title, as FrameTitle.
-func CardFrameTitle(c *ui.Context, title string) ui.Element {
-	return FrameTitle(c, title)
+func CardFrameTitle(title string) ui.Element {
+	return FrameTitle(title)
 }
 
 // CardFrameDescription renders secondary frame text.
-func CardFrameDescription(c *ui.Context, text string) ui.Element {
-	return FrameDescription(c, text)
+func CardFrameDescription(text string) ui.Element {
+	return FrameDescription(text)
 }
 
 // CardFrameFooter hosts frame-level content below its cards.
-func CardFrameFooter(c *ui.Context, body func()) ui.Element {
-	return ui.Row(c).FillWidth().MinWidth(0).Wrap().Gap(theme.Space(2)).
-		Padding(theme.Space(4), theme.Space(6)).Children(body)
+func CardFrameFooter(body func()) ui.Element {
+	return ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Wrap(true), s.Gap(theme.Space(2)), s.Padding(theme.Space(4), theme.Space(6))).Children(body)
 }

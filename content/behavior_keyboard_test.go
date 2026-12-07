@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -43,8 +44,8 @@ func TestJSONViewerSearchFieldKeysStepAndClear(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if st.Query != "" || !tt.Focused("Search") {
-		t.Fatalf("Escape left query %q, search focused %v", st.Query, tt.Focused("Search"))
+	if st.Query() != "" || !tt.Focused("Search") {
+		t.Fatalf("Escape left query %q, search focused %v", st.Query(), tt.Focused("Search"))
 	}
 }
 
@@ -61,9 +62,9 @@ func TestDiffViewerF7StepsForward(t *testing.T) {
 		fmt.Fprintf(&next, "line %d\n", i)
 	}
 	o := DiffViewerOptions{Old: old.String(), New: next.String(), Title: "f.txt", Height: 200}
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Padding(16).Children(func() { DiffViewer(c, o) })
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16)).Children(func() { DiffViewer(o) })
 	}, 640, 360)
 	tt.Key(0, ui.KeyTab)
 	for _, want := range []string{"1 / 2", "2 / 2", "1 / 2"} {

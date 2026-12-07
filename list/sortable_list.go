@@ -7,6 +7,7 @@ import (
 	"github.com/Cyenoch/mygoui/internal/style"
 	"github.com/Cyenoch/mygoui/locale"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -23,165 +24,307 @@ type SortableItem struct {
 // and never modified: OnMove reports that the item at from goes to index to,
 // counted after its removal, and the caller applies it.
 type SortableListOptions struct {
-	Items    []SortableItem
-	Label    string
-	Disabled bool
-	OnMove   func(from, to int)
-}
-
-type (
-	sortStateKey struct{}
-	sortShiftKey struct{}
-)
-
-// sortState is the drag in progress: the row held, how far the pointer took
-// it, and the rows' boxes from the frame before.
-type sortState struct {
-	active int
-	// activeID is the held item, so a changed list cancels the drag.
-	activeID string
-	dy       float32
-	bounds   []ui.Rect
-	// settle places the rows at once in the build after a drop, where the
-	// caller's new order already holds them.
-	settle bool
-	// cancelled is the item whose drag Escape cancelled while the pointer
-	// still holds it, so that it neither drags again nor drops.
-	cancelled string
+	Items        []SortableItem
+	ItemsFunc    func() []SortableItem
+	Label        string
+	Disabled     bool
+	DisabledFunc func() bool
+	OnMove       func(from, to int)
 }
 
 // SortableList shows rows the user reorders by dragging a row's grip handle,
 // the other rows making room as it passes, or with Alt+Up and Alt+Down while
 // the handle has the focus. Escape cancels a drag. Each row tells assistive
 // technology its place, the grip its keys, and a move is read out.
-func SortableList(c *ui.Context, o SortableListOptions) ui.Element {
-	gap := theme.Scale(c, theme.Space(2))
-	root := ui.Column(c).FillWidth().MinWidth(0).Gap(gap).Role(ui.RoleList)
+func SortableList(o SortableListOptions) ui.Element {
+	c := ui.Current()
+	gap := theme.Scale(theme.Space(2))
+	root := ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(gap)).Role(ui.RoleList)
 	if o.Label != "" {
 		root.Label(o.Label)
 	}
-	st := ui.Local(root, sortStateKey{}, func() sortState { return sortState{active: -1} })
-	n := len(o.Items)
-	if st.active >= n || len(st.bounds) != n || o.Disabled ||
-		(st.active >= 0 && o.Items[st.active].ID != st.activeID) {
-		st.active = -1
+	getItems := func() []SortableItem {
+		if o.ItemsFunc != nil {
+			return o.ItemsFunc()
+		}
+		return o.Items
 	}
-	over := st.active
-	if st.active >= 0 {
-		st.dy = sortClamp(st.bounds, st.active, st.dy)
-		over = sortOver(st.bounds, st.active, st.dy)
+	isDisabled := func() bool {
+		if o.DisabledFunc != nil {
+			return o.DisabledFunc()
+		}
+		return o.Disabled
 	}
-	settle := st.settle
-	st.settle = false
-	if len(st.bounds) != n {
-		st.bounds = make([]ui.Rect, n)
+
+	activeID := ui.NewSignal("")
+	activeIdx := ui.NewSignal(-1)
+	overIdx := ui.NewSignal(-1)
+	dySig := ui.NewSignal(float32(0))
+	var startWinY float32
+	var dragBounds []ui.Rect
+	var snapGen uint64
+	var cancelledID string
+	rowEls := map[string]ui.Element{}
+
+	moveItem := func(from, to int) {
+		items := getItems()
+		if from == to || from < 0 || to < 0 || from >= len(items) || to >= len(items) || o.OnMove == nil {
+			return
+		}
+		c.Announce(fmt.Sprintf(locale.M().MovedTo, items[from].Label, to+1, len(items)))
+		o.OnMove(from, to)
 	}
-	from, to := -1, -1
+
+	ids := func() []string {
+		items := getItems()
+		out := make([]string, len(items))
+		for i := range items {
+			out[i] = items[i].ID
+		}
+		return out
+	}
+
 	root.Children(func() {
-		for i, it := range o.Items {
-			row := sortRow(c.Key(it.ID), i == st.active).PositionInSet(i+1, n)
+		ui.For(ids, func(id string) string { return id }, func(id string) {
+			findItem := func() (SortableItem, int, int) {
+				items := getItems()
+				for i := range items {
+					if items[i].ID == id {
+						return items[i], i, len(items)
+					}
+				}
+				return SortableItem{ID: id}, -1, len(items)
+			}
+			it, _, _ := findItem()
+			lifted := ui.NewMemo(func() bool { return activeID.Get() == id })
+
+			m := theme.Motion()
+			shiftAnim := ui.NewAnimated(0, ui.Animation{Duration: m.Shift, Ease: m.Ease})
+			rowSnap := snapGen
+			ui.Watch(func() float32 {
+				act := activeIdx.Get()
+				ov := overIdx.Get()
+				_, idx, _ := findItem()
+				if act < 0 || len(dragBounds) == 0 || idx < 0 || idx >= len(dragBounds) {
+					return 0
+				}
+				return sortShiftOf(dragBounds, act, ov, idx, gap)
+			}, func(shift, _ float32) {
+				if rowSnap != snapGen {
+					rowSnap = snapGen
+					if shift == 0 {
+						shiftAnim.Jump(0)
+						return
+					}
+				}
+				shiftAnim.Animate(shift, ui.Animation{Duration: m.Shift, Ease: m.Ease})
+			})
+
+			row := sortRow(lifted)
+			row = row.Style(
+				s.Y(func() float32 {
+					if lifted.Get() {
+						return dySig.Get()
+					}
+					return shiftAnim.Get()
+				}),
+				s.ZIndex(func() int {
+					if lifted.Get() {
+						return 1
+					}
+					return 0
+				}),
+			)
 			if it.Label != "" {
 				row.Label(it.Label)
 			}
-			held, cancel, step := false, false, 0
-			row.Children(func() {
-				var dy float32
-				dy, held, cancel, step = sortHandle(c, it, o.Disabled || o.OnMove == nil)
-				if i == st.active {
-					st.dy += dy
+			rowEls[id] = row
+			ui.OnCleanup(func() { delete(rowEls, id) })
+			ui.Effect(func() {
+				cur, idx, n := findItem()
+				if idx >= 0 {
+					row.PositionInSet(idx+1, n)
 				}
-				body := ui.Row(c).Grow(1).Basis(0).MinWidth(0).AlignItems(ui.Center)
-				body.Children(func() {
-					if it.Content != nil {
-						it.Content()
+				if cur.Label != "" {
+					row.Label(cur.Label)
+				}
+			})
+
+			row.Children(func() {
+				h := sortHandle(it, isDisabled)
+				var held bool
+				cancelDrag := func() {
+					held = false
+					if activeID.Peek() == id {
+						cancelledID = id
+						activeID.Set("")
+						activeIdx.Set(-1)
+						overIdx.Set(-1)
+						dySig.Set(0)
+					}
+				}
+				h.OnPointer(func(ev ui.PointerEvent) {
+					if ev.Button != 0 && ev.Kind == ui.PointerPress {
 						return
 					}
-					style.Text(ui.Text(c, it.Label), c, theme.SM())
+					switch ev.Kind {
+					case ui.PointerPress:
+						if isDisabled() || o.OnMove == nil {
+							return
+						}
+						if cancelledID == id {
+							cancelledID = ""
+						}
+						items := getItems()
+						_, idx, n := findItem()
+						if idx < 0 {
+							return
+						}
+						dragBounds = make([]ui.Rect, n)
+						for i, x := range items {
+							if el, ok := rowEls[x.ID]; ok && el.Valid() {
+								dragBounds[i] = el.LayoutBounds()
+							}
+						}
+						held = true
+						startWinY = ev.Window.Y
+						dySig.Set(0)
+						activeID.Set(id)
+						activeIdx.Set(idx)
+						overIdx.Set(idx)
+					case ui.PointerMove:
+						if !held || cancelledID == id || activeID.Peek() != id {
+							return
+						}
+						if isDisabled() {
+							cancelDrag()
+							return
+						}
+						act := activeIdx.Peek()
+						if act < 0 || act >= len(dragBounds) {
+							return
+						}
+						rawDy := ev.Window.Y - startWinY
+						clamped := sortClamp(dragBounds, act, rawDy)
+						dySig.Set(clamped)
+						overIdx.Set(sortOver(dragBounds, act, clamped))
+					case ui.PointerRelease:
+						if !held {
+							return
+						}
+						held = false
+						if cancelledID == id {
+							cancelledID = ""
+							return
+						}
+						if activeID.Peek() != id {
+							return
+						}
+						from, to := activeIdx.Peek(), overIdx.Peek()
+						snapGen++
+						activeID.Set("")
+						activeIdx.Set(-1)
+						overIdx.Set(-1)
+						dySig.Set(0)
+						shiftAnim.Jump(0)
+						moveItem(from, to)
+					case ui.PointerCancel:
+						held = false
+						cancelledID = ""
+						if activeID.Peek() == id {
+							activeID.Set("")
+							activeIdx.Set(-1)
+							overIdx.Set(-1)
+							dySig.Set(0)
+						}
+					}
+				})
+				h.OnShortcut(0, ui.KeyEscape, cancelDrag)
+				stepMove := func(delta int) {
+					if isDisabled() || o.OnMove == nil || activeID.Peek() != "" {
+						return
+					}
+					_, idx, n := findItem()
+					to := idx + delta
+					if idx >= 0 && to >= 0 && to < n {
+						moveItem(idx, to)
+					}
+				}
+				h.OnShortcut(ui.Alt, ui.KeyUp, func() { stepMove(-1) })
+				h.OnShortcut(ui.Alt, ui.KeyDown, func() { stepMove(1) })
+
+				body := ui.Row().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Align(s.Center))
+				body.Children(func() {
+					cur, _, _ := findItem()
+					if cur.Content != nil {
+						cur.Content()
+						return
+					}
+					style.Text(ui.Text(cur.Label), theme.SM())
 				})
 			})
-			shift := sortShiftOf(st.bounds, st.active, over, i, gap)
-			switch {
-			case i == st.active:
-				row.Translate(0, st.dy).ZIndex(1)
-			case settle:
-				row.Translate(0, row.Jump(sortShiftKey{}, 0))
-			default:
-				m := theme.Motion()
-				row.Translate(0, row.AnimateTo(sortShiftKey{}, shift, ui.Animation{Duration: m.Shift, Ease: m.Ease}))
-			}
-			switch {
-			case st.cancelled == it.ID:
-				if !held {
-					st.cancelled = ""
-				}
-			case cancel && st.active == i:
-				st.active, st.dy, st.cancelled = -1, 0, it.ID
-				c.Invalidate()
-			case held && st.active < 0:
-				st.active, st.activeID, st.dy = i, it.ID, 0
-			case !held && st.active == i:
-				from, to = i, over
-				st.active, st.dy, st.settle = -1, 0, true
-				c.Invalidate()
-			case step != 0 && st.active < 0 && i+step >= 0 && i+step < n:
-				from, to = i, i+step
-			}
-			st.bounds[i] = row.LayoutBounds()
-		}
+		})
 	})
-	// The caller reorders its items here, after the rows were built from them.
-	if from != to && o.OnMove != nil {
-		c.Announce(fmt.Sprintf(locale.M().MovedTo, o.Items[from].Label, to+1, n))
-		o.OnMove(from, to)
-	}
 	return root
 }
 
-func sortRow(c *ui.Context, lifted bool) ui.Element {
-	t := theme.Colors(c)
-	row := ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Gap(theme.Scale(c, theme.Space(1))).
-		Padding(theme.Scale(c, theme.Space(1.5)), theme.Scale(c, theme.Space(3)), theme.Scale(c, theme.Space(1.5)), theme.Scale(c, theme.Space(1.5))).
-		Radius(theme.RadiusScale().LG).Background(t.Card).TextColor(t.CardForeground).
-		Border(theme.Hairline, t.Border).Role(ui.RoleListItem)
-	if lifted {
-		row = style.Shadow(row, c, theme.OverlayShadows(c.Theme().Dark))
-	}
-	return row
+func sortRow(lifted *ui.Memo[bool]) ui.Element {
+	c := ui.Current()
+	return ui.Row().Style(
+		s.Width(s.Fill),
+		s.MinWidth(0),
+		s.Align(s.Center),
+		s.Gap(theme.Scale(theme.Space(1))),
+		s.Padding(theme.Scale(theme.Space(1.5)), theme.Scale(theme.Space(3)), theme.Scale(theme.Space(1.5)), theme.Scale(theme.Space(1.5))),
+		s.Radius(theme.RadiusScale().LG),
+		s.Background(func() s.Color { return theme.ColorsFor(c).Card }),
+		s.TextColor(func() s.Color { return theme.ColorsFor(c).CardForeground }),
+		s.BorderWidth(theme.Hairline),
+		s.BorderColor(func() s.Color { return theme.ColorsFor(c).Border }),
+		s.Shadow(func() []s.BoxShadow {
+			if lifted.Get() {
+				return style.BoxShadows(theme.OverlayShadows(c.Theme().Dark))
+			}
+			return nil
+		}),
+	).Role(ui.RoleListItem)
 }
 
-// sortHandle builds a row's grip and reports how far the pointer holding it
-// moved, whether Escape cancelled that drag, and the step a key asked for.
-func sortHandle(c *ui.Context, it SortableItem, disabled bool) (dy float32, held, cancel bool, step int) {
-	t := theme.Colors(c)
-	side := theme.Scale(c, theme.Space(7))
+// sortHandle builds a row's grip.
+func sortHandle(it SortableItem, disabled func() bool) ui.Element {
+	c := ui.Current()
+	side := theme.ScaleFor(c, theme.Space(7))
 	radius := theme.RadiusScale().MD
 	label := locale.M().Reorder
 	if it.Label != "" {
 		label += " " + it.Label
 	}
-	h := ui.ButtonBase(c).Size(side, side).Center().Shrink(0).FocusRing(true).
-		Label(label).TextColor(t.MutedForeground).Cursor(ui.CursorGrab).
+	h := ui.ButtonBase().Style(
+		s.Width(side), s.Height(side),
+		s.Align(s.Center),
+		s.Justify(s.Center),
+		s.NoShrink(true),
+		s.TextColor(func() s.Color { return theme.ColorsFor(c).MutedForeground }),
+		s.Cursor(s.CursorGrab),
+		s.Pressed(s.Cursor(s.CursorGrabbing)),
+		s.Radius(radius),
+		s.Overflow(s.Clip),
+		style.DynamicBackgroundAttr(func() (normal, hover, pressed s.Color) {
+			if disabled() {
+				return s.Transparent, s.Transparent, s.Transparent
+			}
+			acc := theme.ColorsFor(c).Accent
+			return s.Transparent, acc, acc
+		}),
+	).FocusRing(true).
+		Disabled(disabled).
+		Label(label).
 		KeyShortcuts(ui.Alt, ui.KeyUp).KeyShortcuts(ui.Alt, ui.KeyDown)
-	h = style.Disabled(h, disabled)
-	h = style.Background(h, radius, ui.Transparent, t.Accent, t.Accent)
 	h.Children(func() {
-		glyph := theme.Scale(c, theme.IconMD)
-		ui.Icon(c, lucide.GripVertical()).Size(glyph, glyph).Shrink(0)
+		glyph := theme.Scale(theme.IconMD)
+		ui.Icon(lucide.GripVertical()).Style(s.Width(glyph), s.Height(glyph), s.NoShrink(true))
 	})
-	if disabled {
-		return 0, false, false, 0
-	}
-	if _, dy, held = h.Dragged(); held {
-		h.Cursor(ui.CursorGrabbing)
-		return dy, true, h.Shortcut(0, ui.KeyEscape), 0
-	}
-	switch {
-	case h.Shortcut(ui.Alt, ui.KeyUp):
-		step = -1
-	case h.Shortcut(ui.Alt, ui.KeyDown):
-		step = 1
-	}
-	return 0, false, false, step
+	return h
 }
 
 // sortClamp keeps the held row between the first and the last row.

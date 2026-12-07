@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -18,35 +19,35 @@ const (
 // transformed box in every frame it shows, and the dismissal the sheet
 // asked for.
 type sheetTest struct {
-	open      bool
+	open      *ui.Signal[bool]
 	dismissed int
-	shown     bool
+	panelEl   ui.Element
 	closed    bool
-	panel     ui.Rect
 	closedY   float32
+}
+
+func (f *sheetTest) panel() ui.Rect {
+	return f.panelEl.Bounds()
 }
 
 // newSheetTest builds opts in the view, with "Open" as the opener and the
 // sheet's own dismissal counted in the fixture.
-func newSheetTest(t *testing.T, build func(c *ui.Context) BottomSheetOptions) (*ui.Tester, *sheetTest) {
+func newSheetTest(t *testing.T, build func() BottomSheetOptions) (*ui.Tester, *sheetTest) {
 	t.Helper()
-	f := &sheetTest{}
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		o := build(c)
-		o.OnDismiss = func() { f.dismissed++ }
-		ui.Button(c, "Open").OnClick(func() { f.open = true })
-		if p := BottomSheet(c, &f.open, o); p.Valid() {
-			f.shown = true
-			f.panel = p.Bounds()
-			return
+	f := &sheetTest{open: ui.NewSignal(false)}
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		o := build()
+		o.Ref = &f.panelEl
+		o.OnDismiss = func() {
+			if !f.closed {
+				f.closed = true
+				f.closedY = f.panel().Y
+			}
+			f.dismissed++
 		}
-		if f.shown && !f.closed {
-			// The box the sheet last showed before it closed: a swipe must
-			// have carried it below the window.
-			f.closed = true
-			f.closedY = f.panel.Y
-		}
+		ui.Button("Open").OnClick(func() { f.open.Set(true) })
+		BottomSheet(f.open, o)
 	}, sheetWinW, sheetWinH)
 	return tt, f
 }
@@ -67,20 +68,20 @@ func (f *sheetTest) settleEntrance(t *testing.T, tt *ui.Tester) ui.Rect {
 	t.Helper()
 	tt.Advance(drawerMotionDuration * 2)
 	tt.Frame()
-	if tt.FramePending() {
+	if tt.FrameRequested() {
 		t.Fatal("the sheet never comes to rest")
 	}
-	return f.panel
+	return f.panel()
 }
 
 // dragGrab presses the sheet's grab strip and moves the pointer by dy. The
 // frame after the move is built, so the fixture's box is the moved one.
 func dragGrab(tt *ui.Tester, rest ui.Rect, dy float32) (x, y float32) {
 	x, y = rest.X+rest.W/2, rest.Y+12
-	tt.Move(x, y)
-	tt.Press(x, y)
+	tt.MoveTo(ui.Point{X: x, Y: y})
+	tt.Press(ui.Point{X: x, Y: y}, 0)
 	tt.Advance(16 * time.Millisecond)
-	tt.Move(x, y+dy)
+	tt.MoveTo(ui.Point{X: x, Y: y + dy})
 	tt.Frame()
 	return x, y + dy
 }
@@ -101,7 +102,7 @@ func sheetColorDistance(a, b color.RGBA) int {
 // 16 DIPs from every edge the panel touches, the inset width, and all four
 // corners rounded, unlike the flush sheet it replaces.
 func TestBottomSheetFloatsInsideTheWindowGutters(t *testing.T) {
-	tt, f := newSheetTest(t, func(*ui.Context) BottomSheetOptions {
+	tt, f := newSheetTest(t, func() BottomSheetOptions {
 		return BottomSheetOptions{Title: "Actions"}
 	})
 	openSheet(t, tt)
@@ -136,23 +137,23 @@ func TestBottomSheetFloatsInsideTheWindowGutters(t *testing.T) {
 // height as it climbs. The painted frames are covered by the sheet's own
 // slide paint test.
 func TestBottomSheetSlidesUpFromBelowTheWindow(t *testing.T) {
-	tt, f := newSheetTest(t, func(c *ui.Context) BottomSheetOptions {
+	tt, f := newSheetTest(t, func() BottomSheetOptions {
 		return BottomSheetOptions{
 			Title: "Actions",
 			Body: func() {
-				ui.Column(c).Gap(theme.Space8).Children(func() {
+				ui.Column().Style(s.Gap(theme.Space8)).Children(func() {
 					for range 3 {
-						ui.Text(c, "A row of the sheet")
+						ui.Text("A row of the sheet")
 					}
 				})
 			},
 		}
 	})
 	openSheet(t, tt)
-	if !tt.FramePending() {
+	if !tt.FrameRequested() {
 		t.Fatal("the arrival asks for no frames")
 	}
-	first := f.panel
+	first := f.panel()
 	if first.H == 0 || first.Y < sheetWinH {
 		t.Fatalf("the first frame shows the sheet at %+v, want it below the window", first)
 	}
@@ -166,14 +167,14 @@ func TestBottomSheetSlidesUpFromBelowTheWindow(t *testing.T) {
 // sheet with the pointer and that a drag short of the threshold returns it.
 func TestBottomSheetShortDragSpringsBack(t *testing.T) {
 	skipInShort(t)
-	tt, f := newSheetTest(t, func(c *ui.Context) BottomSheetOptions {
+	tt, f := newSheetTest(t, func() BottomSheetOptions {
 		return BottomSheetOptions{
 			Title:  "Actions",
 			Height: 300,
 			Body: func() {
-				ui.Column(c).Gap(theme.Space8).Children(func() {
+				ui.Column().Style(s.Gap(theme.Space8)).Children(func() {
 					for range 4 {
-						ui.Text(c, "A row of the sheet")
+						ui.Text("A row of the sheet")
 					}
 				})
 			},
@@ -183,35 +184,35 @@ func TestBottomSheetShortDragSpringsBack(t *testing.T) {
 	rest := f.settleEntrance(t, tt)
 
 	x, y := dragGrab(tt, rest, 40)
-	if got := f.panel.Y; got < rest.Y+38 || got > rest.Y+42 {
+	if got := f.panel().Y; got < rest.Y+38 || got > rest.Y+42 {
 		t.Fatalf("dragged 40 DIPs, the sheet moved to %v from %v", got, rest.Y)
 	}
 	// Let the pointer rest before letting go: a slow drag, short of the
 	// dismissal threshold.
 	tt.Advance(60 * time.Millisecond)
-	tt.Release(x, y)
-	if f.dismissed != 0 || !f.open {
-		t.Fatalf("a short drag dismissed the sheet: open=%v dismissed=%d", f.open, f.dismissed)
+	tt.Release(ui.Point{X: x, Y: y})
+	if f.dismissed != 0 || !f.open.Peek() {
+		t.Fatalf("a short drag dismissed the sheet: open=%v dismissed=%d", f.open.Peek(), f.dismissed)
 	}
 	tt.Advance(2 * time.Second)
 	tt.Frame()
-	if tt.FramePending() {
+	if tt.FrameRequested() {
 		t.Fatal("the spring back never comes to rest")
 	}
-	if f.panel.Y != rest.Y {
-		t.Fatalf("a short drag left the sheet at %v, want its place %v", f.panel.Y, rest.Y)
+	if f.panel().Y != rest.Y {
+		t.Fatalf("a short drag left the sheet at %v, want its place %v", f.panel().Y, rest.Y)
 	}
 
 	// Dragged up, it stays at its place: the sheet only goes down.
 	x, y = dragGrab(tt, rest, -40)
-	if f.panel.Y != rest.Y {
-		t.Fatalf("an upward drag moved the sheet to %v, want %v", f.panel.Y, rest.Y)
+	if f.panel().Y != rest.Y {
+		t.Fatalf("an upward drag moved the sheet to %v, want %v", f.panel().Y, rest.Y)
 	}
-	tt.Release(x, y)
+	tt.Release(ui.Point{X: x, Y: y})
 	tt.Advance(60 * time.Millisecond)
 	tt.Frame()
-	if f.panel.Y != rest.Y || f.dismissed != 0 {
-		t.Fatalf("an upward drag left the sheet at %v with %d dismissals", f.panel.Y, f.dismissed)
+	if f.panel().Y != rest.Y || f.dismissed != 0 {
+		t.Fatalf("an upward drag left the sheet at %v with %d dismissals", f.panel().Y, f.dismissed)
 	}
 }
 
@@ -220,7 +221,7 @@ func TestBottomSheetShortDragSpringsBack(t *testing.T) {
 // than fading in place, and the backdrop still fades as it goes.
 func TestBottomSheetPaintsItsSlideAndDeparture(t *testing.T) {
 	skipInShort(t)
-	tt, f := newSheetTest(t, func(*ui.Context) BottomSheetOptions {
+	tt, f := newSheetTest(t, func() BottomSheetOptions {
 		return BottomSheetOptions{Title: "Actions"}
 	})
 	openSheet(t, tt)
@@ -231,7 +232,7 @@ func TestBottomSheetPaintsItsSlideAndDeparture(t *testing.T) {
 	tt.Key(0, ui.KeyEscape)
 	tt.Advance(2 * drawerMotionDuration)
 	tt.Frame()
-	if f.open || tt.HasText("Actions") {
+	if f.open.Peek() || tt.HasText("Actions") {
 		t.Fatal("Escape did not close the sheet")
 	}
 	if err := tt.Click("Open"); err != nil {
@@ -242,7 +243,7 @@ func TestBottomSheetPaintsItsSlideAndDeparture(t *testing.T) {
 	}
 	motionAssertSurface(t, tt, area, drawerMotionDuration, func() {
 		tt.Key(0, ui.KeyEscape)
-		if f.open || tt.HasText("Actions") {
+		if f.open.Peek() || tt.HasText("Actions") {
 			t.Fatal("Escape did not close the reopened sheet")
 		}
 	})
@@ -256,7 +257,7 @@ func TestBottomSheetPaintsItsSlideAndDeparture(t *testing.T) {
 // catches it and follows the pointer.
 func TestBottomSheetGrabCatchesTheSpringingSheet(t *testing.T) {
 	skipInShort(t)
-	tt, f := newSheetTest(t, func(*ui.Context) BottomSheetOptions {
+	tt, f := newSheetTest(t, func() BottomSheetOptions {
 		return BottomSheetOptions{Title: "Actions", Height: 300}
 	})
 	openSheet(t, tt)
@@ -265,28 +266,27 @@ func TestBottomSheetGrabCatchesTheSpringingSheet(t *testing.T) {
 	// Let go short of the threshold and press again while it springs back.
 	x, y := dragGrab(tt, rest, 80)
 	tt.Advance(60 * time.Millisecond)
-	tt.Release(x, y)
+	tt.Release(ui.Point{X: x, Y: y})
 	tt.Advance(30 * time.Millisecond)
 	tt.Frame()
-	moving := f.panel.Y
+	moving := f.panel().Y
 	if moving <= rest.Y || moving >= rest.Y+80 {
 		t.Fatalf("the sheet is not on its way back: %v from %v", moving, rest.Y)
 	}
 	hx, hy := rest.X+rest.W/2, moving+12
-	tt.Move(hx, hy)
-	tt.Press(hx, hy)
+	tt.Press(ui.Point{X: hx, Y: hy}, 0)
 	tt.Advance(16 * time.Millisecond)
-	tt.Move(hx, hy-20)
+	tt.MoveTo(ui.Point{X: hx, Y: hy - 20})
 	tt.Frame()
-	if got := f.panel.Y; got > moving-15 || got < moving-25 {
+	if got := f.panel().Y; got > moving-15 || got < moving-25 {
 		t.Fatalf("a grab while springing did not catch the sheet: %v from %v", got, moving)
 	}
 	tt.Advance(60 * time.Millisecond)
-	tt.Release(hx, hy-20)
+	tt.Release(ui.Point{X: hx, Y: hy - 20})
 	tt.Advance(2 * time.Second)
 	tt.Frame()
-	if !f.open || f.dismissed != 0 {
-		t.Fatalf("letting go of the caught sheet: open=%v dismissed=%d", f.open, f.dismissed)
+	if !f.open.Peek() || f.dismissed != 0 {
+		t.Fatalf("letting go of the caught sheet: open=%v dismissed=%d", f.open.Peek(), f.dismissed)
 	}
 }
 
@@ -295,7 +295,7 @@ func TestBottomSheetGrabCatchesTheSpringingSheet(t *testing.T) {
 // scrim clears with it, instead of vanishing before the mask.
 func TestBottomSheetCloseButtonSlidesOut(t *testing.T) {
 	skipInShort(t)
-	tt, f := newSheetTest(t, func(*ui.Context) BottomSheetOptions {
+	tt, f := newSheetTest(t, func() BottomSheetOptions {
 		return BottomSheetOptions{Title: "Actions", Height: 300}
 	})
 	openSheet(t, tt)
@@ -304,13 +304,13 @@ func TestBottomSheetCloseButtonSlidesOut(t *testing.T) {
 	if err := tt.Click("Close"); err != nil {
 		t.Fatal(err)
 	}
-	if !f.open {
+	if !f.open.Peek() {
 		t.Fatal("the close button closed the sheet before it slid out")
 	}
 	tt.Advance(120 * time.Millisecond)
 	tt.Frame()
-	if f.panel.Y <= rest.Y+20 {
-		t.Fatalf("the sheet did not slide out from the close button: %v from %v", f.panel.Y, rest.Y)
+	if f.panel().Y <= rest.Y+20 {
+		t.Fatalf("the sheet did not slide out from the close button: %v from %v", f.panel().Y, rest.Y)
 	}
 	mid := tt.Image().RGBAAt(8, 8)
 	if sumRGB(mid) <= sumRGB(before) {
@@ -318,8 +318,8 @@ func TestBottomSheetCloseButtonSlidesOut(t *testing.T) {
 	}
 	tt.Advance(2 * time.Second)
 	tt.Frame()
-	if f.open || f.dismissed != 1 {
-		t.Fatalf("the close button: open=%v dismissed=%d", f.open, f.dismissed)
+	if f.open.Peek() || f.dismissed != 1 {
+		t.Fatalf("the close button: open=%v dismissed=%d", f.open.Peek(), f.dismissed)
 	}
 	if !tt.Focused("Open") {
 		t.Fatal("closing the sheet did not restore the focus")
@@ -332,7 +332,7 @@ func sumRGB(c color.RGBA) int { return int(c.R) + int(c.G) + int(c.B) }
 // handle, and so the grab strip, is absent: there is no slide channel, but the
 // close button must still dismiss the sheet.
 func TestBottomSheetHideHandleCloseStillDismisses(t *testing.T) {
-	tt, f := newSheetTest(t, func(*ui.Context) BottomSheetOptions {
+	tt, f := newSheetTest(t, func() BottomSheetOptions {
 		return BottomSheetOptions{Title: "Actions", Height: 300, HideHandle: true}
 	})
 	openSheet(t, tt)
@@ -340,8 +340,8 @@ func TestBottomSheetHideHandleCloseStillDismisses(t *testing.T) {
 	if err := tt.Click("Close"); err != nil {
 		t.Fatal(err)
 	}
-	if f.open || f.dismissed != 1 {
-		t.Fatalf("close without a handle: open=%v dismissed=%d", f.open, f.dismissed)
+	if f.open.Peek() || f.dismissed != 1 {
+		t.Fatalf("close without a handle: open=%v dismissed=%d", f.open.Peek(), f.dismissed)
 	}
 	if !tt.Focused("Open") {
 		t.Fatal("closing the sheet did not restore the focus")
@@ -353,14 +353,14 @@ func TestBottomSheetHideHandleCloseStillDismisses(t *testing.T) {
 // closes and gives the focus back to its opener.
 func TestBottomSheetLongDragSlidesOutAndDismisses(t *testing.T) {
 	skipInShort(t)
-	tt, f := newSheetTest(t, func(c *ui.Context) BottomSheetOptions {
+	tt, f := newSheetTest(t, func() BottomSheetOptions {
 		return BottomSheetOptions{
 			Title:  "Actions",
 			Height: 300,
 			Body: func() {
-				ui.Column(c).Gap(theme.Space8).Children(func() {
+				ui.Column().Style(s.Gap(theme.Space8)).Children(func() {
 					for range 4 {
-						ui.Text(c, "A row of the sheet")
+						ui.Text("A row of the sheet")
 					}
 				})
 			},
@@ -373,24 +373,24 @@ func TestBottomSheetLongDragSlidesOutAndDismisses(t *testing.T) {
 	}
 
 	x, y := dragGrab(tt, rest, 150)
-	if f.panel.Y <= rest.Y+100 {
-		t.Fatalf("dragged 150 DIPs, the sheet is at %v", f.panel.Y)
+	if f.panel().Y <= rest.Y+100 {
+		t.Fatalf("dragged 150 DIPs, the sheet is at %v", f.panel().Y)
 	}
 	tt.Advance(60 * time.Millisecond)
-	tt.Release(x, y)
-	if !f.open {
+	tt.Release(ui.Point{X: x, Y: y})
+	if !f.open.Peek() {
 		t.Fatal("letting go closed the sheet before it slid out")
 	}
 	tt.Advance(120 * time.Millisecond)
 	tt.Frame()
-	if !f.open || f.panel.Y <= rest.Y+150 {
-		t.Fatalf("the sheet did not slide out on its way down: open=%v y=%v", f.open, f.panel.Y)
+	if !f.open.Peek() || f.panel().Y <= rest.Y+150 {
+		t.Fatalf("the sheet did not slide out on its way down: open=%v y=%v", f.open.Peek(), f.panel().Y)
 	}
 
 	tt.Advance(2 * time.Second)
 	tt.Frame()
-	if f.open || f.dismissed != 1 {
-		t.Fatalf("the swipe: open=%v dismissed=%d, want one dismissal", f.open, f.dismissed)
+	if f.open.Peek() || f.dismissed != 1 {
+		t.Fatalf("the swipe: open=%v dismissed=%d, want one dismissal", f.open.Peek(), f.dismissed)
 	}
 	if !f.closed || f.closedY < sheetWinH-16 {
 		t.Fatalf("the sheet closed at y=%v, before it was below the window", f.closedY)
@@ -404,7 +404,7 @@ func TestBottomSheetLongDragSlidesOutAndDismisses(t *testing.T) {
 // may not be dismissed comes back instead of sliding out.
 func TestBottomSheetLongDragHonoursPreventDismiss(t *testing.T) {
 	skipInShort(t)
-	tt, f := newSheetTest(t, func(c *ui.Context) BottomSheetOptions {
+	tt, f := newSheetTest(t, func() BottomSheetOptions {
 		return BottomSheetOptions{
 			Title:          "Actions",
 			Height:         300,
@@ -415,14 +415,14 @@ func TestBottomSheetLongDragHonoursPreventDismiss(t *testing.T) {
 	rest := f.settleEntrance(t, tt)
 	x, y := dragGrab(tt, rest, 150)
 	tt.Advance(60 * time.Millisecond)
-	tt.Release(x, y)
+	tt.Release(ui.Point{X: x, Y: y})
 	tt.Advance(2 * time.Second)
 	tt.Frame()
-	if !f.open || f.dismissed != 0 {
-		t.Fatalf("a prevented dismissal closed the sheet: open=%v dismissed=%d", f.open, f.dismissed)
+	if !f.open.Peek() || f.dismissed != 0 {
+		t.Fatalf("a prevented dismissal closed the sheet: open=%v dismissed=%d", f.open.Peek(), f.dismissed)
 	}
-	if f.panel.Y != rest.Y {
-		t.Fatalf("the prevented swipe left the sheet at %v, want %v", f.panel.Y, rest.Y)
+	if f.panel().Y != rest.Y {
+		t.Fatalf("the prevented swipe left the sheet at %v, want %v", f.panel().Y, rest.Y)
 	}
 }
 
@@ -431,14 +431,14 @@ func TestBottomSheetLongDragHonoursPreventDismiss(t *testing.T) {
 // whose handle is hidden, leaves the panel where it is and open.
 func TestBottomSheetDragOutsideTheGrabStripDoesNotDismiss(t *testing.T) {
 	skipInShort(t)
-	body := func(c *ui.Context) BottomSheetOptions {
+	body := func() BottomSheetOptions {
 		return BottomSheetOptions{
 			Title:  "Actions",
 			Height: 300,
 			Body: func() {
-				ui.Column(c).Gap(theme.Space8).Children(func() {
+				ui.Column().Style(s.Gap(theme.Space8)).Children(func() {
 					for range 4 {
-						ui.Text(c, "A row of the sheet")
+						ui.Text("A row of the sheet")
 					}
 				})
 			},
@@ -450,10 +450,10 @@ func TestBottomSheetDragOutsideTheGrabStripDoesNotDismiss(t *testing.T) {
 		// starts: the body away from the grab strip, or the strip's place on
 		// a sheet that has none.
 		dragFrom float32
-		build    func(c *ui.Context) BottomSheetOptions
+		build    func() BottomSheetOptions
 	}{
 		{"body", 140, body},
-		{"hidden handle", 12, func(*ui.Context) BottomSheetOptions {
+		{"hidden handle", 12, func() BottomSheetOptions {
 			return BottomSheetOptions{Title: "Actions", Height: 300, HideHandle: true}
 		}},
 	} {
@@ -463,20 +463,20 @@ func TestBottomSheetDragOutsideTheGrabStripDoesNotDismiss(t *testing.T) {
 			rest := f.settleEntrance(t, tt)
 
 			x, y := rest.X+rest.W/2, rest.Y+tc.dragFrom
-			tt.Move(x, y)
-			tt.Press(x, y)
+			tt.MoveTo(ui.Point{X: x, Y: y})
+			tt.Press(ui.Point{X: x, Y: y}, 0)
 			tt.Advance(16 * time.Millisecond)
-			tt.Move(x, y+150)
+			tt.MoveTo(ui.Point{X: x, Y: y + 150})
 			tt.Frame()
 			tt.Advance(60 * time.Millisecond)
-			tt.Release(x, y+150)
+			tt.Release(ui.Point{X: x, Y: y + 150})
 			tt.Advance(2 * time.Second)
 			tt.Frame()
-			if !f.open || f.dismissed != 0 {
-				t.Fatalf("a drag outside the grab strip dismissed the sheet: open=%v dismissed=%d", f.open, f.dismissed)
+			if !f.open.Peek() || f.dismissed != 0 {
+				t.Fatalf("a drag outside the grab strip dismissed the sheet: open=%v dismissed=%d", f.open.Peek(), f.dismissed)
 			}
-			if f.panel.Y != rest.Y {
-				t.Fatalf("a drag outside the grab strip moved the sheet to %v, want %v", f.panel.Y, rest.Y)
+			if f.panel().Y != rest.Y {
+				t.Fatalf("a drag outside the grab strip moved the sheet to %v, want %v", f.panel().Y, rest.Y)
 			}
 		})
 	}

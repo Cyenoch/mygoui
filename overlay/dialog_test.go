@@ -22,26 +22,23 @@ func TestDialogAndAlertViewportPlacement(t *testing.T) {
 			{"narrow", 320, 360, true},
 		} {
 			t.Run(kind+"/"+tc.name, func(t *testing.T) {
-				open := true
-				var panel ui.Rect
-				tt := ui.NewTester(func(c *ui.Context) {
-					theme.Apply(c)
-					var p ui.Element
+				open := ui.NewSignal(true)
+				var panelEl ui.Element
+				tt := ui.NewTester(func() {
+					theme.Apply()
 					if kind == "alert" {
-						p = AlertDialog(c, &open, AlertDialogOptions{
-							Title: "Confirmation", CancelLabel: "Cancel", Backdrop: ModalBackdropOpaque,
+						AlertDialog(open, AlertDialogOptions{
+							Title: "Confirmation", CancelLabel: "Cancel", Backdrop: ModalBackdropOpaque, Ref: &panelEl,
 						})
 					} else {
-						p = Dialog(c, &open, DialogOptions{
-							Title: "Confirmation", Backdrop: ModalBackdropOpaque,
+						Dialog(open, DialogOptions{
+							Title: "Confirmation", Backdrop: ModalBackdropOpaque, Ref: &panelEl,
 						})
 					}
-					if p.Valid() {
-						panel = p.Bounds()
-					}
-				}, tc.width, tc.height)
+				}, float32(tc.width), float32(tc.height))
 				tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
 				tt.Frame()
+				panel := panelEl.Bounds()
 				if panel.H <= 0 {
 					t.Fatalf("the panel has no height: %+v", panel)
 				}
@@ -65,32 +62,30 @@ func TestDialogAndAlertViewportPlacement(t *testing.T) {
 func TestDialogDesktopTallBodyScrolls(t *testing.T) {
 	for _, kind := range []string{"dialog", "alert"} {
 		t.Run(kind, func(t *testing.T) {
-			open := true
-			var panel ui.Rect
+			open := ui.NewSignal(true)
+			var panelEl ui.Element
 			clicked := 0
-			tt := ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c)
+			tt := ui.NewTester(func() {
+				theme.Apply()
 				body := func() {
 					for range 40 {
-						ui.Text(c, "Scrollable row")
+						ui.Text("Scrollable row")
 					}
-					mygoui.Button(c, mygoui.ButtonOptions{Label: "Last action", OnClick: func() { clicked++ }})
+					mygoui.Button(mygoui.ButtonOptions{Label: "Last action", OnClick: func() { clicked++ }})
 				}
-				var p ui.Element
 				if kind == "alert" {
-					p = AlertDialog(c, &open, AlertDialogOptions{Title: "Panel", Body: body, CancelLabel: "Cancel"})
+					AlertDialog(open, AlertDialogOptions{Title: "Panel", Body: body, CancelLabel: "Cancel", Ref: &panelEl})
 				} else {
-					p = Dialog(c, &open, DialogOptions{
+					Dialog(open, DialogOptions{
 						Title: "Panel", Body: body,
-						Footer: func() { mygoui.Button(c, mygoui.ButtonOptions{Label: "Cancel"}) },
+						Footer: func() { mygoui.Button(mygoui.ButtonOptions{Label: "Cancel"}) },
+						Ref:    &panelEl,
 					})
-				}
-				if p.Valid() {
-					panel = p.Bounds()
 				}
 			}, 800, 600)
 			tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
 			tt.Frame()
+			panel := panelEl.Bounds()
 			if panel.Y < 15 || panel.Y+panel.H > 585 {
 				t.Fatalf("tall panel exceeds desktop viewport: %+v", panel)
 			}
@@ -98,7 +93,7 @@ func TestDialogDesktopTallBodyScrolls(t *testing.T) {
 			if !ok {
 				t.Fatal("missing footer action")
 			}
-			tt.Scroll(panel.X+80, panel.Y+100, 0, 2000)
+			tt.Scroll(ui.Point{X: panel.X + 80, Y: panel.Y + 100}, 0, 2000)
 			tt.Frame()
 			last, ok := tt.Find("Last action")
 			if !ok || last.Y+last.H > footer.Y-16 {
@@ -126,28 +121,25 @@ func TestAlertMobileHeaderTextIsCentered(t *testing.T) {
 		{"dialog mobile", false, 320, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			open := true
-			var panel ui.Rect
-			tt := ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c)
-				var p ui.Element
+			open := ui.NewSignal(true)
+			var panelEl ui.Element
+			tt := ui.NewTester(func() {
+				theme.Apply()
 				if tc.alert {
-					p = AlertDialog(c, &open, AlertDialogOptions{
+					AlertDialog(open, AlertDialogOptions{
 						Title: "Heads up", Description: "Review the details", CancelLabel: "Cancel",
-						Backdrop: ModalBackdropOpaque,
+						Backdrop: ModalBackdropOpaque, Ref: &panelEl,
 					})
 				} else {
-					p = Dialog(c, &open, DialogOptions{
+					Dialog(open, DialogOptions{
 						Title: "Heads up", Description: "Review the details", HideClose: true,
-						Backdrop: ModalBackdropOpaque,
+						Backdrop: ModalBackdropOpaque, Ref: &panelEl,
 					})
 				}
-				if p.Valid() {
-					panel = p.Bounds()
-				}
-			}, tc.width, 480)
+			}, float32(tc.width), 480)
 			tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
 			tt.Frame()
+			panel := panelEl.Bounds()
 			img := tt.Image()
 			for _, label := range []string{"Heads up", "Review the details"} {
 				r, ok := tt.Find(label)

@@ -9,6 +9,7 @@ import (
 	"github.com/Cyenoch/mygoui/internal/style"
 	"github.com/Cyenoch/mygoui/locale"
 	"github.com/Cyenoch/mygoui/theme"
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -25,6 +26,29 @@ type CalendarViewState struct {
 	Month    time.Time
 	Cursor   time.Time
 	YearOpen bool
+
+	ver *ui.Signal[uint64]
+}
+
+func (v *CalendarViewState) ensure() {
+	if v != nil && v.ver == nil {
+		v.ver = ui.NewSignal[uint64](0)
+	}
+}
+
+func (v *CalendarViewState) watch() {
+	if v != nil {
+		v.ensure()
+		_ = v.ver.Get()
+	}
+}
+
+// Bump notifies reactive observers after a caller mutates fields directly.
+func (v *CalendarViewState) Bump() {
+	if v != nil {
+		v.ensure()
+		v.ver.Update(func(n uint64) uint64 { return n + 1 })
+	}
 }
 
 // CalendarState is the caller-owned state of a Calendar.
@@ -34,12 +58,21 @@ type CalendarState struct {
 	CalendarViewState
 }
 
+// Selected returns the chosen day reactively.
+func (s *CalendarState) Selected() time.Time {
+	if s == nil {
+		return time.Time{}
+	}
+	s.watch()
+	return s.Value
+}
+
 // CalendarOptions configures a Calendar. Label names the day grid for
 // assistive technology; the calendar has no visible label of its own, so
 // wrap it in a form.Field for a visible field label.
 type CalendarOptions struct {
-	Label  string
-	Handle *ui.Handle
+	Label string
+	Ref   *ui.Element
 
 	// Today marks the caller's current day. Zero reads the context clock,
 	// which headless tests control.
@@ -85,25 +118,27 @@ type CalendarOptions struct {
 
 // Calendar renders a COSS-style single-day calendar. The state carries selection
 // and view position; a nil state uses a component-local copy.
-func Calendar(c *ui.Context, o CalendarOptions, st *CalendarState) ui.Element {
+func Calendar(o CalendarOptions, st *CalendarState) ui.Element {
+	c := ui.Current()
 	if c == nil {
 		return ui.Element{}
 	}
-	root := ui.Box(c).MinWidth(0).Shrink(0)
 	state := st
 	if state == nil {
-		state = ui.Local(root, calendarStateKey{}, func() CalendarState { return CalendarState{} })
+		state = &CalendarState{}
 	}
+	state.ensure()
 	spec := o.spec()
-	cal := buildCalendar(c, spec, &state.CalendarViewState, state.Value, cellSelection{
+	cal := buildCalendar(spec, &state.CalendarViewState, func() time.Time { return state.Value }, cellSelection{
 		selected: func(d time.Time) bool { return sameDay(d, state.Value) },
 		activate: func(d time.Time) {
 			state.Value = d
+			state.Bump()
 			spec.notify(d)
 		},
 	})
-	if o.Handle != nil {
-		cal.Bind(o.Handle)
+	if o.Ref != nil {
+		cal.Ref(o.Ref)
 	}
 	return cal
 }
@@ -128,13 +163,6 @@ func (o CalendarOptions) spec() calendarSpec {
 		autofocus:      o.autofocus,
 	}
 }
-
-type calendarStateKey struct{}
-type calendarFocusKey struct{}
-type yearScrollKey struct{}
-type yearScrollInitKey struct{}
-type yearFocusKey struct{}
-type yearOpenedKey struct{}
 
 // calendarSpec is the internal, shared configuration of both calendars.
 type calendarSpec struct {
@@ -161,7 +189,8 @@ func (s calendarSpec) notify(d time.Time) {
 	}
 }
 
-func (s calendarSpec) todayIn(c *ui.Context) time.Time {
+func (s calendarSpec) todayIn() time.Time {
+	c := ui.Current()
 	if !s.today.IsZero() {
 		return dayStart(s.today)
 	}
@@ -248,74 +277,70 @@ type cellSelection struct {
 	start    func(time.Time) bool
 	end      func(time.Time) bool
 	activate func(time.Time)
-	// pending is the endpoint a range calendar waits to complete, and
-	// cancel drops it; zero and nil for a single-day calendar.
-	pending time.Time
-	cancel  func()
+	// hasPending reports whether a range calendar waits to complete its second
+	// endpoint, and cancel drops it; nil for a single-day calendar.
+	pending    func() time.Time
+	hasPending func() bool
+	cancel     func()
 }
 
 // buildCalendar builds the header and the day grid or year grid shared by
 // Calendar and RangeCalendar.
-func buildCalendar(c *ui.Context, spec calendarSpec, view *CalendarViewState, value time.Time, sel cellSelection) ui.Element {
-	today := spec.todayIn(c)
-	month := view.effectiveMonth(value, today)
-	cursor := view.cursorIn(month, value, today)
-	monthText := spec.monthText(month)
+func buildCalendar(spec calendarSpec, view *CalendarViewState, value func() time.Time, sel cellSelection) ui.Element {
+	view.ensure()
+	today := spec.todayIn()
+	currentMonth := func() time.Time { return view.effectiveMonth(value(), today) }
+	currentCursor := func() time.Time { return view.cursorIn(currentMonth(), value(), today) }
 
-	width := theme.Scale(c, 252)
+	width := theme.Scale(252)
 	cellW := width / 7
 	cellH := cellW
-	weekdayH := theme.Scale(c, 24)
+	weekdayH := theme.Scale(24)
 	headerH := cellH
-	gap := theme.Scale(c, 4)
+	gap := theme.Scale(4)
 	// Leave room between the range tracks on adjacent weeks.
 	rowInset := float32(0)
-	rangeMode := sel.inRange != nil
-	if rangeMode {
-		rowInset = theme.Scale(c, theme.Space(0.5))
+	if sel.inRange != nil {
+		rowInset = theme.Scale(theme.Space(0.5))
 	}
-	lead := (int(month.Weekday()) - int(spec.firstWeekday) + 7) % 7
-	start := month.AddDate(0, 0, -lead)
-	weeks := (lead + daysIn(month) + 6) / 7
-	dayGridH := weekdayH + gap + float32(weeks)*(cellH+2*rowInset)
+	dayGridHeight := func(m time.Time) float32 {
+		lead := (int(m.Weekday()) - int(spec.firstWeekday) + 7) % 7
+		weeks := (lead + daysIn(m) + 6) / 7
+		return weekdayH + gap + float32(weeks)*(cellH+2*rowInset)
+	}
 
-	root := ui.Column(c).Width(width).MinWidth(width).Shrink(0).Gap(0)
-	focusHeading := ui.Local(root, calendarFocusKey{}, func() bool { return false })
+	root := ui.Column().Style(mygostyle.Width(width), mygostyle.MinWidth(width), mygostyle.NoShrink(true), mygostyle.Gap(0))
 
-	// Swapping the day and year grids is a change in place: every part of
-	// it, the grids, the header arrows and the chevron, takes the state
-	// motion.
 	swap := ui.Animation{Duration: theme.Motion().State, Ease: theme.Motion().Ease}
+	var focusHeading func()
+	isYearOpen := func() bool {
+		view.watch()
+		return view.YearOpen && spec.showYearPicker
+	}
+
 	root.Children(func() {
-		buildHeader(c, spec, view, month, cursor, monthText, headerH, focusHeading, swap)
-		if view.YearOpen && spec.showYearPicker {
-			grid := buildYearGrid(c, spec, view, month, cursor, dayGridH, focusHeading)
-			// Fade the year grid in over the day grid, and remove it
-			// at once when it closes; the native transition interrupts cleanly
-			// if the user toggles again while it runs.
-			if !theme.ReduceMotion(c) {
-				fade := ui.Motion{Opacity: 0}
-				grid.Transition(ui.ElementTransition{
-					Duration: swap.Duration, Ease: swap.Ease, Enter: &fade,
-				})
+		focusHeading = buildHeader(spec, view, currentMonth, currentCursor, headerH, swap)
+		ui.Show(isYearOpen, func() {
+			m := view.effectiveMonth(value(), today)
+			cur := view.cursorIn(m, value(), today)
+			grid := buildYearGrid(spec, view, m, cur, dayGridHeight(m), focusHeading)
+			if !theme.ReduceMotion() {
+				grid.Style(
+					mygostyle.Enter(mygostyle.Of(mygostyle.Opacity(0))),
+					ui.Animate(&ui.Transition{Animation: swap, Opacity: true, ExitDuration: -1}),
+				)
 			}
-		} else {
-			grid := buildDayGrid(c, spec, view, sel, month, cursor, today, start, weeks,
+		}, func() {
+			grid := buildDayGrid(spec, view, sel, currentMonth, currentCursor, value, today,
 				cellW, cellH, weekdayH, gap, rowInset)
-			// The day grid fades as it swaps with the year grid, which also
-			// covers the first arrival without a parent that showed before.
-			// Keep it registered when motion is reduced: otherwise MyGo
-			// treats the still-visible grid as exiting and its copy clears focus.
-			transition := ui.ElementTransition{Colors: true}
-			if !theme.ReduceMotion(c) {
-				fade := ui.Motion{Opacity: 0}
-				transition = ui.ElementTransition{
-					Duration: swap.Duration, Ease: swap.Ease,
-					Enter: &fade, Exit: &fade,
-				}
+			if !theme.ReduceMotion() {
+				grid.Style(
+					mygostyle.Enter(mygostyle.Of(mygostyle.Opacity(0))),
+					mygostyle.Exit(mygostyle.Of(mygostyle.Opacity(0))),
+					ui.Animate(&ui.Transition{Animation: swap, Opacity: true}),
+				)
 			}
-			grid.Transition(transition)
-		}
+		})
 	})
 
 	if spec.disabled {
@@ -324,69 +349,117 @@ func buildCalendar(c *ui.Context, spec calendarSpec, view *CalendarViewState, va
 	return root
 }
 
-func buildHeader(c *ui.Context, spec calendarSpec, view *CalendarViewState, month, cursor time.Time,
-	monthText string, height float32, focusHeading *bool, swap ui.Animation) {
-	t := theme.Colors(c)
+func buildHeader(spec calendarSpec, view *CalendarViewState, currentMonth, currentCursor func() time.Time,
+	height float32, swap ui.Animation) func() {
+	c := ui.Current()
 	radii := theme.RadiusScale()
-	ui.Row(c).AlignItems(ui.Center).Shrink(0).Children(func() {
-		open := view.YearOpen && spec.showYearPicker
-		previous := navButton(c, spec.prev(), radii.LG, height)
-		if !open && canShiftMonth(month, spec.min, spec.max, -1) {
-			previous = previous.OnClick(func() { shiftMonth(spec, view, month, cursor, -1) })
-		} else {
-			previous = style.Disabled(previous, true)
-		}
-		previous.AnimatePose(ui.Pose{Fade: fadeGone(open)},
-			swap)
-		previous.Children(func() {
-			ui.Icon(c, lucide.ChevronLeft()).Size(theme.Scale(c, 16), theme.Scale(c, 16)).
-				TextColor(t.Foreground)
-		})
+	isYearOpen := func() bool {
+		view.watch()
+		return view.YearOpen && spec.showYearPicker
+	}
+	navFade := motion.Progress(isYearOpen)
+	chevronDeg := ui.AnimateTo(func() float32 { return openDegrees(isYearOpen()) }, swap)
 
-		var heading ui.Element
-		if !spec.showYearPicker {
-			heading = ui.Row(c).Grow(1).MinWidth(0).Height(height).Center()
-		} else {
-			heading = ui.ButtonBase(c).Grow(1).MinWidth(0).Height(height).
-				Center().Radius(radii.LG).FocusRing(true).
-				Label(monthText + ", " + spec.years()).Cursor(ui.CursorPointer)
-			heading = heading.OnClick(func() {
-				view.YearOpen = !view.YearOpen
-				if !view.YearOpen {
-					*focusHeading = true
+	var heading ui.Element
+	focusHeading := func() {
+		if heading.Valid() {
+			heading.Focus()
+		}
+	}
+
+	ui.Row().Style(mygostyle.Align(mygostyle.Center), mygostyle.NoShrink(true)).Children(func() {
+		previous := navButton(spec.prev(), radii.LG, height).
+			Disabled(func() bool {
+				view.watch()
+				return (view.YearOpen && spec.showYearPicker) || !canShiftMonth(currentMonth(), spec.min, spec.max, -1)
+			}).
+			Style(mygostyle.Opacity(func() float32 { return 1 - navFade.Get() })).
+			OnClick(func() {
+				m := currentMonth()
+				if !view.YearOpen && canShiftMonth(m, spec.min, spec.max, -1) {
+					shiftMonth(spec, view, m, currentCursor(), -1)
 				}
 			})
+		previous.Children(func() {
+			iconSz := theme.Scale(16)
+			ui.Icon(lucide.ChevronLeft()).Style(
+				mygostyle.Width(iconSz),
+				mygostyle.Height(iconSz),
+				mygostyle.TextColor(func() mygostyle.Color { return theme.ColorsFor(c).Foreground }),
+			)
+		})
+
+		headingLabel := func() string {
+			view.watch()
+			return spec.monthText(currentMonth()) + ", " + spec.years()
+		}
+		monthString := func() string {
+			view.watch()
+			return spec.monthText(currentMonth())
+		}
+		if !spec.showYearPicker {
+			heading = ui.Row().Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Height(height), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center))
+		} else {
+			heading = ui.ButtonBase().Ref(&heading).Style(
+				mygostyle.Grow(1),
+				mygostyle.MinWidth(0),
+				mygostyle.Height(height),
+				mygostyle.Align(mygostyle.Center),
+				mygostyle.Justify(mygostyle.Center),
+				mygostyle.Radius(func() float32 { return theme.RadiusScale().LG }),
+				mygostyle.Cursor(mygostyle.CursorPointer),
+			).FocusRing(true).
+				Label(headingLabel).
+				OnClick(func() {
+					view.YearOpen = !view.YearOpen
+					view.Bump()
+					if !view.YearOpen {
+						focusHeading()
+					}
+				})
 		}
 		heading.Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Gap(theme.Space(1)).Children(func() {
-				style.Text(ui.Text(c, monthText), c, theme.SM()).
-					FontWeight(theme.WeightMedium).TextColor(t.Foreground).SingleLine()
+			ui.Row().Style(mygostyle.Align(mygostyle.Center), mygostyle.Gap(theme.Space(1))).Children(func() {
+				style.Text(ui.Text(monthString), theme.SM()).
+					Style(
+						mygostyle.FontWeight(mygostyle.Weight(theme.WeightMedium)),
+						mygostyle.TextColor(func() mygostyle.Color { return theme.ColorsFor(c).Foreground }),
+						mygostyle.SingleLine(true),
+					)
 				if spec.showYearPicker {
-					icon := ui.Icon(c, lucide.ChevronDown()).Size(theme.Scale(c, 12), theme.Scale(c, 12)).
-						TextColor(t.Foreground)
-					icon.AnimatePose(ui.Pose{Rotate: openDegrees(open)},
-						swap)
+					chevSz := theme.Scale(12)
+					ui.Icon(lucide.ChevronDown()).Style(
+						mygostyle.Width(chevSz),
+						mygostyle.Height(chevSz),
+						mygostyle.TextColor(func() mygostyle.Color { return theme.ColorsFor(c).Foreground }),
+						mygostyle.Rotate(chevronDeg.Get),
+					)
 				}
 			})
 		})
-		if *focusHeading {
-			heading.Focus()
-			*focusHeading = false
-		}
 
-		next := navButton(c, spec.next(), radii.LG, height)
-		if !open && canShiftMonth(month, spec.min, spec.max, 1) {
-			next = next.OnClick(func() { shiftMonth(spec, view, month, cursor, 1) })
-		} else {
-			next = style.Disabled(next, true)
-		}
-		next.AnimatePose(ui.Pose{Fade: fadeGone(open)},
-			swap)
+		next := navButton(spec.next(), radii.LG, height).
+			Disabled(func() bool {
+				view.watch()
+				return (view.YearOpen && spec.showYearPicker) || !canShiftMonth(currentMonth(), spec.min, spec.max, 1)
+			}).
+			Style(mygostyle.Opacity(func() float32 { return 1 - navFade.Get() })).
+			OnClick(func() {
+				m := currentMonth()
+				if !view.YearOpen && canShiftMonth(m, spec.min, spec.max, 1) {
+					shiftMonth(spec, view, m, currentCursor(), 1)
+				}
+			})
 		next.Children(func() {
-			ui.Icon(c, lucide.ChevronRight()).Size(theme.Scale(c, 16), theme.Scale(c, 16)).
-				TextColor(t.Foreground)
+			iconSz := theme.Scale(16)
+			ui.Icon(lucide.ChevronRight()).Style(
+				mygostyle.Width(iconSz),
+				mygostyle.Height(iconSz),
+				mygostyle.TextColor(func() mygostyle.Color { return theme.ColorsFor(c).Foreground }),
+			)
 		})
 	})
+	return focusHeading
 }
 
 // openDegrees is the chevron's turn while the year grid is open.
@@ -397,225 +470,359 @@ func openDegrees(open bool) float32 {
 	return 0
 }
 
-// fadeGone is the pose fade of a control hidden behind the year grid.
-func fadeGone(hidden bool) float32 {
-	if hidden {
-		return 1
-	}
-	return 0
+func navButton(label string, radius, size float32) ui.Element {
+	c := ui.Current()
+	e := ui.ButtonBase().Style(
+		mygostyle.Width(size),
+		mygostyle.Height(size),
+		mygostyle.Align(mygostyle.Center),
+		mygostyle.Justify(mygostyle.Center),
+		mygostyle.NoShrink(true),
+		mygostyle.Radius(radius),
+		mygostyle.Overflow(mygostyle.Clip),
+		mygostyle.TextColor(func() mygostyle.Color { return theme.ColorsFor(c).Foreground }),
+		style.DynamicBackgroundAttr(func() (normal, hover, pressed mygostyle.Color) {
+			acc := theme.ColorsFor(c).Accent
+			return mygostyle.Transparent, acc, acc
+		}),
+	).FocusRing(true).Label(label)
+	return e
 }
 
-func navButton(c *ui.Context, label string, radius, size float32) ui.Element {
-	t := theme.Colors(c)
-	e := ui.ButtonBase(c).Size(size, size).Center().Shrink(0).
-		Radius(radius).FocusRing(true).Label(label).TextColor(t.Foreground)
-	return style.Background(e, radius, ui.Transparent, t.Accent, t.Accent)
+type gridPointer struct {
+	x, y float32
+	over bool
 }
 
-func buildDayGrid(c *ui.Context, spec calendarSpec, view *CalendarViewState, sel cellSelection,
-	month, cursor, today, start time.Time, weeks int, cellW, cellH, weekdayH, gap, rowInset float32) ui.Element {
-	t := theme.Colors(c)
-	label := spec.label
-	if label == "" {
-		label = spec.monthText(month)
-	}
+type dayVisual struct {
+	ink          mygostyle.Color
+	chosenTarget bool
+	bandTarget   bool
+	isStart      bool
+	isEnd        bool
+	isSelected   bool
+	inRange      bool
+	isCursor     bool
+	previewed    bool
+	hovered      bool
+	tl, tr, br   float32
+	bl           float32
+}
+
+func buildDayGrid(spec calendarSpec, view *CalendarViewState, sel cellSelection,
+	currentMonth, currentCursor, value func() time.Time, today time.Time,
+	cellW, cellH, weekdayH, gap, rowInset float32) ui.Element {
+	c := ui.Current()
 	rowH := cellH + 2*rowInset
 
-	grid := ui.Column(c.Key(dayGridKey{})).Shrink(0).Focusable().FocusRing(false).
-		Role(ui.RoleGrid).Label(label)
+	gridLabel := func() string {
+		if spec.label != "" {
+			return spec.label
+		}
+		view.watch()
+		return spec.monthText(currentMonth())
+	}
+
+	grid := ui.Column().Key(dayGridKey{}).Style(mygostyle.NoShrink(true)).Focusable().FocusRing(false).
+		Role(ui.RoleGrid).Label(gridLabel)
 	if spec.autofocus {
 		grid = grid.AutoFocus()
 	}
-	var cursorCell ui.Element
-	rtl := c.Direction() == ui.RightToLeft
-	preview := rangePreview(spec, sel, grid, rtl, start, weeks, cellW, weekdayH+gap, rowH)
+
+	rtl := func() bool { return c.Direction() == ui.RightToLeft }
+	pointerPos := ui.NewSignal(gridPointer{})
+	grid.OnPointerMove(func(x, y float32) {
+		pointerPos.Set(gridPointer{x: x, y: y, over: true})
+	})
+	grid.OnHover(func(in bool) {
+		if !in {
+			pointerPos.Update(func(p gridPointer) gridPointer { p.over = false; return p })
+		}
+	})
+
+	monthKey := func() int {
+		view.watch()
+		m := currentMonth()
+		return m.Year()*12 + int(m.Month())
+	}
 
 	grid.Children(func() {
-		ui.Row(c).Shrink(0).Height(weekdayH).Children(func() {
-			for i := range 7 {
-				day := time.Weekday((int(spec.firstWeekday) + i) % 7)
-				// Each day cell names its own full date.
-				cell := ui.Box(c).Width(cellW).Height(weekdayH).
-					Padding(0, 0, theme.Space(2), 0).Center().Role(ui.RoleNone)
-				cell.Children(func() {
-					style.Text(ui.Text(c, spec.weekdayText(day)).Role(ui.RoleNone), c, theme.XS()).
-						FontWeight(theme.WeightMedium).TextColor(t.MutedForeground.Alpha(0.72)).SingleLine()
-				})
-			}
-		})
+		ui.DynamicOn(monthKey, func(_ int) {
+			month := view.effectiveMonth(value(), today)
+			lead := (int(month.Weekday()) - int(spec.firstWeekday) + 7) % 7
+			start := month.AddDate(0, 0, -lead)
+			weeks := (lead + daysIn(month) + 6) / 7
+			preview := rangePreview(spec, sel, pointerPos, rtl(), start, weeks, cellW, weekdayH+gap, rowH)
 
-		ui.Column(c).Shrink(0).Gap(0).Children(func() {
-			for week := range weeks {
-				row := ui.Row(c).Role(ui.RoleRow)
-				if week == 0 {
-					row = row.Margin(gap, 0, 0, 0)
+			ui.Row().Style(mygostyle.NoShrink(true), mygostyle.Height(weekdayH)).Children(func() {
+				for i := range 7 {
+					day := time.Weekday((int(spec.firstWeekday) + i) % 7)
+					// Each day cell names its own full date.
+					cell := ui.Box().Style(mygostyle.Width(cellW), mygostyle.Height(weekdayH), mygostyle.Padding(0, 0, theme.Space(2), 0), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center)).Role(ui.RoleNone)
+					cell.Children(func() {
+						style.Text(ui.Text(spec.weekdayText(day)).Role(ui.RoleNone), theme.XS()).
+							Style(
+								mygostyle.FontWeight(mygostyle.Weight(theme.WeightMedium)),
+								mygostyle.TextColor(func() mygostyle.Color { return theme.ColorsFor(c).MutedForeground.Alpha(0.72) }),
+								mygostyle.SingleLine(true),
+							)
+					})
 				}
-				row.Children(func() {
-					for col := range 7 {
-						day := start.AddDate(0, 0, week*7+col)
-						cell := dayCell(c, spec, view, sel, day, month, cursor, today,
-							cellW, cellH, rowInset, rowH, col, grid, preview)
-						if sameDay(day, cursor) {
-							cursorCell = cell
-						}
+			})
+
+			ui.Column().Style(mygostyle.NoShrink(true), mygostyle.Gap(0)).Children(func() {
+				for week := range weeks {
+					row := ui.Row().Role(ui.RoleRow)
+					if week == 0 {
+						row = row.Style(mygostyle.Margin(gap, 0, 0, 0))
 					}
-				})
-			}
+					row.Children(func() {
+						for col := range 7 {
+							day := start.AddDate(0, 0, week*7+col)
+							dayCell(spec, view, sel, day, month, currentCursor, today,
+								cellW, cellH, rowInset, rowH, col, grid, preview)
+						}
+					})
+				}
+			})
 		})
 	})
 
-	if cursorCell.Valid() {
-		grid.ActiveDescendant(cursorCell)
-	}
-
-	// The arrows follow the grid, which mirrors right to left.
-	back, forth := -1, 1
-	if rtl {
-		back, forth = forth, back
-	}
-	move := func(days int) func() { return func() { moveCursor(spec, view, month, cursor, days) } }
-	page := func(months int) func() {
-		return func() {
-			if canShiftMonth(month, spec.min, spec.max, months) {
-				shiftMonth(spec, view, month, cursor, months)
-			}
+	grid.OnKey(func(e ui.KeyEvent) bool {
+		if spec.disabled {
+			return false
 		}
-	}
-	weekday := (int(cursor.Weekday()) - int(spec.firstWeekday) + 7) % 7
-	grid.OnShortcut(0, ui.KeyLeft, move(back))
-	grid.OnShortcut(0, ui.KeyRight, move(forth))
-	grid.OnShortcut(0, ui.KeyUp, move(-7))
-	grid.OnShortcut(0, ui.KeyDown, move(7))
-	grid.OnShortcut(0, ui.KeyHome, move(-weekday))
-	grid.OnShortcut(0, ui.KeyEnd, move(6-weekday))
-	grid.OnShortcut(0, ui.KeyPageUp, page(-1))
-	grid.OnShortcut(0, ui.KeyPageDown, page(1))
-	grid.OnShortcut(ui.Shift, ui.KeyPageUp, page(-12))
-	grid.OnShortcut(ui.Shift, ui.KeyPageDown, page(12))
-	grid.OnShortcut(0, ui.KeyEnter, func() { activateDay(spec, view, month, sel, cursor) })
-	grid.OnShortcut(0, ui.KeySpace, func() { activateDay(spec, view, month, sel, cursor) })
-	if !sel.pending.IsZero() && sel.cancel != nil {
-		grid.OnShortcut(0, ui.KeyEscape, sel.cancel)
-	}
+		m := currentMonth()
+		cur := currentCursor()
+		back, forth := -1, 1
+		if rtl() {
+			back, forth = forth, back
+		}
+		weekday := (int(cur.Weekday()) - int(spec.firstWeekday) + 7) % 7
+		switch e.Key {
+		case ui.KeyLeft:
+			moveCursor(spec, view, m, cur, back)
+			return true
+		case ui.KeyRight:
+			moveCursor(spec, view, m, cur, forth)
+			return true
+		case ui.KeyUp:
+			moveCursor(spec, view, m, cur, -7)
+			return true
+		case ui.KeyDown:
+			moveCursor(spec, view, m, cur, 7)
+			return true
+		case ui.KeyHome:
+			moveCursor(spec, view, m, cur, -weekday)
+			return true
+		case ui.KeyEnd:
+			moveCursor(spec, view, m, cur, 6-weekday)
+			return true
+		case ui.KeyPageUp:
+			months := -1
+			if e.Mods&ui.Shift != 0 {
+				months = -12
+			}
+			if canShiftMonth(m, spec.min, spec.max, months) {
+				shiftMonth(spec, view, m, cur, months)
+			}
+			return true
+		case ui.KeyPageDown:
+			months := 1
+			if e.Mods&ui.Shift != 0 {
+				months = 12
+			}
+			if canShiftMonth(m, spec.min, spec.max, months) {
+				shiftMonth(spec, view, m, cur, months)
+			}
+			return true
+		case ui.KeyEnter, ui.KeySpace:
+			activateDay(spec, view, m, sel, cur)
+			return true
+		case ui.KeyEscape:
+			if sel.hasPending != nil && sel.hasPending() && sel.cancel != nil {
+				sel.cancel()
+				return true
+			}
+			return false
+		}
+		return false
+	})
 	return grid
 }
 
-func dayCell(c *ui.Context, spec calendarSpec, view *CalendarViewState, sel cellSelection,
-	day, month, cursor, today time.Time, cellW, cellH, rowInset, rowH float32, col int,
+func dayCell(spec calendarSpec, view *CalendarViewState, sel cellSelection,
+	day, month time.Time, currentCursor func() time.Time, today time.Time,
+	cellW, cellH, rowInset, rowH float32, col int,
 	grid ui.Element, preview func(time.Time) bool) ui.Element {
-	t := theme.Colors(c)
+	c := ui.Current()
 	outside := !sameMonth(day, month)
 	disabled := spec.disabledDay(day)
 	rangeMode := sel.inRange != nil
-	inRange := rangeMode && sel.inRange(day)
-	isStart := rangeMode && sel.start != nil && sel.start(day) && !outside
-	isEnd := rangeMode && sel.end != nil && sel.end(day) && !outside
-	isSelected := sel.selected != nil && sel.selected(day)
 	isToday := sameDay(day, today)
-	isCursor := sameDay(day, cursor)
-	// The preview follows the pointer, so it shows at once, as hover does.
-	previewed := !inRange && !outside && !disabled && preview(day)
-
-	ink := t.Foreground
-	switch {
-	case disabled || outside && !isSelected:
-		ink = t.Muted
-	case isStart || isEnd:
-		ink = t.PrimaryForeground
-	case isSelected:
-		ink = t.PrimaryForeground
-	case rangeMode && inRange:
-		ink = t.Foreground
-	}
-
 	radius := theme.RadiusScale().LG
 	bandEdge := theme.RadiusScale().LG
-	// Resolve the band's corners in the build. Painting runs on every repaint,
-	// including inert exit copies, so it must not call DisabledDates or the
-	// range predicates again.
-	var tl, tr, br, bl float32
-	if rangeMode && inRange && !outside && !disabled {
+
+	cellHovered := ui.NewSignal(false)
+	var cell ui.Element
+
+	vis := ui.NewMemo(func() dayVisual {
+		view.watch()
+		t := theme.ColorsFor(c)
+		inRange := rangeMode && sel.inRange(day)
+		isStart := rangeMode && sel.start != nil && sel.start(day) && !outside
+		isEnd := rangeMode && sel.end != nil && sel.end(day) && !outside
+		isSelected := sel.selected != nil && sel.selected(day)
+		isCursor := sameDay(day, currentCursor())
+		previewed := !inRange && !outside && !disabled && preview(day)
+		hovered := cellHovered.Get()
+
+		ink := t.Foreground
 		switch {
-		case isStart:
-			tl, bl = radius, radius
-		case col == 0 || !bandContinues(spec, sel, day.AddDate(0, 0, -1), month):
-			tl, bl = bandEdge, bandEdge
+		case disabled || outside && !isSelected:
+			ink = t.Muted
+		case isStart || isEnd:
+			ink = t.PrimaryForeground
+		case isSelected:
+			ink = t.PrimaryForeground
+		case rangeMode && inRange:
+			ink = t.Foreground
 		}
-		switch {
-		case isEnd:
-			tr, br = radius, radius
-		case col == 6 || !bandContinues(spec, sel, day.AddDate(0, 0, 1), month):
-			tr, br = bandEdge, bandEdge
+
+		var tl, tr, br, bl float32
+		if rangeMode && inRange && !outside && !disabled {
+			switch {
+			case isStart:
+				tl, bl = radius, radius
+			case col == 0 || !bandContinues(spec, sel, day.AddDate(0, 0, -1), month):
+				tl, bl = bandEdge, bandEdge
+			}
+			switch {
+			case isEnd:
+				tr, br = radius, radius
+			case col == 6 || !bandContinues(spec, sel, day.AddDate(0, 0, 1), month):
+				tr, br = bandEdge, bandEdge
+			}
 		}
+
+		return dayVisual{
+			ink:          ink,
+			chosenTarget: (isStart || isEnd || isSelected) && !disabled,
+			bandTarget:   inRange && !disabled,
+			isStart:      isStart,
+			isEnd:        isEnd,
+			isSelected:   isSelected,
+			inRange:      inRange,
+			isCursor:     isCursor,
+			previewed:    previewed,
+			hovered:      hovered,
+			tl:           tl, tr: tr, br: br, bl: bl,
+		}
+	})
+
+	attrs := []mygostyle.Attr{
+		mygostyle.Width(cellW),
+		mygostyle.Height(rowH),
+		mygostyle.Align(mygostyle.Center),
+		mygostyle.Justify(mygostyle.Center),
+		mygostyle.NoShrink(true),
+		mygostyle.Radius(radius),
 	}
-	cell := ui.Box(c.Key(dayKey{day.Year(), day.Month(), day.Day()})).
-		Size(cellW, rowH).Center().Shrink(0).Radius(radius).
-		Role(ui.RoleCell).Label(spec.dayText(day)).
-		Checked(isSelected || inRange)
 	if !disabled && sel.activate != nil {
-		cell = cell.Cursor(ui.CursorPointer).OnClick(func() { activateDay(spec, view, month, sel, day) })
+		attrs = append(attrs, mygostyle.Cursor(mygostyle.CursorPointer))
 	}
-	if disabled {
-		if !spec.disabled {
-			cell = cell.Disabled(true)
-		}
-	} else if outside {
-		cell = cell.Opacity(0.5)
+	if !disabled && outside {
+		attrs = append(attrs, mygostyle.Opacity(0.5))
+	}
+
+	cell = ui.Box().Key(dayKey{day.Year(), day.Month(), day.Day()}).
+		Style(attrs...).
+		Role(ui.RoleCell).Label(spec.dayText(day)).
+		Checked(func() bool {
+			v := vis.Get()
+			return v.isSelected || v.inRange
+		})
+	cell.OnHover(func(in bool) {
+		cellHovered.Set(in)
+	})
+	if !disabled && sel.activate != nil {
+		cell = cell.OnClick(func() { activateDay(spec, view, month, sel, day) })
+	}
+	if disabled && !spec.disabled {
+		cell = cell.Disabled(true).KeepFocus()
 	}
 
 	// Choosing a day fades its fill and ink in; hover stays at once.
-	ink = motion.Color(cell, "ink", ink)
-	chosen := motion.Progress(cell, "chosen", (isStart || isEnd || isSelected) && !disabled)
-	band := motion.Progress(cell, "band", inRange && !disabled)
-	cell.Children(func() {
-		text := style.Text(ui.Text(c, dayNumbers[day.Day()]), c, theme.SM()).
-			TextColor(ink).SingleLine().FontFeatures("tnum")
-		if disabled {
-			text.Strikethrough()
+	motionInk := motion.Color(func() mygostyle.Color { return vis.Get().ink })
+	chosen := motion.Progress(func() bool { return vis.Get().chosenTarget })
+	band := motion.Progress(func() bool { return vis.Get().bandTarget })
+
+	ui.Effect(func() {
+		v := vis.Get()
+		_ = chosen.Get()
+		_ = band.Get()
+		_ = grid.FocusVisible()
+		if v.isCursor {
+			grid.ActiveDescendant(cell)
 		}
+		cell.Repaint()
 	})
-	// Snapshot the cell's states in the build: a retained copy of a
-	// leaving element paints in later passes, where cell has expired.
-	cellHovered := cell.Hovered()
-	dot, dotBottom := theme.Scale(c, 3), theme.Scale(c, 4)
+
+	cell.Children(func() {
+		textAttrs := []mygostyle.Attr{
+			mygostyle.TextColor(motionInk.Get),
+			mygostyle.SingleLine(true),
+			mygostyle.FontFeatures("tnum"),
+		}
+		if disabled {
+			textAttrs = append(textAttrs, mygostyle.Strikethrough(true))
+		}
+		style.Text(ui.Text(dayNumbers[day.Day()]), theme.SM()).Style(textAttrs...)
+	})
+
+	dot, dotBottom := theme.Scale(3), theme.Scale(4)
 	cell.Draw(func(p *ui.Painter, r ui.Rect) {
+		t := theme.ColorsFor(c)
+		v := vis.Peek()
+		cVal := chosen.Peek()
+		bVal := band.Peek()
 		inner := ui.Rect{X: r.X, Y: r.Y + rowInset, W: r.W, H: cellH}
-		if previewed {
+		if v.previewed {
 			p.Fill(inner, t.Accent, radius)
 		}
-		if band > 0 {
+		if bVal > 0 {
 			switch {
-			case outside || !inRange:
-				p.Fill(inner, t.Accent.Alpha(band), radius)
+			case outside || !v.inRange:
+				p.Fill(inner, t.Accent.Alpha(bVal), radius)
 			default:
-				p.FillRadii(inner, [4]float32{tl, tr, br, bl}, t.Accent.Alpha(band))
+				p.FillRadii(inner, [4]float32{v.tl, v.tr, v.br, v.bl}, t.Accent.Alpha(bVal))
 			}
 		}
-		if chosen > 0 {
-			if isStart || isEnd {
-				p.FillRadii(inner, [4]float32{tl, tr, br, bl}, t.Primary.Alpha(chosen))
+		if cVal > 0 {
+			if v.isStart || v.isEnd {
+				p.FillRadii(inner, [4]float32{v.tl, v.tr, v.br, v.bl}, t.Primary.Alpha(cVal))
 			} else {
-				p.Fill(inner, t.Primary.Alpha(chosen), radius)
+				p.Fill(inner, t.Primary.Alpha(cVal), radius)
 			}
-		} else if !disabled && !inRange && !previewed && cellHovered {
+		} else if !disabled && !v.inRange && !v.previewed && v.hovered {
 			p.Fill(inner, t.Accent, radius)
 		}
 		if isToday {
 			ink := t.Primary
 			if disabled {
 				ink = t.Foreground.Alpha(0.6)
-			} else if isStart || isEnd || isSelected {
+			} else if v.isStart || v.isEnd || v.isSelected {
 				ink = t.Background
 			}
 			p.Fill(ui.Rect{X: r.X + (r.W-dot)/2, Y: inner.Y + inner.H - dotBottom - dot, W: dot, H: dot}, ink, dot/2)
 		}
 	})
-	if isCursor && grid.FocusVisible() {
-		cell.DrawOver(func(p *ui.Painter, r ui.Rect) {
+	cell.DrawOver(func(p *ui.Painter, r ui.Rect) {
+		if vis.Peek().isCursor && grid.FocusVisible() {
 			inner := ui.Rect{X: r.X, Y: r.Y + rowInset, W: r.W, H: cellH}
-			p.FocusRing(inner, [4]float32{radius, radius, radius, radius})
-		})
-	}
+			p.FocusRing(inner, radius)
+		}
+	})
 	return cell
 }
 
@@ -635,6 +842,7 @@ func activateDay(spec calendarSpec, view *CalendarViewState, month time.Time, se
 			view.Month = monthStart(day)
 		}
 		view.Cursor = day
+		view.Bump()
 	}
 	sel.activate(day)
 }
@@ -649,6 +857,7 @@ func moveCursor(spec calendarSpec, view *CalendarViewState, month, cursor time.T
 		view.Month = month
 	}
 	view.Cursor = next
+	view.Bump()
 }
 
 // shiftMonth moves the visible month by delta, clamping the cursor's day to
@@ -657,6 +866,7 @@ func shiftMonth(spec calendarSpec, view *CalendarViewState, month, cursor time.T
 	next := month.AddDate(0, delta, 0)
 	view.Month = monthStart(next)
 	view.Cursor = spec.clampDay(clampToMonth(cursor, next))
+	view.Bump()
 }
 
 func canShiftMonth(month, min, max time.Time, delta int) bool {
@@ -671,135 +881,185 @@ func canShiftMonth(month, min, max time.Time, delta int) bool {
 }
 
 // buildYearGrid paints the 3-column year picker over the day grid's area.
-func buildYearGrid(c *ui.Context, spec calendarSpec, view *CalendarViewState, month, cursor time.Time,
-	height float32, focusHeading *bool) ui.Element {
-	t := theme.Colors(c)
+func buildYearGrid(spec calendarSpec, view *CalendarViewState, month, cursor time.Time,
+	height float32, focusHeading func()) ui.Element {
+	c := ui.Current()
 	lo, hi := yearPage(month.Year(), spec.min, spec.max)
-	selectedYear := month.Year()
-	if selectedYear < lo {
-		selectedYear = lo
+	clampYear := func(y int) int {
+		if y < lo {
+			return lo
+		}
+		if y > hi {
+			return hi
+		}
+		return y
 	}
-	if selectedYear > hi {
-		selectedYear = hi
+	selectedYear := func() int {
+		view.watch()
+		if !view.Month.IsZero() {
+			return clampYear(view.Month.Year())
+		}
+		return clampYear(month.Year())
 	}
-	cursorYear := cursor.Year()
-	if cursorYear < lo {
-		cursorYear = lo
+	cursorYear := func() int {
+		view.watch()
+		if !view.Cursor.IsZero() {
+			return clampYear(view.Cursor.Year())
+		}
+		return clampYear(cursor.Year())
 	}
-	if cursorYear > hi {
-		cursorYear = hi
-	}
-	cellH := theme.Scale(c, 32)
+
+	cellH := theme.Scale(32)
 	radius := theme.RadiusScale().LG
 	itemH := cellH + theme.Space(1)
 
-	scroll := ui.Scroll(c.Key(yearGridKey{})).Height(height).Shrink(0)
-	scroller := ui.Local(scroll, yearScrollKey{}, func() ui.ScrollState { return ui.ScrollState{} })
-	scroll.TrackScroll(scroller)
-	scrolled := ui.Local(scroll, yearScrollInitKey{}, func() bool { return false })
-	first := !*scrolled
-	if first {
-		row := float32((selectedYear-lo)/3) * itemH
-		scroller.Y = max(0, row-height/2+itemH)
-		*scrolled = true
-	}
-	wantScroll := ui.Local(scroll, yearFocusKey{}, func() bool { return false })
+	scroller := ui.NewScrollState()
+	scroll := ui.ScrollView().Key(yearGridKey{}).Style(mygostyle.Height(height), mygostyle.NoShrink(true)).
+		TrackScroll(scroller)
+	initRow := float32((clampYear(month.Year())-lo)/3) * itemH
+	scroller.ScrollTo(0, max(0, initRow-height/2+itemH))
+
+	wantScroll := false
 	// Escape returns to the view the grid opened on.
-	opened := ui.Local(scroll, yearOpenedKey{}, func() CalendarViewState {
-		return CalendarViewState{Month: month, Cursor: cursor}
-	})
+	opened := CalendarViewState{Month: month, Cursor: cursor}
 
 	var grid ui.Element
-	var cursorCell ui.Element
+	cells := make(map[int]ui.Element, hi-lo+1)
 	scroll.Children(func() {
-		grid = ui.Grid(c).Columns(3).Gap(theme.Space(1)).Padding(theme.Space(1)).
-			Focusable().FocusRing(false).Role(ui.RoleGroup).Label(spec.years())
-		if first {
-			// Focusing scrolls to the grid's top; keep the selected year's row.
-			grid.Focus(ui.FocusOptions{PreventScroll: true})
-		}
+		grid = ui.Box().Style(
+			mygostyle.Columns(mygostyle.Repeat(3, mygostyle.Fr(1))),
+			mygostyle.Gap(theme.Space(1)),
+			mygostyle.Padding(theme.Space(1)),
+		).Focusable().FocusRing(false).Role(ui.RoleGroup).Label(spec.years())
+		// Focusing scrolls to the grid's top; keep the selected year's row.
+		grid.Focus(ui.FocusOptions{PreventScroll: true})
+
 		grid.Children(func() {
 			for y := lo; y <= hi; y++ {
 				year := y
 				label := strconv.Itoa(year)
-				cell := ui.Box(c.Key(yearKey(year))).Height(cellH).Center().
-					Radius(radius).Role(ui.RoleButton).Label(label).
-					Selected(year == selectedYear).Cursor(ui.CursorPointer)
+				hovered := ui.NewSignal(false)
+				isSelected := func() bool { return year == selectedYear() }
+				isCursor := func() bool { return year == cursorYear() }
+
+				cell := ui.Box().Key(yearKey(year)).Style(
+					mygostyle.Height(cellH),
+					mygostyle.Align(mygostyle.Center),
+					mygostyle.Justify(mygostyle.Center),
+					mygostyle.Radius(radius),
+					mygostyle.Cursor(mygostyle.CursorPointer),
+				).Role(ui.RoleButton).Label(label).
+					Selected(isSelected)
+				cell.OnHover(func(in bool) { hovered.Set(in) })
 				cell = cell.OnClick(func() { chooseYear(view, month, cursor, year, focusHeading) })
-				ink := t.Foreground
-				if year == selectedYear {
-					ink = t.PrimaryForeground
-				}
 				cell.Children(func() {
-					style.Text(ui.Text(c, label), c, theme.SM()).
-						FontWeight(theme.WeightMedium).TextColor(ink).SingleLine().FontFeatures("tnum")
+					style.Text(ui.Text(label), theme.SM()).Style(
+						mygostyle.FontWeight(mygostyle.Weight(theme.WeightMedium)),
+						mygostyle.TextColor(func() mygostyle.Color {
+							t := theme.ColorsFor(c)
+							if isSelected() {
+								return t.PrimaryForeground
+							}
+							return t.Foreground
+						}),
+						mygostyle.SingleLine(true),
+						mygostyle.FontFeatures("tnum"),
+					)
 				})
-				// Snapshot the cell's states in the build: a retained copy of
-				// a leaving element paints in later passes, where cell has
-				// expired.
-				cellHovered := cell.Hovered()
+				ui.Effect(func() {
+					_ = hovered.Get()
+					_ = isSelected()
+					_ = isCursor()
+					_ = grid.FocusVisible()
+					cell.Repaint()
+				})
 				cell.Draw(func(p *ui.Painter, r ui.Rect) {
+					t := theme.ColorsFor(c)
 					switch {
-					case year == selectedYear:
-						fill := t.Primary
-						p.Fill(r, fill, radius)
-					case cellHovered:
+					case year == selectedYear():
+						p.Fill(r, t.Primary, radius)
+					case hovered.Peek():
 						p.Fill(r, t.Accent, radius)
 					}
 				})
-				if year == cursorYear && grid.FocusVisible() {
-					cell.DrawOver(func(p *ui.Painter, r ui.Rect) {
-						p.FocusRing(r, [4]float32{radius, radius, radius, radius})
-					})
-				}
-				if year == cursorYear {
-					cursorCell = cell
-				}
+				cell.DrawOver(func(p *ui.Painter, r ui.Rect) {
+					if year == cursorYear() && grid.FocusVisible() {
+						p.FocusRing(r, radius)
+					}
+				})
+				cells[year] = cell
 			}
 		})
 	})
 
-	if cursorCell.Valid() {
-		grid.ActiveDescendant(cursorCell)
-	}
+	ui.Effect(func() {
+		cy := cursorYear()
+		if cc, ok := cells[cy]; ok && cc.Valid() {
+			grid.ActiveDescendant(cc)
+			if wantScroll {
+				cc.ScrollIntoView(ui.ScrollIntoViewOptions{})
+				wantScroll = false
+			}
+		}
+	})
+
 	moveYear := func(delta int) {
-		next := cursorYear + delta
+		curY := cursorYear()
+		next := curY + delta
 		if next < lo || next > hi {
 			return
 		}
-		setYear(view, month, cursor, next)
-		*wantScroll = true
+		wantScroll = true
+		m := month
+		if !view.Month.IsZero() {
+			m = view.Month
+		}
+		cur := cursor
+		if !view.Cursor.IsZero() {
+			cur = view.Cursor
+		}
+		setYear(view, m, cur, next)
 	}
 	grid.OnShortcut(0, ui.KeyLeft, func() { moveYear(-1) })
 	grid.OnShortcut(0, ui.KeyRight, func() { moveYear(1) })
 	grid.OnShortcut(0, ui.KeyUp, func() { moveYear(-3) })
 	grid.OnShortcut(0, ui.KeyDown, func() { moveYear(3) })
-	grid.OnShortcut(0, ui.KeyHome, func() { moveYear(lo - cursorYear) })
-	grid.OnShortcut(0, ui.KeyEnd, func() { moveYear(hi - cursorYear) })
-	grid.OnShortcut(0, ui.KeyEnter, func() { chooseYear(view, month, cursor, cursorYear, focusHeading) })
-	grid.OnShortcut(0, ui.KeySpace, func() { chooseYear(view, month, cursor, cursorYear, focusHeading) })
+	grid.OnShortcut(0, ui.KeyHome, func() { moveYear(lo - cursorYear()) })
+	grid.OnShortcut(0, ui.KeyEnd, func() { moveYear(hi - cursorYear()) })
+	chooseCurrent := func() {
+		m := month
+		if !view.Month.IsZero() {
+			m = view.Month
+		}
+		cur := cursor
+		if !view.Cursor.IsZero() {
+			cur = view.Cursor
+		}
+		chooseYear(view, m, cur, cursorYear(), focusHeading)
+	}
+	grid.OnShortcut(0, ui.KeyEnter, chooseCurrent)
+	grid.OnShortcut(0, ui.KeySpace, chooseCurrent)
 	grid.OnShortcut(0, ui.KeyEscape, func() {
 		view.Month, view.Cursor = opened.Month, opened.Cursor
 		view.YearOpen = false
-		*focusHeading = true
+		view.Bump()
+		focusHeading()
 	})
-	if *wantScroll && cursorCell.Valid() {
-		cursorCell.ScrollIntoView()
-		*wantScroll = false
-	}
 	return scroll
 }
 
-func chooseYear(view *CalendarViewState, month, cursor time.Time, year int, focusHeading *bool) {
+func chooseYear(view *CalendarViewState, month, cursor time.Time, year int, focusHeading func()) {
 	setYear(view, month, cursor, year)
 	view.YearOpen = false
-	*focusHeading = true
+	view.Bump()
+	focusHeading()
 }
 
 func setYear(view *CalendarViewState, month, cursor time.Time, year int) {
 	next := time.Date(year, month.Month(), 1, 0, 0, 0, 0, month.Location())
 	view.Month = next
 	view.Cursor = clampToMonth(cursor, next)
+	view.Bump()
 }
 
 // yearPage returns the years the picker offers. Unbounded, it is one page of
@@ -972,28 +1232,31 @@ func clampToMonth(t, month time.Time) time.Time {
 
 // rangePreview returns which days the pending range would cover if the day
 // under the pointer completed it. Only a range calendar waiting for its
-// second endpoint tracks the pointer, so other grids ask for no frames as it
-// moves.
-func rangePreview(spec calendarSpec, sel cellSelection, grid ui.Element, rtl bool, start time.Time,
+// second endpoint tracks the pointer, so other grids do not subscribe to moves.
+func rangePreview(spec calendarSpec, sel cellSelection, pointerPos *ui.Signal[gridPointer], rtl bool, start time.Time,
 	weeks int, cellW, top, rowH float32) func(time.Time) bool {
-	none := func(time.Time) bool { return false }
-	if sel.pending.IsZero() || spec.disabled {
-		return none
+	if sel.pending == nil || sel.hasPending == nil || spec.disabled {
+		return func(time.Time) bool { return false }
 	}
-	x, y, over := grid.PointerPosition()
-	if !over || y < top {
-		return none
+	return func(day time.Time) bool {
+		if !sel.hasPending() {
+			return false
+		}
+		p := pointerPos.Get()
+		if !p.over || p.y < top {
+			return false
+		}
+		row, col := int((p.y-top)/rowH), int(p.x/cellW)
+		if row < 0 || row >= weeks || col < 0 || col > 6 {
+			return false
+		}
+		if rtl {
+			col = 6 - col
+		}
+		hovered := start.AddDate(0, 0, row*7+col)
+		if spec.disabledDay(hovered) {
+			return false
+		}
+		return DateRange{Start: sel.pending(), End: hovered}.Contains(day)
 	}
-	row, col := int((y-top)/rowH), int(x/cellW)
-	if row >= weeks || col < 0 || col > 6 {
-		return none
-	}
-	if rtl {
-		col = 6 - col
-	}
-	hovered := start.AddDate(0, 0, row*7+col)
-	if spec.disabledDay(hovered) {
-		return none
-	}
-	return DateRange{Start: sel.pending, End: hovered}.Contains
 }

@@ -5,6 +5,7 @@ import (
 
 	"github.com/Cyenoch/mygoui/internal/style"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -17,34 +18,44 @@ type KbdOptions struct {
 
 // Kbd renders one coss ui keycap. Multiple keys form a chord separated by a
 // thin gap, with the concatenated chord as its accessible text.
-func Kbd(c *ui.Context, o KbdOptions) ui.Element {
-	t := theme.Colors(c)
-	background := t.MutedBackground
-	if o.Light {
-		background = ui.Transparent
+func Kbd(o KbdOptions) ui.Element {
+	c := ui.Current()
+	background := func() s.Color {
+		if o.Light {
+			return s.Transparent
+		}
+		return theme.ColorsFor(c).MutedBackground
 	}
 	label := strings.Join(o.Keys, " ")
-	e := ui.Row(c).Shrink(0).Center().AlignSelf(ui.Start).Gap(theme.Space(1)).
-		MinHeight(theme.Scale(c, theme.HeightKbd)).MinWidth(theme.Scale(c, theme.HeightKbd)).
-		PaddingX(theme.Space(1)).Radius(4).Background(background).
-		TextColor(t.MutedForeground).Label(label)
+	e := ui.Row().Style(
+		s.NoShrink(true),
+		s.Align(s.Center),
+		s.Justify(s.Center),
+		s.AlignSelf(s.Start),
+		s.Gap(theme.Space(1)),
+		s.MinHeight(theme.Scale(theme.HeightKbd)),
+		s.MinWidth(theme.Scale(theme.HeightKbd)),
+		s.Padding(0, theme.Space(1), 0, theme.Space(1)),
+		s.Radius(4),
+		s.Background(background),
+		s.TextColor(func() s.Color { return theme.ColorsFor(c).MutedForeground }),
+	).Label(label)
 	e.Children(func() {
 		ts := theme.XS()
 		ts.Weight = theme.WeightMedium
 		for _, key := range o.Keys {
-			style.Text(ui.Text(c, key), c, ts).SingleLine()
+			style.Text(ui.Text(key), ts).Style(s.SingleLine(true))
 		}
 	})
 	return e
 }
 
 // KbdGroup renders each key in a chord as a separate keycap.
-func KbdGroup(c *ui.Context, o KbdOptions) ui.Element {
-	e := ui.Row(c).Shrink(0).AlignSelf(ui.Start).AlignItems(ui.Center).
-		Gap(theme.Space(1)).Label(strings.Join(o.Keys, " "))
+func KbdGroup(o KbdOptions) ui.Element {
+	e := ui.Row().Style(s.NoShrink(true), s.AlignSelf(s.Start), s.Align(s.Center), s.Gap(theme.Space(1))).Label(strings.Join(o.Keys, " "))
 	return e.Children(func() {
 		for _, key := range o.Keys {
-			Kbd(c, KbdOptions{Keys: []string{key}, Light: o.Light})
+			Kbd(KbdOptions{Keys: []string{key}, Light: o.Light})
 		}
 	})
 }

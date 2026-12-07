@@ -9,6 +9,7 @@ import (
 	"github.com/Cyenoch/mygoui/fonts"
 	"github.com/Cyenoch/mygoui/theme"
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -20,32 +21,40 @@ func main() {
 	mygo.App.SetName("MyGo UI")
 	mygo.App.OnWindowAllClosed(func() { mygo.App.Quit() })
 	mygo.App.WhenReady(func() {
-		count := 0
+		count := ui.NewSignal(0)
 		mygo.NewWindow(mygo.WindowOptions{
 			Title: "MyGo UI", Width: 520, Height: 380,
-			Content: ui.View(func(c *ui.Context) {
-				theme.Apply(c)
-				colors := theme.Colors(c)
-				ui.Column(c).Fill().Padding(theme.Space24).Gap(theme.Space16).
-					Background(colors.Background).TextColor(colors.Foreground).Children(func() {
-					mygoui.Card(c, mygoui.CardOptions{}, func() {
-						mygoui.CardHeader(c, func() {
-							mygoui.CardTitle(c, "MyGo UI components")
-							mygoui.CardDescription(c, "Caller-owned state. Native controls.")
+			Content: ui.View(func() {
+				c := ui.Current()
+				theme.Apply()
+				ui.Column().Style(
+					s.Width(s.Fill),
+					s.Height(s.Fill),
+					s.Padding(theme.Space24),
+					s.Gap(theme.Space16),
+					s.Background(func() s.Color { return theme.ColorsFor(c).Background }),
+					s.TextColor(func() s.Color { return theme.ColorsFor(c).Foreground }),
+				).Children(func() {
+					mygoui.Card(mygoui.CardOptions{}, func() {
+						mygoui.CardHeader(func() {
+							mygoui.CardTitle("MyGo UI components")
+							mygoui.CardDescription("Caller-owned state. Native controls.")
 						})
-						mygoui.CardContent(c, func() {
-							mygoui.Paragraph(c, fmt.Sprintf("Count: %d", count), false)
-							mygoui.Chip(c, mygoui.ChipOptions{
+						mygoui.CardContent(func() {
+							ui.Dynamic(func() {
+								mygoui.Paragraph(fmt.Sprintf("Count: %d", count.Get()), false)
+							})
+							mygoui.Chip(mygoui.ChipOptions{
 								Label: "Live", Color: mygoui.ColorSuccess, Variant: mygoui.ChipSoft,
 							})
 						})
-						mygoui.CardFooter(c, func() {
-							mygoui.Button(c, mygoui.ButtonOptions{
-								Label: "Increment", OnClick: func() { count++ },
+						mygoui.CardFooter(func() {
+							mygoui.Button(mygoui.ButtonOptions{
+								Label: "Increment", OnClick: func() { count.Update(func(n int) int { return n + 1 }) },
 							})
-							mygoui.Button(c, mygoui.ButtonOptions{
+							mygoui.Button(mygoui.ButtonOptions{
 								Label: "Reset", Variant: mygoui.ButtonSecondary,
-								OnClick: func() { count = 0 },
+								OnClick: func() { count.Set(0) },
 							})
 						})
 					})

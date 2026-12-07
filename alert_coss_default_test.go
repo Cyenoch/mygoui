@@ -7,6 +7,7 @@ import (
 	"github.com/Cyenoch/mygoicons/lucide"
 	"github.com/Cyenoch/mygoui"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -16,10 +17,10 @@ func TestAlertDefaultDoesNotReserveIconSpace(t *testing.T) {
 		mygoui.ColorWarning, mygoui.ColorDanger,
 	} {
 		t.Run(alertStatusName(status), func(t *testing.T) {
-			tt := ui.NewTester(func(c *ui.Context) {
-				theme.ApplyMode(c, false)
-				ui.Column(c).Fill().Padding(20).Children(func() {
-					mygoui.Alert(c, mygoui.AlertOptions{
+			tt := ui.NewTester(func() {
+				theme.ApplyMode(false)
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20)).Children(func() {
+					mygoui.Alert(mygoui.AlertOptions{
 						Title: "Notice", Description: "Description", Status: status,
 					}).Label("Callout")
 				})
@@ -43,17 +44,17 @@ func TestAlertKeepsActionWorkingWithAndWithoutIcon(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			var calls int
-			tt := ui.NewTester(func(c *ui.Context) {
-				theme.ApplyMode(c, false)
-				ui.Column(c).Fill().Padding(20).Children(func() {
+			tt := ui.NewTester(func() {
+				theme.ApplyMode(false)
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20)).Children(func() {
 					var icon *ui.SVG
 					if withIcon {
 						icon = lucide.Rocket()
 					}
-					mygoui.Alert(c, mygoui.AlertOptions{
+					mygoui.Alert(mygoui.AlertOptions{
 						Title: "Notice", Description: "Description", Status: mygoui.ColorDanger, Icon: icon,
 						Action: func() {
-							ui.ButtonBase(c).Size(80, 32).Label("Retry").
+							ui.ButtonBase().Style(s.Width(80), s.Height(32)).Label("Retry").
 								OnClick(func() { calls++ })
 						},
 					}).Label("Callout")
@@ -85,14 +86,14 @@ func TestAlertKeepsActionWorkingWithAndWithoutIcon(t *testing.T) {
 
 func TestAlertStatusIconOptInAndExplicitIconPrecedence(t *testing.T) {
 	image := func(showIcon, explicitIcon bool) (*ui.Tester, []byte) {
-		tt := ui.NewTester(func(c *ui.Context) {
-			theme.ApplyMode(c, false)
-			ui.Column(c).Fill().Padding(20).Children(func() {
+		tt := ui.NewTester(func() {
+			theme.ApplyMode(false)
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20)).Children(func() {
 				var icon *ui.SVG
 				if explicitIcon {
 					icon = lucide.Rocket()
 				}
-				mygoui.Alert(c, mygoui.AlertOptions{
+				mygoui.Alert(mygoui.AlertOptions{
 					Title: "Notice", Status: mygoui.ColorInfo,
 					ShowIcon: showIcon, Icon: icon,
 				}).Label("Callout")
@@ -128,18 +129,18 @@ func TestAlertKeepsStatusSurfaceColors(t *testing.T) {
 				name = "dark " + alertStatusName(status)
 			}
 			t.Run(name, func(t *testing.T) {
-				var want ui.Color
-				tt := ui.NewTester(func(c *ui.Context) {
-					theme.ApplyMode(c, dark)
-					palette := theme.Colors(c)
+				var want s.Color
+				tt := ui.NewTester(func() {
+					theme.ApplyMode(dark)
+					palette := theme.Colors()
 					want = palette.Background
 					if status != mygoui.ColorDefault {
-						want = mygoui.StatusColors(c, status).Solid.Alpha(0.04).Over(want)
+						want = mygoui.StatusColors(status).Solid.Alpha(0.04).Over(want)
 					} else if dark {
 						want = palette.Input.Alpha(0.32).Over(want)
 					}
-					ui.Column(c).Fill().Padding(20).Background(palette.Background).Children(func() {
-						mygoui.Alert(c, mygoui.AlertOptions{
+					ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Background(palette.Background)).Children(func() {
+						mygoui.Alert(mygoui.AlertOptions{
 							Title: "Notice", Description: "Description", Status: status,
 						}).Label("Callout")
 					})

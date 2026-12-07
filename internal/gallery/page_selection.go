@@ -47,22 +47,22 @@ func (st *selectionState) initState() {
 	}
 	st.ready = true
 
-	st.fruitList.SelectedKey = "banana"
-	st.tagList.Selected.Add("go")
-	st.tagList.Selected.Add("typescript")
-	st.sectionList.SelectedKey = "go"
+	st.fruitList.SetSelectedKey("banana")
+	st.tagList.Selected().Add("go")
+	st.tagList.Selected().Add("typescript")
+	st.sectionList.SetSelectedKey("go")
 
-	st.fruitSelect.List.SelectedKey = "apple"
-	st.tagSelect.List.Selected.Add("go")
-	st.tagSelect.List.Selected.Add("rust")
-	st.clearSelect.List.SelectedKey = "typescript"
-	st.sectionSelect.List.SelectedKey = "go"
+	st.fruitSelect.List.SetSelectedKey("apple")
+	st.tagSelect.List.Selected().Add("go")
+	st.tagSelect.List.Selected().Add("rust")
+	st.clearSelect.List.SetSelectedKey("typescript")
+	st.sectionSelect.List.SetSelectedKey("go")
 
-	st.combo.List.SelectedKey = "go"
-	st.combo.Text = "Go"
-	st.comboMulti.List.Selected.Add("go")
-	st.comboMulti.List.Selected.Add("rust")
-	st.auto.List.SelectedKey = "paris"
+	st.combo.List.SetSelectedKey("go")
+	st.combo.SetText("Go")
+	st.comboMulti.List.Selected().Add("go")
+	st.comboMulti.List.Selected().Add("rust")
+	st.auto.List.SetSelectedKey("paris")
 
 	st.listNote = "banana"
 	st.selectNote = "apple"
@@ -135,11 +135,11 @@ var selectionCities = []list.ListBoxItem{
 }
 
 // selectionNote renders the live value reported by a specimen's state.
-func selectionNote(c *ui.Context, prefix, value string) {
+func selectionNote(prefix, value string) {
 	if value == "" {
 		value = "none"
 	}
-	mygoui.Chip(c, mygoui.ChipOptions{
+	mygoui.Chip(mygoui.ChipOptions{
 		Label:   prefix + value,
 		Color:   mygoui.ColorAccent,
 		Variant: mygoui.ChipSoft,
@@ -147,78 +147,74 @@ func selectionNote(c *ui.Context, prefix, value string) {
 	})
 }
 
-// selectionExampleDemo adapts one single-variant selection specimen to a
-// named ComponentExample demo. The fixed column keeps triggers at a
-// readable width inside the example panel.
-func selectionExampleDemo(body func(c *ui.Context, st *selectionState)) func(c *ui.Context, s *State) {
-	return func(c *ui.Context, s *State) {
-		st := selectionPageState(s)
-		ui.Column(c).FillWidth().MinWidth(0).MaxWidth(theme.Scale(c, 340)).
-			Gap(theme.Space8).Children(func() { body(c, st) })
-	}
-}
-
 // selectionSelectExampleDefault shows a single-choice trigger.
-func selectionSelectExampleDefault(c *ui.Context, st *selectionState) {
-	form.Select(c, form.SelectOptions{
+func selectionSelectExampleDefault(st *selectionState) {
+	form.Select(form.SelectOptions{
 		Label:       "Fruit",
 		Placeholder: "Choose a fruit",
 		Items:       selectionFruits,
 		State:       &st.fruitSelect,
 		FullWidth:   true,
-		MaxHeight:   theme.Scale(c, 220),
+		MaxHeight:   theme.Scale(220),
 		OnChange: func(keys []string) {
 			st.selectNote = strings.Join(keys, ", ")
 		},
 	})
-	selectionNote(c, "Current fruit: ", st.fruitSelect.List.SelectedKey)
+	ui.DynamicOn(st.fruitSelect.List.SelectedKey, func(v string) {
+		selectionNote("Current fruit: ", v)
+	})
 }
 
 // selectionSelectExampleSecondary shows the flat secondary trigger face.
-func selectionSelectExampleSecondary(c *ui.Context, st *selectionState) {
-	form.Select(c, form.SelectOptions{
+func selectionSelectExampleSecondary(st *selectionState) {
+	form.Select(form.SelectOptions{
 		Label:       "Fruit",
 		Placeholder: "Choose a fruit",
 		Items:       selectionFruits,
 		State:       &st.variantSelect,
 		Variant:     form.ControlSecondary,
 		FullWidth:   true,
-		MaxHeight:   theme.Scale(c, 220),
+		MaxHeight:   theme.Scale(220),
 		OnChange: func(keys []string) {
 			st.selectNote = strings.Join(keys, ", ")
 		},
 	})
-	selectionNote(c, "Current fruit: ", st.variantSelect.List.SelectedKey)
+	ui.DynamicOn(st.variantSelect.List.SelectedKey, func(v string) {
+		selectionNote("Current fruit: ", v)
+	})
 }
 
 // selectionSelectExampleMultiple shows removable multiple choices.
-func selectionSelectExampleMultiple(c *ui.Context, st *selectionState) {
-	form.Select(c, form.SelectOptions{
+func selectionSelectExampleMultiple(st *selectionState) {
+	form.Select(form.SelectOptions{
 		Label:       "Tags",
 		Placeholder: "Choose tags",
 		Items:       selectionTags,
 		Selection:   list.SelectionMultiple,
 		State:       &st.tagSelect,
 		FullWidth:   true,
-		MaxHeight:   theme.Scale(c, 220),
+		MaxHeight:   theme.Scale(220),
 		OnChange: func(keys []string) {
 			st.selectNote = strings.Join(keys, ", ")
 		},
 	})
-	selectionNote(c, "Tags: ",
-		fmt.Sprintf("%d selected", st.tagSelect.List.SelectionCount(list.SelectionMultiple)))
+	ui.DynamicOn(func() int {
+		return st.tagSelect.List.SelectionCount(list.SelectionMultiple)
+	}, func(n int) {
+		selectionNote("Tags: ", fmt.Sprintf("%d selected", n))
+	})
 }
 
 // selectionSelectExampleClearable shows the clear action on a chosen value.
-func selectionSelectExampleClearable(c *ui.Context, st *selectionState) {
-	form.Select(c, form.SelectOptions{
+func selectionSelectExampleClearable(st *selectionState) {
+	form.Select(form.SelectOptions{
 		Label:       "Framework",
 		Placeholder: "Choose a framework",
 		Items:       selectionFrameworks,
 		Clearable:   true,
 		State:       &st.clearSelect,
 		FullWidth:   true,
-		MaxHeight:   theme.Scale(c, 220),
+		MaxHeight:   theme.Scale(220),
 		OnChange: func(keys []string) {
 			st.selectNote = strings.Join(keys, ", ")
 		},
@@ -226,14 +222,14 @@ func selectionSelectExampleClearable(c *ui.Context, st *selectionState) {
 }
 
 // selectionSelectExampleSections shows grouped choices in the popup.
-func selectionSelectExampleSections(c *ui.Context, st *selectionState) {
-	form.Select(c, form.SelectOptions{
+func selectionSelectExampleSections(st *selectionState) {
+	form.Select(form.SelectOptions{
 		Label:       "Service",
 		Placeholder: "Choose a service",
 		Sections:    selectionSections,
 		State:       &st.sectionSelect,
 		FullWidth:   true,
-		MaxHeight:   theme.Scale(c, 220),
+		MaxHeight:   theme.Scale(220),
 		OnChange: func(keys []string) {
 			st.selectNote = strings.Join(keys, ", ")
 		},
@@ -241,15 +237,15 @@ func selectionSelectExampleSections(c *ui.Context, st *selectionState) {
 }
 
 // selectionComboBoxExampleDefault shows the filtering single-choice field.
-func selectionComboBoxExampleDefault(c *ui.Context, st *selectionState) {
-	form.ComboBox(c, form.ComboBoxOptions{
+func selectionComboBoxExampleDefault(st *selectionState) {
+	form.ComboBox(form.ComboBoxOptions{
 		Label:       "Language",
 		Placeholder: "Pick a language",
 		Items:       selectionFrameworks,
 		Clearable:   true,
 		State:       &st.combo,
 		FullWidth:   true,
-		MaxHeight:   theme.Scale(c, 220),
+		MaxHeight:   theme.Scale(220),
 		OnChange: func(keys []string) {
 			st.comboNote = strings.Join(keys, ", ")
 		},
@@ -257,8 +253,8 @@ func selectionComboBoxExampleDefault(c *ui.Context, st *selectionState) {
 }
 
 // selectionComboBoxExampleSecondary shows the flat secondary field face.
-func selectionComboBoxExampleSecondary(c *ui.Context, st *selectionState) {
-	form.ComboBox(c, form.ComboBoxOptions{
+func selectionComboBoxExampleSecondary(st *selectionState) {
+	form.ComboBox(form.ComboBoxOptions{
 		Label:       "Language",
 		Placeholder: "Pick a language",
 		Items:       selectionFrameworks,
@@ -266,7 +262,7 @@ func selectionComboBoxExampleSecondary(c *ui.Context, st *selectionState) {
 		State:       &st.comboFlat,
 		Variant:     form.ControlSecondary,
 		FullWidth:   true,
-		MaxHeight:   theme.Scale(c, 220),
+		MaxHeight:   theme.Scale(220),
 		OnChange: func(keys []string) {
 			st.comboNote = strings.Join(keys, ", ")
 		},
@@ -274,8 +270,8 @@ func selectionComboBoxExampleSecondary(c *ui.Context, st *selectionState) {
 }
 
 // selectionComboBoxExampleMultiple shows removable chips for each choice.
-func selectionComboBoxExampleMultiple(c *ui.Context, st *selectionState) {
-	form.ComboBox(c, form.ComboBoxOptions{
+func selectionComboBoxExampleMultiple(st *selectionState) {
+	form.ComboBox(form.ComboBoxOptions{
 		Label:       "Stack",
 		Placeholder: "Add technologies",
 		Items:       selectionFrameworks,
@@ -283,7 +279,7 @@ func selectionComboBoxExampleMultiple(c *ui.Context, st *selectionState) {
 		Clearable:   true,
 		State:       &st.comboMulti,
 		FullWidth:   true,
-		MaxHeight:   theme.Scale(c, 220),
+		MaxHeight:   theme.Scale(220),
 		OnChange: func(keys []string) {
 			st.comboNote = strings.Join(keys, ", ")
 		},
@@ -291,8 +287,8 @@ func selectionComboBoxExampleMultiple(c *ui.Context, st *selectionState) {
 }
 
 // selectionComboBoxExampleCustom keeps typed text that matches no option.
-func selectionComboBoxExampleCustom(c *ui.Context, st *selectionState) {
-	form.ComboBox(c, form.ComboBoxOptions{
+func selectionComboBoxExampleCustom(st *selectionState) {
+	form.ComboBox(form.ComboBoxOptions{
 		Label:             "Tool",
 		Description:       "Type any name and press Enter to keep it.",
 		Placeholder:       "Type a tool",
@@ -300,17 +296,19 @@ func selectionComboBoxExampleCustom(c *ui.Context, st *selectionState) {
 		AllowsCustomValue: true,
 		State:             &st.comboCustom,
 		FullWidth:         true,
-		MaxHeight:         theme.Scale(c, 220),
+		MaxHeight:         theme.Scale(220),
 		OnChange: func(keys []string) {
 			st.comboNote = strings.Join(keys, ", ")
 		},
 	})
-	selectionNote(c, "Custom value: ", st.comboCustom.Custom)
+	ui.DynamicOn(st.comboCustom.Custom, func(v string) {
+		selectionNote("Custom value: ", v)
+	})
 }
 
 // selectionAutocompleteExampleFiltering shows the searchable popup list.
-func selectionAutocompleteExampleFiltering(c *ui.Context, st *selectionState) {
-	form.Autocomplete(c, form.AutocompleteOptions{
+func selectionAutocompleteExampleFiltering(st *selectionState) {
+	form.Autocomplete(form.AutocompleteOptions{
 		Label:             "Destination",
 		Placeholder:       "Choose a city",
 		SearchPlaceholder: "Filter cities",
@@ -319,7 +317,7 @@ func selectionAutocompleteExampleFiltering(c *ui.Context, st *selectionState) {
 		Clearable:         true,
 		State:             &st.auto,
 		FullWidth:         true,
-		MaxHeight:         theme.Scale(c, 220),
+		MaxHeight:         theme.Scale(220),
 		OnChange: func(keys []string) {
 			st.autoNote = strings.Join(keys, ", ")
 		},
@@ -327,8 +325,8 @@ func selectionAutocompleteExampleFiltering(c *ui.Context, st *selectionState) {
 }
 
 // selectionAutocompleteExampleSecondary shows the flat secondary trigger.
-func selectionAutocompleteExampleSecondary(c *ui.Context, st *selectionState) {
-	form.Autocomplete(c, form.AutocompleteOptions{
+func selectionAutocompleteExampleSecondary(st *selectionState) {
+	form.Autocomplete(form.AutocompleteOptions{
 		Label:             "Destination",
 		Placeholder:       "Choose a city",
 		SearchPlaceholder: "Filter cities",
@@ -338,7 +336,7 @@ func selectionAutocompleteExampleSecondary(c *ui.Context, st *selectionState) {
 		State:             &st.autoFlat,
 		Variant:           form.ControlSecondary,
 		FullWidth:         true,
-		MaxHeight:         theme.Scale(c, 220),
+		MaxHeight:         theme.Scale(220),
 		OnChange: func(keys []string) {
 			st.autoNote = strings.Join(keys, ", ")
 		},
@@ -346,56 +344,61 @@ func selectionAutocompleteExampleSecondary(c *ui.Context, st *selectionState) {
 }
 
 // selectionAutocompleteExampleEmpty shows the message for no matches.
-func selectionAutocompleteExampleEmpty(c *ui.Context, st *selectionState) {
-	form.Autocomplete(c, form.AutocompleteOptions{
+func selectionAutocompleteExampleEmpty(st *selectionState) {
+	form.Autocomplete(form.AutocompleteOptions{
 		Label:       "Saved destination",
 		Placeholder: "No destinations",
 		Empty:       "No destinations yet",
 		State:       &st.autoEmpty,
 		FullWidth:   true,
-		MaxHeight:   theme.Scale(c, 160),
+		MaxHeight:   theme.Scale(160),
 	})
 }
 
 // selectionListBoxExampleSingle shows single selection with a disabled row.
-func selectionListBoxExampleSingle(c *ui.Context, st *selectionState) {
-	list.ListBox(c, list.ListBoxOptions{
+func selectionListBoxExampleSingle(st *selectionState) {
+	list.ListBox(list.ListBoxOptions{
 		Label:     "Fruit",
 		Items:     selectionFruits,
 		Selection: list.SelectionSingle,
 		State:     &st.fruitList,
-		MaxHeight: theme.Scale(c, 220),
+		MaxHeight: theme.Scale(220),
 		OnSelectionChange: func(keys []string) {
 			st.listNote = strings.Join(keys, ", ")
 		},
 	})
-	selectionNote(c, "Fruit: ", st.fruitList.SelectedKey)
+	ui.DynamicOn(st.fruitList.SelectedKey, func(v string) {
+		selectionNote("Fruit: ", v)
+	})
 }
 
 // selectionListBoxExampleMultiple shows multiple selection.
-func selectionListBoxExampleMultiple(c *ui.Context, st *selectionState) {
-	list.ListBox(c, list.ListBoxOptions{
+func selectionListBoxExampleMultiple(st *selectionState) {
+	list.ListBox(list.ListBoxOptions{
 		Label:     "Tags",
 		Items:     selectionTags,
 		Selection: list.SelectionMultiple,
 		State:     &st.tagList,
-		MaxHeight: theme.Scale(c, 220),
+		MaxHeight: theme.Scale(220),
 		OnSelectionChange: func(keys []string) {
 			st.listNote = fmt.Sprintf("%d tags", len(keys))
 		},
 	})
-	selectionNote(c, "Tags: ",
-		fmt.Sprintf("%d selected", st.tagList.SelectionCount(list.SelectionMultiple)))
+	ui.DynamicOn(func() int {
+		return st.tagList.SelectionCount(list.SelectionMultiple)
+	}, func(n int) {
+		selectionNote("Tags: ", fmt.Sprintf("%d selected", n))
+	})
 }
 
 // selectionListBoxExampleSections shows labelled groups in order.
-func selectionListBoxExampleSections(c *ui.Context, st *selectionState) {
-	list.ListBox(c, list.ListBoxOptions{
+func selectionListBoxExampleSections(st *selectionState) {
+	list.ListBox(list.ListBoxOptions{
 		Label:     "Services",
 		Sections:  selectionSections,
 		Selection: list.SelectionSingle,
 		State:     &st.sectionList,
-		MaxHeight: theme.Scale(c, 240),
+		MaxHeight: theme.Scale(240),
 		OnSelectionChange: func(keys []string) {
 			st.listNote = strings.Join(keys, ", ")
 		},
@@ -403,24 +406,24 @@ func selectionListBoxExampleSections(c *ui.Context, st *selectionState) {
 }
 
 // selectionListBoxExampleDisabled dims the list and stops activation.
-func selectionListBoxExampleDisabled(c *ui.Context, st *selectionState) {
-	list.ListBox(c, list.ListBoxOptions{
+func selectionListBoxExampleDisabled(st *selectionState) {
+	list.ListBox(list.ListBoxOptions{
 		Label:     "Archived labels",
 		Items:     selectionFruits[:2],
 		Selection: list.SelectionSingle,
 		State:     &st.disabled,
 		Disabled:  true,
-		MaxHeight: theme.Scale(c, 160),
+		MaxHeight: theme.Scale(160),
 	})
 }
 
 // selectionListBoxExampleEmpty states why the list has no rows.
-func selectionListBoxExampleEmpty(c *ui.Context, st *selectionState) {
-	list.ListBox(c, list.ListBoxOptions{
+func selectionListBoxExampleEmpty(st *selectionState) {
+	list.ListBox(list.ListBoxOptions{
 		Label:     "Saved filters",
 		Selection: list.SelectionMultiple,
 		State:     &st.empty,
-		MaxHeight: theme.Scale(c, 160),
+		MaxHeight: theme.Scale(160),
 		Empty:     "No saved filters yet",
 	})
 }

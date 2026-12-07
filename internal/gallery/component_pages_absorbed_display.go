@@ -9,6 +9,7 @@ import (
 	"github.com/Cyenoch/mygoui/list"
 	"github.com/Cyenoch/mygoui/navigation"
 	"github.com/Cyenoch/mygoui/theme"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -17,43 +18,49 @@ import (
 type absorbedDisplayState struct {
 	ready bool
 
-	step, verticalStep int
+	step, verticalStep *ui.Signal[int]
 
-	tasks, people []list.SortableItem
+	tasks, people *ui.Signal[[]list.SortableItem]
 
-	sideWidth, bottomHeight float32
-	sideCollapsed           bool
+	sideWidth, bottomHeight *ui.Signal[float32]
+	sideCollapsed           *ui.Signal[bool]
 
-	imageClicks   int
-	resultNote    string
-	guideHidden   bool
-	guideTipShown bool
+	imageClicks   *ui.Signal[int]
+	resultNote    *ui.Signal[string]
+	guideHidden   *ui.Signal[bool]
+	guideTipShown *ui.Signal[bool]
 }
 
 func absorbedDisplayStateOf(s *State) *absorbedDisplayState {
 	st := StateOf[absorbedDisplayState](s, "absorbed-display")
 	if !st.ready {
 		st.ready = true
-		st.step, st.verticalStep = 1, 1
-		st.tasks = []list.SortableItem{
+		st.step = ui.NewSignal(1)
+		st.verticalStep = ui.NewSignal(1)
+		st.tasks = ui.NewSignalFunc([]list.SortableItem{
 			{ID: "design", Label: "Design review"},
 			{ID: "build", Label: "Build release"},
 			{ID: "notes", Label: "Write release notes"},
 			{ID: "ship", Label: "Ship"},
-		}
-		st.people = []list.SortableItem{
+		}, func(_, _ []list.SortableItem) bool { return false })
+		st.people = ui.NewSignalFunc([]list.SortableItem{
 			{ID: "ada", Label: "Ada Lovelace"},
 			{ID: "grace", Label: "Grace Hopper"},
 			{ID: "alan", Label: "Alan Turing"},
-		}
-		st.sideWidth, st.bottomHeight = 180, 96
-		st.guideTipShown = true
+		}, func(_, _ []list.SortableItem) bool { return false })
+		st.sideWidth = ui.NewSignal[float32](180)
+		st.bottomHeight = ui.NewSignal[float32](96)
+		st.sideCollapsed = ui.NewSignal(false)
+		st.imageClicks = ui.NewSignal(0)
+		st.resultNote = ui.NewSignal("")
+		st.guideHidden = ui.NewSignal(false)
+		st.guideTipShown = ui.NewSignal(true)
 	}
 	return st
 }
 
-func absorbedDisplayDemo(body func(c *ui.Context, st *absorbedDisplayState)) func(*ui.Context, *State) {
-	return func(c *ui.Context, s *State) { body(c, absorbedDisplayStateOf(s)) }
+func absorbedDisplayDemo(body func(st *absorbedDisplayState)) func(*State) {
+	return func(s *State) { body(absorbedDisplayStateOf(s)) }
 }
 
 func init() {
@@ -65,9 +72,9 @@ func init() {
 				Demo: imageFitBody},
 			{Title: "States", Description: "Loading skeleton and failed fallback.",
 				Demo: absorbedDisplayDemo(imageStatesBody)},
-			{Title: "Pressable", Demo: func(c *ui.Context, s *State) { imagePressableBody(c, s, absorbedDisplayStateOf(s)) }},
+			{Title: "Pressable", Demo: func(s *State) { imagePressableBody(s, absorbedDisplayStateOf(s)) }},
 		},
-		Code: `mygoui.Image(c, mygoui.ImageOptions{
+		Code: `mygoui.Image(mygoui.ImageOptions{
     Source:      photo,
     Label:       "Team offsite",
     Width:       240,
@@ -98,12 +105,12 @@ func init() {
 			{Title: "Failure", Description: "Content adds detail under the actions.",
 				Demo: absorbedDisplayDemo(resultFailureBody)},
 		},
-		Code: `mygoui.Result(c, mygoui.ResultOptions{
+		Code: `mygoui.Result(mygoui.ResultOptions{
     Status:      mygoui.ColorSuccess,
     Title:       "Payment received",
     Description: "A receipt is on its way to your inbox.",
     Actions: func() {
-        mygoui.Button(c, mygoui.ButtonOptions{Label: "Done", OnClick: back})
+        mygoui.Button(mygoui.ButtonOptions{Label: "Done", OnClick: back})
     },
 })`,
 		Params: []ComponentParam{
@@ -121,15 +128,15 @@ func init() {
 		ID: "guidecard", Title: "GuideCard", Group: "Patterns", Order: 160,
 		Description: "A dismissible card that introduces a feature.",
 		Examples: []ComponentExample{
-			{Title: "With cover", Demo: func(c *ui.Context, s *State) { guideCardCoverBody(c, s, absorbedDisplayStateOf(s)) }},
+			{Title: "With cover", Demo: func(s *State) { guideCardCoverBody(s, absorbedDisplayStateOf(s)) }},
 			{Title: "Text only", Demo: absorbedDisplayDemo(guideCardTextBody)},
 		},
-		Code: `mygoui.GuideCard(c, mygoui.GuideCardOptions{
+		Code: `mygoui.GuideCard(mygoui.GuideCardOptions{
     Title:       "Meet the command palette",
     Description: "Jump to any page without leaving the keyboard.",
     Cover:       cover,
     Actions: func() {
-        mygoui.Button(c, mygoui.ButtonOptions{Label: "Try it", OnClick: openDocs})
+        mygoui.Button(mygoui.ButtonOptions{Label: "Try it", OnClick: openDocs})
     },
     OnDismiss: dismiss,
 })`,
@@ -152,15 +159,15 @@ func init() {
 			{Title: "Vertical", Description: "Pressable steps with descriptions and a failed step.",
 				Demo: absorbedDisplayDemo(stepsVerticalBody)},
 		},
-		Code: `navigation.Steps(c, navigation.StepsOptions{
+		Code: `navigation.Steps(navigation.StepsOptions{
     Label: "Checkout",
     Items: []navigation.StepItem{
         {Title: "Cart"},
         {Title: "Shipping", Description: "Address and method"},
         {Title: "Payment"},
     },
-    Current:  step,
-    OnSelect: func(index int) { step = index },
+    CurrentFunc: step.Get,
+    OnSelect:    step.Set,
 })`,
 		Params: []ComponentParam{
 			{"Items", "[]navigation.StepItem", "nil", "Steps: Title, Description and Status (StepAuto or StepError)."},
@@ -176,24 +183,24 @@ func init() {
 		ID: "sortablelist", Title: "SortableList", Group: "Collections", Order: 20,
 		Description: "Rows reordered by dragging a grip or with Alt+Up and Alt+Down.",
 		Examples: []ComponentExample{
-			{Title: "Reorder", Demo: absorbedDisplayDemo(func(c *ui.Context, st *absorbedDisplayState) {
-				formsFieldStack(c, func() {
-					list.SortableList(c, list.SortableListOptions{
-						Label: "Release tasks", Items: st.tasks,
-						OnMove: func(from, to int) { st.tasks = moveSortable(st.tasks, from, to) },
+			{Title: "Reorder", Demo: absorbedDisplayDemo(func(st *absorbedDisplayState) {
+				formsFieldStack(func() {
+					list.SortableList(list.SortableListOptions{
+						Label: "Release tasks", ItemsFunc: st.tasks.Get,
+						OnMove: func(from, to int) { st.tasks.Set(moveSortable(st.tasks.Peek(), from, to)) },
 					})
 				})
 			})},
 			{Title: "Custom rows", Demo: absorbedDisplayDemo(sortableCustomBody)},
-			{Title: "Disabled", Demo: absorbedDisplayDemo(func(c *ui.Context, st *absorbedDisplayState) {
-				formsFieldStack(c, func() {
-					list.SortableList(c, list.SortableListOptions{
-						Label: "Locked tasks", Items: st.tasks[:2], Disabled: true,
+			{Title: "Disabled", Demo: absorbedDisplayDemo(func(st *absorbedDisplayState) {
+				formsFieldStack(func() {
+					list.SortableList(list.SortableListOptions{
+						Label: "Locked tasks", Items: st.tasks.Peek()[:2], Disabled: true,
 					})
 				})
 			})},
 		},
-		Code: `list.SortableList(c, list.SortableListOptions{
+		Code: `list.SortableList(list.SortableListOptions{
     Label: "Tasks",
     Items: tasks,
     OnMove: func(from, to int) {
@@ -219,16 +226,16 @@ func init() {
 				Demo: absorbedDisplayDemo(resizableSideBody)},
 			{Title: "Bottom edge", Demo: absorbedDisplayDemo(resizableBottomBody)},
 		},
-		Code: `mygoui.ResizablePanel(c, mygoui.ResizablePanelOptions{
+		Code: `mygoui.ResizablePanel(mygoui.ResizablePanelOptions{
     Label:     "Resize sidebar",
     Side:      mygoui.PanelEnd,
-    Size:      &width,
+    Size:      width,
     Min:       160,
     Max:       360,
-    Collapsed: &collapsed,
+    Collapsed: collapsed,
     OnResize:  func(size float32) { save() },
 }, func() {
-    mygoui.Paragraph(c, "Sidebar", true)
+    mygoui.Paragraph("Sidebar", true)
 })`,
 		Params: []ComponentParam{
 			{"Label", "string", "locale Resize", "Accessible name of the handle."},
@@ -248,79 +255,84 @@ func init() {
 // to, counted after its removal.
 func moveSortable(items []list.SortableItem, from, to int) []list.SortableItem {
 	item := items[from]
-	return slices.Insert(slices.Delete(items, from, from+1), to, item)
+	return slices.Insert(slices.Delete(slices.Clone(items), from, from+1), to, item)
 }
 
-func imageFitBody(c *ui.Context, s *State) {
+func imageFitBody(s *State) {
 	picture := demoPictures(s)[1]
-	ui.Row(c).Wrap().Gap(theme.Space16).Justify(ui.Center).Children(func() {
-		mygoui.Image(c, mygoui.ImageOptions{
+	ui.Row().Style(style.Wrap(true), style.Gap(theme.Space16), style.Justify(style.Center)).Children(func() {
+		mygoui.Image(mygoui.ImageOptions{
 			Source: picture.Source, Label: picture.Label + ", cover",
-			Width: theme.Scale(c, 160), AspectRatio: 1,
+			Width: theme.Scale(160), AspectRatio: 1,
 		})
-		mygoui.Image(c, mygoui.ImageOptions{
+		c := ui.Current()
+		mygoui.Image(mygoui.ImageOptions{
 			Source: picture.Source, Label: picture.Label + ", contain",
-			Width: theme.Scale(c, 160), AspectRatio: 1, Fit: mygoui.ImageContain,
-		}).Background(theme.Colors(c).MutedBackground)
+			Width: theme.Scale(160), AspectRatio: 1, Fit: mygoui.ImageContain,
+		}).Style(style.Background(func() style.Color { return theme.ColorsFor(c).MutedBackground }))
 	})
 }
 
-func imageStatesBody(c *ui.Context, _ *absorbedDisplayState) {
-	ui.Row(c).Wrap().Gap(theme.Space16).Justify(ui.Center).Children(func() {
-		mygoui.Image(c, mygoui.ImageOptions{
-			Label: "Loading picture", Width: theme.Scale(c, 200), Status: mygoui.ImageLoading,
+func imageStatesBody(_ *absorbedDisplayState) {
+	ui.Row().Style(style.Wrap(true), style.Gap(theme.Space16), style.Justify(style.Center)).Children(func() {
+		mygoui.Image(mygoui.ImageOptions{
+			Label: "Loading picture", Width: theme.Scale(200), Status: mygoui.ImageLoading,
 		})
-		mygoui.Image(c, mygoui.ImageOptions{
-			Label: "Missing picture", Width: theme.Scale(c, 200), Status: mygoui.ImageFailed,
-			Fallback: func() { formsMutedText(c, "Not found") },
+		mygoui.Image(mygoui.ImageOptions{
+			Label: "Missing picture", Width: theme.Scale(200), Status: mygoui.ImageFailed,
+			Fallback: func() { formsMutedText("Not found") },
 		})
 	})
 }
 
-func imagePressableBody(c *ui.Context, s *State, st *absorbedDisplayState) {
+func imagePressableBody(s *State, st *absorbedDisplayState) {
 	picture := demoPictures(s)[0]
-	ui.Column(c).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
-		mygoui.Image(c, mygoui.ImageOptions{
+	ui.Column().Style(style.Gap(theme.Space8), style.Align(style.Center)).Children(func() {
+		mygoui.Image(mygoui.ImageOptions{
 			Source: picture.Source, Label: "Open " + picture.Label,
-			Width: theme.Scale(c, 240), OnClick: func() { st.imageClicks++ },
+			Width: theme.Scale(240), OnClick: func() { st.imageClicks.Update(func(n int) int { return n + 1 }) },
 		})
-		formsMutedText(c, strconv.Itoa(st.imageClicks)+" clicks")
+		ui.DynamicOn(st.imageClicks.Get, func(n int) {
+			formsMutedText(strconv.Itoa(n) + " clicks")
+		})
 	})
 }
 
-func resultSuccessBody(c *ui.Context, st *absorbedDisplayState) {
-	mygoui.Result(c, mygoui.ResultOptions{
+func resultSuccessBody(st *absorbedDisplayState) {
+	mygoui.Result(mygoui.ResultOptions{
 		Status: mygoui.ColorSuccess, Title: "Payment received",
 		Description: "A receipt is on its way to your inbox.",
 		Actions: func() {
-			mygoui.Button(c, mygoui.ButtonOptions{
-				Label: "View order", OnClick: func() { st.resultNote = "Order opened" },
+			mygoui.Button(mygoui.ButtonOptions{
+				Label: "View order", OnClick: func() { st.resultNote.Set("Order opened") },
 			})
-			mygoui.Button(c, mygoui.ButtonOptions{
+			mygoui.Button(mygoui.ButtonOptions{
 				Label: "Done", Variant: mygoui.ButtonOutline,
-				OnClick: func() { st.resultNote = "Done" },
+				OnClick: func() { st.resultNote.Set("Done") },
 			})
 		},
 		Content: func() {
-			if st.resultNote != "" {
-				formsMutedText(c, st.resultNote)
-			}
+			ui.Show(func() bool { return st.resultNote.Get() != "" }, func() {
+				ui.Dynamic(func() {
+					formsMutedText(st.resultNote.Get())
+				})
+			})
 		},
 	})
 }
 
-func resultFailureBody(c *ui.Context, st *absorbedDisplayState) {
-	mygoui.Result(c, mygoui.ResultOptions{
+func resultFailureBody(st *absorbedDisplayState) {
+	mygoui.Result(mygoui.ResultOptions{
 		Status: mygoui.ColorDanger, Title: "Deploy failed",
 		Description: "The build stopped at the test stage.",
 		Actions: func() {
-			mygoui.Button(c, mygoui.ButtonOptions{
+			mygoui.Button(mygoui.ButtonOptions{
 				Label: "Retry", Icon: lucide.RotateCcw(), Variant: mygoui.ButtonOutline,
-				OnClick: func() { st.resultNote = "Retrying" },
+				OnClick: func() { st.resultNote.Set("Retrying") },
 			})
 		},
 		Content: func() {
-			mygoui.Typography(c, "exit status 1: TestCheckout", mygoui.TypographyOptions{
+			mygoui.Typography("exit status 1: TestCheckout", mygoui.TypographyOptions{
 				Type: theme.TypeCode, Selectable: true,
 			})
 		},
@@ -328,76 +340,80 @@ func resultFailureBody(c *ui.Context, st *absorbedDisplayState) {
 }
 
 // guideCardFrame keeps a guide card at its reading width.
-func guideCardFrame(c *ui.Context, body func()) {
-	ui.Column(c).FillWidth().MinWidth(0).MaxWidth(theme.Scale(c, 340)).
-		AlignItems(ui.Stretch).Children(body)
+func guideCardFrame(body func()) {
+	ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.MaxWidth(theme.Scale(340)), style.Align(style.Stretch)).Children(body)
 }
 
-func guideCardCoverBody(c *ui.Context, s *State, st *absorbedDisplayState) {
-	if st.guideHidden {
-		mygoui.Button(c, mygoui.ButtonOptions{
-			Label: "Show again", Variant: mygoui.ButtonOutline,
-			OnClick: func() { st.guideHidden = false },
-		}).AlignSelf(ui.Center)
-		return
-	}
-	guideCardFrame(c, func() {
-		mygoui.GuideCard(c, mygoui.GuideCardOptions{
-			Title:       "Meet the command palette",
-			Description: "Jump to any page without leaving the keyboard.",
-			Cover:       demoPictures(s)[2].Source,
-			Actions: func() {
-				mygoui.Button(c, mygoui.ButtonOptions{
-					Label: "Got it", Size: theme.ButtonSmall,
-					OnClick: func() { st.guideHidden = true },
-				})
-			},
-			OnDismiss: func() { st.guideHidden = true },
+func guideCardCoverBody(s *State, st *absorbedDisplayState) {
+	ui.DynamicOn(st.guideHidden.Get, func(hidden bool) {
+		if hidden {
+			mygoui.Button(mygoui.ButtonOptions{
+				Label: "Show again", Variant: mygoui.ButtonOutline,
+				OnClick: func() { st.guideHidden.Set(false) },
+			}).Style(style.AlignSelf(style.Center))
+			return
+		}
+		guideCardFrame(func() {
+			mygoui.GuideCard(mygoui.GuideCardOptions{
+				Title:       "Meet the command palette",
+				Description: "Jump to any page without leaving the keyboard.",
+				Cover:       demoPictures(s)[2].Source,
+				Actions: func() {
+					mygoui.Button(mygoui.ButtonOptions{
+						Label: "Got it", Size: theme.ButtonSmall,
+						OnClick: func() { st.guideHidden.Set(true) },
+					})
+				},
+				OnDismiss: func() { st.guideHidden.Set(true) },
+			})
 		})
 	})
 }
 
-func guideCardTextBody(c *ui.Context, st *absorbedDisplayState) {
-	if !st.guideTipShown {
-		mygoui.Button(c, mygoui.ButtonOptions{
-			Label: "Show tip", Variant: mygoui.ButtonOutline,
-			OnClick: func() { st.guideTipShown = true },
-		}).AlignSelf(ui.Center)
-		return
-	}
-	guideCardFrame(c, func() {
-		mygoui.GuideCard(c, mygoui.GuideCardOptions{
-			Title:       "Drag to reorder",
-			Description: "Hold a row's grip and move it.",
-			OnDismiss:   func() { st.guideTipShown = false },
+func guideCardTextBody(st *absorbedDisplayState) {
+	ui.DynamicOn(st.guideTipShown.Get, func(shown bool) {
+		if !shown {
+			mygoui.Button(mygoui.ButtonOptions{
+				Label: "Show tip", Variant: mygoui.ButtonOutline,
+				OnClick: func() { st.guideTipShown.Set(true) },
+			}).Style(style.AlignSelf(style.Center))
+			return
+		}
+		guideCardFrame(func() {
+			mygoui.GuideCard(mygoui.GuideCardOptions{
+				Title:       "Drag to reorder",
+				Description: "Hold a row's grip and move it.",
+				OnDismiss:   func() { st.guideTipShown.Set(false) },
+			})
 		})
 	})
 }
 
 var checkoutSteps = []navigation.StepItem{{Title: "Cart"}, {Title: "Shipping"}, {Title: "Payment"}}
 
-func stepsHorizontalBody(c *ui.Context, st *absorbedDisplayState) {
-	ui.Column(c).FillWidth().MinWidth(0).MaxWidth(theme.Scale(c, 560)).
-		Gap(theme.Space24).AlignItems(ui.Center).Children(func() {
-		navigation.Steps(c, navigation.StepsOptions{
-			Label: "Checkout", Items: checkoutSteps, Current: st.step,
+func stepsHorizontalBody(st *absorbedDisplayState) {
+	ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.MaxWidth(theme.Scale(560)), style.Gap(theme.Space24), style.Align(style.Center)).Children(func() {
+		navigation.Steps(navigation.StepsOptions{
+			Label: "Checkout", Items: checkoutSteps, CurrentFunc: st.step.Get,
 		})
-		ui.Row(c).Gap(theme.Space8).Children(func() {
-			mygoui.Button(c, mygoui.ButtonOptions{
+		ui.Row().Style(style.Gap(theme.Space8)).Children(func() {
+			mygoui.Button(mygoui.ButtonOptions{
 				Label: "Back", Variant: mygoui.ButtonOutline, Size: theme.ButtonSmall,
-				Disabled: st.step == 0, OnClick: func() { st.step-- },
+				DisabledFunc: func() bool { return st.step.Get() == 0 },
+				OnClick:      func() { st.step.Update(func(v int) int { return v - 1 }) },
 			})
-			mygoui.Button(c, mygoui.ButtonOptions{
+			mygoui.Button(mygoui.ButtonOptions{
 				Label: "Next", Size: theme.ButtonSmall,
-				Disabled: st.step >= len(checkoutSteps), OnClick: func() { st.step++ },
+				DisabledFunc: func() bool { return st.step.Get() >= len(checkoutSteps) },
+				OnClick:      func() { st.step.Update(func(v int) int { return v + 1 }) },
 			})
 		})
 	})
 }
 
-func stepsVerticalBody(c *ui.Context, st *absorbedDisplayState) {
-	ui.Column(c).FillWidth().MinWidth(0).MaxWidth(theme.Scale(c, 320)).Children(func() {
-		navigation.Steps(c, navigation.StepsOptions{
+func stepsVerticalBody(st *absorbedDisplayState) {
+	ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.MaxWidth(theme.Scale(320))).Children(func() {
+		navigation.Steps(navigation.StepsOptions{
 			Label: "Deploy", Orientation: navigation.StepsVertical,
 			Items: []navigation.StepItem{
 				{Title: "Build", Description: "Compile and bundle"},
@@ -405,81 +421,96 @@ func stepsVerticalBody(c *ui.Context, st *absorbedDisplayState) {
 				{Title: "Review", Description: "Checks did not pass", Status: navigation.StepError},
 				{Title: "Release", Description: "Publish to production"},
 			},
-			Current:  st.verticalStep,
-			OnSelect: func(index int) { st.verticalStep = index },
+			CurrentFunc: st.verticalStep.Get,
+			OnSelect:    st.verticalStep.Set,
 		})
 	})
 }
 
-func sortableCustomBody(c *ui.Context, st *absorbedDisplayState) {
-	items := make([]list.SortableItem, len(st.people))
-	for i, person := range st.people {
-		items[i] = person
-		items[i].Content = func() {
-			ui.Row(c).Gap(theme.Space8).AlignItems(ui.Center).MinWidth(0).Children(func() {
-				mygoui.Avatar(c, mygoui.AvatarOptions{Name: person.Label, Size: mygoui.AvatarSmall})
-				mygoui.Typography(c, person.Label, mygoui.TypographyOptions{
-					Type: theme.TypeBodySM, Truncate: true,
-				})
-			})
-		}
-	}
-	formsFieldStack(c, func() {
-		list.SortableList(c, list.SortableListOptions{
-			Label: "Reviewers", Items: items,
-			OnMove: func(from, to int) { st.people = moveSortable(st.people, from, to) },
+func sortableCustomBody(st *absorbedDisplayState) {
+	formsFieldStack(func() {
+		list.SortableList(list.SortableListOptions{
+			Label: "Reviewers",
+			ItemsFunc: func() []list.SortableItem {
+				people := st.people.Get()
+				items := make([]list.SortableItem, len(people))
+				for i, person := range people {
+					items[i] = person
+					items[i].Content = func() {
+						ui.Row().Style(style.Gap(theme.Space8), style.Align(style.Center), style.MinWidth(0)).Children(func() {
+							mygoui.Avatar(mygoui.AvatarOptions{Name: person.Label, Size: mygoui.AvatarSmall})
+							mygoui.Typography(person.Label, mygoui.TypographyOptions{
+								Type: theme.TypeBodySM, Truncate: true,
+							})
+						})
+					}
+				}
+				return items
+			},
+			OnMove: func(from, to int) { st.people.Set(moveSortable(st.people.Peek(), from, to)) },
 		})
 	})
 }
 
 // resizableFrame is the bordered container a panel demo resizes within.
-func resizableFrame(c *ui.Context, label string, height float32, column bool, body func()) {
-	t := theme.Colors(c)
-	frame := ui.Row(c)
+func resizableFrame(label string, height float32, column bool, body func()) {
+	c := ui.Current()
+	frame := ui.Row()
 	if column {
-		frame = ui.Column(c)
+		frame = ui.Column()
 	}
-	frame.FillWidth().MinWidth(0).Height(theme.Scale(c, height)).Clip().
-		Radius(theme.RadiusScale().LG).Border(theme.Hairline, t.Border).
-		Background(t.Background).Label(label).Children(body)
+	frame.Style(
+		style.Width(style.Fill),
+		style.MinWidth(0),
+		style.Height(theme.Scale(height)),
+		style.Overflow(style.Clip),
+		style.Radius(func() float32 { return theme.RadiusScale().LG }),
+		style.BorderWidth(theme.Hairline),
+		style.BorderColor(func() style.Color { return theme.ColorsFor(c).Border }),
+		style.Background(func() style.Color { return theme.ColorsFor(c).Background }),
+	).Label(label).Children(body)
 }
 
-func resizableSideBody(c *ui.Context, st *absorbedDisplayState) {
-	resizableFrame(c, "Collapsible panel demo", 220, false, func() {
-		mygoui.ResizablePanel(c, mygoui.ResizablePanelOptions{
-			Label: "Resize sidebar", Size: &st.sideWidth, Min: 120, Max: 280,
-			Collapsed: &st.sideCollapsed,
+func resizableSideBody(st *absorbedDisplayState) {
+	resizableFrame("Collapsible panel demo", 220, false, func() {
+		mygoui.ResizablePanel(mygoui.ResizablePanelOptions{
+			Label: "Resize sidebar", Size: st.sideWidth, Min: 120, Max: 280,
+			Collapsed: st.sideCollapsed,
 		}, func() {
-			ui.Column(c).Fill().Padding(theme.Space12).Gap(theme.Space4).Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(theme.Space12), style.Gap(theme.Space4)).Children(func() {
 				for _, name := range [...]string{"Inbox", "Drafts", "Archive"} {
-					mygoui.Typography(c, name, mygoui.TypographyOptions{Type: theme.TypeBodySM, Truncate: true})
+					mygoui.Typography(name, mygoui.TypographyOptions{Type: theme.TypeBodySM, Truncate: true})
 				}
 			})
 		})
-		ui.Column(c).Grow(1).Basis(0).MinWidth(0).AlignItems(ui.Center).Justify(ui.Center).Gap(theme.Space8).Children(func() {
-			formsMutedText(c, strconv.Itoa(int(st.sideWidth))+" DIP")
-			label := "Collapse"
-			if st.sideCollapsed {
-				label = "Expand"
-			}
-			mygoui.Button(c, mygoui.ButtonOptions{
-				Label: label, Variant: mygoui.ButtonOutline, Size: theme.ButtonSmall,
-				OnClick: func() { st.sideCollapsed = !st.sideCollapsed },
-			}).AlignSelf(ui.Center)
+		ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Align(style.Center), style.Justify(style.Center), style.Gap(theme.Space8)).Children(func() {
+			ui.DynamicOn(st.sideWidth.Get, func(w float32) {
+				formsMutedText(strconv.Itoa(int(w)) + " DIP")
+			})
+			ui.DynamicOn(st.sideCollapsed.Get, func(collapsed bool) {
+				label := "Collapse"
+				if collapsed {
+					label = "Expand"
+				}
+				mygoui.Button(mygoui.ButtonOptions{
+					Label: label, Variant: mygoui.ButtonOutline, Size: theme.ButtonSmall,
+					OnClick: func() { st.sideCollapsed.Set(!collapsed) },
+				}).Style(style.AlignSelf(style.Center))
+			})
 		})
 	})
 }
 
-func resizableBottomBody(c *ui.Context, st *absorbedDisplayState) {
-	resizableFrame(c, "Bottom edge demo", 240, true, func() {
-		mygoui.ResizablePanel(c, mygoui.ResizablePanelOptions{
+func resizableBottomBody(st *absorbedDisplayState) {
+	resizableFrame("Bottom edge demo", 240, true, func() {
+		mygoui.ResizablePanel(mygoui.ResizablePanelOptions{
 			Label: "Resize editor", Side: mygoui.PanelBottom,
-			Size: &st.bottomHeight, Min: 56, Max: 180,
+			Size: st.bottomHeight, Min: 56, Max: 180,
 		}, func() {
-			ui.Column(c).Fill().AlignItems(ui.Center).Justify(ui.Center).Children(func() { formsMutedText(c, "Editor") })
+			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center)).Children(func() { formsMutedText("Editor") })
 		})
-		ui.Column(c).Grow(1).Basis(0).MinHeight(0).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-			formsMutedText(c, "Terminal")
+		ui.Column().Style(style.Grow(1), style.Basis(0), style.MinHeight(0), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+			formsMutedText("Terminal")
 		})
 	})
 }

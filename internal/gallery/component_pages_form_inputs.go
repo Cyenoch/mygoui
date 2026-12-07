@@ -10,6 +10,7 @@ import (
 	"github.com/Cyenoch/mygoicons/lucide"
 	"github.com/Cyenoch/mygoui/form"
 	"github.com/Cyenoch/mygoui/theme"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -17,83 +18,94 @@ import (
 type formInputsState struct {
 	ready bool
 
-	password, token string
-	tokenRevealed   bool
+	password, token *ui.Signal[string]
+	tokenRevealed   *ui.Signal[bool]
 
-	tags, reviewers []string
+	tags, reviewers *ui.Signal[[]string]
 
-	priceLow, priceHigh float64
-	hoursLow, hoursHigh float64
+	priceLow, priceHigh *ui.Signal[float64]
+	hoursLow, hoursHigh *ui.Signal[float64]
 
-	backups, alerts bool
-	plan            string
+	backups, alerts *ui.Signal[bool]
+	plan            *ui.Signal[string]
 	planState       form.RadioGroupState[string]
 
-	output, input string
-	browseError   string
+	output, input *ui.Signal[string]
+	browseError   *ui.Signal[string]
 
-	env     []form.KeyValue
-	headers []form.KeyValue
-	secrets []form.KeyValue
+	env     *ui.Signal[[]form.KeyValue]
+	headers *ui.Signal[[]form.KeyValue]
+	secrets *ui.Signal[[]form.KeyValue]
 	nextID  int
 
-	date, plate, phone string
-	strength           string
+	date, plate, phone *ui.Signal[string]
+	strength           *ui.Signal[string]
 }
 
 func formInputsStateOf(s *State) *formInputsState {
 	st := StateOf[formInputsState](s, "form-inputs")
 	if !st.ready {
 		st.ready = true
-		st.token = "ghp_2f9c41d07ab3"
-		st.tags = []string{"native", "desktop"}
-		st.reviewers = []string{"ada", "grace", "linus"}
-		st.priceLow, st.priceHigh = 120, 480
-		st.hoursLow, st.hoursHigh = 9, 17
-		st.backups = true
-		st.plan = "team"
-		st.planState = form.RadioGroupState[string]{Selected: &st.plan}
-		st.output = "/Users/ada/Projects/atlas/build/release/darwin-arm64/atlas-2026.11.dmg"
-		st.input = "/etc/hosts"
-		st.env = []form.KeyValue{{Key: "GOOS", Value: "darwin"}, {Key: "GOARCH", Value: "arm64"}}
-		st.headers = []form.KeyValue{
+		st.password = ui.NewSignal("")
+		st.token = ui.NewSignal("ghp_2f9c41d07ab3")
+		st.tokenRevealed = ui.NewSignal(false)
+		st.tags = ui.NewSignalFunc([]string{"native", "desktop"}, slices.Equal)
+		st.reviewers = ui.NewSignalFunc([]string{"ada", "grace", "linus"}, slices.Equal)
+		st.priceLow = ui.NewSignal(float64(120))
+		st.priceHigh = ui.NewSignal(float64(480))
+		st.hoursLow = ui.NewSignal(float64(9))
+		st.hoursHigh = ui.NewSignal(float64(17))
+		st.backups = ui.NewSignal(true)
+		st.alerts = ui.NewSignal(false)
+		st.plan = ui.NewSignal("team")
+		st.planState = form.RadioGroupState[string]{Selected: st.plan}
+		st.output = ui.NewSignal("/Users/ada/Projects/atlas/build/release/darwin-arm64/atlas-2026.11.dmg")
+		st.input = ui.NewSignal("/etc/hosts")
+		st.browseError = ui.NewSignal("")
+		st.env = ui.NewSignalFunc([]form.KeyValue{{Key: "GOOS", Value: "darwin"}, {Key: "GOARCH", Value: "arm64"}}, slices.Equal)
+		st.headers = ui.NewSignalFunc([]form.KeyValue{
 			{Key: "Accept", Value: "application/json"},
 			{Key: "Authorization", Value: "Bearer …"},
 			{Key: "Accept", Value: "text/plain"},
-		}
-		st.plate = "AB1234"
-		st.secrets = []form.KeyValue{
+		}, slices.Equal)
+		st.date = ui.NewSignal("")
+		st.plate = ui.NewSignal("AB1234")
+		st.phone = ui.NewSignal("")
+		st.strength = ui.NewSignal("")
+		st.secrets = ui.NewSignalFunc([]form.KeyValue{
 			{ID: "row-1", Key: "API_URL", Value: "https://api.example.com"},
 			{ID: "row-2", Key: "API_TOKEN", Value: "ghp_2f9c41d07ab3", Secret: true},
-		}
+		}, slices.Equal)
 		st.nextID = 3
 	}
 	return st
 }
 
-func passwordFieldBasicDemo(c *ui.Context, s *State) {
+func passwordFieldBasicDemo(s *State) {
 	st := formInputsStateOf(s)
-	formsFieldStack(c, func() {
-		form.PasswordField(c, &st.password, form.PasswordFieldOptions{
+	formsFieldStack(func() {
+		form.PasswordField(st.password, form.PasswordFieldOptions{
 			Label: "Password", Placeholder: "At least 12 characters", FullWidth: true,
 		})
 	})
 }
 
-func passwordFieldRevealedDemo(c *ui.Context, s *State) {
+func passwordFieldRevealedDemo(s *State) {
 	st := formInputsStateOf(s)
-	formsFieldStack(c, func() {
-		form.PasswordField(c, &st.token, form.PasswordFieldOptions{
-			Label: "Access token", Revealed: &st.tokenRevealed, ReadOnly: true, FullWidth: true,
+	formsFieldStack(func() {
+		form.PasswordField(st.token, form.PasswordFieldOptions{
+			Label: "Access token", Revealed: st.tokenRevealed, ReadOnly: true, FullWidth: true,
 		})
-		formsMutedText(c, "Revealed: "+strconv.FormatBool(st.tokenRevealed))
+		ui.DynamicOn(st.tokenRevealed.Get, func(revealed bool) {
+			formsMutedText("Revealed: " + strconv.FormatBool(revealed))
+		})
 	})
 }
 
-func passwordFieldInvalidDemo(c *ui.Context, s *State) {
+func passwordFieldInvalidDemo(s *State) {
 	st := formInputsStateOf(s)
-	formsFieldStack(c, func() {
-		form.PasswordField(c, &st.password, form.PasswordFieldOptions{
+	formsFieldStack(func() {
+		form.PasswordField(st.password, form.PasswordFieldOptions{
 			Label: "New password", Error: "Use at least 12 characters.", FullWidth: true,
 		})
 	})
@@ -115,58 +127,63 @@ func passwordStrengthDemo(value string) (int, string) {
 	return level, []string{"", "Weak", "Fair", "Good", "Strong"}[level]
 }
 
-func passwordFieldStrengthDemo(c *ui.Context, s *State) {
+func passwordFieldStrengthDemo(s *State) {
 	st := formInputsStateOf(s)
-	formsFieldStack(c, func() {
-		form.PasswordField(c, &st.strength, form.PasswordFieldOptions{
+	formsFieldStack(func() {
+		form.PasswordField(st.strength, form.PasswordFieldOptions{
 			Label: "New password", FullWidth: true, Strength: passwordStrengthDemo,
 		})
 	})
 }
 
-func tagsInputBasicDemo(c *ui.Context, s *State) {
+func tagsInputBasicDemo(s *State) {
 	st := formInputsStateOf(s)
-	formsFieldStack(c, func() {
-		form.TagsInput(c, &st.tags, form.TagsInputOptions{
+	formsFieldStack(func() {
+		form.TagsInput(st.tags, form.TagsInputOptions{
 			Label: "Topics", Placeholder: "Add a topic", FullWidth: true,
 		})
-		formsMutedText(c, strings.Join(st.tags, ", "))
-	})
-}
-
-func tagsInputMaxDemo(c *ui.Context, s *State) {
-	st := formInputsStateOf(s)
-	formsFieldStack(c, func() {
-		form.TagsInput(c, &st.reviewers, form.TagsInputOptions{
-			Label: "Reviewers", Description: strconv.Itoa(len(st.reviewers)) + " of 4",
-			Max: 4, FullWidth: true,
+		ui.DynamicOn(func() string { return strings.Join(st.tags.Get(), ", ") }, func(joined string) {
+			formsMutedText(joined)
 		})
 	})
 }
 
-func tagsInputPasteDemo(c *ui.Context, s *State) {
+func tagsInputMaxDemo(s *State) {
 	st := formInputsStateOf(s)
-	formsFieldStack(c, func() {
-		form.TagsInput(c, &st.tags, form.TagsInputOptions{
+	formsFieldStack(func() {
+		form.TagsInput(st.reviewers, form.TagsInputOptions{
+			Label: "Reviewers", Description: "Up to 4 reviewers",
+			Max: 4, FullWidth: true,
+		})
+		ui.DynamicOn(func() int { return len(st.reviewers.Get()) }, func(n int) {
+			formsMutedText(strconv.Itoa(n) + " of 4")
+		})
+	})
+}
+
+func tagsInputPasteDemo(s *State) {
+	st := formInputsStateOf(s)
+	formsFieldStack(func() {
+		form.TagsInput(st.tags, form.TagsInputOptions{
 			Label: "Topics", Placeholder: "Paste a list", FullWidth: true, KeepDraftOnBlur: true,
 		})
 	})
 }
 
-func rangeSliderBasicDemo(c *ui.Context, s *State) {
+func rangeSliderBasicDemo(s *State) {
 	st := formInputsStateOf(s)
-	formsFieldStack(c, func() {
-		form.RangeSlider(c, &st.priceLow, &st.priceHigh, form.RangeSliderOptions{
+	formsFieldStack(func() {
+		form.RangeSlider(st.priceLow, st.priceHigh, form.RangeSliderOptions{
 			Label: "Price", Max: 1000, Step: 10,
 			Format: func(v float64) string { return "$" + strconv.FormatFloat(v, 'f', 0, 64) },
 		})
 	})
 }
 
-func rangeSliderGapDemo(c *ui.Context, s *State) {
+func rangeSliderGapDemo(s *State) {
 	st := formInputsStateOf(s)
-	formsFieldStack(c, func() {
-		form.RangeSlider(c, &st.hoursLow, &st.hoursHigh, form.RangeSliderOptions{
+	formsFieldStack(func() {
+		form.RangeSlider(st.hoursLow, st.hoursHigh, form.RangeSliderOptions{
 			Label: "Working hours", Max: 24, Step: 1, MinGap: 4,
 			Marks: []form.SliderMark{
 				{Value: 0, Label: "0"}, {Value: 6, Label: "6"}, {Value: 12, Label: "12"},
@@ -176,19 +193,19 @@ func rangeSliderGapDemo(c *ui.Context, s *State) {
 	})
 }
 
-func checkboxCardDemo(c *ui.Context, s *State) {
+func checkboxCardDemo(s *State) {
 	st := formInputsStateOf(s)
-	formsFieldStack(c, func() {
-		form.CheckboxGroup(c, form.CheckboxGroupOptions{Label: "Add-ons"}, func() {
-			form.CheckboxCard(c, form.CheckboxCardOptions{
-				Checked: &st.backups, Icon: lucide.DatabaseBackup(), FullWidth: true,
+	formsFieldStack(func() {
+		form.CheckboxGroup(form.CheckboxGroupOptions{Label: "Add-ons"}, func() {
+			form.CheckboxCard(form.CheckboxCardOptions{
+				Checked: st.backups, Icon: lucide.DatabaseBackup(), FullWidth: true,
 				Title: "Nightly backups", Description: "Snapshots kept for 30 days.",
 			})
-			form.CheckboxCard(c, form.CheckboxCardOptions{
-				Checked: &st.alerts, Icon: lucide.BellRing(), FullWidth: true,
+			form.CheckboxCard(form.CheckboxCardOptions{
+				Checked: st.alerts, Icon: lucide.BellRing(), FullWidth: true,
 				Title: "Usage alerts", Description: "Email when a quota passes 80%.",
 			})
-			form.CheckboxCard(c, form.CheckboxCardOptions{
+			form.CheckboxCard(form.CheckboxCardOptions{
 				Icon: lucide.ShieldCheck(), FullWidth: true, Disabled: true,
 				Title: "Audit log", Description: "Included with the Scale plan.",
 			})
@@ -196,21 +213,21 @@ func checkboxCardDemo(c *ui.Context, s *State) {
 	})
 }
 
-func choiceCardContentDemo(c *ui.Context, s *State) {
+func choiceCardContentDemo(s *State) {
 	st := formInputsStateOf(s)
 	plans := []struct{ value, title, price string }{
 		{"free", "Free", "$0"},
 		{"team", "Team", "$12"},
 		{"scale", "Scale", "$48"},
 	}
-	formsFieldStack(c, func() {
-		form.RadioGroup(c, form.RadioGroupOptions{Label: "Billing", FullWidth: true}, func() {
+	formsFieldStack(func() {
+		form.RadioGroup(form.RadioGroupOptions{Label: "Billing", FullWidth: true}, func() {
 			for _, p := range plans {
-				form.RadioCard(c, form.RadioCardOptions[string]{
+				form.RadioCard(form.RadioCardOptions[string]{
 					State: &st.planState, Value: p.value, FullWidth: true, Title: p.title,
 					HideIndicator: true,
 					Content: func() {
-						formsMutedText(c, p.price+" per seat, billed monthly")
+						formsMutedText(p.price + " per seat, billed monthly")
 					},
 				})
 			}
@@ -218,17 +235,17 @@ func choiceCardContentDemo(c *ui.Context, s *State) {
 	})
 }
 
-func radioCardDemo(c *ui.Context, s *State) {
+func radioCardDemo(s *State) {
 	st := formInputsStateOf(s)
 	plans := []struct{ value, title, description string }{
 		{"free", "Free", "One project, community support."},
 		{"team", "Team", "Unlimited projects and shared roles."},
 		{"scale", "Scale", "Audit log, SSO and a support line."},
 	}
-	formsFieldStack(c, func() {
-		form.RadioGroup(c, form.RadioGroupOptions{Label: "Plan", FullWidth: true}, func() {
+	formsFieldStack(func() {
+		form.RadioGroup(form.RadioGroupOptions{Label: "Plan", FullWidth: true}, func() {
 			for _, p := range plans {
-				form.RadioCard(c, form.RadioCardOptions[string]{
+				form.RadioCard(form.RadioCardOptions[string]{
 					State: &st.planState, Value: p.value, FullWidth: true,
 					Title: p.title, Description: p.description,
 				})
@@ -237,20 +254,20 @@ func radioCardDemo(c *ui.Context, s *State) {
 	})
 }
 
-func radioCardHorizontalDemo(c *ui.Context, s *State) {
+func radioCardHorizontalDemo(s *State) {
 	st := formInputsStateOf(s)
-	form.RadioGroup(c, form.RadioGroupOptions{
+	form.RadioGroup(form.RadioGroupOptions{
 		Label: "Plan", Orientation: form.GroupHorizontal,
 	}, func() {
 		for _, title := range []string{"free", "team", "scale"} {
-			form.RadioCard(c, form.RadioCardOptions[string]{
+			form.RadioCard(form.RadioCardOptions[string]{
 				State: &st.planState, Value: title, Title: strings.ToUpper(title[:1]) + title[1:],
-			}).Width(theme.Scale(c, 140))
+			}).Style(style.Width(theme.Scale(140)))
 		}
 	})
 }
 
-func pathFieldBrowseDemo(c *ui.Context, s *State) {
+func pathFieldBrowseDemo(s *State) {
 	st := formInputsStateOf(s)
 	o := form.PathFieldOptions{Label: "Input file", Placeholder: "Choose a file", FullWidth: true}
 	// Browsers have no native dialog, and a view built without a window has
@@ -260,109 +277,131 @@ func pathFieldBrowseDemo(c *ui.Context, s *State) {
 			go func() {
 				paths, err := form.PickFiles(form.PickFilesOptions{Parent: window})
 				window.Update(func() {
-					st.browseError = ""
+					st.browseError.Set("")
 					if err != nil {
-						st.browseError = err.Error()
+						st.browseError.Set(err.Error())
 					}
 					if len(paths) > 0 {
-						st.input = paths[0]
+						st.input.Set(paths[0])
 					}
 				})
 			}()
 		}
 	}
-	formsFieldStack(c, func() {
-		form.PathField(c, &st.input, o)
-		form.FieldError(c, st.browseError)
+	formsFieldStack(func() {
+		form.PathField(st.input, o)
+		ui.DynamicOn(st.browseError.Get, func(err string) {
+			form.FieldError(err)
+		})
 	})
 }
 
-func pathFieldLongDemo(c *ui.Context, s *State) {
+func pathFieldLongDemo(s *State) {
 	st := formInputsStateOf(s)
-	formsFieldStack(c, func() {
-		form.PathField(c, &st.output, form.PathFieldOptions{
+	formsFieldStack(func() {
+		form.PathField(st.output, form.PathFieldOptions{
 			Label: "Output", ReadOnly: true, BrowseLabel: "Change", FullWidth: true,
-			OnBrowse: func() { st.output = "/Volumes/Releases/atlas-2026.11.dmg" },
+			OnBrowse: func() { st.output.Set("/Volumes/Releases/atlas-2026.11.dmg") },
 		})
 	})
 }
 
-func keyValueEditorEnvDemo(c *ui.Context, s *State) {
+func keyValueEditorEnvDemo(s *State) {
 	st := formInputsStateOf(s)
-	formsFieldStack(c, func() {
-		form.KeyValueEditor(c, form.KeyValueEditorOptions{
-			AriaLabel: "Environment variables", Pairs: st.env,
+	formsFieldStack(func() {
+		form.KeyValueEditor(form.KeyValueEditorOptions{
+			AriaLabel: "Environment variables", PairsFunc: st.env.Get,
 			KeyPlaceholder: "Name", AddLabel: "Add variable",
-			OnChange: func(i int, p form.KeyValue) { st.env[i] = p },
-			OnAdd:    func() { st.env = append(st.env, form.KeyValue{}) },
-			OnRemove: func(i int) { st.env = slices.Delete(st.env, i, i+1) },
+			OnChange: func(i int, p form.KeyValue) {
+				next := slices.Clone(st.env.Peek())
+				next[i] = p
+				st.env.Set(next)
+			},
+			OnAdd:    func() { st.env.Set(append(slices.Clone(st.env.Peek()), form.KeyValue{})) },
+			OnRemove: func(i int) { st.env.Set(slices.Delete(slices.Clone(st.env.Peek()), i, i+1)) },
 		})
 	})
 }
 
-func keyValueEditorDuplicatesDemo(c *ui.Context, s *State) {
+func keyValueEditorDuplicatesDemo(s *State) {
 	st := formInputsStateOf(s)
-	formsFieldStack(c, func() {
-		form.KeyValueEditor(c, form.KeyValueEditorOptions{
-			AriaLabel: "Request headers", Pairs: st.headers,
+	formsFieldStack(func() {
+		form.KeyValueEditor(form.KeyValueEditorOptions{
+			AriaLabel: "Request headers", PairsFunc: st.headers.Get,
 			KeyPlaceholder: "Header", MarkDuplicateKeys: true,
-			OnChange: func(i int, p form.KeyValue) { st.headers[i] = p },
-			OnAdd:    func() { st.headers = append(st.headers, form.KeyValue{}) },
-			OnRemove: func(i int) { st.headers = slices.Delete(st.headers, i, i+1) },
+			OnChange: func(i int, p form.KeyValue) {
+				next := slices.Clone(st.headers.Peek())
+				next[i] = p
+				st.headers.Set(next)
+			},
+			OnAdd:    func() { st.headers.Set(append(slices.Clone(st.headers.Peek()), form.KeyValue{})) },
+			OnRemove: func(i int) { st.headers.Set(slices.Delete(slices.Clone(st.headers.Peek()), i, i+1)) },
 		})
 	})
 }
 
-func keyValueEditorSecretsDemo(c *ui.Context, s *State) {
+func keyValueEditorSecretsDemo(s *State) {
 	st := formInputsStateOf(s)
 	newID := func() string {
 		st.nextID++
 		return "row-" + strconv.Itoa(st.nextID-1)
 	}
-	formsFieldStack(c, func() {
-		form.KeyValueEditor(c, form.KeyValueEditorOptions{
-			AriaLabel: "Settings", Pairs: st.secrets, ShowHeaders: true,
+	formsFieldStack(func() {
+		form.KeyValueEditor(form.KeyValueEditorOptions{
+			AriaLabel: "Settings", PairsFunc: st.secrets.Get, ShowHeaders: true,
 			KeyPlaceholder: "Name", AddLabel: "Add setting",
-			OnChange: func(i int, p form.KeyValue) { st.secrets[i] = p },
-			OnAdd:    func() { st.secrets = append(st.secrets, form.KeyValue{ID: newID()}) },
-			OnRemove: func(i int) { st.secrets = slices.Delete(st.secrets, i, i+1) },
+			OnChange: func(i int, p form.KeyValue) {
+				next := slices.Clone(st.secrets.Peek())
+				next[i] = p
+				st.secrets.Set(next)
+			},
+			OnAdd:    func() { st.secrets.Set(append(slices.Clone(st.secrets.Peek()), form.KeyValue{ID: newID()})) },
+			OnRemove: func(i int) { st.secrets.Set(slices.Delete(slices.Clone(st.secrets.Peek()), i, i+1)) },
 			OnPaste: func(pairs []form.KeyValue) {
+				next := slices.Clone(st.secrets.Peek())
 				for _, p := range pairs {
 					p.ID = newID()
-					st.secrets = append(st.secrets, p)
+					next = append(next, p)
 				}
+				st.secrets.Set(next)
 			},
 		})
 	})
 }
 
-func maskInputPhoneDemo(c *ui.Context, s *State) {
+func maskInputPhoneDemo(s *State) {
 	st := formInputsStateOf(s)
-	formsFieldStack(c, func() {
-		form.MaskInput(c, &st.phone, form.MaskInputOptions{
+	formsFieldStack(func() {
+		form.MaskInput(st.phone, form.MaskInputOptions{
 			Mask: "(999) 999-9999", Label: "Phone", FullWidth: true,
 		})
-		formsMutedText(c, "Value: "+strconv.Quote(st.phone))
+		ui.DynamicOn(st.phone.Get, func(v string) {
+			formsMutedText("Value: " + strconv.Quote(v))
+		})
 	})
 }
 
-func maskInputDateDemo(c *ui.Context, s *State) {
+func maskInputDateDemo(s *State) {
 	st := formInputsStateOf(s)
-	formsFieldStack(c, func() {
-		form.MaskInput(c, &st.date, form.MaskInputOptions{
+	formsFieldStack(func() {
+		form.MaskInput(st.date, form.MaskInputOptions{
 			Mask: "99/99/9999", Label: "Date of birth", Placeholder: "DD/MM/YYYY", FullWidth: true,
 		})
-		formsMutedText(c, "Value: "+strconv.Quote(st.date))
+		ui.DynamicOn(st.date.Get, func(v string) {
+			formsMutedText("Value: " + strconv.Quote(v))
+		})
 	})
 }
 
-func maskInputPlateDemo(c *ui.Context, s *State) {
+func maskInputPlateDemo(s *State) {
 	st := formInputsStateOf(s)
-	formsFieldStack(c, func() {
-		form.MaskInput(c, &st.plate, form.MaskInputOptions{
+	formsFieldStack(func() {
+		form.MaskInput(st.plate, form.MaskInputOptions{
 			Mask: "AA-9999", Label: "Plate", Placeholder: "AB-1234", FullWidth: true,
 		})
-		formsMutedText(c, "Value: "+strconv.Quote(st.plate))
+		ui.DynamicOn(st.plate.Get, func(v string) {
+			formsMutedText("Value: " + strconv.Quote(v))
+		})
 	})
 }
 
@@ -387,8 +426,8 @@ func init() {
 				Demo: passwordFieldStrengthDemo},
 			{Title: "Invalid", Demo: passwordFieldInvalidDemo},
 		},
-		Code: `var password string // kept in application state
-form.PasswordField(c, &password, form.PasswordFieldOptions{
+		Code: `password := ui.NewSignal("") // kept in application state
+form.PasswordField(password, form.PasswordFieldOptions{
     Label:    "Password",
     OnSubmit: submit,
 })`,
@@ -413,8 +452,8 @@ form.PasswordField(c, &password, form.PasswordFieldOptions{
 				Demo: tagsInputPasteDemo},
 			{Title: "Maximum", Demo: tagsInputMaxDemo},
 		},
-		Code: `var tags []string // kept in application state
-form.TagsInput(c, &tags, form.TagsInputOptions{
+		Code: `tags := ui.NewSignalFunc([]string(nil), func(_, _ []string) bool { return false }) // kept in application state
+form.TagsInput(tags, form.TagsInputOptions{
     Label:       "Topics",
     Placeholder: "Add a topic",
     Max:         8,
@@ -437,8 +476,8 @@ form.TagsInput(c, &tags, form.TagsInputOptions{
 			{Title: "Minimum gap", Description: "The thumbs stay four hours apart.",
 				Demo: rangeSliderGapDemo},
 		},
-		Code: `var low, high float64 // kept in application state
-form.RangeSlider(c, &low, &high, form.RangeSliderOptions{
+		Code: `low, high := ui.NewSignal(0.0), ui.NewSignal(0.0) // kept in application state
+form.RangeSlider(low, high, form.RangeSliderOptions{
     Label:    "Price",
     Max:      1000,
     Step:     10,
@@ -466,8 +505,8 @@ form.RangeSlider(c, &low, &high, form.RangeSliderOptions{
 		Examples: []ComponentExample{
 			{Title: "In a group", Demo: checkboxCardDemo},
 		},
-		Code: `form.CheckboxCard(c, form.CheckboxCardOptions{
-    Checked:     &updates,
+		Code: `form.CheckboxCard(form.CheckboxCardOptions{
+    Checked:     updates,
     Title:       "Product updates",
     Description: "A monthly summary of what shipped.",
 })`,
@@ -496,13 +535,13 @@ form.RangeSlider(c, &low, &high, form.RangeSliderOptions{
 			{Title: "Content", Description: "Content builds under the texts; HideIndicator leaves the border to show the choice.",
 				Demo: choiceCardContentDemo},
 		},
-		Code: `var selected string // kept in application state
-choice := form.RadioGroupState[string]{Selected: &selected}
-form.RadioGroup(c, form.RadioGroupOptions{Label: "Plan"}, func() {
-    form.RadioCard(c, form.RadioCardOptions[string]{
+		Code: `selected := ui.NewSignal("") // kept in application state
+choice := form.RadioGroupState[string]{Selected: selected}
+form.RadioGroup(form.RadioGroupOptions{Label: "Plan"}, func() {
+    form.RadioCard(form.RadioCardOptions[string]{
         State: &choice, Value: "free", Title: "Free",
     })
-    form.RadioCard(c, form.RadioCardOptions[string]{
+    form.RadioCard(form.RadioCardOptions[string]{
         State: &choice, Value: "team", Title: "Team",
         Description: "Unlimited projects and shared roles.",
     })
@@ -531,7 +570,7 @@ form.RadioGroup(c, form.RadioGroupOptions{Label: "Plan"}, func() {
 			{Title: "Long path", Description: "The middle is cut, and the tooltip shows it all, until the editor is focused. Drop a file on a field to set its path.",
 				Demo: pathFieldLongDemo},
 		},
-		Code: `form.PathField(c, &destination, form.PathFieldOptions{
+		Code: `form.PathField(destination, form.PathFieldOptions{
     Label:    "Destination",
     OnBrowse: showAll, // open a dialog, then write the chosen path
     OnChange: save,
@@ -556,7 +595,7 @@ form.RadioGroup(c, form.RadioGroupOptions{Label: "Plan"}, func() {
 				Demo: keyValueEditorSecretsDemo},
 		},
 		Code: `var env []form.KeyValue // kept in application state
-form.KeyValueEditor(c, form.KeyValueEditorOptions{
+form.KeyValueEditor(form.KeyValueEditorOptions{
     AriaLabel: "Environment variables",
     Pairs:     env,
     OnChange:  func(i int, p form.KeyValue) { env[i] = p },
@@ -590,8 +629,8 @@ form.KeyValueEditor(c, form.KeyValueEditorOptions{
 			{Title: "Empty slots", Description: "Underscores show what is left; a pasted +1 (415) 555-0100 keeps the last ten digits. Undo steps through the raw value.",
 				Demo: maskInputPhoneDemo},
 		},
-		Code: `var birthday string // kept in application state; holds "25121999"
-form.MaskInput(c, &birthday, form.MaskInputOptions{
+		Code: `birthday := ui.NewSignal("") // kept in application state; holds "25121999"
+form.MaskInput(birthday, form.MaskInputOptions{
     Mask:        "99/99/9999",
     Label:       "Date of birth",
     Placeholder: "DD/MM/YYYY",

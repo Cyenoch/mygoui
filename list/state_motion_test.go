@@ -58,9 +58,9 @@ func rowRegion(tt *ui.Tester, label string, width float32) ui.Rect {
 
 func TestTreeArrowTurnsWithTheBranch(t *testing.T) {
 	var state list.TreeState
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		list.Tree(c, list.TreeOptions{Label: "Files", Nodes: treeNodes(), State: &state})
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		list.Tree(list.TreeOptions{Label: "Files", Nodes: treeNodes(), State: &state})
 	}, 320, 320)
 	arrow := rowRegion(tt, "src", 30)
 	start := snapshot(tt, arrow)
@@ -75,9 +75,9 @@ func TestTreeArrowTurnsWithTheBranch(t *testing.T) {
 func TestTreeCheckDrawsIn(t *testing.T) {
 	var state list.TreeState
 	build := func(state *list.TreeState) *ui.Tester {
-		return ui.NewTester(func(c *ui.Context) {
-			theme.ApplyMode(c, false)
-			list.Tree(c, list.TreeOptions{Label: "Files", Nodes: treeNodes(), Checkable: true, State: state})
+		return ui.NewTester(func() {
+			theme.ApplyMode(false)
+			list.Tree(list.TreeOptions{Label: "Files", Nodes: treeNodes(), Checkable: true, State: state})
 		}, 320, 320)
 	}
 	tt := build(&state)
@@ -102,9 +102,9 @@ func TestTreeCheckDrawsIn(t *testing.T) {
 
 func TestListBoxCheckFadesIn(t *testing.T) {
 	var state list.ListBoxState
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		list.ListBox(c, list.ListBoxOptions{
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		list.ListBox(list.ListBoxOptions{
 			Label: "Fruit", Items: items(), Selection: list.SelectionSingle, State: &state,
 		})
 	}, 320, 300)

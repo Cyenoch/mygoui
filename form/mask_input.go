@@ -6,6 +6,7 @@ import (
 	"unicode"
 
 	"github.com/Cyenoch/mygoui/theme"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -26,24 +27,18 @@ type MaskInputOptions struct {
 
 // maskState is the per-field state kept across builds.
 type maskState struct {
-	// selection is the selection before this frame's input, which places the
-	// edit that input made.
+	shown []rune
+	raw   []rune
+	// selection is the selection before an edit, which places the edit made.
 	selection [2]int
 	// undo and redo hold raw values. kind is the direction of the last
 	// change that joined the step at the top of undo: one character typed
 	// after another, or deleted after another, makes one step.
 	undo, redo []string
 	kind       int
-	// pasted is text the user pasted that the editor takes in this frame,
-	// cut to what the mask holds. whole marks a paste that carries a full
-	// value, which replaces the text instead of joining it.
-	pasted string
-	whole  bool
 	// toEnd puts the caret after the text an undo or a redo set.
 	toEnd bool
 }
-
-type maskStateKey struct{}
 
 // maskUndoDepth caps the steps of undo.
 const maskUndoDepth = 100
@@ -64,7 +59,7 @@ const maskUndoDepth = 100
 // later character into a slot that rejects it is refused. The caret stays
 // with the edit. Undo and redo step through the raw values, a run of typing
 // or deleting being one step.
-func MaskInput(c *ui.Context, value *string, o MaskInputOptions) ui.Element {
+func MaskInput(value *ui.Signal[string], o MaskInputOptions) ui.Element {
 	// An error message implies the invalid state.
 	o.Invalid = o.Invalid || o.Error != ""
 	value = inputTextAnchor(value)
@@ -73,10 +68,10 @@ func MaskInput(c *ui.Context, value *string, o MaskInputOptions) ui.Element {
 		Required: o.Required, Disabled: o.Disabled, Invalid: o.Invalid, FullWidth: o.FullWidth,
 	}
 	if !inputNeedsField(fieldOptions) {
-		return maskEditor(c, value, o)
+		return maskEditor(value, o)
 	}
 	var editor ui.Element
-	inputField(c, fieldOptions, true, func() { editor = maskEditor(c, value, o) })
+	inputField(fieldOptions, true, func() { editor = maskEditor(value, o) })
 	return editor
 }
 
@@ -87,72 +82,131 @@ func MaskFormat(mask, raw string) string {
 	return string(text)
 }
 
-// maskEditor binds the editor to the formatted text of the frame and turns
+// maskEditor binds the editor to the formatted text of the signal and turns
 // what the user did to that text into the next raw value.
-func maskEditor(c *ui.Context, value *string, o MaskInputOptions) ui.Element {
+func maskEditor(value *ui.Signal[string], o MaskInputOptions) ui.Element {
 	mask := []rune(o.Mask)
-	shown, raw := maskFormat(mask, []rune(*value))
-	text := string(shown)
+	initShown, initRaw := maskFormat(mask, []rune(value.Peek()))
+	display := ui.NewSignal(string(initShown))
+	st := &maskState{shown: initShown, raw: initRaw}
+
+	var ed *ui.TextInputElement
+	syncing := false
+	pendingCaret := -1
+	setRaw := func(next, formatted []rune, caret int, recordUndo bool) {
+		prevRaw := string(st.raw)
+		st.raw = next
+		st.shown = formatted
+		syncing = true
+		pendingCaret = caret
+		display.Set(string(formatted))
+		if ed != nil && ed.Valid() {
+			ed.SetTextSelection(caret, caret)
+		}
+		if recordUndo && string(next) != prevRaw {
+			st.record(prevRaw, len(next)-len([]rune(prevRaw)))
+		}
+		if string(next) != prevRaw {
+			value.Set(string(next))
+			if o.OnChange != nil {
+				o.OnChange()
+			}
+		}
+		syncing = false
+	}
+
+	ui.Watch(value.Get, func(nextVal, _ string) {
+		if syncing {
+			return
+		}
+		formatted, nextRaw := maskFormat(mask, []rune(nextVal))
+		st.raw = nextRaw
+		st.shown = formatted
+		display.Set(string(formatted))
+	})
+
 	var e ui.Element
 	// The ghost slots sit over the editor, in a box that is its size.
-	frame := ui.Box(c).MinWidth(0)
+	attrs := []style.Attr{style.MinWidth(0)}
 	if o.FullWidth {
-		frame.FillWidth()
+		attrs = append(attrs, style.Width(style.Fill))
 	}
+	frame := ui.Box().Style(attrs...)
 	frame.Children(func() {
-		e = inputEditor(c, &text, inputCoreOptions{
-			Placeholder: o.Placeholder,
-			Name:        inputAccessibleName(o.Label, o.AriaLabel, o.Placeholder),
-			Variant:     o.Variant,
-			Disabled:    o.Disabled,
-			ReadOnly:    o.ReadOnly,
-			Invalid:     o.Invalid,
-			FullWidth:   o.FullWidth,
-			OnSubmit:    o.OnSubmit,
-		})
-		st := ui.Local(e, maskStateKey{}, func() maskState { return maskState{} })
+		ed = ui.TextInputBase(display)
+		if o.Placeholder != "" {
+			ed.Placeholder(o.Placeholder)
+		}
+		if o.ReadOnly {
+			ed.ReadOnly(true)
+		}
+		if o.OnSubmit != nil {
+			ed.OnSubmit(o.OnSubmit)
+		}
 		if !o.ReadOnly && !o.Disabled {
-			maskBindKeys(e, st, value, mask, o.OnChange)
-		}
-		if st.toEnd {
-			e.SetTextSelection(len(shown), len(shown))
-			st.toEnd = false
-		}
-		selection := st.selection
-		pasting := st.pasted != ""
-		if pasting {
-			start, end := e.TextSelection()
-			if st.whole {
-				start, end = 0, math.MaxInt
-			}
-			e.ReplaceText(start, end, st.pasted)
-			st.pasted, st.whole = "", false
-		}
-		if edited := []rune(text); !slices.Equal(edited, shown) {
-			_, caret := e.TextSelection()
-			next, caret := maskEdit(mask, raw, shown, edited, selection, caret)
-			formatted, _ := maskFormat(mask, next)
-			if !slices.Equal(formatted, edited) {
-				e.ReplaceText(0, math.MaxInt, string(formatted))
-			}
-			e.SetTextSelection(caret, caret)
-			if !slices.Equal(next, raw) {
-				st.record(string(raw), len(next)-len(raw))
-				raw = next
-				*value = string(next)
-				if o.OnChange != nil {
-					o.OnChange()
+			maskBindKeys(ed, st, value, &pendingCaret, mask, o.OnChange)
+			ed.OnChange(func() {
+				if st.toEnd {
+					pendingCaret = len(st.shown)
+					ed.SetTextSelection(len(st.shown), len(st.shown))
+					st.toEnd = false
 				}
+				edited := []rune(display.Peek())
+				if slices.Equal(edited, st.shown) {
+					return
+				}
+				_, caret := ed.TextSelection()
+				next, caret := maskEdit(mask, st.raw, st.shown, edited, st.selection, caret)
+				formatted, _ := maskFormat(mask, next)
+				setRaw(next, formatted, caret, true)
+				start, end := ed.TextSelection()
+				if pendingCaret >= 0 {
+					start, end = pendingCaret, pendingCaret
+				}
+				st.selection = [2]int{start, end}
+			})
+		}
+		e = ed.Element
+		if name := inputAccessibleName(o.Label, o.AriaLabel, o.Placeholder); name != "" {
+			e.Label(name)
+		}
+		edAttrs := []style.Attr{
+			style.Padding(theme.Scale(5), theme.Space(3), theme.Scale(5), theme.Space(3)),
+			style.MinHeight(theme.Scale(32)),
+			style.Shrink(0),
+		}
+		if o.FullWidth {
+			edAttrs = append(edAttrs, style.Width(style.Fill))
+		} else {
+			edAttrs = append(edAttrs, style.MinWidth(theme.Scale(inputDefaultWidth)))
+		}
+		e = fieldSurface(fieldText(e).Style(edAttrs...), o.Variant, o.Invalid, o.Disabled)
+		if !o.ReadOnly && !o.Disabled {
+			recordSel := func() {
+				start, end := ed.TextSelection()
+				st.selection = [2]int{start, end}
 			}
-			pasting = false
+			e.OnPointer(func(ev ui.PointerEvent) {
+				if ev.Kind == ui.PointerRelease {
+					recordSel()
+				}
+			})
+			e.OnKey(func(ui.KeyEvent) bool {
+				recordSel()
+				return false
+			})
+			ui.Effect(func() {
+				_ = display.Get()
+				_ = e.Focused()
+				if pendingCaret >= 0 && ed != nil && ed.Valid() {
+					c := pendingCaret
+					pendingCaret = -1
+					ed.SetTextSelection(c, c)
+				}
+				recordSel()
+			})
 		}
-		// A paste the editor has not yet shown is read against the selection
-		// it replaced, which the next frame still needs.
-		if !pasting {
-			start, end := e.TextSelection()
-			st.selection = [2]int{start, end}
-		}
-		maskGhost(c, e, mask, raw, o)
+		maskGhost(e, mask, value, o)
 	})
 	return e
 }
@@ -160,8 +214,10 @@ func maskEditor(c *ui.Context, value *string, o MaskInputOptions) ui.Element {
 // maskBindKeys gives the editor's undo, redo and paste to the raw value: the
 // editor's own would bring back text as it stood between an edit and its
 // formatting, which reads as a new edit.
-func maskBindKeys(e ui.Element, st *maskState, value *string, mask []rune, changed func()) {
-	e.OnTextKey(func(k ui.TextKey) bool {
+func maskBindKeys(ed *ui.TextInputElement, st *maskState, value *ui.Signal[string], pendingCaret *int, mask []rune, changed func()) {
+	ed.OnTextKey(func(k ui.TextKey) bool {
+		start, end := ed.TextSelection()
+		st.selection = [2]int{start, end}
 		if k.Mods&ui.Cmd == 0 || k.Mods&^(ui.Cmd|ui.Shift) != 0 {
 			return false
 		}
@@ -180,20 +236,31 @@ func maskBindKeys(e ui.Element, st *maskState, value *string, mask []rune, chang
 		last := len(*from) - 1
 		step := (*from)[last]
 		*from = (*from)[:last]
-		*to = append(*to, *value)
-		*value, st.kind, st.toEnd = step, 0, true
-		k.SetText(MaskFormat(string(mask), step))
+		*to = append(*to, value.Peek())
+		formatted, nextRaw := maskFormat(mask, []rune(step))
+		st.raw, st.shown, st.kind, st.toEnd = nextRaw, formatted, 0, true
+		*pendingCaret = len(formatted)
+		value.Set(string(nextRaw))
+		k.SetText(string(formatted))
 		if changed != nil {
 			changed()
 		}
 		return true
 	})
-	e.OnPaste(func(text string) bool {
+	ed.OnPaste(func(text string) bool {
 		kept := maskPasteTail(mask, text)
 		if kept == "" {
 			return false
 		}
-		st.pasted, st.whole = kept, true
+		formatted, nextRaw := maskFormat(mask, []rune(kept))
+		ed.ReplaceText(0, math.MaxInt, string(formatted))
+		st.record(string(st.raw), len(nextRaw)-len(st.raw))
+		st.raw, st.shown = nextRaw, formatted
+		value.Set(string(nextRaw))
+		ed.SetTextSelection(len(formatted), len(formatted))
+		if changed != nil {
+			changed()
+		}
 		return true
 	})
 }
@@ -237,29 +304,44 @@ func maskPasteTail(mask []rune, text string) string {
 	return string(taken[len(taken)-slots:])
 }
 
+type maskGhostState struct {
+	text, ghost string
+	show        bool
+}
+
 // maskGhost shows the slots raw leaves empty as underscores after the text,
 // by drawing the text itself invisibly in front of them.
-func maskGhost(c *ui.Context, e ui.Element, mask, raw []rune, o MaskInputOptions) {
+func maskGhost(e ui.Element, mask []rune, value *ui.Signal[string], o MaskInputOptions) {
 	if o.Disabled || o.ReadOnly {
 		return
 	}
-	text, _ := maskFormat(mask, raw)
-	if len(text) == 0 && (o.Placeholder != "" || !e.Focused()) || len(text) >= len(mask) {
-		return
-	}
-	ghost := make([]rune, 0, len(mask)-len(text))
-	for _, m := range mask[len(text):] {
-		if maskSlot(m) {
-			m = '_'
+	c := ui.Current()
+	parts := ui.NewMemo(func() maskGhostState {
+		_, raw := maskFormat(mask, []rune(value.Get()))
+		t, _ := maskFormat(mask, raw)
+		if len(t) == 0 && (o.Placeholder != "" || !e.Focused()) || len(t) >= len(mask) {
+			return maskGhostState{}
 		}
-		ghost = append(ghost, m)
-	}
-	ink := theme.Colors(c).MutedForeground
-	fieldText(ui.RichText(c,
-		ui.Span{Text: string(text), Color: ui.Transparent},
-		ui.Span{Text: string(ghost), Color: ink},
-	), c).SingleLine().Absolute().Start(theme.Space(3)).Top(theme.Scale(c, 5)).
-		IgnoreInput(true).AccessHidden(true)
+		g := make([]rune, 0, len(mask)-len(t))
+		for _, m := range mask[len(t):] {
+			if maskSlot(m) {
+				m = '_'
+			}
+			g = append(g, m)
+		}
+		return maskGhostState{text: string(t), ghost: string(g), show: true}
+	})
+	ui.Show(func() bool { return parts.Get().show }, func() {
+		fieldText(ui.RichText(func() {
+			ui.Text(func() string { return parts.Get().text }).Style(style.TextColor(style.Transparent))
+			ui.Text(func() string { return parts.Get().ghost }).Style(style.TextColor(func() style.Color { return theme.ColorsFor(c).MutedForeground }))
+		})).Style(
+			style.SingleLine(true),
+			style.Position(style.Absolute),
+			style.InsetStart(theme.Space(3)),
+			style.Top(theme.Scale(5)),
+		).IgnoreInput(true).AccessHidden(true)
+	})
 }
 
 // maskSlot reports whether a mask rune takes a typed character.

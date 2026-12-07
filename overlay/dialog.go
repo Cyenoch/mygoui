@@ -2,8 +2,8 @@ package overlay
 
 import (
 	"github.com/Cyenoch/mygoui"
-	"github.com/Cyenoch/mygoui/internal/anchored"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -26,108 +26,157 @@ type DialogOptions struct {
 	HideClose            bool
 	PreventDismiss       bool
 	OnDismiss            func()
+	Ref                  *ui.Element
 }
 
 // Dialog shows a modal panel with heading, body, footer and close control.
 // It keeps and restores focus through the native modal dialog base.
-func Dialog(c *ui.Context, open *bool, o DialogOptions) ui.Element {
-	return dialog(c, open, o, sheetMode{})
+func Dialog(open *ui.Signal[bool], o DialogOptions) ui.Element {
+	return dialog(open, o, sheetMode{})
 }
 
-func dialog(c *ui.Context, open *bool, o DialogOptions, mode sheetMode) ui.Element {
-	slide := mode.slide
+func dialog(open *ui.Signal[bool], o DialogOptions, mode sheetMode) ui.Element {
 	if open == nil {
 		return ui.Element{}
 	}
-	anchored.Warm(c)
-	wasOpen := *open
-	close := func() {
-		*open = false
-		if o.OnDismiss != nil {
-			o.OnDismiss()
-		}
-	}
-	w, h := c.Size()
-	width := o.Width
-	if width <= 0 {
-		width = 512
-	}
+	c := ui.Current()
+	size := c.Size()
+	slide := mode.slide
 	side := resolveSide(o.Placement, mygoui.SideAuto)
-	if side == mygoui.SideLeft || side == mygoui.SideRight {
-		if o.Width <= 0 {
-			width = 448
-		}
-		width = min(width, max(float32(0), w-theme.Space(12)))
-	}
-	inset := float32(0)
-	if o.Inset && w >= 640 && side != mygoui.SideAuto {
-		inset = theme.Space(4)
-	}
-	var motionState *dialogState
-	if !slide && side == mygoui.SideAuto {
-		motionState = responsiveDialogState(c, open)
-	}
-	if slide || side == mygoui.SideAuto {
-		modalScrim(c, open, o.Backdrop, theme.Motion().Dialog, theme.Motion().EaseTravel)
-	}
-	if *open {
-		c.Key(dialogKey{open})
-	}
-	p := ui.DialogBase(c, open, func(back, panel ui.Element) {
-		if slide {
-			back = edgeExit(c, back, side, theme.Space(8), theme.Motion().Dialog, theme.Motion().EaseTravel)
-		} else if side != mygoui.SideAuto {
-			back = paintBackdrop(c, back, o.Backdrop)
-			back = surfaceMotion(c, back, theme.Motion().Dialog, theme.Motion().EaseTravel)
-		}
-		t := theme.Colors(c)
-		radius := overlayRadius()
-		var corners [4]float32
-		contentHeight := max(float32(0), h-theme.Space(12))
-		panel.Background(t.Popover).TextColor(t.PopoverForeground).Border(theme.Hairline, t.Border).MinHeight(0)
-		switch side {
-		case mygoui.SideLeft:
-			contentHeight = max(0, h-2*inset)
-			back.Row().Justify(ui.Start).AlignItems(ui.Stretch).Padding(inset)
-			panel.Width(min(width, max(float32(0), w-2*inset))).Height(max(float32(0), h-2*inset))
-		case mygoui.SideRight:
-			contentHeight = max(0, h-2*inset)
-			back.Row().Justify(ui.End).AlignItems(ui.Stretch).Padding(inset)
-			panel.Width(min(width, max(float32(0), w-2*inset))).Height(max(float32(0), h-2*inset))
-		case mygoui.SideTop:
-			back.Column().Justify(ui.Start).AlignItems(ui.Stretch).Padding(inset)
-			panel.FillWidth().MaxHeight(max(float32(0), h-theme.Space(12))).Radius(0)
-		case mygoui.SideBottom:
-			back.Column().Justify(ui.End).AlignItems(ui.Stretch).Padding(inset)
-			panel.FillWidth().MaxHeight(max(float32(0), h-theme.Space(12))).Radius(0)
-		default:
-			availW, availH := dialogViewport(back, panel, w, h)
-			contentHeight = availH
-			panel.Radius(radius).
-				Width(min(width, availW)).MaxWidth(availW).
-				MaxHeight(availH).MinHeight(0)
-			if w < 640 {
-				panel.Width(availW).Radius(0).BorderWidth(theme.Hairline, 0, 0, 0)
+
+	baseWidth := func() float32 {
+		if mode.widthFunc != nil {
+			if w := mode.widthFunc(); w > 0 {
+				return w
 			}
 		}
+		if o.Width > 0 {
+			return o.Width
+		}
 		if side == mygoui.SideLeft || side == mygoui.SideRight {
-			panel.Radius(0)
+			return 448
 		}
-		if inset > 0 {
-			panel.Radius(radius)
+		return 512
+	}
+	insetOf := func(w float32) float32 {
+		if o.Inset && w >= 640 && side != mygoui.SideAuto {
+			return theme.Space(4)
 		}
-		if inset > 0 || side == mygoui.SideAuto && w >= 640 {
-			corners = innerCorners([4]float32{radius, radius, radius, radius})
+		return 0
+	}
+
+	var out ui.Element
+	openModalLayer(open, o.PreventDismiss, o.PreventDismiss, o.OnDismiss, func(back, panel ui.Element, closeFn func()) {
+		out = panel
+		if o.Ref != nil {
+			panel.Ref(o.Ref)
 		}
+		paintBackdrop(back, o.Backdrop)
+
+		var availW, availH func() float32
+		switch side {
+		case mygoui.SideLeft, mygoui.SideRight:
+			just := s.End
+			if side == mygoui.SideLeft {
+				just = s.Start
+			}
+			back.Style(
+				s.Direction(s.Horizontal),
+				s.Justify(just),
+				s.Align(s.Stretch),
+				s.Dynamic(func() s.Attr { return s.Padding(insetOf(size.Get().Width)) }),
+			)
+			availH = func() float32 {
+				sz := size.Get()
+				return max(float32(0), sz.Height-2*insetOf(sz.Width))
+			}
+		case mygoui.SideTop, mygoui.SideBottom:
+			just := s.End
+			if side == mygoui.SideTop {
+				just = s.Start
+			}
+			back.Style(
+				s.Direction(s.Vertical),
+				s.Justify(just),
+				s.Align(s.Stretch),
+				s.Dynamic(func() s.Attr { return s.Padding(insetOf(size.Get().Width)) }),
+			)
+			availH = func() float32 {
+				return max(float32(0), size.Get().Height-theme.Space(12))
+			}
+		default:
+			availW, availH = dialogViewport(back, panel, size)
+		}
+
+		radius := overlayRadius()
+		cornersAt := func() [4]float32 {
+			w := size.Get().Width
+			if insetOf(w) > 0 || side == mygoui.SideAuto && w >= 640 {
+				return innerCorners([4]float32{radius, radius, radius, radius})
+			}
+			return [4]float32{}
+		}
+
+		var motionAttr s.Attr
 		if slide {
-			edgeEnter(c, panel, side, theme.Space(8), theme.Motion().Dialog, theme.Motion().EaseTravel)
+			motionAttr = edgeMotionAttr(c, side, theme.Space(8), theme.Motion().Dialog, theme.Motion().EaseTravel)
+		} else if side == mygoui.SideAuto {
+			motionAttr = responsiveDialogMotionAttr(c, size)
+		} else {
+			motionAttr = surfaceMotionAttr(theme.Motion().Dialog, theme.Motion().EaseTravel)
 		}
-		panel = panelElevation(c, panel)
+
+		panel.Style(
+			s.MinHeight(0),
+			s.Dynamic(func() s.Attr {
+				t := theme.ColorsFor(c)
+				sz := size.Get()
+				w, h := sz.Width, sz.Height
+				inset := insetOf(w)
+				bw := baseWidth()
+
+				var attrs []s.Attr
+				attrs = append(attrs,
+					s.Background(t.Popover),
+					s.TextColor(t.PopoverForeground),
+					s.BorderColor(t.Border),
+					s.BorderWidth(theme.Hairline),
+				)
+				switch side {
+				case mygoui.SideLeft, mygoui.SideRight:
+					cw := min(bw, max(float32(0), w-theme.Space(12)))
+					attrs = append(attrs, s.Width(min(cw, max(float32(0), w-2*inset))), s.Height(max(float32(0), h-2*inset)))
+					if inset > 0 {
+						attrs = append(attrs, s.Radius(radius))
+					} else {
+						attrs = append(attrs, s.Radius(0))
+					}
+				case mygoui.SideTop, mygoui.SideBottom:
+					attrs = append(attrs, s.Width(s.Fill), s.MaxHeight(max(float32(0), h-theme.Space(12))))
+					if inset > 0 {
+						attrs = append(attrs, s.Radius(radius))
+					} else {
+						attrs = append(attrs, s.Radius(0))
+					}
+				default:
+					aw := availW()
+					ah := availH()
+					if w < 640 {
+						attrs = append(attrs, s.Width(aw), s.MaxWidth(aw), s.MaxHeight(ah), s.Radius(0), s.BorderWidth(theme.Hairline, 0, 0, 0))
+					} else {
+						attrs = append(attrs, s.Width(min(bw, aw)), s.MaxWidth(aw), s.MaxHeight(ah), s.Radius(radius))
+					}
+				}
+				return s.Of(attrs...)
+			}),
+			motionAttr,
+		)
+		panelElevation(panel)
 		panel.Label(o.Title)
 		if o.Description != "" {
 			panel.Description(o.Description)
 		}
-		fillPanel(c, panel, chrome{
+		fillPanel(panel, chrome{
 			title:            o.Title,
 			description:      o.Description,
 			header:           o.Header,
@@ -135,29 +184,16 @@ func dialog(c *ui.Context, open *bool, o DialogOptions, mode sheetMode) ui.Eleme
 			footer:           o.Footer,
 			bodyLabel:        o.BodyLabel,
 			hideClose:        o.HideClose,
-			onClose:          close,
+			onClose:          closeFn,
 			titleStyle:       theme.H4(),
 			descriptionStyle: theme.SM(),
 			padding:          theme.Space(6),
 			headerGap:        theme.Space(2),
-			maxHeight:        contentHeight,
+			maxHeight:        availH,
 			fillHeight:       side == mygoui.SideLeft || side == mygoui.SideRight,
 			flush:            mode.flush,
-			corners:          corners,
+			corners:          cornersAt,
 		})
-		if !slide && side == mygoui.SideAuto {
-			responsiveDialogMotion(c, back, panel, motionState, w, h)
-		}
 	})
-	if wasOpen && !*open && p.Valid() && p.Dismissed() {
-		if o.PreventDismiss {
-			*open = true
-		} else if o.OnDismiss != nil {
-			o.OnDismiss()
-		}
-	}
-	if motionState != nil {
-		motionState.observe(*open, theme.ReduceMotion(c), c.Now())
-	}
-	return p
+	return out
 }

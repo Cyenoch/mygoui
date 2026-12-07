@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"rsc.io/qr"
 )
@@ -33,8 +34,8 @@ type QRCodeOptions struct {
 	Value      string
 	Size       float32
 	Level      QRLevel
-	Foreground ui.Color
-	Background ui.Color
+	Foreground s.Color
+	Background s.Color
 	Icon       func()
 	Label      string
 }
@@ -63,23 +64,14 @@ type qrState struct {
 	scale float32
 }
 
-type qrStateKey struct{}
-
-// QRCode draws Value as a QR code with crisp modules. When Value cannot be
-// encoded, as when it exceeds what a QR code holds at the level, it returns
-// the error and an empty element instead of a partial code.
-func QRCode(c *ui.Context, o QRCodeOptions) (ui.Element, error) {
-	root := ui.Box(c).Shrink(0)
+func QRCode(o QRCodeOptions) (ui.Element, error) {
 	level := o.Level
 	if o.Icon != nil {
 		level = QRHigh
 	}
-	st := ui.Local(root, qrStateKey{}, func() qrState { return qrState{} })
-	if !st.encoded || st.value != o.Value || st.level != level {
-		*st = encodeQR(o.Value, level)
-	}
+	st := encodeQR(o.Value, level)
 	if st.err != nil {
-		return root, st.err
+		return ui.Box().Style(s.NoShrink(true)), st.err
 	}
 	t := theme.ColorsForMode(false)
 	size, fg, bg := o.Size, o.Foreground, o.Background
@@ -96,8 +88,14 @@ func QRCode(c *ui.Context, o QRCodeOptions) (ui.Element, error) {
 	if label == "" {
 		label = o.Value
 	}
-	root.Size(size, size).Radius(theme.RadiusScale().LG).Clip().Background(bg).
-		Role(ui.RoleImage).Label(label)
+	root := ui.Box().Style(
+		s.NoShrink(true),
+		s.Width(size),
+		s.Height(size),
+		s.Radius(func() float32 { return theme.RadiusScale().LG }),
+		s.Overflow(s.Clip),
+		s.Background(bg),
+	).Role(ui.RoleImage).Label(label)
 	root.Draw(func(p *ui.Painter, r ui.Rect) {
 		if st.path == nil || st.rect != r || st.scale != p.Scale() {
 			st.path, st.rect, st.scale = qrPath(st.modules, st.side, r, p.Scale()), r, p.Scale()
@@ -107,8 +105,18 @@ func QRCode(c *ui.Context, o QRCodeOptions) (ui.Element, error) {
 	if o.Icon != nil {
 		side := size * qrIconRatio
 		root.Children(func() {
-			ui.Box(c).Absolute().Left((size-side)/2).Top((size-side)/2).Size(side, side).
-				Radius(theme.RadiusScale().MD).Clip().Background(bg).Center().Children(o.Icon)
+			ui.Box().Style(
+				s.Position(s.Absolute),
+				s.Left((size-side)/2),
+				s.Top((size-side)/2),
+				s.Width(side),
+				s.Height(side),
+				s.Radius(func() float32 { return theme.RadiusScale().MD }),
+				s.Overflow(s.Clip),
+				s.Background(bg),
+				s.Align(s.Center),
+				s.Justify(s.Center),
+			).Children(o.Icon)
 		})
 	}
 	return root, nil

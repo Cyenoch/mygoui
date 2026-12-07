@@ -7,6 +7,7 @@ import (
 
 	"github.com/Cyenoch/mygoui/navigation"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -150,18 +151,18 @@ func TestDisclosureAndAccordionChevronsAreDrawn(t *testing.T) {
 		if dark {
 			name = "dark"
 		}
-		expanded := []string{}
-		tt := ui.NewTester(func(c *ui.Context) {
-			theme.Apply(c)
-			ui.Column(c).Fill().Padding(16).Gap(16).Children(func() {
-				navigation.Accordion(c, navigation.AccordionOptions{
-					Expanded: &expanded,
+		expanded := ui.NewSignalFunc([]string{}, nil)
+		tt := ui.NewTester(func() {
+			theme.Apply()
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16), s.Gap(16)).Children(func() {
+				navigation.Accordion(navigation.AccordionOptions{
+					Expanded: expanded,
 					Items: []navigation.AccordionItemOptions{
-						{Key: "general", Title: "General", Body: func() { ui.Text(c, "Body") }},
+						{Key: "general", Title: "General", Body: func() { ui.Text("Body") }},
 					},
 				})
-				navigation.Disclosure(c, navigation.DisclosureOptions{
-					Title: "Details", Body: func() { ui.Text(c, "Details body") },
+				navigation.Disclosure(navigation.DisclosureOptions{
+					Title: "Details", Body: func() { ui.Text("Details body") },
 				})
 			})
 		}, 640, 480)
@@ -196,14 +197,14 @@ func TestMenuIndicatorGlyphsAreDrawn(t *testing.T) {
 		if dark {
 			name = "dark"
 		}
-		open := false
-		selected := []string{"edit"}
-		tt := ui.NewTester(func(c *ui.Context) {
-			theme.Apply(c)
-			navigation.Dropdown(c, navigation.DropdownOptions{
-				Open: &open, Label: "Actions",
+		open := ui.NewSignal(false)
+		selected := ui.NewSignalFunc([]string{"edit"}, nil)
+		tt := ui.NewTester(func() {
+			theme.Apply()
+			navigation.Dropdown(navigation.DropdownOptions{
+				Open: open, Label: "Actions",
 				Menu: navigation.MenuOptions{
-					Selection: navigation.MenuSelectMultiple, Selected: &selected,
+					Selection: navigation.MenuSelectMultiple, Selected: selected,
 					Sections: []navigation.MenuSectionOptions{{Items: []navigation.MenuItemOptions{
 						{Key: "edit", Label: "Edit"},
 						{Key: "share", Label: "Share", Submenu: []navigation.MenuItemOptions{

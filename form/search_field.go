@@ -6,6 +6,7 @@ import (
 	"github.com/Cyenoch/mygoui/internal/style"
 	"github.com/Cyenoch/mygoui/locale"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -21,54 +22,63 @@ type SearchFieldOptions struct {
 	FullWidth                 bool
 	OnChange, OnSubmit        func()
 	// Loading swaps the search icon for a spinner; the field stays editable.
-	Loading bool
-	OnClear func()
+	Loading     bool
+	LoadingFunc func() bool
+	AutoFocus   bool
+	OnClear     func()
 }
 
 // SearchField renders a native search input with the search icon and clear
 // action inside a group shell.
-func SearchField(c *ui.Context, value *string, o SearchFieldOptions) ui.Element {
+func SearchField(value *ui.Signal[string], o SearchFieldOptions) ui.Element {
 	// An error message implies the invalid state.
+	c := ui.Current()
 	o.Invalid = o.Invalid || o.Error != ""
 	value = inputTextAnchor(value)
-	t := theme.Colors(c)
+	isLoading := func() bool {
+		if o.LoadingFunc != nil {
+			return o.LoadingFunc()
+		}
+		return o.Loading
+	}
 
 	build := func() ui.Element {
-		row := ui.Row(c).AlignItems(ui.Center).MinHeight(theme.Scale(c, 32)).Shrink(0)
+		attrs := []s.Attr{s.Align(s.Center), s.MinHeight(theme.Scale(32)), s.NoShrink(true)}
 		if o.FullWidth {
-			row.FillWidth()
+			attrs = append(attrs, s.Width(s.Fill))
 		} else {
-			row.MinWidth(theme.Scale(c, inputDefaultWidth))
+			attrs = append(attrs, s.MinWidth(theme.Scale(inputDefaultWidth)))
 		}
-		row = fieldSurface(row, c, o.Variant, o.Invalid, o.Disabled)
-		shown := busy.Swap(row, o.Loading)
+		row := ui.Row().Style(attrs...)
+		row = fieldSurface(row, o.Variant, o.Invalid, o.Disabled)
+		shown := busy.Swap(isLoading)
 
 		row.Children(func() {
-			swapGlyph(c, theme.IconMD, shown, func() {
-				ui.Icon(c, lucide.Search()).Size(theme.Scale(c, theme.IconMD), theme.Scale(c, theme.IconMD)).
-					TextColor(t.FieldPlaceholder).Opacity(1 - shown)
-			}).MarginStart(theme.Space(3))
+			iconSize := theme.Scale(theme.IconMD)
+			swapGlyph(theme.IconMD, shown, func() {
+				ui.Icon(lucide.Search()).Style(
+					s.Width(iconSize),
+					s.Height(iconSize),
+					s.TextColor(func() s.Color { return theme.ColorsFor(c).FieldPlaceholder }),
+					ui.LiveOpacity(func() float32 { return 1 - shown.Get() }),
+				)
+			}).Style(s.MarginStart(theme.Space(3)))
 
-			editor := ui.TextInputBase(c, value).Grow(1).MinWidth(0).
-				PaddingStart(theme.Space(2)).PaddingEnd(theme.Space(2)).PaddingY(theme.Scale(c, 5))
-			editor = fieldText(editor, c).Busy(o.Loading)
-			if o.Placeholder != "" {
-				editor.Placeholder(o.Placeholder)
-			}
-			name := inputAccessibleName(o.Label, o.AriaLabel, o.Placeholder)
-			if name == "" {
-				name = locale.M().Search
-			}
-			editor.Label(name)
-			if o.ReadOnly {
-				editor.ReadOnly(true)
+			edAttrs := []s.Attr{
+				s.Grow(1),
+				s.MinWidth(0),
+				s.PaddingStart(theme.Space(2)),
+				s.PaddingEnd(theme.Space(2)),
+				s.Padding(theme.Scale(5), 0, theme.Scale(5), 0),
 			}
 			if o.FullWidth {
-				editor.FillWidth()
+				edAttrs = append(edAttrs, s.Width(s.Fill))
 			}
-			clearable := *value != "" && !o.Disabled && !o.ReadOnly
+			clearable := func() bool {
+				return value.Get() != "" && !o.Disabled && !o.ReadOnly
+			}
 			clearValue := func() {
-				*value = ""
+				value.Set("")
 				if o.OnClear != nil {
 					o.OnClear()
 				}
@@ -76,33 +86,71 @@ func SearchField(c *ui.Context, value *string, o SearchFieldOptions) ui.Element 
 					o.OnChange()
 				}
 			}
-			// Escape clears the field before a surrounding shortcut sees it.
-			if clearable {
-				editor.OnShortcut(0, ui.KeyEscape, clearValue)
+
+			ed := ui.TextInputBase(value)
+			if o.Placeholder != "" {
+				ed.Placeholder(o.Placeholder)
+			}
+			if o.ReadOnly {
+				ed.ReadOnly(true)
 			}
 			if o.OnChange != nil {
-				editor.OnChange(o.OnChange)
+				ed.OnChange(o.OnChange)
 			}
 			if o.OnSubmit != nil {
-				editor.OnSubmit(o.OnSubmit)
+				ed.OnSubmit(o.OnSubmit)
+			}
+			// Escape clears the field before a surrounding shortcut sees it.
+			ed.OnTextKey(func(k ui.TextKey) bool {
+				if k.Key == ui.KeyEscape && k.Mods == 0 && !o.Disabled && !o.ReadOnly && value.Peek() != "" {
+					clearValue()
+					k.SetText("")
+					return true
+				}
+				return false
+			})
+
+			name := inputAccessibleName(o.Label, o.AriaLabel, o.Placeholder)
+			if name == "" {
+				name = locale.M().Search
+			}
+			editor := fieldText(ed.Element).Style(edAttrs...).Label(name)
+			if o.AutoFocus {
+				editor.AutoFocus()
+			}
+			if o.LoadingFunc != nil {
+				editor.Busy(isLoading)
+			} else {
+				editor.Busy(o.Loading)
 			}
 
-			clear := ui.ButtonBase(c).Size(theme.Scale(c, theme.Space(5)), theme.Scale(c, theme.Space(5))).
-				Center().Shrink(0).Padding(0).MarginEnd(theme.Space(2)).
-				Radius(theme.RadiusScale().SM).Label(locale.M().Clear).Tooltip(locale.M().Clear)
-			clear.TextColor(t.FieldPlaceholder)
-			clear = style.Background(clear, theme.RadiusScale().SM, ui.Transparent, t.Accent, t.Accent)
-			clear.Children(func() {
-				ui.Icon(c, lucide.X()).Size(theme.Scale(c, theme.IconXS), theme.Scale(c, theme.IconXS)).Shrink(0)
+			clearSize := theme.Scale(theme.Space(5))
+			clear := ui.ButtonBase().Style(
+				s.Width(clearSize),
+				s.Height(clearSize),
+				s.Align(s.Center),
+				s.Justify(s.Center),
+				s.NoShrink(true),
+				s.Padding(0),
+				s.MarginEnd(theme.Space(2)),
+				s.Radius(theme.RadiusScale().SM),
+				s.TextColor(func() s.Color { return theme.ColorsFor(c).FieldPlaceholder }),
+				s.Invisible(func() bool { return value.Get() == "" }),
+			).Label(locale.M().Clear).Tooltip(locale.M().Clear).
+				Disabled(func() bool { return !clearable() })
+			clear = clear.Style(s.Radius(theme.RadiusScale().SM), s.Overflow(s.Clip), style.DynamicBackgroundAttr(func() (normal, hover, pressed s.Color) {
+				acc := theme.ColorsFor(c).Accent
+				return s.Transparent, acc, acc
+			}))
+			clear.OnClick(func() {
+				if clearable() {
+					clearValue()
+				}
 			})
-			switch {
-			case *value == "":
-				clear.Invisible()
-			case clearable:
-				clear.OnClick(clearValue)
-			default:
-				style.Disabled(clear, true)
-			}
+			clear.Children(func() {
+				xs := theme.Scale(theme.IconXS)
+				ui.Icon(lucide.X()).Style(s.Width(xs), s.Height(xs), s.NoShrink(true))
+			})
 		})
 		return row
 	}
@@ -119,5 +167,5 @@ func SearchField(c *ui.Context, value *string, o SearchFieldOptions) ui.Element 
 	if !inputNeedsField(fieldOptions) {
 		return build()
 	}
-	return inputField(c, fieldOptions, true, func() { build() })
+	return inputField(fieldOptions, true, func() { build() })
 }

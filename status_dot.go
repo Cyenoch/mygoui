@@ -4,9 +4,9 @@ import (
 	"math"
 	"time"
 
-	"github.com/Cyenoch/mygoui/internal/motion"
 	"github.com/Cyenoch/mygoui/internal/style"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -16,13 +16,12 @@ import (
 // something in progress such as connecting. Both are still under reduced
 // motion.
 type StatusDotOptions struct {
-	Status  StatusColor
-	Label   string
-	Pulse   bool
-	Breathe bool
+	Status     StatusColor
+	StatusFunc func() StatusColor
+	Label      string
+	Pulse      bool
+	Breathe    bool
 }
-
-type statusDotInkKey struct{}
 
 const (
 	// statusDotPeriod is one ring of the pulse.
@@ -36,36 +35,51 @@ const (
 // does not rest on colour alone. The dot takes its own size
 // only: a pulse's ring grows past it, over what is around. The motion only
 // repaints the dot; a still dot asks for no frames.
-func StatusDot(c *ui.Context, o StatusDotOptions) ui.Element {
-	t := theme.Colors(c)
-	ink := t.MutedForeground
-	if o.Status != ColorDefault {
-		ink = statusForeground(t, o.Status)
-	}
-	still := theme.ReduceMotion(c)
-	pulse, breathe := o.Pulse && !still, o.Breathe && !still
-	root := ui.Row(c).MinWidth(0).Gap(theme.Space(2)).AlignItems(ui.Center)
+func StatusDot(o StatusDotOptions) ui.Element {
+	c := ui.Current()
+	root := ui.Row().Style(s.MinWidth(0), s.Gap(theme.Space(2)), s.Align(s.Center))
 	return root.Children(func() {
-		side := theme.Scale(c, theme.Space(2))
-		dot := statusMark(ui.Box(c), o.Status).Size(side, side).Shrink(0)
-		ink := motion.Color(dot, statusDotInkKey{}, ink)
+		side := theme.ScaleFor(c, theme.Space(2))
+		statusOf := func() StatusColor {
+			if o.StatusFunc != nil {
+				return o.StatusFunc()
+			}
+			return o.Status
+		}
+		dot := statusMark(ui.Box(), statusOf()).Style(s.Width(side), s.Height(side), s.NoShrink(true))
+		ink := ui.AnimateColorTo(func() s.Color {
+			t := theme.ColorsFor(c)
+			if st := statusOf(); st != ColorDefault {
+				return statusForeground(t, st)
+			}
+			return t.MutedForeground
+		}, ui.Animation{Duration: theme.Motion().State, Ease: theme.Motion().Ease})
+		ui.Effect(func() {
+			_ = ink.Get()
+			dot.Repaint()
+		})
 		dot.Draw(func(p *ui.Painter, r ui.Rect) {
-			body := ink
+			body := ink.Peek()
+			still := p.ReduceMotion()
+			pulse, breathe := o.Pulse && !still, o.Breathe && !still
 			switch {
 			case pulse:
 				phase := float32(p.Now().UnixNano()%int64(statusDotPeriod)) / float32(statusDotPeriod)
 				grow := ui.EaseOut(phase)
-				p.Fill(centeredSquare(r, r.W*(1+grow)), ink.Alpha(0.4*(1-grow)), r.W*2)
+				p.Fill(centeredSquare(r, r.W*(1+grow)), body.Alpha(0.4*(1-grow)), r.W*2)
 				p.AnimationFrameRate(30)
 			case breathe:
 				phase := float64(p.Now().UnixNano()%int64(statusDotBreath)) / float64(statusDotBreath)
-				body = ink.Alpha(0.65 + 0.35*float32(math.Cos(2*math.Pi*phase)+1)/2)
+				body = body.Alpha(0.65 + 0.35*float32(math.Cos(2*math.Pi*phase)+1)/2)
 				p.AnimationFrameRate(30)
 			}
 			p.Fill(r, body, r.W)
 		})
 		if o.Label != "" {
-			style.Text(ui.Text(c, o.Label), c, theme.SM()).TextColor(t.Foreground).MinWidth(0)
+			style.Text(ui.Text(o.Label), theme.SM()).Style(
+				s.TextColor(func() s.Color { return theme.ColorsFor(c).Foreground }),
+				s.MinWidth(0),
+			)
 		}
 	})
 }

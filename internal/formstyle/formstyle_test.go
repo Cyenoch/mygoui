@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -20,26 +21,20 @@ type fieldFixture struct {
 func newFieldFixture(t *testing.T, secondary, invalid bool) *fieldFixture {
 	t.Helper()
 	f := &fieldFixture{}
-	var value string
-	var handle ui.Handle
-	frames := 0
-	f.tester = ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		f.pal = theme.Colors(c)
-		ui.Column(c).FillWidth().FillHeight().Padding(32).
-			Background(f.pal.Background).Children(func() {
-			e := ui.TextInputBase(c, &value).MinWidth(200).MinHeight(36).PaddingX(12)
+	var el ui.Element
+	f.tester = ui.NewTester(func() {
+		theme.ApplyMode(false)
+		f.pal = theme.Colors()
+		value := ui.NewSignal("")
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(32), s.Background(f.pal.Background)).Children(func() {
+			e := ui.TextInputBase(value).Style(s.MinWidth(200), s.MinHeight(36), s.Padding(0, 12, 0, 12))
 			e.Label("field")
-			e = Surface(e, c, secondary, invalid, false)
-			Text(e, c).Bind(&handle)
+			e = Surface(e, secondary, invalid, false)
+			Text(e).Ref(&el)
 		})
-		if frames > 0 {
-			f.rect = handle.Bounds(c)
-		}
-		frames++
 	}, 320, 140)
 	f.tester.Frame()
-	f.tester.Frame()
+	f.rect = el.Bounds()
 	if f.rect.W <= 0 || f.rect.H <= 0 {
 		t.Fatalf("field box is empty (%+v)", f.rect)
 	}
@@ -48,13 +43,13 @@ func newFieldFixture(t *testing.T, secondary, invalid bool) *fieldFixture {
 
 // focus puts the pointer focus on the field, as a click does.
 func (f *fieldFixture) focus() {
-	f.tester.ClickAt(f.rect.X+f.rect.W/2, f.rect.Y+f.rect.H/2)
+	f.tester.ClickAt(ui.Point{X: f.rect.X + f.rect.W/2, Y: f.rect.Y + f.rect.H/2})
 	f.tester.Frame()
 }
 
 // pixelNear reports whether img paints c at x, y, allowing the antialiasing
 // other paint tests allow.
-func pixelNear(img *image.RGBA, x, y int, c ui.Color) bool {
+func pixelNear(img *image.RGBA, x, y int, c s.Color) bool {
 	got := img.RGBAAt(x, y)
 	near := func(a, b uint8) bool {
 		d := int(a) - int(b)
@@ -86,10 +81,10 @@ func TestFieldRingHugsTheBox(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		invalid bool
-		want    func(theme.Palette) ui.Color
+		want    func(theme.Palette) s.Color
 	}{
-		{"valid", false, func(p theme.Palette) ui.Color { return p.Ring.Alpha(0.24).Over(p.Background) }},
-		{"invalid", true, func(p theme.Palette) ui.Color { return p.Destructive.Alpha(0.16).Over(p.Background) }},
+		{"valid", false, func(p theme.Palette) s.Color { return p.Ring.Alpha(0.24).Over(p.Background) }},
+		{"invalid", true, func(p theme.Palette) s.Color { return p.Destructive.Alpha(0.16).Over(p.Background) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFieldFixture(t, false, tc.invalid)
@@ -120,25 +115,18 @@ func TestFieldRingHugsTheBox(t *testing.T) {
 // select and combo-box triggers follow :focus-visible.
 func TestTriggerRingWaitsForTheKeyboard(t *testing.T) {
 	var pal theme.Palette
-	var handle ui.Handle
-	var rect ui.Rect
-	frames := 0
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		pal = theme.Colors(c)
-		ui.Column(c).FillWidth().FillHeight().Padding(32).
-			Background(pal.Background).Children(func() {
-			e := ui.ButtonBase(c).FillWidth().MinHeight(36).PaddingX(12).Label("trigger")
-			e = SurfaceMode(e, c, RingOnKeyboardFocus, false, false, false)
-			e.Bind(&handle).Children(func() { ui.Text(c, "Open") })
+	var el ui.Element
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		pal = theme.Colors()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(32), s.Background(pal.Background)).Children(func() {
+			e := ui.ButtonBase().Style(s.Width(s.Fill), s.MinHeight(36), s.Padding(0, 12, 0, 12)).Label("trigger")
+			e = SurfaceMode(e, RingOnKeyboardFocus, false, false, false)
+			e.Ref(&el).Children(func() { ui.Text("Open") })
 		})
-		if frames > 0 {
-			rect = handle.Bounds(c)
-		}
-		frames++
 	}, 320, 140)
 	tt.Frame()
-	tt.Frame()
+	rect := el.Bounds()
 	if rect.W <= 0 {
 		t.Fatalf("trigger box is empty (%+v)", rect)
 	}
@@ -153,9 +141,9 @@ func TestTriggerRingWaitsForTheKeyboard(t *testing.T) {
 		return false
 	}
 
-	tt.ClickAt(rect.X+rect.W/2, rect.Y+rect.H/2)
+	tt.ClickAt(ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2})
 	tt.Frame()
-	tt.Move(2, 2)
+	tt.MoveTo(ui.Point{X: 2, Y: 2})
 	tt.Frame()
 	if ringed() {
 		t.Fatal("a pointer press rings the trigger; upstream rings :focus-visible only")

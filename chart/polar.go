@@ -5,6 +5,7 @@ import (
 	"math"
 
 	"github.com/Cyenoch/mygoui/theme"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	native "github.com/egoist/mygo/ui/chart"
 )
@@ -13,7 +14,7 @@ import (
 type Value struct {
 	ID, Label  string
 	Value, Max float64
-	Color      ui.Color
+	Color      style.Color
 }
 
 type PieOptions struct {
@@ -37,12 +38,12 @@ func validateValues(values []Value, progress bool) error {
 	return nil
 }
 
-func visibleValues(c *ui.Context, values []Value, state *State) []Value {
+func visibleValues(values []Value, state *State) []Value {
 	result := []Value{}
 	for i, v := range values {
 		if state == nil || !state.Hidden[v.ID] {
-			if v.Color == (ui.Color{}) {
-				v.Color = SeriesColor(c, i)
+			if v.Color == (style.Color{}) {
+				v.Color = SeriesColor(i)
 			}
 			result = append(result, v)
 		}
@@ -50,14 +51,14 @@ func visibleValues(c *ui.Context, values []Value, state *State) []Value {
 	return result
 }
 
-func valueColor(c *ui.Context, v Value, i int) ui.Color {
-	if v.Color != (ui.Color{}) {
+func valueColor(v Value, i int) style.Color {
+	if v.Color != (style.Color{}) {
 		return v.Color
 	}
-	return SeriesColor(c, i)
+	return SeriesColor(i)
 }
 
-func Pie(c *ui.Context, o PieOptions) (ui.Element, error) {
+func Pie(o PieOptions) (ui.Element, error) {
 	if err := checkOptions(o.Options); err != nil {
 		return ui.Element{}, err
 	}
@@ -67,7 +68,7 @@ func Pie(c *ui.Context, o PieOptions) (ui.Element, error) {
 	if !finite(float64(o.InnerRadius)) || o.InnerRadius < 0 || o.InnerRadius >= 1 {
 		return ui.Element{}, fmt.Errorf("pie: inner radius must be within [0,1)")
 	}
-	values := visibleValues(c, o.Values, o.State)
+	values := visibleValues(o.Values, o.State)
 	numbers := []float64{}
 	total := 0.0
 	for _, v := range values {
@@ -85,18 +86,18 @@ func Pie(c *ui.Context, o PieOptions) (ui.Element, error) {
 	describe := func(i int) string {
 		return fmt.Sprintf("%s: %s (%.1f%%)", values[i].Label, number(values[i].Value), values[i].Value/total*100)
 	}
-	return surface(c, o.Options, count, describe, func(p *ui.Painter, r ui.Rect, selected int) {
+	return surface(o.Options, count, describe, func(p *ui.Painter, r ui.Rect, selected int) {
 		cx, cy, radius := circle(r)
 		for i, s := range slices {
 			outer := radius
 			if selected == i {
 				outer += 3
 			}
-			p.FillPath(native.Sector(cx, cy, radius*o.InnerRadius, outer, s), valueColor(c, values[i], i))
+			p.FillPath(native.Sector(cx, cy, radius*o.InnerRadius, outer, s), valueColor(values[i], i))
 		}
 	}, func(x, y float32) int {
 		// Preserve circular hit geometry in rectangular plots.
-		w, h := o.State.Handle.Bounds(c).W, o.State.Handle.Bounds(c).H
+		w, h := o.State.Element.Bounds().W, o.State.Element.Bounds().H
 		radius := min(w, h)/2 - 8
 		i, ok := native.SliceAt(slices, (x-.5)*w, (y-.5)*h, radius*o.InnerRadius, radius+3)
 		if !ok {
@@ -118,7 +119,7 @@ type GaugeOptions struct {
 }
 
 // Gauge uses a notched track. Zero Min/Max means 0..100.
-func Gauge(c *ui.Context, o GaugeOptions) (ui.Element, error) {
+func Gauge(o GaugeOptions) (ui.Element, error) {
 	if err := checkOptions(o.Options); err != nil {
 		return ui.Element{}, err
 	}
@@ -134,12 +135,12 @@ func Gauge(c *ui.Context, o GaugeOptions) (ui.Element, error) {
 	if o.Notches < 2 || o.Notches > 1000 {
 		return ui.Element{}, fmt.Errorf("gauge: notches must be between 2 and 1000")
 	}
-	t := theme.Colors(c)
+	t := theme.Colors()
 	fraction := (o.Value - o.Min) / (o.Max - o.Min)
 	o.expose = func(area ui.Element) {
 		area.Role(ui.RoleMeter).Range(o.Min, o.Max, o.Value).Value(number(o.Value))
 	}
-	return surface(c, o.Options, 1, func(int) string { return o.Label + ": " + number(o.Value) },
+	return surface(o.Options, 1, func(int) string { return o.Label + ": " + number(o.Value) },
 		func(p *ui.Painter, r ui.Rect, _ int) {
 			cx, cy, radius := circle(r)
 			for i := range o.Notches {
@@ -164,16 +165,16 @@ type RingOptions struct {
 	Values []Value
 }
 
-func Ring(c *ui.Context, o RingOptions) (ui.Element, error) {
+func Ring(o RingOptions) (ui.Element, error) {
 	if err := checkOptions(o.Options); err != nil {
 		return ui.Element{}, err
 	}
 	if err := validateValues(o.Values, true); err != nil {
 		return ui.Element{}, err
 	}
-	values := visibleValues(c, o.Values, o.State)
-	t := theme.Colors(c)
-	return surface(c, o.Options, len(values), func(i int) string {
+	values := visibleValues(o.Values, o.State)
+	t := theme.Colors()
+	return surface(o.Options, len(values), func(i int) string {
 		return values[i].Label + ": " + number(values[i].Value)
 	}, func(p *ui.Painter, r ui.Rect, selected int) {
 		cx, cy, radius := circle(r)
@@ -186,14 +187,14 @@ func Ring(c *ui.Context, o RingOptions) (ui.Element, error) {
 			if maxValue == 0 {
 				maxValue = 100
 			}
-			fill := valueColor(c, v, i)
+			fill := valueColor(v, i)
 			if selected >= 0 && selected != i {
 				fill = fill.Alpha(.4)
 			}
 			p.FillPath(native.Sector(cx, cy, inner, outer, native.Slice{Start: 0, End: (v.Value / maxValue) * (2 * math.Pi)}), fill)
 		}
 	}, func(x, y float32) int {
-		r := o.State.Handle.Bounds(c)
+		r := o.State.Element.Bounds()
 		rad := min(r.W, r.H)/2 - 8
 		distance := float32(math.Hypot(float64((x-.5)*r.W), float64((y-.5)*r.H)))
 		i := int((rad - distance) / (rad * .75 / float32(max(1, len(values)))))
@@ -207,7 +208,7 @@ func Ring(c *ui.Context, o RingOptions) (ui.Element, error) {
 type RadarSeries struct {
 	ID, Label string
 	Values    []float64
-	Color     ui.Color
+	Color     style.Color
 }
 
 type RadarOptions struct {
@@ -217,7 +218,7 @@ type RadarOptions struct {
 	Max     float64
 }
 
-func Radar(c *ui.Context, o RadarOptions) (ui.Element, error) {
+func Radar(o RadarOptions) (ui.Element, error) {
 	if err := checkOptions(o.Options); err != nil {
 		return ui.Element{}, err
 	}
@@ -240,17 +241,22 @@ func Radar(c *ui.Context, o RadarOptions) (ui.Element, error) {
 		}
 	}
 	maxValue = max(1, maxValue)
-	t := theme.Colors(c)
-	// The draw callback runs after the build, once the labels are shaped.
-	var metricLabels []*ui.TextLayout
-	clearance := theme.Scale(c, 24)
-	root := surface(c, o.Options, len(o.Metrics), func(i int) string {
+	c := ui.Current()
+	clearance := theme.Scale(24)
+	labelAttr := style.Of(style.Font(theme.FontFamily()), style.FontSize(theme.Scale(12)))
+	for _, label := range o.Metrics {
+		l := c.ShapeText(label, labelAttr, 0)
+		clearance = max(clearance, l.Width/2+theme.Scale(12), l.Height+theme.Scale(8))
+	}
+	root := surface(o.Options, len(o.Metrics), func(i int) string {
 		text := o.Metrics[i]
 		for _, s := range o.Series {
 			text += " · " + s.Label + ": " + number(s.Values[i])
 		}
 		return text
 	}, func(p *ui.Painter, r ui.Rect, selected int) {
+		t := theme.ColorsFor(c)
+		curLabelAttr := style.Of(style.Font(theme.FontFamily()), style.FontSize(theme.Scale(12)))
 		cx, cy, radius := circle(r)
 		radius = max(0, radius-clearance)
 		for level := 1; level <= 4; level++ {
@@ -269,8 +275,9 @@ func Radar(c *ui.Context, o RadarOptions) (ui.Element, error) {
 			angle := float64(i) / float64(len(o.Metrics)) * 2 * math.Pi
 			x, y := native.Polar(cx, cy, radius, angle)
 			line(p, ui.Point{X: cx, Y: cy}, ui.Point{X: x, Y: y}, 1, t.Border)
-			lx, ly := native.Polar(cx, cy, radius+theme.Scale(c, 12), angle)
-			w, h := metricLabels[i].Size()
+			lx, ly := native.Polar(cx, cy, radius+theme.Scale(12), angle)
+			l := p.ShapeText(o.Metrics[i], curLabelAttr, 0)
+			w, h := l.Width, l.Height
 			if math.Sin(angle) > .2 {
 				lx += w / 2
 			} else if math.Sin(angle) < -.2 {
@@ -281,7 +288,7 @@ func Radar(c *ui.Context, o RadarOptions) (ui.Element, error) {
 			} else if math.Cos(angle) < -.2 {
 				ly += h / 2
 			}
-			p.TextLayout(metricLabels[i], max(r.X, min(r.X+r.W-w, lx-w/2)), max(r.Y, min(r.Y+r.H-h, ly-h/2)), t.MutedForeground)
+			p.Text(l, max(r.X, min(r.X+r.W-w, lx-w/2)), max(r.Y, min(r.Y+r.H-h, ly-h/2)), t.MutedForeground)
 		}
 		for si, s := range o.Series {
 			if o.State != nil && o.State.Hidden[s.ID] {
@@ -289,8 +296,8 @@ func Radar(c *ui.Context, o RadarOptions) (ui.Element, error) {
 			}
 			path := &ui.Path{}
 			fill := s.Color
-			if fill == (ui.Color{}) {
-				fill = SeriesColor(c, si)
+			if fill == (style.Color{}) {
+				fill = seriesColorFor(c, si)
 			}
 			for i, v := range s.Values {
 				x, y := native.Polar(cx, cy, radius*float32(v/maxValue), float64(i)/float64(len(o.Metrics))*2*math.Pi)
@@ -307,12 +314,7 @@ func Radar(c *ui.Context, o RadarOptions) (ui.Element, error) {
 			p.FillPath(path, fill.Alpha(.15))
 			p.StrokePath(path, 2, fill)
 		}
-	}, angularHit(c, o.Options, len(o.Metrics), true))
-	metricLabels = shaped(root, "chart.radar.labels", ui.Font{Family: theme.FontFamily(c), Size: theme.Scale(c, 12)}, o.Metrics...)
-	for _, label := range metricLabels {
-		w, h := label.Size()
-		clearance = max(clearance, w/2+theme.Scale(c, 12), h+theme.Scale(c, 8))
-	}
+	}, angularHit(o.Options, len(o.Metrics), true))
 	return root, nil
 }
 
@@ -331,7 +333,7 @@ type RadialOptions struct {
 	Kind   RadialKind
 }
 
-func Radial(c *ui.Context, o RadialOptions) (ui.Element, error) {
+func Radial(o RadialOptions) (ui.Element, error) {
 	if err := checkOptions(o.Options); err != nil {
 		return ui.Element{}, err
 	}
@@ -341,12 +343,12 @@ func Radial(c *ui.Context, o RadialOptions) (ui.Element, error) {
 	if o.Kind > RadialDots {
 		return ui.Element{}, fmt.Errorf("radial: unsupported layer kind")
 	}
-	values := visibleValues(c, o.Values, o.State)
+	values := visibleValues(o.Values, o.State)
 	maxValue := 1.0
 	for _, v := range values {
 		maxValue = max(maxValue, v.Value)
 	}
-	return surface(c, o.Options, len(values), func(i int) string {
+	return surface(o.Options, len(values), func(i int) string {
 		return values[i].Label + ": " + number(values[i].Value)
 	}, func(p *ui.Painter, r ui.Rect, selected int) {
 		cx, cy, radius := circle(r)
@@ -354,7 +356,7 @@ func Radial(c *ui.Context, o RadialOptions) (ui.Element, error) {
 		for i, v := range values {
 			a := float64(i) / float64(len(values)) * 2 * math.Pi
 			rad := radius * (.2 + .8*float32(v.Value/maxValue))
-			color := valueColor(c, v, i)
+			color := valueColor(v, i)
 			if selected >= 0 && selected != i {
 				color = color.Alpha(.45)
 			}
@@ -378,16 +380,16 @@ func Radial(c *ui.Context, o RadialOptions) (ui.Element, error) {
 		if o.Kind == RadialLine || o.Kind == RadialArea {
 			path.Close()
 			if o.Kind == RadialArea {
-				p.FillPath(path, SeriesColor(c, 0).Alpha(.15))
+				p.FillPath(path, SeriesColor(0).Alpha(.15))
 			}
-			p.StrokePath(path, 2, SeriesColor(c, 0))
+			p.StrokePath(path, 2, SeriesColor(0))
 		}
-	}, angularHit(c, o.Options, len(values), o.Kind != RadialBar)), nil
+	}, angularHit(o.Options, len(values), o.Kind != RadialBar)), nil
 }
 
-func angularHit(c *ui.Context, o Options, count int, nearest bool) func(float32, float32) int {
+func angularHit(o Options, count int, nearest bool) func(float32, float32) int {
 	return func(x, y float32) int {
-		r := o.State.Handle.Bounds(c)
+		r := o.State.Element.Bounds()
 		a := math.Atan2(float64((x-.5)*r.W), float64((.5-y)*r.H))
 		if a < 0 {
 			a += 2 * math.Pi
@@ -405,14 +407,14 @@ type FunnelOptions struct {
 	Values []Value
 }
 
-func Funnel(c *ui.Context, o FunnelOptions) (ui.Element, error) {
+func Funnel(o FunnelOptions) (ui.Element, error) {
 	if err := checkOptions(o.Options); err != nil {
 		return ui.Element{}, err
 	}
 	if err := validateValues(o.Values, false); err != nil {
 		return ui.Element{}, err
 	}
-	values := visibleValues(c, o.Values, o.State)
+	values := visibleValues(o.Values, o.State)
 	maxValue := 0.0
 	for _, v := range values {
 		maxValue = max(maxValue, v.Value)
@@ -421,7 +423,7 @@ func Funnel(c *ui.Context, o FunnelOptions) (ui.Element, error) {
 	if maxValue == 0 {
 		count = 0
 	}
-	return surface(c, o.Options, count, func(i int) string {
+	return surface(o.Options, count, func(i int) string {
 		return values[i].Label + ": " + number(values[i].Value)
 	}, func(p *ui.Painter, r ui.Rect, selected int) {
 		step := r.H / float32(max(1, count))
@@ -435,7 +437,7 @@ func Funnel(c *ui.Context, o FunnelOptions) (ui.Element, error) {
 			cx := r.X + r.W/2
 			path := (&ui.Path{}).MoveTo(cx-width/2, y+2).LineTo(cx+width/2, y+2).
 				LineTo(cx+bottom/2, y+step-2).LineTo(cx-bottom/2, y+step-2).Close()
-			fill := valueColor(c, v, i)
+			fill := valueColor(v, i)
 			if selected >= 0 && selected != i {
 				fill = fill.Alpha(.45)
 			}

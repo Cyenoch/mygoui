@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -27,27 +28,31 @@ func twoChanges() (old, next string) {
 
 // searchViewers builds each viewer with a toolbar inside a column that
 // counts the Escapes reaching it, as a dialog would.
-func searchViewers(query *string, escapes *int) map[string]func(c *ui.Context) {
-	frame := func(c *ui.Context, viewer func()) {
-		ui.Column(c).Fill().Padding(16).Children(viewer).
+func searchViewers(query *string, escapes *int) map[string]func() {
+	frame := func(viewer func()) {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16)).Children(viewer).
 			OnShortcut(0, ui.KeyEscape, func() { *escapes++ })
 	}
 	var log LogViewerState
 	var json JSONViewerState
-	return map[string]func(c *ui.Context){
-		"log": func(c *ui.Context) {
-			frame(c, func() {
-				LogViewer(c, LogViewerOptions{
+	return map[string]func(){
+		"log": func() {
+			frame(func() {
+				LogViewer(LogViewerOptions{
 					Line: func(i int) string { return fmt.Sprintf("entry %d", i) }, Count: 20,
 					Height: 200, Toolbar: true, State: &log,
 				})
-				*query = log.Query
+				ui.Effect(func() {
+					*query = log.Query()
+				})
 			})
 		},
-		"json": func(c *ui.Context) {
-			frame(c, func() {
-				_, _ = JSONViewer(c, JSONViewerOptions{Source: jsonSample, Toolbar: true, State: &json})
-				*query = json.Query
+		"json": func() {
+			frame(func() {
+				_, _ = JSONViewer(JSONViewerOptions{Source: jsonSample, Toolbar: true, State: &json})
+				ui.Effect(func() {
+					*query = json.Query()
+				})
 			})
 		},
 	}
@@ -61,7 +66,7 @@ func TestViewerSearchEscapeClearsBeforeTheDialog(t *testing.T) {
 	for name, viewer := range searchViewers(&query, &escapes) {
 		t.Run(name, func(t *testing.T) {
 			escapes = 0
-			tt := ui.NewTester(func(c *ui.Context) { theme.Apply(c); viewer(c) }, 480, 480)
+			tt := ui.NewTester(func() { theme.Apply(); viewer() }, 480, 480)
 			if err := tt.Click("Search"); err != nil {
 				t.Fatal(err)
 			}
@@ -86,7 +91,7 @@ func TestViewerSearchClearKeepsTheFocus(t *testing.T) {
 	var escapes int
 	for name, viewer := range searchViewers(&query, &escapes) {
 		t.Run(name, func(t *testing.T) {
-			tt := ui.NewTester(func(c *ui.Context) { theme.Apply(c); viewer(c) }, 480, 480)
+			tt := ui.NewTester(func() { theme.Apply(); viewer() }, 480, 480)
 			if err := tt.Click("Search"); err != nil {
 				t.Fatal(err)
 			}
@@ -108,13 +113,13 @@ func TestViewerSearchClearKeepsTheFocus(t *testing.T) {
 func TestViewerSearchFocusesForTheWindowsFind(t *testing.T) {
 	var log LogViewerState
 	var json JSONViewerState
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Padding(16).Gap(8).Children(func() {
-			ui.Button(c, "Find log").OnClick(log.FocusSearch)
-			ui.Button(c, "Find JSON").OnClick(json.FocusSearch)
-			LogViewer(c, LogViewerOptions{Lines: []string{"a", "b"}, Height: 80, Toolbar: true, State: &log, Label: "Log"})
-			_, _ = JSONViewer(c, JSONViewerOptions{Source: jsonSample, Toolbar: true, State: &json})
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16), s.Gap(8)).Children(func() {
+			ui.Button("Find log").OnClick(log.FocusSearch)
+			ui.Button("Find JSON").OnClick(json.FocusSearch)
+			LogViewer(LogViewerOptions{Lines: []string{"a", "b"}, Height: 80, Toolbar: true, State: &log, Label: "Log"})
+			_, _ = JSONViewer(JSONViewerOptions{Source: jsonSample, Toolbar: true, State: &json})
 		})
 	}, 480, 640)
 	for _, button := range []string{"Find log", "Find JSON"} {
@@ -134,22 +139,22 @@ func TestViewerCountsAreAnnounced(t *testing.T) {
 	old, next := twoChanges()
 	var log LogViewerState
 	var json JSONViewerState
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Padding(16).Gap(8).Children(func() {
-			_, _ = JSONViewer(c, JSONViewerOptions{Source: jsonSample, Toolbar: true, State: &json})
-			LogViewer(c, LogViewerOptions{
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16), s.Gap(8)).Children(func() {
+			_, _ = JSONViewer(JSONViewerOptions{Source: jsonSample, Toolbar: true, State: &json})
+			LogViewer(LogViewerOptions{
 				Line: func(i int) string { return fmt.Sprintf("entry %d", i) }, Count: 30,
 				Height: 80, Toolbar: true, State: &log,
 			})
 		})
 	}, 640, 600)
 	tt.UseScreenReader()
-	json.Query = "a"
-	log.Query = "entry 1"
+	json.SetQuery("a")
+	log.SetQuery("entry 1")
 	tt.Frame()
 	json.step(1)
-	log.Query = "entry 15"
+	log.SetQuery("entry 15")
 	tt.Frame()
 	got := tt.Announcements()
 	for _, want := range []string{"2 / 4", "1 / 30"} {
@@ -157,10 +162,10 @@ func TestViewerCountsAreAnnounced(t *testing.T) {
 			t.Fatalf("%q was not announced: %q", want, got)
 		}
 	}
-	diff := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Padding(16).Children(func() {
-			DiffViewer(c, DiffViewerOptions{Old: old, New: next, Title: "f.txt", Height: 120})
+	diff := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16)).Children(func() {
+			DiffViewer(DiffViewerOptions{Old: old, New: next, Title: "f.txt", Height: 120})
 		})
 	}, 640, 300)
 	diff.UseScreenReader()
@@ -175,12 +180,15 @@ func TestViewerCountsAreAnnounced(t *testing.T) {
 
 // A document that does not parse is reported at once.
 func TestJSONViewerAnnouncesAnInvalidDocument(t *testing.T) {
+	var st JSONViewerState
+	src := ui.NewSignal(jsonSample)
 	var err error
-	o := JSONViewerOptions{Source: jsonSample}
+	o := JSONViewerOptions{SourceFunc: src.Get, State: &st}
 	tt := jsonTester(&o, &err)
 	tt.UseScreenReader()
-	o.Source = `{"a": `
+	src.Set(`{"a": `)
 	tt.Frame()
+	err = st.Err()
 	if err == nil || !slices.Contains(tt.Alerts(), err.Error()) {
 		t.Fatalf("error %v not alerted: %q", err, tt.Alerts())
 	}
@@ -190,10 +198,10 @@ func TestJSONViewerAnnouncesAnInvalidDocument(t *testing.T) {
 // it, and the context-menu key opens its menu.
 func TestLogLinesAreReachableByKeyboard(t *testing.T) {
 	lines := []string{"boot", "ready", "disk failed"}
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Padding(16).Children(func() {
-			LogViewer(c, LogViewerOptions{Lines: lines, Height: 120, Level: func(i int) LogLevel {
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16)).Children(func() {
+			LogViewer(LogViewerOptions{Lines: lines, Height: 120, Level: func(i int) LogLevel {
 				if i == 2 {
 					return LogError
 				}
@@ -224,37 +232,37 @@ func TestLogLinesAreReachableByKeyboard(t *testing.T) {
 // Jump to latest goes once the end shows and leaves the focus on the lines.
 func TestLogJumpToLatestLeavesTheFocusOnTheLines(t *testing.T) {
 	var st LogViewerState
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Padding(16).Children(func() {
-			LogViewer(c, LogViewerOptions{
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16)).Children(func() {
+			LogViewer(LogViewerOptions{
 				Line: func(i int) string { return fmt.Sprintf("entry %d", i) }, Count: 200,
 				Height: 160, Follow: true, State: &st,
 			})
 		})
 	}, 480, 240)
-	st.List.ScrollTo(0, ui.Start)
+	st.ScrollTo(0, s.Start)
 	tt.Frame()
 	if err := tt.Click("Jump to latest"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(theme.Motion().State * 2)
 	tt.Frame()
-	if !st.List.AtEnd() || !tt.Focused("Log") {
-		t.Fatalf("at end %v, lines focused %v", st.List.AtEnd(), tt.Focused("Log"))
+	if !st.AtEnd() || !tt.Focused("Log") {
+		t.Fatalf("at end %v, lines focused %v", st.AtEnd(), tt.Focused("Log"))
 	}
 }
 
 // A code block or snippet without a name is not an unnamed group, and a
 // named one names its copy button after itself.
 func TestCodeBlocksNameTheirGroupAndCopyButton(t *testing.T) {
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Padding(16).Gap(8).Children(func() {
-			Highlighter(c, HighlighterOptions{Code: "x := 1"})
-			Snippet(c, SnippetOptions{Text: "npm install"})
-			Highlighter(c, HighlighterOptions{Code: "y := 2", Title: "main.go"})
-			Snippet(c, SnippetOptions{Text: "go test", Prefix: "$", Label: "Test"})
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16), s.Gap(8)).Children(func() {
+			Highlighter(HighlighterOptions{Code: "x := 1"})
+			Snippet(SnippetOptions{Text: "npm install"})
+			Highlighter(HighlighterOptions{Code: "y := 2", Title: "main.go"})
+			Snippet(SnippetOptions{Text: "go test", Prefix: "$", Label: "Test"})
 		})
 	}, 480, 480)
 	for _, n := range tt.AccessAll() {
@@ -276,10 +284,10 @@ func TestCodeBlocksNameTheirGroupAndCopyButton(t *testing.T) {
 // layout.
 func TestDiffViewerWithoutTitleKeepsItsControls(t *testing.T) {
 	old, next := twoChanges()
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Padding(16).Children(func() {
-			DiffViewer(c, DiffViewerOptions{Old: old, New: next, Height: 200})
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16)).Children(func() {
+			DiffViewer(DiffViewerOptions{Old: old, New: next, Height: 200})
 		})
 	}, 640, 360)
 	if err := tt.Click("Next"); err != nil {

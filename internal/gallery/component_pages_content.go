@@ -5,24 +5,27 @@ import (
 	uicontent "github.com/Cyenoch/mygoui/content"
 	"github.com/Cyenoch/mygoui/form"
 	"github.com/Cyenoch/mygoui/theme"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // contentState is the caller-owned text behind the content demos.
 type contentState struct {
 	ready     bool
-	copyText  string
-	qrValue   string
-	lastLink  string
-	clipError string
+	copyText  *ui.Signal[string]
+	qrValue   *ui.Signal[string]
+	lastLink  *ui.Signal[string]
+	clipError *ui.Signal[string]
 }
 
 func contentStateOf(s *State) *contentState {
 	st := StateOf[contentState](s, "content")
 	if !st.ready {
 		st.ready = true
-		st.copyText = "go get github.com/Cyenoch/mygoui"
-		st.qrValue = "https://github.com/Cyenoch/mygoui"
+		st.copyText = ui.NewSignal("go get github.com/Cyenoch/mygoui")
+		st.qrValue = ui.NewSignal("https://github.com/Cyenoch/mygoui")
+		st.lastLink = ui.NewSignal("")
+		st.clipError = ui.NewSignal("")
 	}
 	return st
 }
@@ -48,11 +51,11 @@ func init() {
 		Description: "An icon button that copies text and confirms with a check.",
 		Examples: []ComponentExample{
 			{Title: "Variants", Description: "Ghost and outline faces.",
-				Demo: func(c *ui.Context, s *State) { copyButtonVariantsBody(c, contentStateOf(s)) }},
+				Demo: func(s *State) { copyButtonVariantsBody(contentStateOf(s)) }},
 			{Title: "Live text", Description: "TextFunc reads the text at activation.",
-				Demo: func(c *ui.Context, s *State) { copyButtonLiveBody(c, contentStateOf(s)) }},
+				Demo: func(s *State) { copyButtonLiveBody(contentStateOf(s)) }},
 		},
-		Code: `content.CopyButton(c, content.CopyButtonOptions{
+		Code: `content.CopyButton(content.CopyButtonOptions{
     Text:    "go get github.com/Cyenoch/mygoui",
     Label:   "Copy install command",
     Variant: content.CopyOutline,
@@ -74,19 +77,19 @@ func init() {
 		Description: "One line of monospace text with a copy button.",
 		Examples: []ComponentExample{
 			{Title: "Command", Description: "The prefix is shown but not copied.",
-				Demo: func(c *ui.Context, s *State) {
-					formsFieldStack(c, func() {
-						uicontent.Snippet(c, uicontent.SnippetOptions{
+				Demo: func(s *State) {
+					formsFieldStack(func() {
+						uicontent.Snippet(uicontent.SnippetOptions{
 							Text: "go get github.com/Cyenoch/mygoui", Prefix: "$", Label: "Install command",
-						}).FillWidth()
+						}).Style(style.Width(style.Fill))
 					})
 				}},
 			{Title: "Without copy",
-				Demo: func(c *ui.Context, s *State) {
-					uicontent.Snippet(c, uicontent.SnippetOptions{Text: "MYGOUI_THEME=dark", NoCopy: true})
+				Demo: func(s *State) {
+					uicontent.Snippet(uicontent.SnippetOptions{Text: "MYGOUI_THEME=dark", NoCopy: true})
 				}},
 		},
-		Code: `content.Snippet(c, content.SnippetOptions{
+		Code: `content.Snippet(content.SnippetOptions{
     Text:   "go get github.com/Cyenoch/mygoui",
     Prefix: "$",
     Label:  "Install command",
@@ -105,20 +108,20 @@ func init() {
 		Description: "A read-only code block with syntax colors and a copy button.",
 		Examples: []ComponentExample{
 			{Title: "Titled", Description: "A header names the file; long lines scroll.",
-				Demo: func(c *ui.Context, s *State) {
-					uicontent.Highlighter(c, uicontent.HighlighterOptions{
+				Demo: func(s *State) {
+					uicontent.Highlighter(uicontent.HighlighterOptions{
 						Code: contentGoSample, Language: "go", Title: "greet.go",
 					})
 				}},
 			{Title: "Wrapped", Description: "Without a header the copy button floats.",
-				Demo: func(c *ui.Context, s *State) {
-					uicontent.Highlighter(c, uicontent.HighlighterOptions{
+				Demo: func(s *State) {
+					uicontent.Highlighter(uicontent.HighlighterOptions{
 						Code: `{"name": "mygoui", "private": false, "keywords": ["native", "go", "components"]}`,
 						Wrap: true,
 					})
 				}},
 		},
-		Code: `content.Highlighter(c, content.HighlighterOptions{
+		Code: `content.Highlighter(content.HighlighterOptions{
     Code:     "func main() {\n\tfmt.Println(\"hello\")\n}",
     Language: "go",
     Title:    "main.go",
@@ -138,14 +141,14 @@ func init() {
 		Description: "Native Markdown in the theme's type scale and colors.",
 		Examples: []ComponentExample{
 			{Title: "Document",
-				Demo: func(c *ui.Context, s *State) { markdownBody(c, contentStateOf(s), false) }},
+				Demo: func(s *State) { markdownBody(contentStateOf(s), false) }},
 			{Title: "Compact", Description: "The denser scale for messages.",
-				Demo: func(c *ui.Context, s *State) { markdownBody(c, contentStateOf(s), true) }},
+				Demo: func(s *State) { markdownBody(contentStateOf(s), true) }},
 		},
-		Code: `content.Markdown(c, content.MarkdownOptions{
+		Code: `content.Markdown(content.MarkdownOptions{
     Source:  "## Notes\n\nNative **Markdown** with ` + "`code`" + `.",
     Compact: true,
-    OnLink:  func(url string) { destination = url },
+    OnLink:  func(url string) { destination.Set(url) },
 })`,
 		Params: []ComponentParam{
 			{"Source", "string", "required", "Markdown text."},
@@ -160,16 +163,16 @@ func init() {
 		Description: "A crisp QR code of a caller-owned value.",
 		Examples: []ComponentExample{
 			{Title: "Value", Description: "The code follows the input.",
-				Demo: func(c *ui.Context, s *State) { qrCodeValueBody(c, contentStateOf(s)) }},
+				Demo: func(s *State) { qrCodeValueBody(contentStateOf(s)) }},
 			{Title: "With icon", Description: "An icon raises the level to high.",
-				Demo: func(c *ui.Context, s *State) { qrCodeIconBody(c) }},
+				Demo: func(s *State) { qrCodeIconBody() }},
 		},
-		Code: `if _, err := content.QRCode(c, content.QRCodeOptions{
+		Code: `if _, err := content.QRCode(content.QRCodeOptions{
     Value: "https://github.com/Cyenoch/mygoui",
     Size:  160,
     Level: content.QRQuartile,
 }); err != nil {
-    form.FieldError(c, err.Error())
+    form.FieldError(err.Error())
 }`,
 		Params: []ComponentParam{
 			{"Value", "string", "required", "Text to encode; too long a value returns an error."},
@@ -184,68 +187,82 @@ func init() {
 	})
 }
 
-func copyButtonVariantsBody(c *ui.Context, st *contentState) {
-	ui.Row(c).Gap(theme.Space12).AlignItems(ui.Center).Children(func() {
-		uicontent.CopyButton(c, uicontent.CopyButtonOptions{Text: st.copyText, Label: "Copy command"})
-		uicontent.CopyButton(c, uicontent.CopyButtonOptions{
-			Text: st.copyText, Label: "Copy command, outline", Variant: uicontent.CopyOutline,
+func copyButtonVariantsBody(st *contentState) {
+	ui.Row().Style(style.Gap(theme.Space12), style.Align(style.Center)).Children(func() {
+		uicontent.CopyButton(uicontent.CopyButtonOptions{Text: st.copyText.Peek(), Label: "Copy command"})
+		uicontent.CopyButton(uicontent.CopyButtonOptions{
+			Text: st.copyText.Peek(), Label: "Copy command, outline", Variant: uicontent.CopyOutline,
 		})
-		uicontent.CopyButton(c, uicontent.CopyButtonOptions{
-			Text: st.copyText, Label: "Copy command, small",
+		uicontent.CopyButton(uicontent.CopyButtonOptions{
+			Text: st.copyText.Peek(), Label: "Copy command, small",
 			Variant: uicontent.CopyOutline, Size: theme.ButtonSmall,
 		})
-		uicontent.CopyButton(c, uicontent.CopyButtonOptions{
-			Text: st.copyText, Label: "Copy command, disabled", Disabled: true,
+		uicontent.CopyButton(uicontent.CopyButtonOptions{
+			Text: st.copyText.Peek(), Label: "Copy command, disabled", Disabled: true,
 		})
 	})
 }
 
-func copyButtonLiveBody(c *ui.Context, st *contentState) {
-	formsFieldStack(c, func() {
-		ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
-			ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
-				form.Input(c, &st.copyText, form.InputOptions{AriaLabel: "Text to copy", FullWidth: true})
+func copyButtonLiveBody(st *contentState) {
+	formsFieldStack(func() {
+		ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(theme.Space8), style.Align(style.Center)).Children(func() {
+			ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0)).Children(func() {
+				form.Input(st.copyText, form.InputOptions{AriaLabel: "Text to copy", FullWidth: true})
 			})
-			uicontent.CopyButton(c, uicontent.CopyButtonOptions{
-				TextFunc: func() string { return st.copyText },
+			uicontent.CopyButton(uicontent.CopyButtonOptions{
+				TextFunc: st.copyText.Get,
 				Label:    "Copy typed text", Variant: uicontent.CopyOutline,
-				OnError: func(err error) { st.clipError = err.Error() },
+				OnError: func(err error) { st.clipError.Set(err.Error()) },
 			})
 		})
-		form.FieldError(c, st.clipError)
-	})
-}
-
-func markdownBody(c *ui.Context, st *contentState, compact bool) {
-	ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space12).Children(func() {
-		uicontent.Markdown(c, uicontent.MarkdownOptions{
-			Source: contentMarkdownSample, Compact: compact,
-			OnLink: func(url string) { st.lastLink = url },
+		ui.Dynamic(func() {
+			form.FieldError(st.clipError.Get())
 		})
-		if st.lastLink != "" {
-			formsMutedText(c, st.lastLink)
-		}
 	})
 }
 
-func qrCodeValueBody(c *ui.Context, st *contentState) {
-	ui.Column(c).FillWidth().MinWidth(0).MaxWidth(theme.Scale(c, 320)).
-		Gap(theme.Space16).AlignItems(ui.Center).Children(func() {
-		_, err := uicontent.QRCode(c, uicontent.QRCodeOptions{Value: st.qrValue})
-		form.Input(c, &st.qrValue, form.InputOptions{AriaLabel: "QR value", FullWidth: true})
-		if err != nil {
-			form.FieldError(c, err.Error())
-		}
+func markdownBody(st *contentState, compact bool) {
+	ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(theme.Space12)).Children(func() {
+		uicontent.Markdown(uicontent.MarkdownOptions{
+			Source: contentMarkdownSample, Compact: compact,
+			OnLink: func(url string) { st.lastLink.Set(url) },
+		})
+		ui.Show(func() bool { return st.lastLink.Get() != "" }, func() {
+			ui.Dynamic(func() {
+				formsMutedText(st.lastLink.Get())
+			})
+		})
 	})
 }
 
-func qrCodeIconBody(c *ui.Context) {
+func qrCodeValueBody(st *contentState) {
+	ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.MaxWidth(theme.Scale(320)), style.Gap(theme.Space16), style.Align(style.Center)).Children(func() {
+		var errText string
+		ui.Dynamic(func() {
+			if _, err := uicontent.QRCode(uicontent.QRCodeOptions{Value: st.qrValue.Get()}); err != nil {
+				errText = err.Error()
+			} else {
+				errText = ""
+			}
+		})
+		form.Input(st.qrValue, form.InputOptions{AriaLabel: "QR value", FullWidth: true})
+		ui.Dynamic(func() {
+			_ = st.qrValue.Get()
+			form.FieldError(errText)
+		})
+	})
+}
+
+func qrCodeIconBody() {
 	// The value is a constant that always encodes.
-	_, _ = uicontent.QRCode(c, uicontent.QRCodeOptions{
+	_, _ = uicontent.QRCode(uicontent.QRCodeOptions{
 		Value: "https://github.com/Cyenoch/mygoui", Size: 200,
 		Icon: func() {
-			size := theme.Scale(c, theme.IconLG)
-			ui.Icon(c, lucide.Github()).Size(size, size).TextColor(theme.ColorsForMode(false).Foreground)
+			size := theme.Scale(theme.IconLG)
+			ui.Icon(lucide.Github()).Style(
+				style.Width(size), style.Height(size),
+				style.TextColor(func() style.Color { return theme.ColorsForMode(false).Foreground }),
+			)
 		},
 	})
 }

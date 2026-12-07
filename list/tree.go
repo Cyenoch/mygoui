@@ -2,6 +2,7 @@ package list
 
 import (
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/Cyenoch/mygoui/internal/motion"
 	"github.com/Cyenoch/mygoui/internal/style"
 	"github.com/Cyenoch/mygoui/theme"
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -26,15 +28,16 @@ type TreeNode struct {
 	Children []TreeNode
 	// Lazy makes the node a branch before it has Children: the caller loads
 	// them when OnExpandedChange reports it opened. Once loaded, an empty
-	// branch shows nothing below it. Bump State.Revision when Children are
-	// set in place. While it has no Children it takes a check of its own, so
+	// branch shows nothing below it. Call State.BumpRevision() when Children are
+	// edited in place. While it has no Children it takes a check of its own, so
 	// a checked parent counts it; the loaded children do not inherit that
 	// check and start unchecked.
 	Lazy bool
 	// Loading shows a spinner in place of the node's arrow while its
-	// children are on their way, and makes the node a branch. It needs no
-	// Revision bump.
+	// children are on their way, and makes the node a branch.
 	Loading bool
+	// LoadingFunc supplies a reactive loading state for this node.
+	LoadingFunc func() bool
 }
 
 func (n *TreeNode) key() string {
@@ -44,13 +47,22 @@ func (n *TreeNode) key() string {
 	return n.Label
 }
 
+func (n *TreeNode) isLoading() bool {
+	if n.LoadingFunc != nil {
+		return n.LoadingFunc()
+	}
+	return n.Loading
+}
+
 // TreeOptions configures a Tree. State is required and caller-owned.
 type TreeOptions struct {
 	// Label names the tree for assistive technology.
 	Label string
-	// Nodes are the top-level items. Bump State.Revision after editing them
-	// in place.
+	// Nodes are the top-level items. Call State.BumpRevision() after editing
+	// them in place, or supply NodesFunc for signal-driven updates.
 	Nodes []TreeNode
+	// NodesFunc supplies reactive nodes. When non-nil, it overrides Nodes.
+	NodesFunc func() []TreeNode
 	// Selection selects how rows are chosen. The zero value chooses none: a
 	// press then checks a Checkable row, or opens and closes a branch.
 	Selection SelectionMode
@@ -69,11 +81,15 @@ type TreeOptions struct {
 	// LoadingRows placeholder rows at a few depths; with rows it dims them,
 	// ignores input and draws a progress line along the top edge.
 	Loading bool
+	// LoadingFunc supplies a reactive loading state.
+	LoadingFunc func() bool
 	// LoadingRows is the number of placeholder rows; 0 shows 5.
 	LoadingRows int
 	// Disabled dims the tree, takes it out of the Tab order and stops every
 	// key and click.
 	Disabled bool
+	// DisabledFunc supplies a reactive disabled state.
+	DisabledFunc func() bool
 	// OnAction reports a row activated by a click or Enter, not by Space.
 	OnAction func(key string)
 	// OnSelectionChange reports the chosen keys after a user change.
@@ -91,57 +107,68 @@ type TreeOptions struct {
 // TreeState is the caller-owned expansion, selection, checks and scroll
 // state of one Tree. Keep one per tree and do not copy it.
 //
-// The tree indexes its nodes once and keeps the rows it shows between
-// frames. A new Nodes slice or length is noticed; Revision must change when
-// a node or its children are edited in place.
+// The tree indexes its nodes and keeps the rows it shows between frames.
+// Call BumpRevision when a node or its children are edited in place.
 type TreeState struct {
-	// List keeps the virtual list's place, row heights and focus.
-	List ui.ListState
-	// SelectedKey is the chosen key in SelectionSingle mode; empty for none.
-	SelectedKey string
-	// Selected holds the chosen keys in SelectionMultiple mode.
-	Selected ui.Selection[string]
-	// Revision tells the tree that nodes changed in place. Increment it
-	// when a key, label, disabled flag or child list changes without the
-	// top-level slice or its length changing.
-	Revision uint64
+	c *ui.Context
 
-	expanded ui.Selection[string]
-	dim      rowDim
-	checked  ui.Selection[string]
+	el        *ui.ListElement[treeRow, string]
+	selKey    *ui.Signal[string]
+	selSet    *ui.Set[string]
+	expanded  *ui.Set[string]
+	checked   *ui.Set[string]
+	cursorKey *ui.Signal[string]
+	revSig    *ui.Signal[uint64]
+	countsSig *ui.Signal[uint64]
+	rowsSig   *ui.Signal[[]treeRow]
 
 	entries []treeEntry // every node, parents before their children
-	rows    []int32     // the entries shown, in order
-	cursor  int32       // the entry under the keyboard, -1 for none
-	// anchor is the key a Shift range starts from.
+	byKey   map[string]int32
+	rows    []int32 // the entry indices shown, in order
+	rowEls  map[string]ui.Element
+
 	anchor string
 
-	// doubled is the entry a double click was seen on, plus one; 0 for none.
-	doubled int32
-
-	// typed is the prefix typed within typeWindow of typedAt; letters waits
-	// for the next build, which knows the time.
+	// typed is the prefix typed within typeWindow of typedAt.
 	typed   string
 	typedAt time.Time
-	letters []rune
-	// typing holds the type-ahead key handlers, made once for the state
-	// they belong to rather than on every build.
-	typing      [len(typeKeys)]func()
-	typingOwner *TreeState
 
-	// reveal is the branch the user last opened, -1 for none, and revealAt
-	// when its rows first showed; revealNew asks the next build to stamp it.
-	reveal    int32
+	// revealKey tracks the branch subtree most recently opened for enter reveal.
+	revealKey string
 	revealAt  time.Time
-	revealNew bool
+}
 
-	source    *TreeNode
-	sourceLen int
-	revision  uint64
-	indexed   bool
-	rowsStale bool
-	// countsStale asks for the branches' checked counts again.
-	countsStale bool
+func (s *TreeState) init() {
+	if s.selKey == nil {
+		s.selKey = ui.NewSignal("")
+	}
+	if s.selSet == nil {
+		s.selSet = ui.NewSet[string]()
+	}
+	if s.expanded == nil {
+		s.expanded = ui.NewSet[string]()
+	}
+	if s.checked == nil {
+		s.checked = ui.NewSet[string]()
+	}
+	if s.cursorKey == nil {
+		s.cursorKey = ui.NewSignal("")
+	}
+	if s.revSig == nil {
+		s.revSig = ui.NewSignal[uint64](0)
+	}
+	if s.countsSig == nil {
+		s.countsSig = ui.NewSignal[uint64](0)
+	}
+	if s.rowsSig == nil {
+		s.rowsSig = ui.NewSignalFunc([]treeRow(nil), slices.Equal)
+	}
+	if s.byKey == nil {
+		s.byKey = make(map[string]int32)
+	}
+	if s.rowEls == nil {
+		s.rowEls = make(map[string]ui.Element)
+	}
 }
 
 // treeEntry is an indexed node. end is the entry after its subtree, pos and
@@ -149,6 +176,7 @@ type TreeState struct {
 // below it (itself for a leaf).
 type treeEntry struct {
 	node      *TreeNode
+	key       string
 	parent    int32
 	depth     int32
 	end       int32
@@ -163,62 +191,137 @@ type treeEntry struct {
 func (e *treeEntry) unit() bool { return len(e.node.Children) == 0 }
 
 func (e *treeEntry) branch() bool {
-	return len(e.node.Children) > 0 || e.node.Lazy || e.node.Loading
+	return len(e.node.Children) > 0 || e.node.Lazy || e.node.isLoading()
+}
+
+// treeRow is the comparable value passed to ui.List. It omits expanded, checked,
+// selected and cursor state so interactive state transitions update live on
+// existing rows without rebuilding them.
+type treeRow struct {
+	key      string
+	label    string
+	icon     *ui.SVG
+	depth    int32
+	pos      int32
+	size     int32
+	disabled bool
+	branch   bool
+	unit     bool
+	lazy     bool
 }
 
 // typeWindow is how long typed letters keep building one prefix: the
 // toolkit's pause (MyGo ui/input.go, typePause), as a menu's.
 const typeWindow = time.Second
 
-// Focus gives the tree the keyboard focus and reports whether it was built
-// in the current pass. Call it after building the tree.
-func (s *TreeState) Focus(c *ui.Context) bool { return s.List.Focus(c) }
+// Focus gives the tree the keyboard focus and reports whether it was mounted.
+func (s *TreeState) Focus() bool {
+	if s.el == nil || !s.el.Valid() {
+		return false
+	}
+	s.el.Focus()
+	return true
+}
+
+// Focused reports whether the tree holds the keyboard focus.
+func (s *TreeState) Focused() bool { return s.el != nil && s.el.Focused() }
+
+// FocusWithin reports whether the tree or a row inside it holds the focus.
+func (s *TreeState) FocusWithin() bool { return s.el != nil && s.el.FocusWithin() }
+
+// ScrollTo scrolls row into view according to align.
+func (s *TreeState) ScrollTo(row int, align mygostyle.Alignment) {
+	if s.el != nil {
+		s.el.ScrollTo(row, align)
+	}
+}
+
+// Visible reports the first and last row indices currently visible.
+func (s *TreeState) Visible() (first, last int) {
+	if s.el == nil {
+		return 0, 0
+	}
+	return s.el.Visible()
+}
+
+// SelectedKey returns the chosen key in SelectionSingle mode.
+func (s *TreeState) SelectedKey() string {
+	s.init()
+	return s.selKey.Get()
+}
+
+// SetSelectedKey sets the chosen key in SelectionSingle mode.
+func (s *TreeState) SetSelectedKey(key string) {
+	s.init()
+	s.selKey.Set(key)
+}
+
+// SelectedKeySignal returns the signal backing the single selection key.
+func (s *TreeState) SelectedKeySignal() *ui.Signal[string] {
+	s.init()
+	return s.selKey
+}
+
+// Selected returns the chosen keys set in SelectionMultiple mode.
+func (s *TreeState) Selected() *ui.Set[string] {
+	s.init()
+	return s.selSet
+}
+
+// BumpRevision notifies the tree that nodes or children edited in place
+// should be re-indexed.
+func (s *TreeState) BumpRevision() {
+	s.init()
+	s.revSig.Set(s.revSig.Peek() + 1)
+}
 
 // IsExpanded reports whether the branch of key shows its children.
-func (s *TreeState) IsExpanded(key string) bool { return s.expanded.Has(key) }
+func (s *TreeState) IsExpanded(key string) bool {
+	s.init()
+	return s.expanded.Has(key)
+}
 
 // SetExpanded opens or closes the branch of key.
 func (s *TreeState) SetExpanded(key string, open bool) {
-	if s.expanded.Has(key) == open {
+	s.init()
+	if s.expanded.PeekHas(key) == open {
 		return
 	}
-	if open {
-		s.expanded.Add(key)
-	} else {
-		s.expanded.Remove(key)
+	s.expanded.Set(key, open)
+	if len(s.entries) > 0 {
+		s.flatten()
 	}
-	s.rowsStale = true
 }
 
 // IsChecked reports whether the leaf of key is checked.
-func (s *TreeState) IsChecked(key string) bool { return s.checked.Has(key) }
+func (s *TreeState) IsChecked(key string) bool {
+	s.init()
+	return s.checked.Has(key)
+}
 
 // SetChecked checks or unchecks the leaf of key. Branches follow their
 // leaves and hold no check of their own.
 func (s *TreeState) SetChecked(key string, on bool) {
-	if s.checked.Has(key) == on {
+	s.init()
+	if s.checked.PeekHas(key) == on {
 		return
 	}
-	if on {
-		s.checked.Add(key)
-	} else {
-		s.checked.Remove(key)
+	s.checked.Set(key, on)
+	if len(s.entries) > 0 {
+		s.recount()
 	}
-	s.countsStale = true
 }
 
 // CheckedKeys returns the checked leaf keys, in no order.
 func (s *TreeState) CheckedKeys() []string {
-	keys := make([]string, 0, s.checked.Len())
-	for k := range s.checked.All() {
-		keys = append(keys, k)
-	}
-	return keys
+	s.init()
+	return s.checked.Keys()
 }
 
 // IsSelected reports whether key is chosen in either mode.
 func (s *TreeState) IsSelected(key string) bool {
-	return s.SelectedKey == key || s.Selected.Has(key)
+	s.init()
+	return s.selKey.Get() == key || s.selSet.Has(key)
 }
 
 // selected reports whether key is chosen in mode, apart from what the other
@@ -226,9 +329,9 @@ func (s *TreeState) IsSelected(key string) bool {
 func (s *TreeState) selected(mode SelectionMode, key string) bool {
 	switch mode {
 	case SelectionSingle:
-		return key != "" && s.SelectedKey == key
+		return key != "" && s.selKey.Get() == key
 	case SelectionMultiple:
-		return s.Selected.Has(key)
+		return s.selSet.Has(key)
 	}
 	return false
 }
@@ -237,62 +340,35 @@ func (s *TreeState) selected(mode SelectionMode, key string) bool {
 func (s *TreeState) selectedKeys(mode SelectionMode) []string {
 	switch mode {
 	case SelectionSingle:
-		if s.SelectedKey != "" {
-			return []string{s.SelectedKey}
+		if k := s.selKey.Peek(); k != "" {
+			return []string{k}
 		}
 	case SelectionMultiple:
-		keys := make([]string, 0, s.Selected.Len())
-		for k := range s.Selected.All() {
-			keys = append(keys, k)
-		}
-		return keys
+		return s.selSet.PeekKeys()
 	}
 	return nil
 }
 
-// sync brings the index, the checked counts and the shown rows up to date.
-// Nothing runs while the nodes, the revision, the expansion and the checks
-// are as the last build left them.
-func (s *TreeState) sync(o TreeOptions) {
-	var source *TreeNode
-	if len(o.Nodes) > 0 {
-		source = &o.Nodes[0]
-	}
-	if !s.indexed || source != s.source || len(o.Nodes) != s.sourceLen || s.Revision != s.revision {
-		s.reindex(o.Nodes)
-		s.source, s.sourceLen, s.revision, s.indexed = source, len(o.Nodes), s.Revision, true
-	}
-	if s.countsStale && o.Checkable {
-		s.recount()
-		s.countsStale = false
-	}
-	if s.rowsStale {
-		s.flatten()
-		s.rowsStale = false
-	}
+// sync re-indexes nodes, recalculates checked counts, and rebuilds rowsSig.
+func (s *TreeState) sync(nodes []TreeNode) {
+	s.reindex(nodes)
+	s.recount()
+	s.flatten()
 }
 
 // reindex lists every node, keeping the keyboard's place by key.
 func (s *TreeState) reindex(nodes []TreeNode) {
-	at := ""
-	if s.indexed && s.cursor >= 0 && int(s.cursor) < len(s.entries) {
-		at = s.entries[s.cursor].node.key()
-	}
+	at := s.cursorKey.Peek()
 	s.entries = s.entries[:0]
+	clear(s.byKey)
 	s.index(nodes, -1, 0, false)
-	s.cursor = -1
-	s.reveal = -1
+	nextCursor := ""
 	if at != "" {
-		for i := range s.entries {
-			if s.entries[i].node.key() == at {
-				if !s.entries[i].disabled {
-					s.cursor = int32(i)
-				}
-				break
-			}
+		if i, ok := s.byKey[at]; ok && !s.entries[i].disabled {
+			nextCursor = at
 		}
 	}
-	s.rowsStale, s.countsStale = true, true
+	s.cursorKey.Set(nextCursor)
 }
 
 // index appends nodes and their subtrees, and returns their leaf count.
@@ -300,12 +376,14 @@ func (s *TreeState) index(nodes []TreeNode, parent, depth int32, disabled bool) 
 	var leaves int32
 	for i := range nodes {
 		n := &nodes[i]
+		key := n.key()
 		at := len(s.entries)
 		s.entries = append(s.entries, treeEntry{
-			node: n, parent: parent, depth: depth,
+			node: n, key: key, parent: parent, depth: depth,
 			pos: int32(i + 1), size: int32(len(nodes)),
 			leaves: 1, disabled: disabled || n.Disabled,
 		})
+		s.byKey[key] = int32(at)
 		if len(n.Children) > 0 {
 			below := s.index(n.Children, int32(at), depth+1, disabled || n.Disabled)
 			s.entries[at].leaves = below
@@ -324,13 +402,36 @@ func (s *TreeState) recount() {
 	}
 	for i := len(s.entries) - 1; i >= 0; i-- {
 		e := &s.entries[i]
-		if e.unit() && s.checked.Has(e.node.key()) {
+		if e.unit() && s.checked.PeekHas(e.key) {
 			e.checked = 1
 		}
 		if e.parent >= 0 {
 			s.entries[e.parent].checked += e.checked
 		}
 	}
+	s.countsSig.Set(s.countsSig.Peek() + 1)
+}
+
+func (s *TreeState) checkState(key string) (on, mixed bool) {
+	_ = s.countsSig.Get()
+	_ = s.checked.Has(key)
+	i, ok := s.byKey[key]
+	if !ok {
+		return false, false
+	}
+	e := &s.entries[i]
+	on = e.checked == e.leaves && e.leaves > 0
+	mixed = e.checked > 0 && e.checked < e.leaves
+	return on, mixed
+}
+
+func (s *TreeState) nodeLoading(key string) bool {
+	_ = s.revSig.Get()
+	i, ok := s.byKey[key]
+	if !ok {
+		return false
+	}
+	return s.entries[i].node.isLoading()
 }
 
 // flatten lists the entries shown: the top level, and the children of open
@@ -341,26 +442,56 @@ func (s *TreeState) flatten() {
 	for i := 0; i < len(s.entries); {
 		e := &s.entries[i]
 		s.rows = append(s.rows, int32(i))
-		if e.branch() && !s.expanded.Has(e.node.key()) {
+		if e.branch() && !s.expanded.PeekHas(e.key) {
 			i = int(e.end)
 		} else {
 			i++
 		}
 	}
-	if s.cursor >= 0 {
-		for p := s.entries[s.cursor].parent; p >= 0; p = s.entries[p].parent {
-			if !s.expanded.Has(s.entries[p].node.key()) {
-				s.cursor = p
-			}
+	listRows := make([]treeRow, len(s.rows))
+	for r, idx := range s.rows {
+		e := &s.entries[idx]
+		listRows[r] = treeRow{
+			key:      e.key,
+			label:    e.node.Label,
+			icon:     e.node.Icon,
+			depth:    e.depth,
+			pos:      e.pos,
+			size:     e.size,
+			disabled: e.disabled,
+			branch:   e.branch(),
+			unit:     e.unit(),
+			lazy:     e.node.Lazy,
 		}
-		return
 	}
-	for _, i := range s.rows {
-		if !s.entries[i].disabled {
-			s.cursor = i
+	s.rowsSig.Set(listRows)
+
+	cur := s.cursorKey.Peek()
+	if cur != "" {
+		if i, ok := s.byKey[cur]; ok {
+			for p := s.entries[i].parent; p >= 0; p = s.entries[p].parent {
+				if !s.expanded.PeekHas(s.entries[p].key) {
+					cur = s.entries[p].key
+				}
+			}
+			s.cursorKey.Set(cur)
 			return
 		}
 	}
+	for _, i := range s.rows {
+		if !s.entries[i].disabled {
+			s.cursorKey.Set(s.entries[i].key)
+			return
+		}
+	}
+	s.cursorKey.Set("")
+}
+
+func (s *TreeState) cursorIndex() int32 {
+	if i, ok := s.byKey[s.cursorKey.Peek()]; ok {
+		return i
+	}
+	return -1
 }
 
 // rowOf returns the row showing entry i, or -1.
@@ -375,14 +506,17 @@ func (s *TreeState) rowOf(i int32) int {
 
 // setCursor moves the keyboard to row r and scrolls it into view.
 func (s *TreeState) setCursor(r int) {
-	s.cursor = s.rows[r]
-	s.List.ScrollIntoView(r)
+	if r < 0 || r >= len(s.rows) {
+		return
+	}
+	s.cursorKey.Set(s.entries[s.rows[r]].key)
+	s.ScrollTo(r, 0)
 }
 
 // move steps the keyboard by rows from the current one, over disabled rows.
 // From no row it starts at the edge the step comes from.
 func (s *TreeState) move(step int) {
-	r := s.rowOf(s.cursor)
+	r := s.rowOf(s.cursorIndex())
 	if r < 0 && step < 0 {
 		r = len(s.rows)
 	}
@@ -397,8 +531,8 @@ func (s *TreeState) move(step int) {
 // page moves the keyboard by the rows in view, stopping at the last enabled
 // row on the way.
 func (s *TreeState) page(dir int) {
-	first, last := s.List.Visible()
-	r := s.rowOf(s.cursor)
+	first, last := s.Visible()
+	r := s.rowOf(s.cursorIndex())
 	to := min(max(r+dir*max(last-first, 1), 0), len(s.rows)-1)
 	for t := to; t != r && t >= 0; t -= dir {
 		if !s.entries[s.rows[t]].disabled {
@@ -410,7 +544,7 @@ func (s *TreeState) page(dir int) {
 
 // edge moves the keyboard to the first or the last enabled row.
 func (s *TreeState) edge(last bool) {
-	s.cursor = -1
+	s.cursorKey.Set("")
 	if last {
 		s.move(-1)
 	} else {
@@ -421,12 +555,16 @@ func (s *TreeState) edge(last bool) {
 // typeahead moves the keyboard to the row whose label starts with what was
 // typed, as typePrefix finds it.
 func (s *TreeState) typeahead(r rune, now time.Time) {
-	prefix, next := typePrefix(&s.typed, &s.typedAt, r, now)
-	from := max(s.rowOf(s.cursor), 0)
-	if next {
-		from = s.rowOf(s.cursor) + 1
-	}
 	n := len(s.rows)
+	if n == 0 {
+		return
+	}
+	prefix, next := typePrefix(&s.typed, &s.typedAt, r, now)
+	curRow := s.rowOf(s.cursorIndex())
+	from := max(curRow, 0)
+	if next && curRow >= 0 {
+		from = curRow + 1
+	}
 	for d := range n {
 		row := (from + d) % n
 		e := &s.entries[s.rows[row]]
@@ -439,23 +577,23 @@ func (s *TreeState) typeahead(r rune, now time.Time) {
 
 // current returns the entry under the keyboard, or nil.
 func (s *TreeState) current() *treeEntry {
-	if s.cursor < 0 {
+	i := s.cursorIndex()
+	if i < 0 || int(i) >= len(s.entries) {
 		return nil
 	}
-	return &s.entries[s.cursor]
+	return &s.entries[i]
 }
 
-// toggleExpanded opens or closes the branch e and reports it.
-func (s *TreeState) toggleExpanded(o TreeOptions, i int32) {
-	key := s.entries[i].node.key()
-	open := !s.expanded.Has(key)
-	s.SetExpanded(key, open)
-	if open {
-		s.reveal, s.revealNew = i, true
+// toggleExpanded opens or closes the branch of key and reports it.
+func (s *TreeState) toggleExpanded(o TreeOptions, key string) {
+	open := !s.expanded.PeekHas(key)
+	if open && s.c != nil {
+		s.revealKey = key
+		s.revealAt = s.c.Now()
+	} else if !open && s.revealKey == key {
+		s.revealKey = ""
 	}
-	// The keys that follow in this pass move among the rows as they now are.
-	s.flatten()
-	s.rowsStale = false
+	s.SetExpanded(key, open)
 	if o.OnExpandedChange != nil {
 		o.OnExpandedChange(key, open)
 	}
@@ -467,11 +605,11 @@ func (s *TreeState) descend(o TreeOptions) {
 	if e == nil || !e.branch() {
 		return
 	}
-	if !s.expanded.Has(e.node.key()) {
-		s.toggleExpanded(o, s.cursor)
+	if !s.expanded.PeekHas(e.key) {
+		s.toggleExpanded(o, e.key)
 		return
 	}
-	if r := s.rowOf(s.cursor); r+1 < len(s.rows) && !s.entries[s.rows[r+1]].disabled {
+	if r := s.rowOf(s.cursorIndex()); r+1 < len(s.rows) && !s.entries[s.rows[r+1]].disabled {
 		s.setCursor(r + 1)
 	}
 }
@@ -482,8 +620,8 @@ func (s *TreeState) ascend(o TreeOptions) {
 	if e == nil {
 		return
 	}
-	if e.branch() && s.expanded.Has(e.node.key()) {
-		s.toggleExpanded(o, s.cursor)
+	if e.branch() && s.expanded.PeekHas(e.key) {
+		s.toggleExpanded(o, e.key)
 		return
 	}
 	if e.parent >= 0 && !s.entries[e.parent].disabled {
@@ -491,13 +629,17 @@ func (s *TreeState) ascend(o TreeOptions) {
 	}
 }
 
-// toggleChecked checks every enabled leaf of entry i's subtree, or unchecks
-// them when all already are.
-func (s *TreeState) toggleChecked(o TreeOptions, i int32) {
+// toggleChecked checks every enabled leaf of key's subtree, or unchecks them
+// when all already are.
+func (s *TreeState) toggleChecked(o TreeOptions, key string) {
+	i, ok := s.byKey[key]
+	if !ok {
+		return
+	}
 	end := s.entries[i].end
 	on := false
 	for j := i; j < end; j++ {
-		if e := &s.entries[j]; e.unit() && !e.disabled && !s.checked.Has(e.node.key()) {
+		if e := &s.entries[j]; e.unit() && !e.disabled && !s.checked.PeekHas(e.key) {
 			on = true
 			break
 		}
@@ -505,21 +647,26 @@ func (s *TreeState) toggleChecked(o TreeOptions, i int32) {
 	changed := false
 	for j := i; j < end; j++ {
 		if e := &s.entries[j]; e.unit() && !e.disabled {
-			s.SetChecked(e.node.key(), on)
-			changed = true
+			if s.checked.PeekHas(e.key) != on {
+				s.checked.Set(e.key, on)
+				changed = true
+			}
 		}
 	}
-	if changed && o.OnCheckedChange != nil {
-		o.OnCheckedChange(s.CheckedKeys())
+	if changed {
+		s.recount()
+		if o.OnCheckedChange != nil {
+			o.OnCheckedChange(s.checked.PeekKeys())
+		}
 	}
 }
 
 // choose sets the single selection to key and reports a change.
 func (s *TreeState) choose(o TreeOptions, key string) {
-	if s.SelectedKey == key {
+	if s.selKey.Peek() == key {
 		return
 	}
-	s.SelectedKey = key
+	s.selKey.Set(key)
 	if o.OnSelectionChange != nil {
 		o.OnSelectionChange(s.selectedKeys(SelectionSingle))
 	}
@@ -534,16 +681,16 @@ func (s *TreeState) setSelected(o TreeOptions, keys []string, add bool) {
 		for _, k := range keys {
 			keep[k] = true
 		}
-		for _, k := range s.selectedKeys(SelectionMultiple) {
+		for _, k := range s.selSet.PeekKeys() {
 			if !keep[k] {
-				s.Selected.Remove(k)
+				s.selSet.Delete(k)
 				changed = true
 			}
 		}
 	}
 	for _, k := range keys {
-		if !s.Selected.Has(k) {
-			s.Selected.Add(k)
+		if !s.selSet.PeekHas(k) {
+			s.selSet.Add(k)
 			changed = true
 		}
 	}
@@ -561,7 +708,7 @@ func (s *TreeState) enabledKeys(a, b int) []string {
 	var keys []string
 	for r := max(a, 0); r <= b && r < len(s.rows); r++ {
 		if e := &s.entries[s.rows[r]]; !e.disabled {
-			keys = append(keys, e.node.key())
+			keys = append(keys, e.key)
 		}
 	}
 	return keys
@@ -570,18 +717,21 @@ func (s *TreeState) enabledKeys(a, b int) []string {
 // rowOfKey returns the row showing key, or -1.
 func (s *TreeState) rowOfKey(key string) int {
 	for r, i := range s.rows {
-		if s.entries[i].node.key() == key {
+		if s.entries[i].key == key {
 			return r
 		}
 	}
 	return -1
 }
 
-// chooseMultiple applies a press on entry i as desktop lists do: it replaces
+// chooseMultiple applies a press on entry key as desktop lists do: it replaces
 // the selection, Cmd or Ctrl toggles the row, Shift selects from the anchor
 // (adding to the selection with Cmd or Ctrl too).
-func (s *TreeState) chooseMultiple(o TreeOptions, i int32, mods ui.Modifiers) {
-	key := s.entries[i].node.key()
+func (s *TreeState) chooseMultiple(o TreeOptions, key string, mods ui.Modifiers) {
+	i, ok := s.byKey[key]
+	if !ok {
+		return
+	}
 	toggle := mods&ui.Cmd != 0
 	if mods&ui.Shift != 0 {
 		from := s.rowOfKey(s.anchor)
@@ -596,8 +746,8 @@ func (s *TreeState) chooseMultiple(o TreeOptions, i int32, mods ui.Modifiers) {
 		s.setSelected(o, []string{key}, false)
 		return
 	}
-	if s.Selected.Has(key) {
-		s.Selected.Remove(key)
+	if s.selSet.PeekHas(key) {
+		s.selSet.Delete(key)
 		if o.OnSelectionChange != nil {
 			o.OnSelectionChange(s.selectedKeys(SelectionMultiple))
 		}
@@ -613,12 +763,12 @@ func (s *TreeState) extend(o TreeOptions, step int) {
 		return
 	}
 	if s.rowOfKey(s.anchor) < 0 {
-		s.anchor = e.node.key()
+		s.anchor = e.key
 	}
-	before := s.cursor
+	before := s.cursorKey.Peek()
 	s.move(step)
-	if s.cursor != before {
-		s.chooseMultiple(o, s.cursor, ui.Shift)
+	if after := s.cursorKey.Peek(); after != "" && after != before {
+		s.chooseMultiple(o, after, ui.Shift)
 	}
 }
 
@@ -628,65 +778,84 @@ func (s *TreeState) selectAll(o TreeOptions) {
 }
 
 // selectForMenu chooses the row of key when the menu opens on it and it is
-// not chosen yet. It reports whether the choice or the keyboard's place
-// changed: MyGo builds an open menu on every pass, so only a change asks for
-// a redraw.
-func (s *TreeState) selectForMenu(o TreeOptions, key string) bool {
-	changed := false
+// not chosen yet.
+func (s *TreeState) selectForMenu(o TreeOptions, key string) {
 	switch o.Selection {
 	case SelectionSingle:
-		changed = s.SelectedKey != key
 		s.choose(o, key)
 	case SelectionMultiple:
-		if !s.Selected.Has(key) {
-			changed = true
+		if !s.selSet.PeekHas(key) {
 			s.anchor = key
 			s.setSelected(o, []string{key}, false)
 		}
 	}
-	if r := s.rowOfKey(key); r >= 0 && s.cursor != s.rows[r] {
-		changed = true
-		s.cursor = s.rows[r]
+	if r := s.rowOfKey(key); r >= 0 {
+		s.cursorKey.Set(key)
 	}
-	return changed
 }
 
-// activate is a click or Enter on entry i: it chooses the row, or without a
+// activate is a click or Enter on entry key: it chooses the row, or without a
 // selection checks it, or opens and closes a branch, and reports the action.
-// mods are those of a click, none for Enter.
-func (s *TreeState) activate(o TreeOptions, i int32, mods ui.Modifiers) {
-	s.toggle(o, i, mods)
+func (s *TreeState) activate(o TreeOptions, key string, mods ui.Modifiers) {
+	s.toggle(o, key, mods)
 	if o.OnAction != nil {
-		o.OnAction(s.entries[i].node.key())
+		o.OnAction(key)
 	}
 }
 
 // toggle does what activate does apart from reporting the action; Space
 // takes it for a multiple selection.
-func (s *TreeState) toggle(o TreeOptions, i int32, mods ui.Modifiers) {
+func (s *TreeState) toggle(o TreeOptions, key string, mods ui.Modifiers) {
+	i, ok := s.byKey[key]
+	if !ok {
+		return
+	}
 	e := &s.entries[i]
-	s.cursor = i
+	s.cursorKey.Set(key)
 	switch {
 	case o.Selection == SelectionSingle:
-		s.choose(o, e.node.key())
+		s.choose(o, key)
 	case o.Selection == SelectionMultiple:
-		s.chooseMultiple(o, i, mods)
+		s.chooseMultiple(o, key, mods)
 	case o.Checkable:
-		s.toggleChecked(o, i)
+		s.toggleChecked(o, key)
 	case e.branch():
-		s.toggleExpanded(o, i)
+		s.toggleExpanded(o, key)
 	}
 }
 
-func (s *TreeState) keyAt(row int) any {
-	if row < 0 || row >= len(s.rows) {
-		return row
+func (s *TreeState) isRevealing(key string) bool {
+	if s.revealKey == "" || s.c == nil || s.c.Now().Sub(s.revealAt) >= theme.Motion().Reveal+revealSlack {
+		return false
 	}
-	return s.entries[s.rows[row]].node.key()
+	ri, ok := s.byKey[s.revealKey]
+	if !ok {
+		return false
+	}
+	ki, ok := s.byKey[key]
+	if !ok {
+		return false
+	}
+	return ri < ki && ki < s.entries[ri].end
+}
+
+func (s *TreeState) syncActiveDescendant() {
+	if s.el == nil {
+		return
+	}
+	var el ui.Element
+	if k := s.cursorKey.Peek(); k != "" {
+		el = s.rowEls[k]
+	}
+	s.el.ActiveDescendant(el)
+}
+
+func (s *TreeState) rtl() bool {
+	return s.c != nil && s.c.Direction() == ui.RightToLeft
 }
 
 // Tree renders an expandable hierarchy. Rows are virtualized through the
-// native List and the rows shown are kept between frames, so a tree of
+// native List and the rows shown are kept in a reactive signal, so a tree of
 // thousands of nodes costs what its viewport holds.
 //
 // The tree is one stop of Tab. Up, Down, Home and End move among the rows,
@@ -700,369 +869,567 @@ func (s *TreeState) keyAt(row int) any {
 // extends it, and Cmd or Ctrl with A chooses every enabled row in view.
 // Opening a branch fades its rows in over a moment and slides the rows below
 // down; closing one shows its arrow turn and drops the rows at once.
-func Tree(c *ui.Context, o TreeOptions) ui.Element {
+func Tree(o TreeOptions) ui.Element {
+	c := ui.Current()
 	s := o.State
 	if s == nil {
 		panic("list: Tree requires a caller-owned State")
 	}
-	s.sync(o)
-	if s.doubled > 0 {
-		// Seen while the previous pass built its rows, which the list was
-		// counted for: the branch changes here, before this pass counts.
-		i := s.doubled - 1
-		s.doubled = 0
-		if int(i) < len(s.entries) {
-			s.toggleExpanded(o, i)
+	s.init()
+	s.c = c
+
+	nodesOf := func() []TreeNode {
+		if o.NodesFunc != nil {
+			return o.NodesFunc()
 		}
+		return o.Nodes
 	}
-	if s.List.Key == nil {
-		s.List.Key = s.keyAt
+	isLoading := func() bool {
+		if o.LoadingFunc != nil {
+			return o.LoadingFunc()
+		}
+		return o.Loading
 	}
-	for _, r := range s.letters {
-		s.typeahead(r, c.Now())
+	isDisabled := func() bool {
+		if o.DisabledFunc != nil {
+			return o.DisabledFunc()
+		}
+		return o.Disabled
 	}
-	s.letters = s.letters[:0]
+
+	s.sync(nodesOf())
+
 	st := treeStyle{
-		dim:     s.dim.value(),
-		palette: theme.Colors(c),
-		radius:  theme.RadiusScale().SM,
-		padX:    theme.Scale(c, theme.Space(2)),
-		gap:     theme.Scale(c, theme.Space(1.5)),
-		indent:  theme.Scale(c, theme.Space(4)),
-		height:  theme.Scale(c, 28),
-		mark:    theme.Scale(c, theme.Space(4)),
-		rtl:     c.Direction() == ui.RightToLeft,
-		guides:  o.Guides,
+		radius: theme.RadiusScale().SM,
+		padX:   theme.Scale(theme.Space(2)),
+		gap:    theme.Scale(theme.Space(1.5)),
+		indent: theme.Scale(theme.Space(4)),
+		height: theme.Scale(28),
+		mark:   theme.Scale(theme.Space(4)),
+		guides: o.Guides,
 	}
-	if s.revealNew {
-		s.revealAt, s.revealNew = c.Now(), false
+	padding := theme.Scale(theme.Space(1))
+
+	rootAttrs := []mygostyle.Attr{
+		mygostyle.Width(mygostyle.Fill),
+		mygostyle.MinWidth(0),
+		mygostyle.Gap(0),
+		mygostyle.Position(mygostyle.Relative),
 	}
-	if s.reveal >= 0 && c.Now().Sub(s.revealAt) < theme.Motion().Reveal+revealSlack {
-		st.reveal, st.reduced = true, theme.ReduceMotion(c)
-	}
-	var focused, focusKnown bool
-	var cursorRow ui.Element
-	list := ui.List(c, &s.List, len(s.rows), func(row int) {
-		if !focusKnown {
-			focused = c.Resolve(s.List.Handle).FocusVisible()
-			focusKnown = true
-		}
-		if e := buildTreeRow(c, s, o, row, st, focused); s.cursor == s.rows[row] {
-			cursorRow = e
-		}
-	}).Padding(theme.Scale(c, theme.Space(1))).Gap(0).MinWidth(0).FillWidth().
-		Focusable().FocusRing(false).Role(ui.RoleTree).Label(o.Label).
-		Multiselectable(o.Selection == SelectionMultiple)
 	if o.Height > 0 {
-		list.Height(o.Height)
+		rootAttrs = append(rootAttrs, mygostyle.Height(o.Height))
 	}
 	if o.MaxHeight > 0 {
-		list.MaxHeight(o.MaxHeight)
+		rootAttrs = append(rootAttrs, mygostyle.MaxHeight(o.MaxHeight))
 	}
-	if cursorRow.Valid() {
-		// The list holds the focus; this tells assistive technology which
-		// row the keys are on.
-		list.ActiveDescendant(cursorRow)
+	root := ui.Column().Style(rootAttrs...).Disabled(isDisabled)
+
+	var listEl *ui.ListElement[treeRow, string]
+	listAttrs := []mygostyle.Attr{
+		mygostyle.Width(mygostyle.Fill),
+		mygostyle.MinWidth(0),
+		mygostyle.Gap(0),
+		mygostyle.Dynamic(func() mygostyle.Attr {
+			if len(s.rowsSig.Get()) == 0 {
+				return mygostyle.Of(
+					mygostyle.Padding(0),
+					mygostyle.Height(0),
+					mygostyle.MinHeight(0),
+					mygostyle.MaxHeight(0),
+				)
+			}
+			var attrs []mygostyle.Attr
+			attrs = append(attrs, mygostyle.Padding(padding))
+			if o.Height > 0 {
+				attrs = append(attrs, mygostyle.Grow(1), mygostyle.MinHeight(0))
+			} else if o.MaxHeight > 0 {
+				attrs = append(attrs, mygostyle.MaxHeight(o.MaxHeight))
+			}
+			return mygostyle.Of(attrs...)
+		}),
 	}
-	list.Busy(o.Loading)
-	switch {
-	case len(s.rows) == 0 && o.Loading:
-		list.Children(func() {
-			buildSkeletonRows(c, o.LoadingRows, st.height, st.padX, treeSkeletonIndent)
+
+	root.Children(func() {
+		listEl = ui.List(s.rowsSig, func(r treeRow) string { return r.key }, func(r treeRow, _ ui.ListRow) {
+			buildTreeRow(s, o, r, st, isDisabled, listEl)
+		}).MoveAnimation(ui.Animation{Duration: theme.Motion().Reveal, Ease: theme.Motion().Ease}).
+			Style(listAttrs...)
+		ui.Show(func() bool { return len(s.rowsSig.Get()) == 0 && isLoading() }, func() {
+			ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(padding)).Children(func() {
+				buildSkeletonRows(o.LoadingRows, st.height, st.padX, treeSkeletonIndent)
+			})
 		})
-	case len(s.rows) > 0:
-		s.dim.set(c, refreshing(c, list, o.Loading))
-	}
-	if o.Disabled {
-		return list.Disabled(true)
-	}
-	bindTreeKeys(s, list, o, st.rtl)
+	})
+
+	s.el = listEl
+	listEl.Focusable().
+		FocusRing(false).
+		Role(ui.RoleTree).
+		Label(o.Label).
+		Multiselectable(o.Selection == SelectionMultiple).
+		Busy(isLoading)
+
+	shown := refreshing(root, listEl.Element, func() bool {
+		return len(s.rowsSig.Get()) > 0 && isLoading()
+	})
+	listEl.Style(ui.LiveOpacity(func() float32 {
+		if len(s.rowsSig.Get()) == 0 {
+			return 1
+		}
+		return busy.Dimmed(shown.Get())
+	}))
+
+	ui.Effect(func() {
+		_ = s.revSig.Get()
+		s.sync(nodesOf())
+	})
+	ui.Effect(func() {
+		_ = s.cursorKey.Get()
+		_ = s.rowsSig.Get()
+		s.syncActiveDescendant()
+	})
+
+	bindTreeKeys(s, listEl.Element, o, isDisabled)
 	if o.OnContextMenu != nil {
 		// Shift+F10 and the menu key open the menu of the row the keys are
 		// on; a row's own menu takes the pointer's.
-		services := c.Services()
-		list.ContextMenu(func(m *ui.Menu) {
+		listEl.ContextMenu(func(m *ui.Menu) {
+			if isDisabled() {
+				return
+			}
 			e := s.current()
 			if e == nil || e.disabled {
 				return
 			}
-			key := e.node.key()
-			if s.selectForMenu(o, key) {
-				services.Invalidate()
-			}
-			o.OnContextMenu(key, m)
+			s.selectForMenu(o, e.key)
+			o.OnContextMenu(e.key, m)
 		})
 	}
-	return list
+	return root
 }
 
-// treeStyle holds metrics shared by the rows built in one pass.
+// treeStyle holds metrics shared by rows.
 type treeStyle struct {
-	palette              theme.Palette
 	radius, padX, gap    float32
 	indent, height, mark float32
-	rtl                  bool
-	// dim is the rows' opacity under a refresh.
-	dim    float32
-	guides bool
-	// reveal is set while the rows of a branch just opened come in.
-	reveal, reduced bool
+	guides               bool
 }
 
 // revealSlack keeps the reveal's transitions on past its duration, so the
 // last frame of the motion still finds them.
 const revealSlack = 100 * time.Millisecond
 
-func buildTreeRow(c *ui.Context, s *TreeState, o TreeOptions, r int, st treeStyle, focused bool) ui.Element {
-	i := s.rows[r]
-	e := &s.entries[i]
-	n := e.node
-	key := n.key()
-	open := e.branch() && s.expanded.Has(key)
-	selected := s.selected(o.Selection, key)
-	start := st.padX + float32(e.depth)*st.indent
-	row := ui.Row(c).FillWidth().Shrink(0).Gap(st.gap).AlignItems(ui.Center).
-		PaddingStart(start).PaddingEnd(st.padX).
-		MinHeight(st.height).Radius(st.radius).
-		Role(ui.RoleTreeItem).Label(n.Label).Level(int(e.depth)+1).
-		PositionInSet(int(e.pos), int(e.size)).Opacity(st.dim)
+func buildTreeRow(s *TreeState, o TreeOptions, r treeRow, st treeStyle, isDisabled func() bool, listEl *ui.ListElement[treeRow, string]) {
+	c := ui.Current()
+	key := r.key
+	start := st.padX + float32(r.depth)*st.indent
+
+	rowAttrs := []mygostyle.Attr{
+		mygostyle.Width(mygostyle.Fill),
+		mygostyle.NoShrink(true),
+		mygostyle.Gap(st.gap),
+		mygostyle.Align(mygostyle.Center),
+		mygostyle.PaddingStart(start),
+		mygostyle.PaddingEnd(st.padX),
+		mygostyle.MinHeight(st.height),
+		mygostyle.Radius(st.radius),
+		mygostyle.TextColor(func() mygostyle.Color { return theme.ColorsFor(c).Foreground }),
+		mygostyle.Background(mygostyle.Transparent),
+	}
+	if !r.disabled {
+		rowAttrs = append(rowAttrs, mygostyle.Cursor(mygostyle.CursorPointer))
+	}
+	if s.isRevealing(key) {
+		m := theme.Motion()
+		rowAttrs = append(rowAttrs,
+			mygostyle.Enter(mygostyle.Opacity(0)),
+			ui.Animate(&ui.Transition{
+				Animation: ui.Animation{Duration: m.Reveal, Ease: m.Ease, NonMotion: true},
+				Opacity:   true,
+			}),
+		)
+	}
+
+	row := ui.Row().Style(rowAttrs...).
+		Role(ui.RoleTreeItem).
+		Label(r.label).
+		Level(int(r.depth)+1).
+		PositionInSet(int(r.pos), int(r.size)).
+		Disabled(func() bool { return r.disabled && !isDisabled() })
+
 	// A tree item's content is not read apart from it, and MyGo keeps one
 	// state for chosen and checked: a Checkable row reports its check, which
 	// alone can be mixed, and any other row its selection.
-	switch {
-	case o.Checkable && e.checked > 0 && e.checked < e.leaves:
-		row.Mixed()
-	case o.Checkable:
-		row.Checked(e.checked == e.leaves)
-	case o.Selection != SelectionNone:
-		row.Selected(selected)
+	if o.Checkable {
+		row.AccessMixed(func() bool {
+			_, mixed := s.checkState(key)
+			return mixed
+		}).Checked(func() bool {
+			on, _ := s.checkState(key)
+			return on
+		})
+	} else if o.Selection != SelectionNone {
+		row.AccessSelected(func() bool { return s.selected(o.Selection, key) })
 	}
-	// Selected paints MyGo's accent row; the Coss face is drawn below.
-	row.TextColor(st.palette.Foreground).Background(ui.Transparent)
-	if e.branch() {
-		row.Expanded(open).Busy(n.Loading)
+
+	if r.branch {
+		row.Expanded(func() bool { return s.expanded.Has(key) }).
+			Busy(func() bool { return s.nodeLoading(key) })
 	}
-	enabled := !e.disabled && !o.Disabled
-	current := s.cursor == i
-	depth := e.depth
-	row.Draw(func(p *ui.Painter, box ui.Rect) {
-		// Chosen outweighs hovered in both appearances: the input tint is
-		// well above the accent one, which reads as a pointer resting.
-		switch {
-		case selected:
-			p.Fill(box, st.palette.Input, st.radius)
-		case enabled && row.Hovered():
-			p.Fill(box, st.palette.Accent, st.radius)
-		}
-		if st.guides {
-			drawTreeGuides(p, box, depth, st)
-		}
-		if focused && current {
-			p.FocusRing(box, [4]float32{st.radius, st.radius, st.radius, st.radius})
+
+	s.rowEls[key] = row
+	if s.cursorKey.Peek() == key {
+		s.syncActiveDescendant()
+	}
+	ui.OnCleanup(func() {
+		if s.rowEls[key] == row {
+			delete(s.rowEls, key)
 		}
 	})
-	if st.reveal {
-		enter := &ui.Motion{}
-		if !st.reduced {
-			enter = &ui.Motion{Collapse: true}
-		}
-		in := s.reveal < i && i < s.entries[s.reveal].end
-		m := theme.Motion()
-		t := ui.ElementTransition{Duration: m.Reveal, Ease: m.Ease, Position: !st.reduced, Colors: st.reduced}
-		if in {
-			t.Enter = enter
-		}
-		row.Transition(t)
+
+	hovered := ui.NewSignal(false)
+	if !r.disabled {
+		row.OnHover(hovered.Set)
 	}
+
+	ui.Effect(func() {
+		_ = hovered.Get()
+		_ = s.selected(o.Selection, key)
+		_ = s.cursorKey.Get()
+		_ = listEl.FocusVisible()
+		_ = isDisabled()
+		row.Repaint()
+	})
+
+	peekSelected := func() bool {
+		switch o.Selection {
+		case SelectionSingle:
+			return key != "" && s.selKey.Peek() == key
+		case SelectionMultiple:
+			return s.selSet.PeekHas(key)
+		}
+		return false
+	}
+
+	depth := r.depth
+	row.Draw(func(p *ui.Painter, box ui.Rect) {
+		pal := theme.ColorsFor(c)
+		selected := peekSelected()
+		enabled := !r.disabled && !isDisabled()
+		switch {
+		case selected:
+			p.Fill(box, pal.Input, st.radius)
+		case enabled && hovered.Peek():
+			p.Fill(box, pal.Accent, st.radius)
+		}
+		if st.guides {
+			drawTreeGuides(p, box, depth, st, s.rtl(), pal.Border)
+		}
+		if listEl.FocusVisible() && s.cursorKey.Peek() == key {
+			p.FocusRing(box, st.radius)
+		}
+	})
+
 	// A press on the arrow or the check box moves the keyboard there too.
 	take := func() {
-		s.List.Focus(c)
-		s.cursor = i
+		if !s.Focused() {
+			s.Focus()
+		}
+		s.cursorKey.Set(key)
 	}
 	row.Children(func() {
-		buildTreeArrow(c, s, o, i, open, st, take)
+		buildTreeArrow(s, o, r, st, isDisabled, take)
 		if o.Checkable {
-			buildTreeCheck(c, s, o, i, st, take)
+			buildTreeCheck(s, o, r, st, isDisabled, take)
 		}
-		if n.Icon != nil {
-			ui.Icon(c, n.Icon).Size(st.mark, st.mark).Shrink(0).TextColor(st.palette.Muted)
+		if r.icon != nil {
+			ui.Icon(r.icon).Style(
+				mygostyle.Width(st.mark),
+				mygostyle.Height(st.mark),
+				mygostyle.NoShrink(true),
+				mygostyle.TextColor(func() mygostyle.Color { return theme.ColorsFor(c).Muted }),
+			)
 		}
 		// The fill marks the chosen row: a heavier label would be wider
 		// and shift what follows it.
-		label := style.Text(ui.Text(c, n.Label), c, theme.SM()).SingleLine().Grow(1).MinWidth(0)
-		if w := label.Bounds().W; w > 0 {
-			span := ui.Span{Text: n.Label, Font: theme.FontFamily(c), Size: theme.Scale(c, theme.SM().Size)}
-			if full, _ := c.MeasureText(0, span); full > w+1 {
-				label.Tooltip(n.Label)
-			}
-		}
+		style.Text(ui.Text(r.label), theme.SM()).
+			Style(mygostyle.SingleLine(true), mygostyle.Grow(1), mygostyle.MinWidth(0)).
+			TooltipTruncated()
 	})
-	if enabled {
-		services := c.Services()
-		row.Cursor(ui.CursorPointer)
+
+	if !r.disabled {
 		row.OnClick(func() {
-			s.List.Focus(c)
-			s.activate(o, i, row.ClickModifiers())
+			if isDisabled() {
+				return
+			}
+			if !s.Focused() {
+				s.Focus()
+			}
+			s.activate(o, key, ui.Current().Modifiers())
 		})
-		// A double click is seen while building, a frame after its clicks
-		// acted; the tree opens the branch at the start of the next pass. Where a
-		// click already opens and closes, two clicks leave it be.
-		if e.branch() && (o.Selection != SelectionNone || o.Checkable) && row.DoubleClicked() {
-			s.doubled = i + 1
-			services.Invalidate()
+		if r.branch && (o.Selection != SelectionNone || o.Checkable) {
+			row.OnPointer(func(ev ui.PointerEvent) {
+				if isDisabled() {
+					return
+				}
+				if ev.Kind == ui.PointerPress && ev.Button == 0 && ev.Clicks == 2 {
+					s.toggleExpanded(o, key)
+				}
+			})
 		}
 		if o.OnContextMenu != nil {
 			row.ContextMenu(func(m *ui.Menu) {
-				if s.selectForMenu(o, key) {
-					services.Invalidate()
+				if isDisabled() {
+					return
 				}
+				s.selectForMenu(o, key)
 				o.OnContextMenu(key, m)
 			})
 		}
 	}
-	return style.Disabled(row, !enabled)
 }
 
 // drawTreeGuides strokes a hairline through the arrow column of each ancestor
 // of a row at depth.
-func drawTreeGuides(p *ui.Painter, box ui.Rect, depth int32, st treeStyle) {
+func drawTreeGuides(p *ui.Painter, box ui.Rect, depth int32, st treeStyle, rtl bool, border mygostyle.Color) {
 	for d := range depth {
 		x := box.X + st.padX + float32(d)*st.indent + st.mark/2
-		if st.rtl {
+		if rtl {
 			x = box.X + box.W - (st.padX + float32(d)*st.indent + st.mark/2)
 		}
-		p.Fill(ui.Rect{X: x - theme.Hairline/2, Y: box.Y, W: theme.Hairline, H: box.H}, st.palette.Border, 0)
+		p.Fill(ui.Rect{X: x - theme.Hairline/2, Y: box.Y, W: theme.Hairline, H: box.H}, border, 0)
 	}
 }
 
 // buildTreeArrow builds a branch's disclosure arrow, or the room a leaf
 // keeps so labels line up.
-func buildTreeArrow(c *ui.Context, s *TreeState, o TreeOptions, i int32, open bool, st treeStyle, take func()) {
-	e := &s.entries[i]
-	arrow := ui.Box(c).Size(st.mark, st.mark).Shrink(0).Center().Role(ui.RoleNone)
-	if !e.branch() {
+func buildTreeArrow(s *TreeState, o TreeOptions, r treeRow, st treeStyle, isDisabled func() bool, take func()) {
+	c := ui.Current()
+	arrow := ui.Box().Style(
+		mygostyle.Width(st.mark),
+		mygostyle.Height(st.mark),
+		mygostyle.NoShrink(true),
+		mygostyle.Align(mygostyle.Center),
+		mygostyle.Justify(mygostyle.Center),
+	).Role(ui.RoleNone)
+	if !r.branch {
 		return
 	}
-	angle := float32(0)
-	switch {
-	case open:
-		angle = 90
-	case st.rtl:
-		angle = 180
-	}
-	// The branch's rows come and go at once, so its arrow is what shows the
-	// change: it turns over the reveal time, or settles under reduced motion.
+	key := r.key
+	loading := func() bool { return s.nodeLoading(key) }
 	m := theme.Motion()
-	angle = arrow.AnimateTo("turn", angle, ui.Animation{Duration: m.Reveal, Ease: m.Ease})
+	anim := ui.Animation{Duration: m.Reveal, Ease: m.Ease, NonMotion: theme.ReduceMotion()}
+
 	arrow.Children(func() {
-		if e.node.Loading {
-			busy.Spinner(c, 12, st.palette.Muted)
-			return
-		}
-		icon := ui.Icon(c, treeArrowIcon).Size(st.mark, st.mark).TextColor(st.palette.Muted)
-		if angle != 0 {
-			icon.Rotate(angle)
-		}
+		ui.Show(loading, func() {
+			busy.Spinner(12, theme.ColorsFor(c).Muted)
+		})
+		ui.Show(func() bool { return !loading() }, func() {
+			ui.Icon(treeArrowIcon).Style(
+				mygostyle.Width(st.mark),
+				mygostyle.Height(st.mark),
+				mygostyle.TextColor(func() mygostyle.Color { return theme.ColorsFor(c).Muted }),
+				mygostyle.Rotate(func() float32 {
+					if s.expanded.Has(key) {
+						return 90
+					}
+					if s.rtl() {
+						return 180
+					}
+					return 0
+				}),
+				ui.Animate(&ui.Transition{Animation: anim, Pose: true}),
+			)
+		})
 	})
-	if !e.disabled && !o.Disabled {
+
+	if !r.disabled {
 		arrow.OnClick(func() {
+			if isDisabled() {
+				return
+			}
 			take()
-			s.toggleExpanded(o, i)
+			s.toggleExpanded(o, key)
 		})
 	}
 }
 
-// buildTreeCheck builds entry i's check box: checked when every leaf below
-// it is, mixed when some are.
-func buildTreeCheck(c *ui.Context, s *TreeState, o TreeOptions, i int32, st treeStyle, take func()) {
-	e := &s.entries[i]
-	t := st.palette
-	on := e.checked == e.leaves
-	mixed := e.checked > 0 && !on
-	fill, border, ink := t.Background, t.Input, t.PrimaryForeground
-	if c.Theme().Dark {
-		fill = t.Input.Alpha(0.32)
+// buildTreeCheck builds r's check box: checked when every leaf below it is,
+// mixed when some are.
+func buildTreeCheck(s *TreeState, o TreeOptions, r treeRow, st treeStyle, isDisabled func() bool, take func()) {
+	c := ui.Current()
+	key := r.key
+	radius := theme.Scale(4)
+	box := ui.Box().Style(
+		mygostyle.Width(st.mark),
+		mygostyle.Height(st.mark),
+		mygostyle.NoShrink(true),
+		mygostyle.Align(mygostyle.Center),
+		mygostyle.Justify(mygostyle.Center),
+	).Role(ui.RoleNone)
+
+	onFn := func() bool {
+		on, _ := s.checkState(key)
+		return on
 	}
-	if on || mixed {
-		fill, border = t.Primary, t.Primary
+	mixedFn := func() bool {
+		_, mixed := s.checkState(key)
+		return mixed
 	}
-	radius := theme.Scale(c, 4)
-	box := ui.Box(c).Size(st.mark, st.mark).Shrink(0).Center().Role(ui.RoleNone)
-	// The face fades with the state; the tick and the dash draw in and fade
-	// out on channels of their own, so a branch going from mixed to checked
-	// swaps one for the other.
-	fill, border = motion.Color(box, "fill", fill), motion.Color(box, "border", border)
-	tick := motion.Progress(box, "tick", on)
-	dash := motion.Progress(box, "dash", mixed)
-	glyph := theme.Scale(c, theme.Space(2.5))
-	var path *ui.Path
-	if tick > 0 || dash > 0 {
-		path = &ui.Path{}
-	}
-	box.Draw(func(p *ui.Painter, r ui.Rect) {
-		p.Fill(r, fill, radius)
-		p.Stroke(r, border, radius, theme.Hairline)
-		if path == nil {
+	fill := motion.Color(func() mygostyle.Color {
+		t := theme.ColorsFor(c)
+		if on, mixed := s.checkState(key); on || mixed {
+			return t.Primary
+		}
+		if c.Theme().Dark {
+			return t.Input.Alpha(0.32)
+		}
+		return t.Background
+	})
+	border := motion.Color(func() mygostyle.Color {
+		t := theme.ColorsFor(c)
+		if on, mixed := s.checkState(key); on || mixed {
+			return t.Primary
+		}
+		return t.Input
+	})
+	tick := motion.Progress(onFn)
+	dash := motion.Progress(mixedFn)
+
+	ui.Effect(func() {
+		_ = fill.Get()
+		_ = border.Get()
+		_ = tick.Get()
+		_ = dash.Get()
+		box.Repaint()
+	})
+
+	glyph := theme.Scale(theme.Space(2.5))
+	var path ui.Path
+	box.Draw(func(p *ui.Painter, rect ui.Rect) {
+		p.Fill(rect, fill.Peek(), radius)
+		p.Border(rect, border.Peek(), theme.Hairline, radius)
+		tv, dv := tick.Peek(), dash.Peek()
+		if tv <= 0 && dv <= 0 {
 			return
 		}
-		mark := ui.Rect{X: r.X + (r.W-glyph)/2, Y: r.Y + (r.H-glyph)/2, W: glyph, H: glyph}
-		drawTick(p, path, mark, tick, on, ink)
-		drawDash(p, path, mark, dash, mixed, ink)
+		ink := theme.ColorsFor(c).PrimaryForeground
+		mark := ui.Rect{X: rect.X + (rect.W-glyph)/2, Y: rect.Y + (rect.H-glyph)/2, W: glyph, H: glyph}
+		drawTick(p, &path, mark, tv, onFn(), ink)
+		drawDash(p, &path, mark, dv, mixedFn(), ink)
 	})
-	if !e.disabled && !o.Disabled {
+
+	if !r.disabled {
 		box.OnClick(func() {
+			if isDisabled() {
+				return
+			}
 			take()
-			s.toggleChecked(o, i)
+			s.toggleChecked(o, key)
 		})
 	}
 }
 
 // bindTreeKeys registers the tree's keyboard behavior on its focusable list.
-func bindTreeKeys(s *TreeState, list ui.Element, o TreeOptions, rtl bool) {
-	forth, back := ui.KeyRight, ui.KeyLeft
-	if rtl {
-		forth, back = back, forth
-	}
-	list.OnShortcut(0, ui.KeyDown, func() { s.move(1) })
-	list.OnShortcut(0, ui.KeyUp, func() { s.move(-1) })
-	list.OnShortcut(0, ui.KeyHome, func() { s.edge(false) })
-	list.OnShortcut(0, ui.KeyEnd, func() { s.edge(true) })
-	list.OnShortcut(0, forth, func() { s.descend(o) })
-	list.OnShortcut(0, back, func() { s.ascend(o) })
+func bindTreeKeys(s *TreeState, list ui.Element, o TreeOptions, isDisabled func() bool) {
+	list.OnShortcut(0, ui.KeyDown, func() {
+		if !isDisabled() {
+			s.move(1)
+		}
+	})
+	list.OnShortcut(0, ui.KeyUp, func() {
+		if !isDisabled() {
+			s.move(-1)
+		}
+	})
+	list.OnShortcut(0, ui.KeyHome, func() {
+		if !isDisabled() {
+			s.edge(false)
+		}
+	})
+	list.OnShortcut(0, ui.KeyEnd, func() {
+		if !isDisabled() {
+			s.edge(true)
+		}
+	})
+	list.OnShortcut(0, ui.KeyRight, func() {
+		if isDisabled() {
+			return
+		}
+		if s.rtl() {
+			s.ascend(o)
+		} else {
+			s.descend(o)
+		}
+	})
+	list.OnShortcut(0, ui.KeyLeft, func() {
+		if isDisabled() {
+			return
+		}
+		if s.rtl() {
+			s.descend(o)
+		} else {
+			s.ascend(o)
+		}
+	})
 	list.OnShortcut(0, ui.KeyEnter, func() {
-		if s.cursor >= 0 {
-			s.activate(o, s.cursor, 0)
+		if !isDisabled() {
+			if cur := s.cursorKey.Peek(); cur != "" {
+				s.activate(o, cur, 0)
+			}
 		}
 	})
 	list.OnShortcut(0, ui.KeySpace, func() {
+		if isDisabled() {
+			return
+		}
+		cur := s.cursorKey.Peek()
 		switch {
-		case s.cursor < 0:
+		case cur == "":
 		case o.Checkable:
-			s.toggleChecked(o, s.cursor)
+			s.toggleChecked(o, cur)
 		default:
 			// Space toggles a row of a multiple selection, as Cmd-click does.
-			s.toggle(o, s.cursor, ui.Cmd)
+			s.toggle(o, cur, ui.Cmd)
 		}
 	})
 	if o.Selection == SelectionMultiple {
-		list.OnShortcut(ui.Shift, ui.KeyDown, func() { s.extend(o, 1) })
-		list.OnShortcut(ui.Shift, ui.KeyUp, func() { s.extend(o, -1) })
-		list.OnShortcut(ui.Cmd, ui.KeyA, func() { s.selectAll(o) })
+		list.OnShortcut(ui.Shift, ui.KeyDown, func() {
+			if !isDisabled() {
+				s.extend(o, 1)
+			}
+		})
+		list.OnShortcut(ui.Shift, ui.KeyUp, func() {
+			if !isDisabled() {
+				s.extend(o, -1)
+			}
+		})
+		list.OnShortcut(ui.Cmd, ui.KeyA, func() {
+			if !isDisabled() {
+				s.selectAll(o)
+			}
+		})
 	}
 	// As in ListBox, the page keys scroll on macOS and move a page elsewhere.
 	if runtime.GOOS != "darwin" {
-		list.OnShortcut(0, ui.KeyPageDown, func() { s.page(1) })
-		list.OnShortcut(0, ui.KeyPageUp, func() { s.page(-1) })
+		list.OnShortcut(0, ui.KeyPageDown, func() {
+			if !isDisabled() {
+				s.page(1)
+			}
+		})
+		list.OnShortcut(0, ui.KeyPageUp, func() {
+			if !isDisabled() {
+				s.page(-1)
+			}
+		})
 	}
-	if s.typingOwner != s {
-		for i := range typeKeys {
-			r := typeRunes[i]
-			s.typing[i] = func() { s.letters = append(s.letters, r) }
-		}
-		s.typingOwner = s
-	}
-	for i, key := range typeKeys {
-		list.OnShortcut(0, key, s.typing[i])
+	for i := range typeKeys {
+		r := typeRunes[i]
+		list.OnShortcut(0, typeKeys[i], func() {
+			if !isDisabled() && s.c != nil {
+				s.typeahead(r, s.c.Now())
+			}
+		})
 	}
 }
 
@@ -1070,7 +1437,7 @@ var treeArrowIcon = lucide.ChevronRight()
 
 // drawTick strokes a check in r. While on it draws in up to progress of its
 // length; while off it fades out, never drawing backwards.
-func drawTick(p *ui.Painter, path *ui.Path, r ui.Rect, progress float32, on bool, ink ui.Color) {
+func drawTick(p *ui.Painter, path *ui.Path, r ui.Rect, progress float32, on bool, ink mygostyle.Color) {
 	if progress <= 0 {
 		return
 	}
@@ -1082,7 +1449,7 @@ func drawTick(p *ui.Painter, path *ui.Path, r ui.Rect, progress float32, on bool
 }
 
 // drawDash strokes the mixed mark in r with the rules of drawTick.
-func drawDash(p *ui.Painter, path *ui.Path, r ui.Rect, progress float32, on bool, ink ui.Color) {
+func drawDash(p *ui.Painter, path *ui.Path, r ui.Rect, progress float32, on bool, ink mygostyle.Color) {
 	if progress <= 0 {
 		return
 	}
@@ -1090,7 +1457,7 @@ func drawDash(p *ui.Painter, path *ui.Path, r ui.Rect, progress float32, on bool
 	strokeMark(p, path, progress, on, ink)
 }
 
-func strokeMark(p *ui.Painter, path *ui.Path, progress float32, on bool, ink ui.Color) {
+func strokeMark(p *ui.Painter, path *ui.Path, progress float32, on bool, ink mygostyle.Color) {
 	switch {
 	case !on:
 		ink = ink.Alpha(progress)

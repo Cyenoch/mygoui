@@ -1,12 +1,15 @@
 package data
 
 import (
+	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/Cyenoch/mygoui"
 	"github.com/Cyenoch/mygoui/internal/busy"
 	"github.com/Cyenoch/mygoui/internal/style"
 	"github.com/Cyenoch/mygoui/theme"
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -50,64 +53,74 @@ type TableSort struct {
 type TableSelection struct {
 	Mode TableSelectionMode
 	Row  int
-	Rows ui.Selection[any]
+	Rows *ui.Set[any]
+}
+
+func (s *TableSelection) ensure() {
+	if s.Rows == nil {
+		s.Rows = ui.NewSet[any]()
+	}
 }
 
 // Clear chooses no row.
 func (s *TableSelection) Clear() {
 	s.Row = -1
-	s.Rows.Clear()
+	if s.Rows != nil {
+		s.Rows.Clear()
+	}
 }
 
 // HasKey reports whether the row of key k is chosen in multiple mode.
-func (s *TableSelection) HasKey(k any) bool { return s.Rows.Has(k) }
+func (s *TableSelection) HasKey(k any) bool {
+	return s.Rows != nil && s.Rows.Has(k)
+}
 
-// TableState is a table's caller-owned state: its native scroll and selection
-// state, its sort, the columns the caller hid, and a revision for changes to
-// the rows that a frame cannot see.
+// TableState is a table's caller-owned state: its native column layout, cell
+// selection, selection mode, sort, hidden columns, and a revision for in-place
+// data changes.
 //
-// Revision must change when row data, a comparator's behavior or RowDisabled
-// changes in place. Rows appearing or disappearing are noticed without it.
+// Call BumpRevision when row data, a comparator's behavior, or RowDisabled
+// changes in place without the row count changing.
 type TableState struct {
-	// List is the native table state: its position, the widths and order the
-	// user gave the columns (List.Columns), and native additions such as cell
-	// selection and row dragging. Table sets List.Sort, List.Selected,
-	// List.Selection, List.Key and List.CellsStyle on every build.
-	List ui.ListState
-	// CellsStyle colors native cell selection (List.CellSelect). TablePrimary
+	// CellSelect enables native spreadsheet-style cell selection in
+	// TableSelectionMultiple mode.
+	CellSelect bool
+	// Cells holds the chosen column range when CellSelect is true.
+	Cells *ui.Signal[ui.ColumnRange]
+	// CellsStyle colors native cell selection (CellSelect). TablePrimary
 	// forwards it to ui.Table; TableSecondary paints it inside the rounded
-	// card and leaves List.CellsStyle zeroed so native rows do not double-paint
-	// or spill past card corners.
+	// card so fills do not spill past card corners.
 	CellsStyle ui.CellsStyle
+	// Columns keeps the column order and widths resized or moved by the user.
+	Columns *ui.Signal[ui.TableLayout]
+	// RowHeight fixes each row's height in DIPs; 0 auto-measures rows
+	// (minimum 32 DIPs).
+	RowHeight float32
 	// Selection says whether and how rows are chosen.
 	Selection TableSelection
 	// Sort is the column the rows are sorted by. Header clicks update it;
-	// set it to sort or clear the sort from the app.
+	// use SetSort to sort or clear the sort from app code.
 	Sort TableSort
 	// Hidden holds the IDs of columns the caller hid, including columns that
 	// are not Hideable. Persist and restore it with the app's settings.
 	Hidden map[string]bool
 	// Revision tells the table that row data or a comparator changed in
-	// place. Increment it when a cell, a key, a comparator result or a
-	// disabled flag changes without the row count changing.
+	// place. Prefer BumpRevision() to notify reactive consumers immediately.
 	Revision uint64
 
-	order      []int
-	orderRows  int
-	orderRev   uint64
-	orderSort  TableSort
-	ordered    bool
-	nativeSort ui.SortOrder
-	lastSort   TableSort
-
+	order         []tableRowEntry
 	disabledSet   map[int]struct{}
 	disabledKeys  map[any]struct{}
-	disabledRows  int
-	disabledRev   uint64
-	disabledHas   bool
-	disabledKeyed bool
-	disabledDone  bool
+	sortSig       *ui.Signal[ui.SortOrder]
+	selKey        *ui.Signal[any]
+	revSig        *ui.Signal[uint64]
+	hiddenRev     *ui.Signal[uint64]
+	modeSig       *ui.Signal[TableSelectionMode]
+	cellsStyleSig *ui.Signal[ui.CellsStyle]
+	rows          *ui.ListElement[tableRowEntry, any]
+	tb            *ui.TableElement[tableRowEntry, any]
 
+	lastSort    TableSort
 	leadUnder   int
 	leadKey     any
 	leadHas     bool
@@ -117,17 +130,81 @@ type TableState struct {
 	snapshotOK  bool
 }
 
+// Visible returns the first and last row indices visible in the viewport, or
+// (0, -1) before rows are attached.
+func (s *TableState) Visible() (int, int) {
+	if s.rows == nil {
+		return 0, -1
+	}
+	return s.rows.Visible()
+}
+
+// CellSelected reports whether displayed row pos and visible column col are
+// selected in CellSelect mode.
+func (s *TableState) CellSelected(row, col int) bool {
+	if s.tb == nil || row < 0 || row >= len(s.order) {
+		return false
+	}
+	return s.tb.CellSelected(s.order[row].key, col)
+}
+
+// BumpRevision notifies the table that underlying row data, RowDisabled, or a
+// comparator changed in place.
+func (s *TableState) BumpRevision() {
+	s.Revision++
+	if s.revSig != nil {
+		s.revSig.Set(s.Revision)
+	}
+}
+
+// SetSort updates Sort programmatically and triggers re-sorting.
+func (s *TableState) SetSort(sort TableSort) {
+	s.Sort = sort
+	s.lastSort = sort
+	if s.sortSig != nil {
+		s.sortSig.Set(ui.SortOrder{Column: sort.Column, Descending: sort.Descending})
+	}
+}
+
+// SetSelectionMode changes the table selection mode reactively.
+func (s *TableState) SetSelectionMode(mode TableSelectionMode) {
+	s.Selection.Mode = mode
+	if s.modeSig != nil {
+		s.modeSig.Set(mode)
+	}
+}
+
+// SetCellsStyle updates CellsStyle and notifies TableSecondary cells to repaint.
+func (s *TableState) SetCellsStyle(cs ui.CellsStyle) {
+	s.CellsStyle = cs
+	if s.cellsStyleSig != nil {
+		s.cellsStyleSig.Set(cs)
+	}
+}
+
 // HideColumn hides the column of id, if it is shown.
 func (s *TableState) HideColumn(id string) {
 	if s.Hidden == nil {
 		s.Hidden = map[string]bool{}
 	}
+	if s.Hidden[id] {
+		return
+	}
 	s.Hidden[id] = true
+	if s.hiddenRev != nil {
+		s.hiddenRev.Set(s.hiddenRev.Peek() + 1)
+	}
 }
 
 // ShowColumn shows the column of id again.
 func (s *TableState) ShowColumn(id string) {
+	if !s.Hidden[id] {
+		return
+	}
 	delete(s.Hidden, id)
+	if s.hiddenRev != nil {
+		s.hiddenRev.Set(s.hiddenRev.Peek() + 1)
+	}
 }
 
 // ToggleColumn hides the column of id, or shows it when it is hidden.
@@ -140,18 +217,23 @@ func (s *TableState) ToggleColumn(id string) {
 }
 
 // ColumnHidden reports whether the caller hid the column of id.
-func (s *TableState) ColumnHidden(id string) bool { return s.Hidden[id] }
+func (s *TableState) ColumnHidden(id string) bool {
+	if s.hiddenRev != nil {
+		_ = s.hiddenRev.Get()
+	}
+	return s.Hidden[id]
+}
 
 // TableColumnOptions declares a column. ID is its stable identity, for the
 // sort and for the hidden set; Header is its title and the fallback ID. Width
 // 0 shares the room the other columns leave, MinWidth and MaxWidth bound it,
 // and Cell builds a body cell. A nil Cell falls back to TableOptions.Cell.
-// Cells inherit the table's 14 DIP size and 20 DIP line box; a
-// builder that applies its own type role keeps that role's metrics.
+// Cells inherit the table's 14 DIP size and 20 DIP line box; a builder that
+// applies its own type role keeps that role's metrics.
 type TableColumnOptions struct {
 	ID       string
 	Header   string
-	Align    ui.Align
+	Align    mygostyle.Alignment
 	Width    float32
 	MinWidth float32
 	MaxWidth float32
@@ -166,7 +248,7 @@ type TableColumnOptions struct {
 	Hideable bool
 	// Hidden hides the column regardless of TableState.Hidden.
 	Hidden bool
-	Cell   func(c *ui.Context, cell TableCell) ui.Element
+	Cell   func(cell TableCell) ui.Element
 }
 
 // TableColumn is the resolved form of a column, passed to cell builders. Index
@@ -175,7 +257,7 @@ type TableColumn struct {
 	Index      int
 	ID         string
 	Header     string
-	Align      ui.Align
+	Align      mygostyle.Alignment
 	Width      float32
 	MinWidth   float32
 	MaxWidth   float32
@@ -213,23 +295,25 @@ type TableOptions struct {
 	Columns []TableColumnOptions
 	// Rows is the number of caller rows, built only as they scroll into view.
 	Rows int
+	// RowsFunc supplies a reactive row count. When non-nil, it overrides Rows.
+	RowsFunc func() int
 	// State is the caller-owned state. When nil the table keeps a private
 	// state for one window: it still scrolls and its headers still sort, but
 	// the app cannot read or set its selection or sort.
 	State *TableState
 	// Cell builds a cell for a column whose Cell is nil.
-	Cell func(c *ui.Context, cell TableCell) ui.Element
+	Cell func(cell TableCell) ui.Element
 	// RowKey returns a stable, comparable identity for caller row i. Without
 	// it, the row's index is its key and the selection moves with positions
 	// when rows are inserted above it.
 	RowKey func(row int) any
 	// RowDisabled reports whether caller row i is disabled. Disabled rows are
 	// dimmed, their cell content is disabled, and a selection that lands on
-	// one is corrected after the frame.
+	// one is corrected.
 	RowDisabled func(row int) bool
 	// Compare orders rows for State.Sort, returning a negative number when a
-	// comes first. It is stable and is not called when there is no sort. Bump
-	// State.Revision when its results change without the row count changing.
+	// comes first. It is stable and is not called when there is no sort. Call
+	// State.BumpRevision when its results change without the row count changing.
 	Compare func(a, b TableRow) int
 	// OnSort reports a sort the user chose by clicking a header.
 	OnSort func(sort TableSort)
@@ -242,8 +326,8 @@ type TableOptions struct {
 	OnRowActivate func(row TableRow)
 	// RowActions builds a trailing, fixed actions cell. The table adds the
 	// column itself; ActionsHeader and ActionsWidth configure it.
-	RowActions func(c *ui.Context, row TableRow) ui.Element
-	// RowMenu builds a row's context menu, as ui.ListState.CellMenu does.
+	RowActions func(row TableRow) ui.Element
+	// RowMenu builds a row's context menu.
 	RowMenu func(m *ui.Menu, row TableRow)
 	// ActionsHeader titles the actions column.
 	ActionsHeader string
@@ -251,162 +335,419 @@ type TableOptions struct {
 	ActionsWidth float32
 	// Empty builds the empty state shown when Rows is 0 or every column is
 	// hidden. Without it, the table shows the localized empty message.
-	Empty func(c *ui.Context) ui.Element
+	Empty func() ui.Element
 	// Loading marks the rows as on their way. With no rows the table shows
 	// LoadingRows placeholder rows under the real header; with rows it dims
 	// them, ignores input and draws a progress line along the top edge.
 	Loading bool
+	// LoadingFunc supplies a reactive loading state.
+	LoadingFunc func() bool
 	// LoadingRows is the number of placeholder rows; 0 shows 5.
 	LoadingRows int
 	// Disabled dims the table, takes it out of the Tab order and stops
 	// every key and click; the rows keep their state.
 	Disabled bool
-	// Footer builds the row under the body with vertical centering. Use it for a result
-	// summary and pagination; FillWidth or Grow its element to span the row.
-	Footer func(c *ui.Context) ui.Element
+	// DisabledFunc supplies a reactive disabled state.
+	DisabledFunc func() bool
+	// Footer builds the row under the body with vertical centering. Use it for a
+	// result summary and pagination; Grow or Width(Fill) its element to span the row.
+	Footer func() ui.Element
 }
 
 // Table creates a COSS-style table. Rows are virtualized and the header is fixed
-// while the rows scroll, through ui.Table and ui.ListState. The caller sizes
-// the table or grows it in its parent:
+// while the rows scroll through ui.Table. The caller sizes the table or grows
+// it in its parent:
 //
 //	state := data.TableState{Selection: data.TableSelection{Mode: data.TableSelectionMultiple, Row: -1}}
-//	data.Table(c, data.TableOptions{
+//	data.Table(data.TableOptions{
 //		Label:   "Files",
 //		Columns: []data.TableColumnOptions{{ID: "name", Header: "Name", Sortable: true, Cell: ...}},
 //		Rows:    len(files),
 //		State:   &state,
 //	}).Grow(1)
-func Table(c *ui.Context, o TableOptions) ui.Element {
-	root := ui.Column(c).FillWidth().MinWidth(0)
+func Table(o TableOptions) ui.Element {
+	c := ui.Current()
 	st := o.State
 	if st == nil {
-		st = ui.Local[TableState](root, "table", func() TableState {
-			return TableState{Selection: TableSelection{Row: -1}}
-		})
+		st = &TableState{Selection: TableSelection{Row: -1}}
 	}
+	st.init()
 
-	t := theme.Colors(c)
-	root.TextColor(t.Foreground)
+	t := theme.ColorsFor(c)
+	root := ui.Column().Style(
+		mygostyle.Width(mygostyle.Fill),
+		mygostyle.MinWidth(0),
+		mygostyle.TextColor(func() mygostyle.Color { return theme.ColorsFor(c).Foreground }),
+	)
 
-	// The caller may have changed the sort; a header click before this frame
-	// changed the native sort. Reconcile them before the rows are built.
-	sortChanged := st.syncSort()
-	st.syncDisabled(&o)
-	if sortChanged && o.OnSort != nil {
-		o.OnSort(st.Sort)
-	}
-	if o.Rows > 0 {
-		st.syncOrder(&o)
-	}
-
-	tl := newTableLayout(c, o, st, t)
-	chrome := tableChrome(o, t, len(tl.columns) > 0 || tl.actions >= 0)
-	if o.Loading && o.Rows <= 0 && len(tl.columns) > 0 {
-		o.Rows, tl.skeleton = loadingRows(o.LoadingRows), true
-		tl.o = o
-	}
-	if o.Rows <= 0 || len(tl.columns) == 0 {
-		root.Busy(o.Loading)
-		root.Children(func() { buildEmpty(c, o, st, tl, chrome) })
-		buildTableFooter(c, o, root)
-		return root
-	}
-
-	if tl.skeleton {
-		st.wireSkeleton()
-	} else {
-		st.wire(&o)
-	}
-	shown := busy.Show(root, o.Loading && !tl.skeleton)
-	var table ui.Element
-	keys := false
-	buildTable := func() {
-		original := c.Theme()
-		cols := tl.nativeColumns()
-		cellSelection := !tl.skeleton && st.List.CellSelect && st.Selection.Mode == TableSelectionMultiple
-		var prevHeaderCell func(ui.Element, int)
-		if o.Variant == TableSecondary {
-			// Native row fills are square. Paint them per cell inside the card
-			// instead, preserving the toolkit's input and selection state.
-			rowTheme := *original
-			rowTheme.SurfaceHover = ui.Color{}
-			rowTheme.SurfacePressed = ui.Color{}
-			rowTheme.Accent = ui.Color{}
-			rowTheme.InactiveAccent = ui.Color{}
-			// The card already owns its top edge; the native header divider
-			// would draw a second square rule immediately above its corners.
-			rowTheme.Border = ui.Color{}
-			if cellSelection {
-				rowTheme.AccentText = ui.Color{}
-			}
-			c.SetTheme(&rowTheme)
-			prevHeaderCell = st.List.HeaderCell
-			st.List.HeaderCell = tl.wrapHeaderCell(c, cols, original, prevHeaderCell, original.SurfacePressed.Over(t.Background))
+	rowCount := func() int {
+		if o.RowsFunc != nil {
+			return o.RowsFunc()
 		}
-		table = ui.Table(c, &st.List, cols, o.Rows, func(row, col int) {
-			// Native rows use a transparent theme, but caller widgets keep the
-			// original theme, including when a virtualized row builds later.
-			if o.Variant == TableSecondary {
-				rowTheme := c.Theme()
-				c.SetTheme(original)
-				tl.buildCell(c, row, col)
-				c.SetTheme(rowTheme)
+		return o.Rows
+	}
+	isLoading := func() bool {
+		if o.LoadingFunc != nil {
+			return o.LoadingFunc()
+		}
+		return o.Loading
+	}
+	isDisabled := func() bool {
+		if o.DisabledFunc != nil {
+			return o.DisabledFunc()
+		}
+		return o.Disabled
+	}
+
+	// Build initial order so initial Selection.Row >= 0 seeds st.selKey cleanly.
+	initialSort := TableSort{Column: st.sortSig.Peek().Column, Descending: st.sortSig.Peek().Descending}
+	var initKey any = noSelection{}
+	if n0 := rowCount(); n0 > 0 {
+		entries0, disSet0, disKeys0 := buildEntries(&o, n0, initialSort, st.revSig.Peek())
+		st.order = entries0
+		st.disabledSet = disSet0
+		st.disabledKeys = disKeys0
+		if (st.Selection.Mode == TableSelectionSingle || st.Selection.Mode == TableSelectionMultiple) && st.Selection.Row >= 0 {
+			initKey = st.keyAt(st.Selection.Row)
+		}
+		st.removeDisabledKeys()
+		st.takeSnapshot()
+		st.leadUnder = st.underlying(st.Selection.Row)
+		st.rememberLead(&o, st.leadUnder)
+	}
+	if st.selKey == nil {
+		st.selKey = ui.NewSignal[any](initKey)
+	}
+
+	// Order memo: computes the sorted row entries whenever row count, revision, or sort changes.
+	type rowsModel struct {
+		entries      []tableRowEntry
+		disabledSet  map[int]struct{}
+		disabledKeys map[any]struct{}
+	}
+	rowsMemo := ui.NewMemoFunc(func() rowsModel {
+		n := rowCount()
+		rev := st.revSig.Get()
+		so := st.sortSig.Get()
+		if n <= 0 {
+			return rowsModel{}
+		}
+		sort := TableSort{Column: so.Column, Descending: so.Descending}
+		entries, disSet, disKeys := buildEntries(&o, n, sort, rev)
+		return rowsModel{entries: entries, disabledSet: disSet, disabledKeys: disKeys}
+	}, nil)
+
+	isSkeleton := ui.NewMemo(func() bool {
+		return isLoading() && rowCount() <= 0
+	})
+	entriesList := ui.NewMemoFunc(func() []tableRowEntry {
+		if isSkeleton.Get() {
+			return buildSkeletonEntries(loadingRows(o.LoadingRows))
+		}
+		return rowsMemo.Get().entries
+	}, func(a, b []tableRowEntry) bool { return slices.Equal(a, b) })
+
+	syncOrder := func() {
+		if isSkeleton.Get() {
+			st.order = nil
+			st.disabledSet = nil
+			st.disabledKeys = nil
+			return
+		}
+		m := rowsMemo.Get()
+		st.order = m.entries
+		st.disabledSet = m.disabledSet
+		st.disabledKeys = m.disabledKeys
+		st.removeDisabledKeys()
+	}
+
+	// Sync order, selection index mapping, and drop any disabled keys on data/sort/set changes.
+	ui.WatchFunc(func() struct{} {
+		_ = entriesList.Get()
+		if st.Selection.Rows != nil {
+			_ = st.Selection.Rows.Len()
+			_ = st.Selection.Rows.Keys()
+		}
+		_ = st.revSig.Get()
+		return struct{}{}
+	}, func(_, _ struct{}) {
+		syncOrder()
+		if !isSkeleton.Get() && st.Selection.Mode != TableSelectionNone {
+			pos := st.positionOfKey(st.selKey.Peek())
+			st.Selection.Row = pos
+			st.leadUnder = st.underlying(pos)
+			st.rememberLead(&o, st.leadUnder)
+			st.takeSnapshot()
+		}
+	}, nil)
+
+	shown := busy.Show(func() bool {
+		return !isSkeleton.Get() && isLoading()
+	})
+
+	visibleColSpec := ui.NewMemo(func() string {
+		_ = st.hiddenRev.Get()
+		var b strings.Builder
+		for _, co := range o.Columns {
+			id := co.ID
+			if id == "" {
+				id = co.Header
+			}
+			if co.Hidden || st.Hidden[id] {
+				continue
+			}
+			b.WriteString(id)
+			b.WriteByte('\x00')
+		}
+		return b.String()
+	})
+
+	viewKey := ui.NewMemo(func() string {
+		colSpec := visibleColSpec.Get()
+		mode := st.modeSig.Get()
+		skel := isSkeleton.Get()
+		empty := rowCount() <= 0 && !skel
+		if colSpec == "" {
+			return fmt.Sprintf("nocols|%d", mode)
+		}
+		if empty {
+			return fmt.Sprintf("empty|%d|%s", mode, colSpec)
+		}
+		if skel {
+			return fmt.Sprintf("skel|%d|%s", mode, colSpec)
+		}
+		return fmt.Sprintf("rows|%d|%s", mode, colSpec)
+	})
+
+	viewKeys := ui.NewMemoFunc(func() []string {
+		return []string{viewKey.Get()}
+	}, slices.Equal)
+
+	root.Children(func() {
+		ui.For(viewKeys, func(k string) string { return k }, func(k string) {
+			tl := newTableLayout(o, st, theme.ColorsFor(c))
+			cols := tl.nativeColumns()
+			if len(tl.columns) == 0 {
+				st.rows, st.tb = nil, nil
+				buildEmpty(o, st, tl, nil, tableChrome(o, theme.ColorsFor(c), false), isLoading)
+				return
+			}
+			if strings.HasPrefix(k, "empty|") {
+				st.rows, st.tb = nil, nil
+				buildEmpty(o, st, tl, cols, tableChrome(o, theme.ColorsFor(c), true), isLoading)
+				return
+			}
+			skel := strings.HasPrefix(k, "skel|")
+			tl.skeleton = skel
+			chrome := tableChrome(o, theme.ColorsFor(c), true)
+
+			var boardRect ui.Rect
+			buildPopulated := func() {
+				buildTable(c, o, st, tl, cols, entriesList, syncOrder, skel, &boardRect, isLoading, isDisabled, shown)
+			}
+			buildContent := func() {
+				if skel {
+					mygoui.SkeletonGroup(mygoui.SkeletonGroupOptions{}, buildPopulated).Style(mygostyle.Grow(1), mygostyle.MinWidth(0))
+				} else {
+					buildPopulated()
+				}
+			}
+			if chrome != nil {
+				board := ui.Column().Style(mygostyle.Grow(1), mygostyle.MinWidth(0))
+				board.Draw(func(p *ui.Painter, r ui.Rect) {
+					boardRect = r
+					tl.body = tableBody(r, true)
+					chrome(p, r)
+				})
+				board.Children(buildContent)
 			} else {
-				tl.buildCell(c, row, col)
+				buildContent()
 			}
+		})
+
+		ui.Show(func() bool { return (!isSkeleton.Get() && isLoading()) || shown.Get() > 0 }, func() {
+			busy.Line(shown, tableCorner(o))
+		})
+	})
+
+	buildTableFooter(o, root)
+	_ = t
+	return root
+}
+
+func buildTable(
+	c *ui.Context,
+	o TableOptions,
+	st *TableState,
+	tl *tableLayout,
+	cols []ui.TableColumn,
+	entriesList *ui.Memo[[]tableRowEntry],
+	syncOrder func(),
+	skel bool,
+	boardRect *ui.Rect,
+	isLoading func() bool,
+	isDisabled func() bool,
+	shown *ui.Animated,
+) {
+	original := c.Theme()
+	mode := st.Selection.Mode
+	cellSelection := !skel && st.CellSelect && mode == TableSelectionMultiple
+	hoverY := ui.NewSignal[float32](-1)
+	var rowsTop float32
+	var tb *ui.TableElement[tableRowEntry, any]
+
+	makeNative := func() {
+		tb = ui.Table(entriesList, rowEntryKey, cols, func(entry tableRowEntry, col int) {
+			tl.buildCell(entry, col, original, hoverY, &tb, &rowsTop)
 		}).
-			Grow(1).MinWidth(0).
-			Label(o.Label).Busy(o.Loading).
-			// The native header inherits its font size; cells set theirs too.
-			FontSize(theme.Scale(c, 14))
-		if o.Variant == TableSecondary {
-			st.List.HeaderCell = prevHeaderCell
-			c.SetTheme(original)
-			tl.decorateHeader(c, table, cols)
-			tl.focused = table.Focused()
-			_, y, _ := table.PointerPosition()
-			tl.hovered = table.Hovered()
-			tl.hoverY = table.LayoutBounds().Y + y
+			Sort(st.sortSig).
+			Columns(st.Columns).
+			RowHeight(st.RowHeight).
+			Label(o.Label).
+			Style(
+				mygostyle.Grow(1),
+				mygostyle.MinWidth(0),
+				mygostyle.FontSize(theme.ScaleFor(c, 14)),
+				ui.LiveOpacity(func() float32 {
+					if skel {
+						return 1
+					}
+					return busy.Dimmed(shown.Get())
+				}),
+			)
+
+		if !skel {
+			switch mode {
+			case TableSelectionSingle:
+				tb.Select(st.selKey)
+			case TableSelectionMultiple:
+				tb.Select(st.selKey).SelectMany(st.Selection.Rows)
+				if cellSelection {
+					tb.CellSelect(st.Cells)
+					if o.Variant == TablePrimary && st.CellsStyle != (ui.CellsStyle{}) {
+						tb.CellsStyle(st.CellsStyle)
+					}
+				}
+			}
+			if o.RowMenu != nil {
+				tb.CellMenu(func(m *ui.Menu, entry tableRowEntry, _ int) {
+					r := TableRow{
+						Index:    entry.under,
+						Key:      entry.key,
+						Selected: st.keySelected(entry.key),
+						Disabled: entry.disabled,
+					}
+					o.RowMenu(m, r)
+				})
+			}
+			if o.OnRowActivate != nil {
+				tb.OnActivate(func(entry tableRowEntry) {
+					if entry.disabled {
+						return
+					}
+					r := TableRow{
+						Index:    entry.under,
+						Key:      entry.key,
+						Selected: st.keySelected(entry.key),
+						Disabled: false,
+					}
+					o.OnRowActivate(r)
+				})
+			}
 		}
-		switch {
-		case o.Disabled:
-			table.Disabled(true)
-		case tl.skeleton:
-			table.IgnoreInput(true)
-		default:
-			busy.Dim(table, o.Loading, shown)
-			// A choice made while a key that moves it is down came from
-			// the keys, which afterBuild carries past a disabled row.
-			// Reading the keys draws a frame as they change, so only a
-			// table with disabled rows reads them.
-			keys = len(st.disabledSet) > 0 && slices.ContainsFunc(c.KeysDown(), func(k ui.Key) bool {
-				return slices.Contains(choiceKeys, k)
+
+		if o.Variant == TableSecondary {
+			tb.Rows.SelectionColor(mygostyle.Transparent).SelectionTextColor(mygostyle.Transparent)
+			tb.HeaderCell(func(cell ui.Element, col int) {
+				tl.decorateHeaderCell(cell, col, cols, original, original.SurfacePressed.Over(tl.colors.Background), boardRect, nil)
+			})
+		}
+
+		tb.Element.Busy(isLoading).Disabled(isDisabled)
+		tb.Rows.IgnoreInput(func() bool { return skel || isLoading() })
+
+		if o.Variant == TableSecondary {
+			tb.Rows.Draw(func(_ *ui.Painter, r ui.Rect) {
+				rowsTop = r.Y
+			})
+			tb.Rows.OnPointerMove(func(_, y float32) {
+				hoverY.Set(rowsTop + y)
+			})
+			tb.Rows.OnHover(func(in bool) {
+				if !in {
+					hoverY.Set(-1)
+				}
+			})
+			ui.Effect(func() {
+				_ = hoverY.Get()
+				_ = tb.Rows.FocusWithin()
+				_ = st.selKey.Get()
+				if st.Selection.Rows != nil {
+					_ = st.Selection.Rows.Len()
+				}
+				_ = st.Cells.Get()
+				_ = st.cellsStyleSig.Get()
+				tb.Rows.Repaint()
+			})
+		}
+
+		if !skel {
+			var pendingNav bool
+			var pendingExtend bool
+			tb.Rows.OnKey(func(k ui.KeyEvent) bool {
+				if len(st.disabledSet) > 0 && slices.Contains(choiceKeys, k.Key) {
+					pendingNav = true
+					pendingExtend = k.Mods&ui.Shift != 0
+				} else {
+					pendingNav = false
+					pendingExtend = false
+				}
+				return false
+			})
+
+			tb.OnChange(func() {
+				nav, ext := pendingNav, pendingExtend
+				pendingNav, pendingExtend = false, false
+
+				if so := st.sortSig.Peek(); (TableSort{Column: so.Column, Descending: so.Descending} != st.Sort) {
+					st.Sort = TableSort{Column: so.Column, Descending: so.Descending}
+					st.lastSort = st.Sort
+					syncOrder()
+					pos := st.positionOfKey(st.selKey.Peek())
+					st.Selection.Row = pos
+					st.leadUnder = st.underlying(pos)
+					st.rememberLead(&o, st.leadUnder)
+					st.takeSnapshot()
+					if o.OnSort != nil {
+						o.OnSort(st.Sort)
+					}
+					return
+				}
+
+				if st.Selection.Mode != TableSelectionNone {
+					changed := st.afterUserChange(&o, nav, ext)
+					if changed && o.OnSelectionChange != nil {
+						o.OnSelectionChange(st.Selection)
+						st.syncPublic()
+					}
+				}
+				tb.Rows.Repaint()
 			})
 		}
 	}
-	root.Children(func() {
-		if tl.skeleton {
-			mygoui.SkeletonGroup(c, mygoui.SkeletonGroupOptions{}, buildTable).Grow(1)
-		} else {
-			buildTable()
-		}
-		busy.Line(c, shown, tableCorner(o))
-	})
 
-	if !tl.skeleton {
-		changed := st.afterBuild(&o, table.Changed(), sortChanged, keys, keys && c.Modifiers()&ui.Shift != 0)
-		if changed && o.OnSelectionChange != nil {
-			o.OnSelectionChange(st.Selection)
-		}
-		if table.Submitted() && o.OnRowActivate != nil {
-			if row, ok := st.activeRow(&o); ok {
-				o.OnRowActivate(row)
-			}
-		}
+	if o.Variant == TableSecondary {
+		ui.Themed(secondaryRowTheme(original, cellSelection)).
+			Style(mygostyle.Background(mygostyle.Transparent), mygostyle.Grow(1), mygostyle.MinWidth(0)).
+			Children(makeNative)
+	} else {
+		makeNative()
 	}
-	buildTableFooter(c, o, root)
-	return root
+
+	st.tb = tb
+	if tb != nil {
+		st.rows = tb.Rows
+	}
 }
 
 // choiceKeys are the toolkit's keys that move a table's choice.
@@ -421,7 +762,7 @@ func tableChrome(o TableOptions, t theme.Palette, hasHeader bool) func(p *ui.Pai
 	return func(p *ui.Painter, r ui.Rect) {
 		body := tableBody(r, hasHeader)
 		p.Fill(body, t.Card, radius)
-		p.Stroke(body, t.Border, radius, theme.Hairline)
+		p.Border(body, t.Border, theme.Hairline, radius)
 	}
 }
 
@@ -434,15 +775,20 @@ func tableBody(r ui.Rect, hasHeader bool) ui.Rect {
 }
 
 // buildTableFooter adds the footer row inside the table's frame.
-func buildTableFooter(c *ui.Context, o TableOptions, root ui.Element) {
+func buildTableFooter(o TableOptions, root ui.Element) {
 	if o.Footer == nil {
 		return
 	}
+	c := ui.Current()
 	root.Children(func() {
-		foot := ui.Row(c).FillWidth().Shrink(0).
-			Gap(theme.Scale(c, theme.Space(2))).AlignItems(ui.Center).
-			Padding(theme.Scale(c, theme.Space(2.5)), theme.Scale(c, theme.Space(4)))
-		foot.Children(func() { o.Footer(c) })
+		foot := ui.Row().Style(
+			mygostyle.Width(mygostyle.Fill),
+			mygostyle.NoShrink(true),
+			mygostyle.Gap(theme.ScaleFor(c, theme.Space(2))),
+			mygostyle.Align(mygostyle.Center),
+			mygostyle.Padding(theme.ScaleFor(c, theme.Space(2.5)), theme.ScaleFor(c, theme.Space(4))),
+		)
+		foot.Children(func() { o.Footer() })
 	})
 }
 
@@ -450,7 +796,7 @@ func buildTableFooter(c *ui.Context, o TableOptions, root ui.Element) {
 // builder, or the actions column.
 type columnBuild struct {
 	column TableColumn
-	cell   func(c *ui.Context, cell TableCell) ui.Element
+	cell   func(cell TableCell) ui.Element
 }
 
 type tableLayout struct {
@@ -462,30 +808,17 @@ type tableLayout struct {
 	// skeleton builds placeholder cells in place of caller rows.
 	skeleton bool
 
-	// A row is resolved once for all of its cells in a pass: RowKey and the
-	// selection lookup are per row, not per cell.
-	rowPos int
-	row    TableRow
-	rowOK  bool
-
-	// Row paint callbacks are built once per pass and shared by the cells.
-	cellsStyle                                              ui.CellsStyle
-	unfocusedInk                                            ui.Color
-	padX, padY                                              float32
-	paintFirst, paintRow, paintSelected, paintSelectedFirst func(p *ui.Painter, box ui.Rect)
-	paintCellSelected, paintCellSelectedFirst               func(p *ui.Painter, box ui.Rect)
-	paintCellUnfocused, paintCellUnfocusedFirst             func(p *ui.Painter, box ui.Rect)
-	paintCellRow, paintCellRowFirst, paintStripe            func(p *ui.Painter, box ui.Rect)
-	body                                                    ui.Rect
-	hovered                                                 bool
-	hoverY                                                  float32
-	hoverColor                                              ui.Color
-	focused                                                 bool
-	headers                                                 []ui.Rect
+	unfocusedFill mygostyle.Color
+	unfocusedInk  mygostyle.Color
+	selectedTint  mygostyle.Color
+	hoverColor    mygostyle.Color
+	padX, padY    float32
+	body          ui.Rect
 }
 
-func newTableLayout(c *ui.Context, o TableOptions, st *TableState, t theme.Palette) *tableLayout {
-	tl := &tableLayout{o: o, st: st, colors: t, actions: -1, cellsStyle: st.CellsStyle}
+func newTableLayout(o TableOptions, st *TableState, t theme.Palette) *tableLayout {
+	c := ui.Current()
+	tl := &tableLayout{o: o, st: st, colors: t, actions: -1}
 	for _, co := range o.Columns {
 		id := co.ID
 		if id == "" {
@@ -513,61 +846,29 @@ func newTableLayout(c *ui.Context, o TableOptions, st *TableState, t theme.Palet
 	if o.RowActions != nil {
 		tl.actions = len(tl.columns)
 	}
-	tl.headers = make([]ui.Rect, len(tl.nativeColumns()))
-	// The toolkit pads body cells by 10 DIP horizontally, and 6 DIP vertically
-	// unless RowHeight > 0 suppresses vertical padding. A cell's content box
-	// is inset by those paddings, so painting through Draw expands back to the
-	// actual cell edges without leaving seams or clipping thin rows.
 	tl.padX = c.Theme().Space(2.5)
-	if st.List.RowHeight <= 0 {
+	if st.RowHeight <= 0 {
 		tl.padY = c.Theme().Space(1.5)
 	}
-	line := t.Border
 	base := t.Background
 	if o.Variant == TableSecondary {
 		base = t.Card
 		tl.hoverColor = c.Theme().SurfaceHover
+		tl.unfocusedFill, tl.unfocusedInk = unfocusedCardColors(t.Background, t.Card, t.CardForeground)
 	}
-	tint := ui.RGB(0, 0, 0)
+	tint := mygostyle.RGB(0, 0, 0)
 	if c.Theme().Dark {
-		tint = ui.RGB(255, 255, 255)
+		tint = mygostyle.RGB(255, 255, 255)
 	}
-	selected := base.Mix(tint, 0.04)
-	tl.paintFirst = tl.cellPaint(ui.Color{}, ui.Color{}, ui.Color{})
-	tl.paintRow = tl.cellPaint(ui.Color{}, ui.Color{}, line)
-	tl.paintSelected = tl.cellPaint(ui.Color{}, selected, line)
-	tl.paintSelectedFirst = tl.cellPaint(ui.Color{}, selected, ui.Color{})
-	if o.Variant == TableSecondary {
-		cs := tl.cellsStyle
-		cellFill := c.Theme().Accent
-		// Derive the muted unfocused selection from Card while preserving at
-		// least MinTextContrast (4.5:1) with CardForeground.
-		unfocusedFill, unfocusedInk := unfocusedCardColors(t.Background, t.Card, t.CardForeground)
-		tl.unfocusedInk = unfocusedInk
-		if cs.Cell != ui.Transparent {
-			cellFill = cs.Cell
-			unfocusedFill = cs.Cell
-		}
-		tl.paintCellSelected = tl.cellPaint(cs.Row, cellFill, line)
-		tl.paintCellSelectedFirst = tl.cellPaint(cs.Row, cellFill, ui.Color{})
-		tl.paintCellUnfocused = tl.cellPaint(cs.Row, unfocusedFill, line)
-		tl.paintCellUnfocusedFirst = tl.cellPaint(cs.Row, unfocusedFill, ui.Color{})
-		if cs.Row != ui.Transparent {
-			tl.paintCellRow = tl.cellPaint(ui.Color{}, cs.Row, line)
-			tl.paintCellRowFirst = tl.cellPaint(ui.Color{}, cs.Row, ui.Color{})
-		}
-		if cs.Stripe != ui.Transparent {
-			tl.paintStripe = tl.cellPaint(ui.Color{}, cs.Stripe, line)
-		}
-	}
+	tl.selectedTint = base.Mix(tint, 0.04)
 	return tl
 }
 
-func unfocusedCardColors(bg, card, ink ui.Color) (fill, text ui.Color) {
+func unfocusedCardColors(bg, card, ink mygostyle.Color) (fill, text mygostyle.Color) {
 	surface := card.Over(bg)
 	baseInk := ink.Over(surface)
 	target := min(style.MinTextContrast, style.ContrastRatio(baseInk, surface))
-	renderedContrast := func(candFill, candInk ui.Color) (face ui.Color, ratio float64) {
+	renderedContrast := func(candFill, candInk mygostyle.Color) (face mygostyle.Color, ratio float64) {
 		face = candFill.Over(surface)
 		return face, style.ContrastRatio(candInk.Over(face), face)
 	}
@@ -575,9 +876,9 @@ func unfocusedCardColors(bg, card, ink ui.Color) (fill, text ui.Color) {
 	if _, ratio := renderedContrast(fill, ink); ratio >= target {
 		return fill, ink
 	}
-	away := ui.RGB(0, 0, 0)
+	away := mygostyle.RGB(0, 0, 0)
 	if style.Luminance(baseInk) < style.Luminance(surface) {
-		away = ui.RGB(255, 255, 255)
+		away = mygostyle.RGB(255, 255, 255)
 	}
 	if shifted := surface.Mix(away, 0.12); shifted != surface {
 		if _, ratio := renderedContrast(shifted, ink); ratio >= target {
@@ -585,9 +886,9 @@ func unfocusedCardColors(bg, card, ink ui.Color) (fill, text ui.Color) {
 		}
 	}
 	face, _ := renderedContrast(fill, ink)
-	strong := ui.RGB(0, 0, 0)
+	strong := mygostyle.RGB(0, 0, 0)
 	if style.Luminance(face) <= 0.179 {
-		strong = ui.RGB(255, 255, 255)
+		strong = mygostyle.RGB(255, 255, 255)
 	}
 	return fill, style.LegibleInk(baseInk, strong, face)
 }
@@ -601,33 +902,21 @@ func (tl *tableLayout) cellRect(box ui.Rect) ui.Rect {
 	}
 }
 
-// cellPaint returns a cell's Draw: an optional base fill (such as row tint
-// behind a translucent cell fill), an optional foreground tint, and an
-// optional separator on the row's top edge, all reaching the native cell
-// padding. The separator belongs to the lower row so that row's fill, painted
-// later, cannot cover it.
-func (tl *tableLayout) cellPaint(baseTint, tint, line ui.Color) func(p *ui.Painter, box ui.Rect) {
-	if baseTint.A == 0 && tint.A == 0 && line.A == 0 && tl.o.Variant != TableSecondary {
-		return nil
-	}
+func (tl *tableLayout) cellPaint(row, col int, baseTint, tint, line mygostyle.Color, secondary bool) func(p *ui.Painter, box ui.Rect) {
 	return func(p *ui.Painter, box ui.Rect) {
-		row := tl.cellRect(box)
-		fill := tint
-		if baseTint.A == 0 && fill.A == 0 && tl.hovered && tl.hoverY >= row.Y && tl.hoverY < row.Y+row.H {
-			fill = tl.hoverColor
-		}
+		r := tl.cellRect(box)
 		draw := func() {
 			if baseTint.A != 0 {
-				p.Fill(row, baseTint, 0)
+				p.Fill(r, baseTint, 0)
 			}
-			if fill.A != 0 {
-				p.Fill(row, fill, 0)
+			if tint.A != 0 {
+				p.Fill(r, tint, 0)
 			}
 			if line.A != 0 {
-				p.Fill(ui.Rect{X: row.X, Y: row.Y, W: row.W, H: theme.Hairline}, line, 0)
+				p.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W, H: theme.Hairline}, line, 0)
 			}
 		}
-		if tl.o.Variant != TableSecondary {
+		if !secondary {
 			draw()
 			return
 		}
@@ -637,29 +926,20 @@ func (tl *tableLayout) cellPaint(baseTint, tint, line ui.Color) func(p *ui.Paint
 
 func (tl *tableLayout) clipBody(p *ui.Painter, draw func()) {
 	inset := float32(theme.Hairline)
-	body := ui.Rect{X: tl.body.X + inset, Y: tl.body.Y + inset,
-		W: max(0, tl.body.W-2*inset), H: max(0, tl.body.H-2*inset)}
-	// Keep this the innermost clip: MyGo 0.7.1's GPU shapes only that clip.
+	body := ui.Rect{
+		X: tl.body.X + inset,
+		Y: tl.body.Y + inset,
+		W: max(0, tl.body.W-2*inset),
+		H: max(0, tl.body.H-2*inset),
+	}
 	p.Clip(body, max(0, theme.RadiusScale().XL-inset), draw)
 }
 
-// cellColumn returns the column description a cell of col shows, or an empty
-// one for the actions column and an out-of-range column.
 func cellColumn(tl *tableLayout, col int) TableColumn {
 	if col < 0 || col >= len(tl.columns) {
-		return TableColumn{Align: ui.End}
+		return TableColumn{Align: mygostyle.End}
 	}
 	return tl.columns[col].column
-}
-
-// rowAt returns the metadata of displayed row pos, reused by every cell of
-// that row in this pass.
-func (tl *tableLayout) rowAt(pos int) TableRow {
-	if tl.rowOK && tl.rowPos == pos {
-		return tl.row
-	}
-	tl.rowPos, tl.row, tl.rowOK = pos, tl.st.rowAt(&tl.o, pos), true
-	return tl.row
 }
 
 func (tl *tableLayout) nativeColumns() []ui.TableColumn {
@@ -687,7 +967,7 @@ func (tl *tableLayout) nativeColumns() []ui.TableColumn {
 			ID:       actionsColumnID,
 			Width:    w,
 			MinWidth: w,
-			Align:    ui.End,
+			Align:    mygostyle.End,
 			Fixed:    true,
 		})
 	}
@@ -696,126 +976,217 @@ func (tl *tableLayout) nativeColumns() []ui.TableColumn {
 
 const actionsColumnID = "\x00data.table.actions"
 
-// buildCell builds body cell (row, col). It runs inside ui.Table's row build,
-// so constructors called by the caller's builder attach to the cell.
-func (tl *tableLayout) buildCell(c *ui.Context, row, col int) {
+func (tl *tableLayout) buildCell(
+	entry tableRowEntry,
+	col int,
+	original *ui.Theme,
+	hoverY *ui.Signal[float32],
+	tbPtr **ui.TableElement[tableRowEntry, any],
+	_ *float32,
+) {
 	if tl.skeleton {
-		tl.buildSkeletonCell(c, row, col)
+		tl.buildSkeletonCell(entry.pos, col)
 		return
 	}
-	if row < 0 || row >= len(tl.st.order) {
-		return
-	}
-	r := tl.rowAt(row)
+	c := ui.Current()
+	row := entry.pos
 	t := tl.colors
-	ink := t.Foreground
-	if tl.o.Variant == TableSecondary {
-		ink = t.CardForeground
-	}
-	cellSelection := tl.st.List.CellSelect && tl.st.Selection.Mode == TableSelectionMultiple
-	cellSelected := cellSelection && tl.st.List.CellSelected(row, col)
-	cellEmphasized := cellSelected && (tl.cellsStyle.Cell != ui.Transparent || tl.st.List.Emphasized(c))
-	if cellSelected {
-		switch {
-		case tl.cellsStyle.CellText != ui.Transparent:
-			ink = tl.cellsStyle.CellText
-		case cellEmphasized:
-			ink = t.PrimaryForeground
-		case tl.o.Variant == TableSecondary:
-			ink = tl.unfocusedInk
+	st := tl.st
+	cellSelection := st.CellSelect && st.Selection.Mode == TableSelectionMultiple
+	secondary := tl.o.Variant == TableSecondary
+
+	ink := func() mygostyle.Color {
+		pal := theme.ColorsFor(c)
+		base := pal.Foreground
+		if secondary {
+			base = pal.CardForeground
 		}
-	}
-	cell := ui.Box(c).FillWidth().FillHeight().MinWidth(0).TextColor(ink).
-		// MyGo provides the 10 DIP horizontal padding; add 4 DIP vertically.
-		FontSize(theme.Scale(c, theme.Space(3.5))).
-		FixedLineHeight(theme.Scale(c, theme.Space(5))).
-		PaddingY(theme.Scale(c, theme.Space(1))).
-		// The content box fills the cell so the row paint can reach its
-		// edges; the column's alignment therefore has to place the content
-		// here rather than in the toolkit's cell, and the content stays
-		// vertically centered as align-middle does.
-		Justify(ui.Center)
-	if tl.o.Variant == TableSecondary && col >= 0 && col < len(tl.headers) && tl.headers[col].W == 0 {
-		bounds := cell.LayoutBounds()
-		if bounds.W > 0 {
-			tl.headers[col] = ui.Rect{X: bounds.X - tl.padX, W: bounds.W + 2*tl.padX}
+		tb := *tbPtr
+		if !cellSelection || tb == nil || !tb.CellSelected(entry.key, col) {
+			return base
 		}
+		cs := st.cellsStyleSig.Get()
+		if cs.CellText.IsSet() && cs.CellText != mygostyle.Transparent {
+			return cs.CellText
+		}
+		if (cs.Cell.IsSet() && cs.Cell != mygostyle.Transparent) || tb.Rows.FocusWithin() {
+			return pal.PrimaryForeground
+		}
+		if secondary {
+			return tl.unfocusedInk
+		}
+		return base
+	}
+
+	attrs := []mygostyle.Attr{
+		mygostyle.Width(mygostyle.Fill),
+		mygostyle.Height(mygostyle.Fill),
+		mygostyle.MinWidth(0),
+		mygostyle.TextColor(ink),
+		mygostyle.FontSize(theme.ScaleFor(c, theme.Space(3.5))),
+		mygostyle.FixedLineHeight(theme.ScaleFor(c, theme.Space(5))),
+		mygostyle.Padding(theme.ScaleFor(c, theme.Space(1)), 0, theme.ScaleFor(c, theme.Space(1)), 0),
+		mygostyle.Justify(mygostyle.Center),
 	}
 	switch column := cellColumn(tl, col); column.Align {
-	case ui.Center:
-		cell.AlignItems(ui.Center)
-	case ui.End:
-		cell.AlignItems(ui.End)
+	case mygostyle.Center:
+		attrs = append(attrs, mygostyle.Align(mygostyle.Center))
+	case mygostyle.End:
+		attrs = append(attrs, mygostyle.Align(mygostyle.End))
 	}
+
+	cell := ui.Box().Style(attrs...)
+
 	first := row == 0
-	switch {
-	case cellSelected && tl.o.Variant == TableSecondary && first:
-		if cellEmphasized {
-			cell.Draw(tl.paintCellSelectedFirst)
-		} else {
-			cell.Draw(tl.paintCellUnfocusedFirst)
-		}
-	case cellSelected && tl.o.Variant == TableSecondary:
-		if cellEmphasized {
-			cell.Draw(tl.paintCellSelected)
-		} else {
-			cell.Draw(tl.paintCellUnfocused)
-		}
-	case cellSelection && tl.o.Variant == TableSecondary && r.Selected && tl.cellsStyle.Row != ui.Transparent:
-		if first {
-			cell.Draw(tl.paintCellRowFirst)
-		} else {
-			cell.Draw(tl.paintCellRow)
-		}
-	case cellSelection && tl.o.Variant == TableSecondary && !r.Selected && tl.cellsStyle.Stripe != ui.Transparent && row%2 == 1:
-		cell.Draw(tl.paintStripe)
-	case r.Selected && first && !cellSelection:
-		cell.Draw(tl.paintSelectedFirst)
-	case r.Selected && !cellSelection:
-		cell.Draw(tl.paintSelected)
-	case !first:
-		cell.Draw(tl.paintRow)
-	case tl.o.Variant == TableSecondary:
-		cell.Draw(tl.paintFirst)
+	var line mygostyle.Color
+	if !first {
+		line = t.Border
 	}
-	cell.Children(func() {
-		var e ui.Element
-		switch {
-		case col == tl.actions:
-			if tl.o.RowActions != nil {
-				e = tl.o.RowActions(c, r)
+
+	if secondary {
+		ui.Effect(func() {
+			tb := *tbPtr
+			_ = hoverY.Get()
+			_ = st.selKey.Get()
+			if st.Selection.Rows != nil {
+				_ = st.Selection.Rows.Len()
 			}
-		case col >= 0 && col < len(tl.columns):
-			cb := tl.columns[col]
-			build := cb.cell
-			if build == nil {
-				build = tl.o.Cell
+			_ = st.Cells.Get()
+			_ = st.cellsStyleSig.Get()
+			if tb != nil {
+				_ = tb.Rows.FocusWithin()
 			}
-			if build != nil {
-				e = build(c, TableCell{Row: r, Column: cb.column})
+			cell.Repaint()
+		})
+	} else {
+		ui.Effect(func() {
+			_ = st.selKey.Get()
+			if st.Selection.Rows != nil {
+				_ = st.Selection.Rows.Len()
+			}
+			cell.Repaint()
+		})
+	}
+
+	cell.Draw(func(p *ui.Painter, box ui.Rect) {
+		r := tl.cellRect(box)
+		var baseTint, tint mygostyle.Color
+		rowSelected := st.keySelected(entry.key)
+		tb := *tbPtr
+
+		if secondary {
+			cs := st.cellsStyleSig.Peek()
+			cellSelected := cellSelection && tb != nil && tb.CellSelected(entry.key, col)
+			focused := tb != nil && tb.Rows.FocusWithin()
+			hasCell := cs.Cell.IsSet() && cs.Cell != mygostyle.Transparent
+			hasRow := cs.Row.IsSet() && cs.Row != mygostyle.Transparent
+			hasStripe := cs.Stripe.IsSet() && cs.Stripe != mygostyle.Transparent
+			switch {
+			case cellSelected:
+				if hasRow {
+					baseTint = cs.Row
+				}
+				if hasCell {
+					tint = cs.Cell
+				} else if focused {
+					tint = original.Accent
+				} else {
+					tint = tl.unfocusedFill
+				}
+			case cellSelection && rowSelected && hasRow:
+				tint = cs.Row
+			case cellSelection && !rowSelected && hasStripe && row%2 == 1:
+				tint = cs.Stripe
+			case rowSelected && !cellSelection:
+				tint = tl.selectedTint
+			}
+			if baseTint.A == 0 && tint.A == 0 {
+				if hy := hoverY.Peek(); hy >= r.Y && hy < r.Y+r.H {
+					tint = tl.hoverColor
+				}
+			}
+		} else {
+			if rowSelected && !cellSelection {
+				tint = tl.selectedTint
 			}
 		}
-		if r.Disabled {
-			style.Disabled(e, true)
+
+		draw := func() {
+			if baseTint.A != 0 {
+				p.Fill(r, baseTint, 0)
+			}
+			if tint.A != 0 {
+				p.Fill(r, tint, 0)
+			}
+			if line.A != 0 {
+				p.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W, H: theme.Hairline}, line, 0)
+			}
+		}
+		if secondary {
+			tl.clipBody(p, draw)
+		} else if tint.A != 0 || line.A != 0 {
+			draw()
 		}
 	})
-	if tl.o.Variant == TableSecondary && cellSelection && tl.st.Selection.Row == row &&
-		tl.st.List.Cells.Cursor == cellColumn(tl, col).ID && !cell.FocusWithin() {
-		border := tl.cellsStyle.Cell
-		if cellSelected {
-			border = tl.cellsStyle.CellText
-			if border == ui.Transparent {
-				border = c.Theme().AccentText
+
+	tr := TableRow{
+		Index:    entry.under,
+		Key:      entry.key,
+		Selected: st.keySelected(entry.key),
+		Disabled: entry.disabled,
+	}
+
+	cell.Children(func() {
+		buildBody := func() {
+			var e ui.Element
+			switch {
+			case col == tl.actions:
+				if tl.o.RowActions != nil {
+					e = tl.o.RowActions(tr)
+				}
+			case col >= 0 && col < len(tl.columns):
+				cb := tl.columns[col]
+				build := cb.cell
+				if build == nil {
+					build = tl.o.Cell
+				}
+				if build != nil {
+					e = build(TableCell{Row: tr, Column: cb.column})
+				}
 			}
-		} else if border == ui.Transparent {
-			border = c.Theme().Accent
+			if entry.disabled {
+				style.Disabled(e, true)
+			}
 		}
+		if secondary {
+			ui.Themed(original).
+				Style(mygostyle.Background(mygostyle.Transparent), mygostyle.Align(cellColumn(tl, col).Align)).
+				Children(buildBody)
+		} else {
+			buildBody()
+		}
+	})
+
+	if secondary && cellSelection {
+		colID := cellColumn(tl, col).ID
 		cell.DrawOver(func(p *ui.Painter, box ui.Rect) {
-			if !tl.focused {
+			tb := *tbPtr
+			if tb == nil || !tb.Rows.FocusWithin() || st.selKey.Peek() != entry.key ||
+				st.Cells.Peek().Cursor != colID || cell.FocusWithin() {
 				return
 			}
+			cs := st.cellsStyleSig.Peek()
+			border := cs.Cell
+			if tb.CellSelected(entry.key, col) {
+				border = cs.CellText
+				if !border.IsSet() || border == mygostyle.Transparent {
+					border = original.AccentText
+				}
+			} else if !border.IsSet() || border == mygostyle.Transparent {
+				border = original.Accent
+			}
 			tl.clipBody(p, func() {
-				p.Stroke(tl.cellRect(box), border, 0, theme.Hairline)
+				p.Border(tl.cellRect(box), border, theme.Hairline, 0)
 			})
 		})
 	}

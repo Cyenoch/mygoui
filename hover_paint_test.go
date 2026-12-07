@@ -5,6 +5,7 @@ import (
 
 	"github.com/Cyenoch/mygoui"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -28,27 +29,26 @@ func TestButtonHoverAndPressedPaint(t *testing.T) {
 			for _, tc := range []struct {
 				name          string
 				variant       mygoui.ButtonVariant
-				normal, hover func(theme.Palette) ui.Color
+				normal, hover func(theme.Palette) s.Color
 			}{
 				{
 					name: "primary", variant: mygoui.ButtonPrimary,
-					normal: func(p theme.Palette) ui.Color { return p.Primary },
-					hover:  func(p theme.Palette) ui.Color { return p.Primary.Alpha(0.9).Over(p.Background) },
+					normal: func(p theme.Palette) s.Color { return p.Primary },
+					hover:  func(p theme.Palette) s.Color { return p.Primary.Alpha(0.9).Over(p.Background) },
 				},
 				{
 					name: "ghost", variant: mygoui.ButtonGhost,
-					normal: func(p theme.Palette) ui.Color { return p.Background },
-					hover:  func(p theme.Palette) ui.Color { return p.Accent.Over(p.Background) },
+					normal: func(p theme.Palette) s.Color { return p.Background },
+					hover:  func(p theme.Palette) s.Color { return p.Accent.Over(p.Background) },
 				},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
 					var colors theme.Palette
-					tt := ui.NewTester(func(c *ui.Context) {
-						theme.ApplyMode(c, dark)
-						colors = theme.Colors(c)
-						ui.Column(c).FillWidth().FillHeight().Padding(24).
-							Background(colors.Background).Children(func() {
-							mygoui.Button(c, mygoui.ButtonOptions{
+					tt := ui.NewTester(func() {
+						theme.ApplyMode(dark)
+						colors = theme.Colors()
+						ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Background(colors.Background)).Children(func() {
+							mygoui.Button(mygoui.ButtonOptions{
 								Label: "Go", Variant: tc.variant, OnClick: func() {},
 							})
 						})
@@ -62,16 +62,16 @@ func TestButtonHoverAndPressedPaint(t *testing.T) {
 					normal, hover := tc.normal(colors), tc.hover(colors)
 					wantPixel(t, tt.Image(), x, y, normal, tc.name+" normal fill")
 
-					tt.Move(rect.X+rect.W/2, rect.Y+rect.H/2)
+					tt.MoveTo(ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2})
 					tt.Frame()
 					wantPixel(t, tt.Image(), x, y, hover, tc.name+" hover fill")
 
-					tt.Press(rect.X+rect.W/2, rect.Y+rect.H/2)
+					tt.Press(ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2}, 0)
 					tt.Frame()
 					wantPixel(t, tt.Image(), x, y, hover, tc.name+" pressed fill")
-					tt.Release(rect.X+rect.W/2, rect.Y+rect.H/2)
+					tt.Release(ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2})
 
-					tt.Move(2, 2)
+					tt.MoveTo(ui.Point{X: 2, Y: 2})
 					tt.Frame()
 					wantPixel(t, tt.Image(), x, y, normal, tc.name+" fill after leaving")
 				})
@@ -92,43 +92,42 @@ func TestToggleButtonHoverAndPressedPaint(t *testing.T) {
 			for _, tc := range []struct {
 				name          string
 				options       mygoui.ToggleButtonOptions
-				normal, hover func(theme.Palette) ui.Color
+				normal, hover func(theme.Palette) s.Color
 			}{
 				{
 					name:   "default",
-					normal: func(p theme.Palette) ui.Color { return p.Background },
-					hover:  func(p theme.Palette) ui.Color { return p.Accent.Over(p.Background) },
+					normal: func(p theme.Palette) s.Color { return p.Background },
+					hover:  func(p theme.Palette) s.Color { return p.Accent.Over(p.Background) },
 				},
 				{
 					name:    "selected",
-					options: mygoui.ToggleButtonOptions{Selected: new(bool)},
-					normal: func(p theme.Palette) ui.Color {
+					options: mygoui.ToggleButtonOptions{Selected: ui.NewSignal(true)},
+					normal: func(p theme.Palette) s.Color {
 						return p.Input.Alpha(0.64).Over(p.Background)
 					},
-					hover: func(p theme.Palette) ui.Color { return p.Input.Over(p.Background) },
+					hover: func(p theme.Palette) s.Color { return p.Input.Over(p.Background) },
 				},
 				{
 					name:    "ghost",
 					options: mygoui.ToggleButtonOptions{Variant: mygoui.ToggleGhost},
-					normal:  func(p theme.Palette) ui.Color { return p.Background },
-					hover:   func(p theme.Palette) ui.Color { return p.Accent.Over(p.Background) },
+					normal:  func(p theme.Palette) s.Color { return p.Background },
+					hover:   func(p theme.Palette) s.Color { return p.Accent.Over(p.Background) },
 				},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
 					var colors theme.Palette
-					selected := false
+					var selected *ui.Signal[bool]
 					opts := tc.options
 					if opts.Selected != nil {
-						selected = true
-						opts.Selected = &selected
+						selected = ui.NewSignal(true)
+						opts.Selected = selected
 					}
 					opts.Label = "Toggle"
-					tt := ui.NewTester(func(c *ui.Context) {
-						theme.ApplyMode(c, dark)
-						colors = theme.Colors(c)
-						ui.Column(c).FillWidth().FillHeight().Padding(24).
-							Background(colors.Background).Children(func() {
-							mygoui.ToggleButton(c, opts)
+					tt := ui.NewTester(func() {
+						theme.ApplyMode(dark)
+						colors = theme.Colors()
+						ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Background(colors.Background)).Children(func() {
+							mygoui.ToggleButton(opts)
 						})
 					}, 260, 140)
 
@@ -140,23 +139,23 @@ func TestToggleButtonHoverAndPressedPaint(t *testing.T) {
 					normal, hover := tc.normal(colors), tc.hover(colors)
 					wantPixel(t, tt.Image(), x, y, normal, tc.name+" normal fill")
 
-					tt.Move(rect.X+rect.W/2, rect.Y+rect.H/2)
+					tt.MoveTo(ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2})
 					tt.Frame()
 					wantPixel(t, tt.Image(), x, y, hover, tc.name+" hover fill")
 
-					tt.Press(rect.X+rect.W/2, rect.Y+rect.H/2)
+					tt.Press(ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2}, 0)
 					tt.Frame()
 					wantPixel(t, tt.Image(), x, y, hover, tc.name+" pressed fill")
-					tt.Release(rect.X+rect.W/2, rect.Y+rect.H/2)
-					if opts.Selected != nil {
+					tt.Release(ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2})
+					if selected != nil {
 						// Releasing activates the toggle and flips the caller's
 						// state; restore it so leaving still checks the selected
 						// face.
-						selected = true
+						selected.Set(true)
 						tt.Frame()
 					}
 
-					tt.Move(2, 2)
+					tt.MoveTo(ui.Point{X: 2, Y: 2})
 					tt.Frame()
 					wantPixel(t, tt.Image(), x, y, normal, tc.name+" fill after leaving")
 				})
@@ -169,12 +168,11 @@ func TestToggleButtonHoverAndPressedPaint(t *testing.T) {
 // hover face through CornerFill's paint-time owner resolution.
 func TestButtonGroupGhostHoverPaint(t *testing.T) {
 	var colors theme.Palette
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		colors = theme.Colors(c)
-		ui.Column(c).FillWidth().FillHeight().Padding(24).
-			Background(colors.Background).Children(func() {
-			mygoui.ButtonGroup(c, mygoui.ButtonGroupOptions{},
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		colors = theme.Colors()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Background(colors.Background)).Children(func() {
+			mygoui.ButtonGroup(mygoui.ButtonGroupOptions{},
 				mygoui.ButtonOptions{Label: "One", Variant: mygoui.ButtonGhost, OnClick: func() {}},
 				mygoui.ButtonOptions{Label: "Two", Variant: mygoui.ButtonGhost, OnClick: func() {}},
 			)
@@ -190,11 +188,11 @@ func TestButtonGroupGhostHoverPaint(t *testing.T) {
 	x, y := int(rect.X)+8, int(rect.Y+rect.H/2)
 	wantPixel(t, tt.Image(), x, y, colors.Background, "group normal fill")
 
-	tt.Move(rect.X+rect.W/2, rect.Y+rect.H/2)
+	tt.MoveTo(ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2})
 	tt.Frame()
 	wantPixel(t, tt.Image(), x, y, colors.Accent.Over(colors.Background), "group hover fill")
 
-	tt.Move(2, 2)
+	tt.MoveTo(ui.Point{X: 2, Y: 2})
 	tt.Frame()
 	wantPixel(t, tt.Image(), x, y, colors.Background, "group fill after leaving")
 }

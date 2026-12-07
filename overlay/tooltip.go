@@ -5,6 +5,7 @@ import (
 	"github.com/Cyenoch/mygoui/internal/anchored"
 	"github.com/Cyenoch/mygoui/internal/style"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -16,41 +17,53 @@ type TooltipOptions struct {
 	Placement mygoui.Placement
 	// Arrow draws a 12 DIP overlay arrow.
 	Arrow bool
+	Ref   *ui.Element
 }
 
-// Tooltip shows a tooltip for anchor on pointer rest or keyboard
-// focus, and dismisses it with Escape or on pointer press. The native tooltip
-// base owns the show timing (0.6 s rest, warm reuse within 0.4 s). Text also
-// supplies the anchor's accessible description.
-func Tooltip(c *ui.Context, anchor ui.Element, o TooltipOptions) ui.Element {
-	anchored.Warm(c)
+// Tooltip shows a tooltip for anchor on pointer rest or keyboard focus, and
+// dismisses it with Escape or on pointer press. The native tooltip base owns
+// the show timing (0.6 s rest, warm reuse within 0.4 s). Text also supplies
+// the anchor's accessible description.
+func Tooltip(anchor ui.Element, o TooltipOptions) ui.Element {
 	if !anchor.Valid() {
 		return ui.Element{}
 	}
-	if o.Text != "" {
-		anchor.Description(o.Text)
-	}
-	t := theme.Colors(c)
+	c := ui.Current()
+	size := c.Size()
 	radius := theme.RadiusScale().MD
-	w, h := c.Size()
 	want := resolveSide(o.Placement, mygoui.SideTop)
-	tip := ui.TooltipBase(c, anchor, func(tip ui.Element) {
-		// Key the tip before reading the side it settled on: a keyed element
-		// keeps its committed box from frame to frame. The native tooltip
-		// base flips a tip that does not fit above its anchor, and both the
-		// arrow and the zoom follow that side.
-		tip = tip.Key(tooltipKey{anchor.ID()})
-		side := arrowSide(tip, anchor, want)
-		tip = anchored.Motion(c, tip, side, true)
-		tip.MaxWidth(min(float32(320), max(float32(0), w-2*theme.Space(2)))).
-			MaxHeight(max(float32(0), h-2*theme.Space(2))).
-			Padding(theme.Space(1), theme.Space(2)).Radius(radius).
-			Background(t.Popover).TextColor(t.PopoverForeground).Border(theme.Hairline, t.Border)
-		tip = style.Shadow(tip, c, theme.TooltipShadows(c.Theme().Dark))
+
+	desc := o.Text
+	if desc == "" && o.Content != nil {
+		desc = " "
+	}
+	ui.TooltipBase(anchor, desc, func(tip ui.Element) {
+		if o.Ref != nil {
+			tip.Ref(o.Ref)
+		}
+		side := func() mygoui.Side { return arrowSide(tip, anchor, want) }
+		tip.Style(
+			s.Padding(theme.Space(1), theme.Space(2)),
+			s.Radius(radius),
+			s.BorderWidth(theme.Hairline),
+			s.Dynamic(func() s.Attr {
+				sz := size.Get()
+				t := theme.ColorsFor(c)
+				return s.Of(
+					s.MaxWidth(min(float32(320), max(float32(0), sz.Width-2*theme.Space(2)))),
+					s.MaxHeight(max(float32(0), sz.Height-2*theme.Space(2))),
+					s.Background(t.Popover),
+					s.TextColor(t.PopoverForeground),
+					s.BorderColor(t.Border),
+					shadowAttr(theme.TooltipShadows(c.Theme().Dark)),
+				)
+			}),
+			anchored.MotionAttr(want, true),
+		)
 		if o.Arrow {
-			along := arrowAlong(tip, anchor, side)
 			tip.Draw(func(p *ui.Painter, r ui.Rect) {
-				paintArrow(p, r, side, t.Popover, along)
+				sd := side()
+				paintArrow(p, r, sd, theme.ColorsFor(c).Popover, arrowAlong(tip, anchor, sd))
 			})
 		}
 		if o.Text != "" {
@@ -61,17 +74,8 @@ func Tooltip(c *ui.Context, anchor ui.Element, o TooltipOptions) ui.Element {
 				o.Content()
 				return
 			}
-			style.Text(ui.Text(c, o.Text), c, theme.XS()).Wrap()
+			style.Text(ui.Text(o.Text), theme.XS()).Style(s.SingleLine(false))
 		})
-		placement := o.Placement
-		if placement.Offset == 0 {
-			if o.Arrow {
-				placement.Offset = 7
-			} else {
-				placement.Offset = 4
-			}
-		}
-		anchored.Apply(tip, anchor, placement, mygoui.SideTop)
 	})
-	return tip
+	return ui.Element{}
 }

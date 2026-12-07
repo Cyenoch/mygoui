@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/Cyenoch/mygoui/theme"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -84,7 +85,7 @@ func syntaxFor(language string) (syntax, bool) {
 // syntaxColors are the theme roles of the coloured token kinds. Plain code
 // inherits the block's text colour.
 type syntaxColors struct {
-	comment, str, number, keyword ui.Color
+	comment, str, number, keyword style.Color
 }
 
 func syntaxColorsOf(t theme.Palette) syntaxColors {
@@ -124,7 +125,7 @@ func highlight(src string, s syntax, colors syntaxColors) []ui.Span {
 			if k := strings.Index(rest[len(s.blockOpen):], s.blockClose); k >= 0 {
 				end = i + len(s.blockOpen) + k + len(s.blockClose)
 			}
-			emit(i, end, ui.Span{Color: colors.comment, Italic: true})
+			emit(i, end, ui.Span{Style: style.Of(style.TextColor(colors.comment), style.Italic(true))})
 			i = end
 			continue
 		}
@@ -141,7 +142,7 @@ func highlight(src string, s syntax, colors syntaxColors) []ui.Span {
 					j++
 				}
 				if j > i {
-					emit(i, j, ui.Span{Color: colors.keyword, Weight: theme.WeightMedium})
+					emit(i, j, ui.Span{Style: style.Of(style.TextColor(colors.keyword), style.FontWeight(style.Weight(theme.WeightMedium)))})
 				}
 				i = j
 				continue
@@ -162,7 +163,7 @@ func highlight(src string, s syntax, colors syntaxColors) []ui.Span {
 			if k := strings.IndexByte(rest, '\n'); k >= 0 {
 				end = i + k
 			}
-			emit(i, end, ui.Span{Color: colors.comment, Italic: true})
+			emit(i, end, ui.Span{Style: style.Of(style.TextColor(colors.comment), style.Italic(true))})
 			i = end
 			continue
 		}
@@ -172,7 +173,7 @@ func highlight(src string, s syntax, colors syntaxColors) []ui.Span {
 			if k := strings.IndexByte(rest[1:], ch); k >= 0 {
 				end = i + k + 2
 			}
-			emit(i, end, ui.Span{Color: colors.str})
+			emit(i, end, ui.Span{Style: style.TextColor(colors.str)})
 			i = end
 		case strings.IndexByte(s.quotes, ch) >= 0:
 			end := stringEnd(src, i, s.tripleQuotes)
@@ -182,7 +183,7 @@ func highlight(src string, s syntax, colors syntaxColors) []ui.Span {
 				continue
 			}
 			if !s.plainKeys || !beforeColon(src, end) {
-				emit(i, end, ui.Span{Color: colors.str})
+				emit(i, end, ui.Span{Style: style.TextColor(colors.str)})
 			}
 			i = end
 		case digit(ch):
@@ -190,7 +191,7 @@ func highlight(src string, s syntax, colors syntaxColors) []ui.Span {
 			for j < n && (identStart(src[j]) || digit(src[j]) || src[j] == '.') {
 				j++
 			}
-			emit(i, j, ui.Span{Color: colors.number})
+			emit(i, j, ui.Span{Style: style.TextColor(colors.number)})
 			i = j
 		case identStart(ch):
 			j := i + 1
@@ -200,7 +201,7 @@ func highlight(src string, s syntax, colors syntaxColors) []ui.Span {
 			// A member, a flag or a hyphenated name is not a keyword.
 			joined := i > 0 && strings.IndexByte(".-$", src[i-1]) >= 0 || j < n && src[j] == '-'
 			if !joined && s.keywords != "" && isKeyword(s.keywords, src[i:j]) {
-				emit(i, j, ui.Span{Color: colors.keyword, Weight: theme.WeightMedium})
+				emit(i, j, ui.Span{Style: style.Of(style.TextColor(colors.keyword), style.FontWeight(style.Weight(theme.WeightMedium)))})
 			}
 			i = j
 		default:

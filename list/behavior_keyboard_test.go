@@ -12,12 +12,12 @@ import (
 // listBoxBetweenButtons places a ListBox between two buttons, so Tab can
 // enter and leave it.
 func listBoxBetweenButtons(o *list.ListBoxOptions) *ui.Tester {
-	return ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		ui.Column(c).Children(func() {
-			ui.Button(c, "Before")
-			list.ListBox(c, *o)
-			ui.Button(c, "After")
+	return ui.NewTester(func() {
+		theme.ApplyMode(false)
+		ui.Column().Children(func() {
+			ui.Button("Before")
+			list.ListBox(*o)
+			ui.Button("After")
 		})
 	}, 320, 320)
 }
@@ -45,7 +45,7 @@ func TestListBoxKeysActivateTheHighlightedRow(t *testing.T) {
 		t.Fatalf("actions = %v, want %v", acted, want)
 	}
 	if state.SelectionCount(list.SelectionSingle)+state.SelectionCount(list.SelectionMultiple) != 0 {
-		t.Fatalf("an action-only list chose %q %v", state.SelectedKey, state.SelectedKeys(list.SelectionMultiple))
+		t.Fatalf("an action-only list chose %q %v", state.SelectedKey(), state.SelectedKeys(list.SelectionMultiple))
 	}
 	tt.Key(0, ui.KeyTab)
 	if !tt.Focused("After") {

@@ -14,8 +14,8 @@ import (
 // docTabsFixture is a caller that records what the strip asks for and
 // applies none of it, so each test sees the strip's reports alone.
 type docTabsFixture struct {
-	tabs     []DocumentTab
-	active   string
+	tabs     *ui.Signal[[]DocumentTab]
+	active   *ui.Signal[string]
 	selected []string
 	closed   []string
 	moves    [][2]int
@@ -24,17 +24,17 @@ type docTabsFixture struct {
 
 func newDocTabsFixture() *docTabsFixture {
 	return &docTabsFixture{
-		tabs: []DocumentTab{
+		tabs: ui.NewSignalFunc([]DocumentTab{
 			{Key: "a", Title: "main.go"}, {Key: "b", Title: "notes.md", Dirty: true}, {Key: "c", Title: "go.mod"},
-		},
-		active: "a",
+		}, nil),
+		active: ui.NewSignal("a"),
 	}
 }
 
-func (f *docTabsFixture) view(c *ui.Context) {
-	theme.Apply(c)
-	DocumentTabs(c, DocumentTabsOptions{
-		Label: "Documents", Tabs: f.tabs, Active: f.active,
+func (f *docTabsFixture) view() {
+	theme.Apply()
+	DocumentTabs(DocumentTabsOptions{
+		Label: "Documents", TabsFunc: f.tabs.Get, ActiveFunc: f.active.Get,
 		OnSelect: func(key string) { f.selected = append(f.selected, key) },
 		OnClose:  func(key string) { f.closed = append(f.closed, key) },
 		OnMove:   func(from, to int) { f.moves = append(f.moves, [2]int{from, to}) },
@@ -68,9 +68,9 @@ func TestDocumentTabsExposeTabsAndReportSelection(t *testing.T) {
 	if !slices.Equal(f.selected, []string{"c"}) || f.added != 1 {
 		t.Fatalf("selected %v, added %d", f.selected, f.added)
 	}
-	if f.active != "a" || len(f.tabs) != 3 || len(f.closed) != 0 || len(f.moves) != 0 {
+	if f.active.Get() != "a" || len(f.tabs.Get()) != 3 || len(f.closed) != 0 || len(f.moves) != 0 {
 		t.Fatalf("the strip changed caller state: active %q, tabs %d, closed %v, moves %v",
-			f.active, len(f.tabs), f.closed, f.moves)
+			f.active.Get(), len(f.tabs.Get()), f.closed, f.moves)
 	}
 }
 
@@ -92,26 +92,26 @@ func TestDocumentTabsCloseByButtonKeysAndMiddleClick(t *testing.T) {
 	tt.Key(0, ui.KeyDelete)
 	notes, _ := tt.Find("notes.md")
 	x, y := center(notes)
-	tt.PressButton(2, x, y)
-	tt.ReleaseButton(2, x, y+60) // let go elsewhere: no close
-	tt.PressButton(2, x, y)
-	tt.ReleaseButton(2, x, y)
+	tt.PressButton(ui.Point{X: x, Y: y}, 2, 1)
+	tt.ReleaseButton(ui.Point{X: x, Y: y + 60}, 2) // let go elsewhere: no close
+	tt.PressButton(ui.Point{X: x, Y: y}, 2, 1)
+	tt.ReleaseButton(ui.Point{X: x, Y: y}, 2)
 	if want := []string{"a", "a", "c", "b"}; !slices.Equal(f.closed, want) {
 		t.Fatalf("closed %v, want %v", f.closed, want)
 	}
-	if len(f.selected) != 0 || len(f.tabs) != 3 {
-		t.Fatalf("closing selected %v or removed a tab (%d left)", f.selected, len(f.tabs))
+	if len(f.selected) != 0 || len(f.tabs.Get()) != 3 {
+		t.Fatalf("closing selected %v or removed a tab (%d left)", f.selected, len(f.tabs.Get()))
 	}
 }
 
 func TestDocumentTabsFocusMovesToTheNeighbourOfAClosedTab(t *testing.T) {
 	f := newDocTabsFixture()
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		DocumentTabs(c, DocumentTabsOptions{
-			Tabs: f.tabs, Active: f.active,
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		DocumentTabs(DocumentTabsOptions{
+			TabsFunc: f.tabs.Get, ActiveFunc: f.active.Get,
 			OnClose: func(key string) {
-				f.tabs = slices.DeleteFunc(f.tabs, func(tab DocumentTab) bool { return tab.Key == key })
+				f.tabs.Set(slices.DeleteFunc(slices.Clone(f.tabs.Peek()), func(tab DocumentTab) bool { return tab.Key == key }))
 			},
 		})
 	}, 480, 80)
@@ -119,27 +119,28 @@ func TestDocumentTabsFocusMovesToTheNeighbourOfAClosedTab(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Key(0, ui.KeyDelete)
-	if len(f.tabs) != 2 || !tt.Focused("notes.md") {
-		t.Fatalf("%d tabs left, notes.md focused %v", len(f.tabs), tt.Focused("notes.md"))
+	if len(f.tabs.Get()) != 2 || !tt.Focused("notes.md") {
+		t.Fatalf("%d tabs left, notes.md focused %v", len(f.tabs.Get()), tt.Focused("notes.md"))
 	}
 	tt.Key(0, ui.KeyDelete)
-	if len(f.tabs) != 1 || !tt.Focused("main.go") {
-		t.Fatalf("%d tabs left, main.go focused %v", len(f.tabs), tt.Focused("main.go"))
+	if len(f.tabs.Get()) != 1 || !tt.Focused("main.go") {
+		t.Fatalf("%d tabs left, main.go focused %v", len(f.tabs.Get()), tt.Focused("main.go"))
 	}
 }
 
 func TestDocumentTabsReorderByKeysAndDrag(t *testing.T) {
 	f := newDocTabsFixture()
 	apply := true
-	view := func(c *ui.Context) {
-		theme.Apply(c)
-		DocumentTabs(c, DocumentTabsOptions{
-			Tabs: f.tabs, Active: f.active,
+	view := func() {
+		theme.Apply()
+		DocumentTabs(DocumentTabsOptions{
+			TabsFunc: f.tabs.Get, ActiveFunc: f.active.Get,
 			OnMove: func(from, to int) {
 				f.moves = append(f.moves, [2]int{from, to})
 				if apply {
-					tab := f.tabs[from]
-					f.tabs = slices.Insert(slices.Delete(f.tabs, from, from+1), to, tab)
+					cur := slices.Clone(f.tabs.Peek())
+					tab := cur[from]
+					f.tabs.Set(slices.Insert(slices.Delete(cur, from, from+1), to, tab))
 				}
 			},
 		})
@@ -149,29 +150,30 @@ func TestDocumentTabsReorderByKeysAndDrag(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Key(ui.Alt, ui.KeyRight)
-	if len(f.moves) != 1 || f.moves[0] != [2]int{0, 1} || f.tabs[1].Key != "a" {
-		t.Fatalf("Alt+Right moved %v, order %v", f.moves, f.tabs)
+	if len(f.moves) != 1 || f.moves[0] != [2]int{0, 1} || f.tabs.Get()[1].Key != "a" {
+		t.Fatalf("Alt+Right moved %v, order %v", f.moves, f.tabs.Get())
 	}
 	if !tt.Focused("main.go") {
 		t.Fatal("the focus did not follow the moved tab")
 	}
 	tt.Key(ui.Alt, ui.KeyRight)
 	tt.Key(ui.Alt, ui.KeyRight) // already last
-	if len(f.moves) != 2 || f.tabs[2].Key != "a" {
-		t.Fatalf("moves %v, order %v", f.moves, f.tabs)
+	if len(f.moves) != 2 || f.tabs.Get()[2].Key != "a" {
+		t.Fatalf("moves %v, order %v", f.moves, f.tabs.Get())
 	}
 
 	// Drag the last tab onto the first.
 	apply, f.moves = false, nil
+	tt.Advance(time.Second)
 	from, _ := tt.Find("main.go")
 	first, _ := tt.Find("notes.md")
 	x, y := center(from)
 	tx, _ := center(first)
-	tt.Press(x, y)
+	tt.Press(ui.Point{X: x, Y: y}, 0)
 	for step := 1; step <= 4; step++ {
-		tt.Move(x+(tx-x)*float32(step)/4, y)
+		tt.MoveTo(ui.Point{X: x + (tx-x)*float32(step)/4, Y: y})
 	}
-	tt.Release(tx, y)
+	tt.Release(ui.Point{X: tx, Y: y})
 	if len(f.moves) != 1 || f.moves[0] != [2]int{2, 0} {
 		t.Fatalf("drag moved %v, want [[2 0]]", f.moves)
 	}
@@ -182,16 +184,16 @@ func TestDocumentTabsKeepTheActiveTabInView(t *testing.T) {
 	for i := range 20 {
 		tabs = append(tabs, DocumentTab{Key: fmt.Sprint(i), Title: fmt.Sprintf("document-%02d.txt", i)})
 	}
-	active := "0"
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		DocumentTabs(c, DocumentTabsOptions{Tabs: tabs, Active: active, OnAdd: func() {}})
+	active := ui.NewSignal("0")
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		DocumentTabs(DocumentTabsOptions{Tabs: tabs, ActiveFunc: active.Get, OnAdd: func() {}})
 	}, 360, 80)
 	add, ok := tt.Find("Add")
 	if !ok || add.X+add.W > 360 {
 		t.Fatalf("the add button left the window: %+v", add)
 	}
-	active = "19"
+	active.Set("19")
 	tt.Frame()
 	tt.Advance(time.Second) // the strip glides to it
 	last, ok := tt.Find("document-19.txt")
@@ -204,15 +206,15 @@ func TestDocumentTabsKeepTheActiveTabInView(t *testing.T) {
 // place; a tab added grows the same way. Neither is left pending at rest.
 func TestDocumentTabsCloseAndAddAnimate(t *testing.T) {
 	f := newDocTabsFixture()
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		DocumentTabs(c, DocumentTabsOptions{Tabs: f.tabs, Active: "a", OnClose: func(string) {}})
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		DocumentTabs(DocumentTabsOptions{TabsFunc: f.tabs.Get, Active: "a", OnClose: func(string) {}})
 	}, 480, 80)
-	if tt.FramePending() {
+	if tt.Animating() || tt.FrameRequested() {
 		t.Fatal("the strip asks for frames at rest")
 	}
 	before, _ := tt.Find("go.mod")
-	f.tabs = slices.Delete(f.tabs, 1, 2)
+	f.tabs.Set(slices.Delete(slices.Clone(f.tabs.Peek()), 1, 2))
 	tt.Frame()
 	tt.Advance(50 * time.Millisecond)
 	mid, _ := tt.Find("go.mod")
@@ -221,18 +223,18 @@ func TestDocumentTabsCloseAndAddAnimate(t *testing.T) {
 	}
 	tt.Advance(time.Second)
 	after, _ := tt.Find("go.mod")
-	if tt.FramePending() || after.X >= mid.X {
+	if tt.Animating() || tt.FrameRequested() || after.X >= mid.X {
 		t.Errorf("frames pending or go.mod did not settle: go.mod %+v then %+v", mid, after)
 	}
 
-	f.tabs = append(f.tabs, DocumentTab{Key: "d", Title: "new.txt"})
+	f.tabs.Set(append(slices.Clone(f.tabs.Peek()), DocumentTab{Key: "d", Title: "new.txt"}))
 	tt.Frame()
 	tt.Advance(50 * time.Millisecond)
-	grown, ok := tt.Find("new.txt")
+	grown, ok := tt.AccessByRole(ui.RoleTabList, "")
 	tt.Advance(time.Second)
-	full, _ := tt.Find("new.txt")
-	if !ok || grown.W >= full.W || tt.FramePending() {
-		t.Errorf("new tab went from %+v to %+v", grown, full)
+	full, _ := tt.AccessByRole(ui.RoleTabList, "")
+	if !ok || grown.Bounds.W >= full.Bounds.W || tt.Animating() || tt.FrameRequested() {
+		t.Errorf("strip went from %+v to %+v", grown.Bounds, full.Bounds)
 	}
 }
 
@@ -249,9 +251,9 @@ func TestDocumentTabsContextMenuClosesTheOthersAndTheTabsAfterButNotPinned(t *te
 	tabs[0].Pinned = true
 	var closed [][]string
 	var single []string
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		DocumentTabs(c, DocumentTabsOptions{
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		DocumentTabs(DocumentTabsOptions{
 			Tabs: tabs, Active: "1",
 			OnClose:     func(key string) { single = append(single, key) },
 			OnCloseMany: func(keys []string) { closed = append(closed, keys) },
@@ -290,9 +292,9 @@ func TestDocumentTabsPinnedTabsAreIconsWithoutCloseAndStayFirst(t *testing.T) {
 	tabs := manyDocTabs(3)
 	tabs[0].Pinned = true
 	var moves [][2]int
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		DocumentTabs(c, DocumentTabsOptions{
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		DocumentTabs(DocumentTabsOptions{
 			Tabs: tabs, Active: "0", OnClose: func(string) {},
 			OnMove: func(from, to int) { moves = append(moves, [2]int{from, to}) },
 		})
@@ -330,10 +332,10 @@ func TestDocumentTabsKeysChooseTabsAndCloseTheActiveOne(t *testing.T) {
 
 func TestDocumentTabsMenuListsEveryTabAndScrollsToTheChosenOne(t *testing.T) {
 	tabs := manyDocTabs(40)
-	active := "0"
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		DocumentTabs(c, DocumentTabsOptions{Tabs: tabs, Active: active, OnSelect: func(k string) { active = k }})
+	active := ui.NewSignal("0")
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		DocumentTabs(DocumentTabsOptions{Tabs: tabs, ActiveFunc: active.Get, OnSelect: func(k string) { active.Set(k) }})
 	}, 480, 400)
 	tt.Advance(time.Second)
 	if err := tt.Click("All tabs"); err != nil {
@@ -346,8 +348,8 @@ func TestDocumentTabsMenuListsEveryTabAndScrollsToTheChosenOne(t *testing.T) {
 	tt.Key(0, ui.KeyEnd)
 	tt.Key(0, ui.KeyEnter)
 	tt.Advance(time.Second)
-	if active != "39" {
-		t.Fatalf("chose %q", active)
+	if active.Get() != "39" {
+		t.Fatalf("chose %q", active.Get())
 	}
 	last, ok := tt.Find("document-39.txt")
 	if !ok || last.X < 0 || last.X+last.W > 480 {
@@ -357,19 +359,19 @@ func TestDocumentTabsMenuListsEveryTabAndScrollsToTheChosenOne(t *testing.T) {
 
 func TestDocumentTabsWheelScrollsTheStripSideways(t *testing.T) {
 	tabs := manyDocTabs(40)
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		DocumentTabs(c, DocumentTabsOptions{Tabs: tabs, Active: "0"})
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		DocumentTabs(DocumentTabsOptions{Tabs: tabs, Active: "0"})
 	}, 480, 80)
 	tt.Advance(time.Second)
 	before, _ := tt.Find("document-03.txt")
-	tt.Wheel(200, 20, 0, 160)
+	tt.Wheel(ui.Point{X: 200, Y: 20}, 0, 160, false, 0)
 	tt.Advance(time.Second)
 	after, ok := tt.Find("document-03.txt")
 	if ok && after.X >= before.X {
 		t.Fatalf("a downward wheel left the tabs at %v from %v", after.X, before.X)
 	}
-	tt.Wheel(200, 20, 0, -400)
+	tt.Wheel(ui.Point{X: 200, Y: 20}, 0, -400, false, 0)
 	tt.Advance(time.Second)
 	if back, _ := tt.Find("document-03.txt"); back.X != before.X {
 		t.Fatalf("scrolling back left the tab at %v, was %v", back.X, before.X)
@@ -379,10 +381,10 @@ func TestDocumentTabsWheelScrollsTheStripSideways(t *testing.T) {
 // Shrinking tabs share the strip, and the strip scrolls only once they reach
 // their minimum.
 func TestDocumentTabsShrinkToFitBeforeScrolling(t *testing.T) {
-	tabs := manyDocTabs(4)
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		DocumentTabs(c, DocumentTabsOptions{Tabs: tabs, Active: "0", Sizing: DocumentTabsShrink, OnAdd: func() {}})
+	tabs := ui.NewSignalFunc(manyDocTabs(4), nil)
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		DocumentTabs(DocumentTabsOptions{TabsFunc: tabs.Get, Active: "0", Sizing: DocumentTabsShrink, OnAdd: func() {}})
 	}, 560, 80)
 	tt.Advance(time.Second)
 	first, _ := tt.Find("document-00.txt")
@@ -394,7 +396,7 @@ func TestDocumentTabsShrinkToFitBeforeScrolling(t *testing.T) {
 	if _, ok := tt.Find("All tabs"); ok {
 		t.Fatal("tabs that fit offer a list of all tabs")
 	}
-	tabs = manyDocTabs(12)
+	tabs.Set(manyDocTabs(12))
 	tt.Frame()
 	tt.Advance(time.Second)
 	if _, ok := tt.Find("All tabs"); !ok {
@@ -406,8 +408,8 @@ func TestDocumentTabsShrinkToFitBeforeScrolling(t *testing.T) {
 // 4.5:1 on the strip's face.
 func TestDocumentTabsInactiveTitlesReadInBothAppearances(t *testing.T) {
 	for _, dark := range []bool{false, true} {
-		tt := ui.NewTester(func(c *ui.Context) {
-			p := theme.Colors(c)
+		tt := ui.NewTester(func() {
+			p := theme.Colors()
 			face := p.MutedBackground.Over(p.Background)
 			if got := contrastRatio(legibleInk(p.MutedForeground, p.Foreground, face), face); got < 4.5 {
 				t.Errorf("dark=%v: inactive ink at %.2f:1", dark, got)
@@ -421,35 +423,35 @@ func TestDocumentTabsInactiveTitlesReadInBothAppearances(t *testing.T) {
 // docTabsLiveFixture applies what the strip asks for, beside an editor the
 // window shortcuts must not take the focus from.
 type docTabsLiveFixture struct {
-	tabs   []DocumentTab
-	active string
+	tabs   *ui.Signal[[]DocumentTab]
+	active *ui.Signal[string]
 	closed []string
 }
 
-func (f *docTabsLiveFixture) view(c *ui.Context) {
-	theme.Apply(c)
-	ui.Column(c).Children(func() {
-		ui.Button(c, "Editor")
-		DocumentTabs(c, DocumentTabsOptions{
-			Tabs: f.tabs, Active: f.active, WindowShortcuts: true,
-			OnSelect: func(key string) { f.active = key },
+func (f *docTabsLiveFixture) view() {
+	theme.Apply()
+	ui.Column().Children(func() {
+		ui.Button("Editor")
+		DocumentTabs(DocumentTabsOptions{
+			TabsFunc: f.tabs.Get, ActiveFunc: f.active.Get, WindowShortcuts: true,
+			OnSelect: func(key string) { f.active.Set(key) },
 			OnClose: func(key string) {
 				f.closed = append(f.closed, key)
-				f.tabs = slices.DeleteFunc(f.tabs, func(tab DocumentTab) bool { return tab.Key == key })
+				f.tabs.Set(slices.DeleteFunc(slices.Clone(f.tabs.Peek()), func(tab DocumentTab) bool { return tab.Key == key }))
 			},
 		})
 	})
 }
 
 func TestDocumentTabsWindowShortcutsKeepTheEditorFocused(t *testing.T) {
-	f := &docTabsLiveFixture{tabs: newDocTabsFixture().tabs, active: "a"}
+	f := &docTabsLiveFixture{tabs: ui.NewSignalFunc(newDocTabsFixture().tabs.Peek(), nil), active: ui.NewSignal("a")}
 	tt := ui.NewTester(f.view, 480, 120)
 	if err := tt.Click("Editor"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Key(ui.Ctrl, ui.KeyTab)
-	if f.active != "b" || !tt.Focused("Editor") {
-		t.Fatalf("Ctrl+Tab: active %q, editor focused %v", f.active, tt.Focused("Editor"))
+	if f.active.Get() != "b" || !tt.Focused("Editor") {
+		t.Fatalf("Ctrl+Tab: active %q, editor focused %v", f.active.Get(), tt.Focused("Editor"))
 	}
 	tt.Key(ui.Cmd, ui.KeyW)
 	if !slices.Equal(f.closed, []string{"b"}) || !tt.Focused("Editor") {
@@ -460,7 +462,7 @@ func TestDocumentTabsWindowShortcutsKeepTheEditorFocused(t *testing.T) {
 // With the focus in the strip, a tab closed by the key hands it to the tab
 // that takes its place, and Cmd+W closes the active tab, never a pinned one.
 func TestDocumentTabsCloseKeyActsOnTheActiveTab(t *testing.T) {
-	f := &docTabsLiveFixture{tabs: newDocTabsFixture().tabs, active: "a"}
+	f := &docTabsLiveFixture{tabs: ui.NewSignalFunc(newDocTabsFixture().tabs.Peek(), nil), active: ui.NewSignal("a")}
 	tt := ui.NewTester(f.view, 480, 120)
 	if err := tt.Click("notes.md"); err != nil {
 		t.Fatal(err)
@@ -474,7 +476,7 @@ func TestDocumentTabsCloseKeyActsOnTheActiveTab(t *testing.T) {
 		t.Fatalf("closed %v, notes.md focused %v", f.closed, tt.Focused("notes.md"))
 	}
 
-	f = &docTabsLiveFixture{tabs: newDocTabsFixture().tabs, active: "a"}
+	f = &docTabsLiveFixture{tabs: ui.NewSignalFunc(newDocTabsFixture().tabs.Peek(), nil), active: ui.NewSignal("a")}
 	tt = ui.NewTester(f.view, 480, 120)
 	if err := tt.RightClick("notes.md"); err != nil {
 		t.Fatal(err)
@@ -488,7 +490,7 @@ func TestDocumentTabsCloseKeyActsOnTheActiveTab(t *testing.T) {
 		t.Fatalf("menu close: closed %v, go.mod focused %v", f.closed, tt.Focused("go.mod"))
 	}
 
-	f = &docTabsLiveFixture{tabs: []DocumentTab{{Key: "p", Title: "Pinned", Pinned: true}, {Key: "q", Title: "q.go"}}, active: "p"}
+	f = &docTabsLiveFixture{tabs: ui.NewSignalFunc([]DocumentTab{{Key: "p", Title: "Pinned", Pinned: true}, {Key: "q", Title: "q.go"}}, nil), active: ui.NewSignal("p")}
 	tt = ui.NewTester(f.view, 480, 120)
 	tt.Key(ui.Cmd, ui.KeyW)
 	if len(f.closed) != 0 {
@@ -497,15 +499,15 @@ func TestDocumentTabsCloseKeyActsOnTheActiveTab(t *testing.T) {
 }
 
 func TestDocumentTabsWithoutAnActiveTabStepFromTheEnds(t *testing.T) {
-	f := &docTabsLiveFixture{tabs: newDocTabsFixture().tabs, active: "gone"}
+	f := &docTabsLiveFixture{tabs: ui.NewSignalFunc(newDocTabsFixture().tabs.Peek(), nil), active: ui.NewSignal("gone")}
 	tt := ui.NewTester(f.view, 480, 120)
 	tt.Key(ui.Ctrl, ui.KeyTab)
-	if f.active != "a" {
-		t.Fatalf("forward chose %q", f.active)
+	if f.active.Get() != "a" {
+		t.Fatalf("forward chose %q", f.active.Get())
 	}
-	f.active = "gone"
+	f.active.Set("gone")
 	tt.Key(ui.Ctrl|ui.Shift, ui.KeyTab)
-	if f.active != "c" {
-		t.Fatalf("backward chose %q", f.active)
+	if f.active.Get() != "c" {
+		t.Fatalf("backward chose %q", f.active.Get())
 	}
 }

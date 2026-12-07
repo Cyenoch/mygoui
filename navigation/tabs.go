@@ -4,6 +4,7 @@ import (
 	"github.com/Cyenoch/mygoui"
 	"github.com/Cyenoch/mygoui/internal/style"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -41,8 +42,9 @@ type TabOptions struct {
 // NoListContainer drops the pill/scroll container and renders a bare tab
 // list. MaxListHeight bounds a vertical list so it scrolls.
 type TabsOptions struct {
-	Selected        *int
+	Selected        *ui.Signal[int]
 	Items           []TabOptions
+	ItemsFunc       func() []TabOptions
 	Variant         TabsVariant
 	Orientation     mygoui.Orientation
 	Align           TabsAlign
@@ -55,395 +57,313 @@ type TabsOptions struct {
 	OnChange      func(index int)
 }
 
-// tabsIndicator remembers what the indicator was placed from and where: the
-// selection the previous build showed (seen), and the selection whose box the
-// animated values were placed for (sel) with that box. Before the first
-// placement both selections are -1.
-type tabsIndicator struct {
-	seen int
-	sel  int
-	box  ui.Rect
-}
-
-// tabsChannel tells apart the animated values of the indicator.
-type tabsChannel uint8
-
 type tabsPanelKey int
 
-const (
-	tabsX tabsChannel = iota
-	tabsY
-	tabsW
-	tabsH
-)
+// resolveTabIndex returns idx if it selects an enabled item, else the nearest
+// preceding enabled item, else the first enabled item, or -1 if none exist.
+func resolveTabIndex(items []TabOptions, idx int) int {
+	best := -1
+	for i, it := range items {
+		if it.Disabled {
+			continue
+		}
+		if i == idx {
+			return i
+		}
+		if best < 0 || i < idx {
+			best = i
+		}
+	}
+	return best
+}
 
 // Tabs builds a tab list and the panel of the selected tab. Click chooses a
 // tab, as do Left/Right (or Up/Down) and Home/End while a tab has the focus,
 // which follows the choice.
 //
 // The selection indicator is painted under the tabs by the list itself and
-// slides between the committed tab boxes over 200 ms; a choice on the way retargets
+// slides between the committed tab boxes over 300 ms; a choice on the way retargets
 // the slide from where it is, and reduced motion places it at once. A
 // horizontal list scrolls when it overflows; a vertical one scrolls up to
 // MaxListHeight.
-func Tabs(c *ui.Context, o TabsOptions) ui.Element {
-	t := theme.Colors(c)
+func Tabs(o TabsOptions) ui.Element {
+	c := ui.Current()
 	vertical := o.Orientation == mygoui.Vertical
-	root := ui.Column(c).FillWidth().MinWidth(0).Shrink(0).Gap(scale(c, theme.Space(2)))
+	rootAttrs := []s.Attr{s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true), s.Gap(scale(theme.Space(2)))}
 	if vertical {
-		root.Row().AlignItems(ui.Start)
+		rootAttrs = append(rootAttrs, s.Direction(s.Horizontal), s.Align(s.Start))
+	} else {
+		rootAttrs = append(rootAttrs, s.Direction(s.Vertical))
 	}
+	root := ui.Box().Style(rootAttrs...)
 	if o.Label != "" {
 		root.Label(o.Label)
 	}
+	itemsOf := func() []TabOptions {
+		if o.ItemsFunc != nil {
+			return o.ItemsFunc()
+		}
+		return o.Items
+	}
+	itemsMemo := ui.NewMemoFunc(itemsOf, nil)
+	initialItems := itemsOf()
 	selected := o.Selected
 	if selected == nil {
-		selected = ui.Local(root, "tabs-selected", func() int { return 0 })
+		selected = ui.NewSignal(resolveTabIndex(initialItems, 0))
 	}
-	if len(o.Items) == 0 {
-		*selected = -1
+	active := ui.NewSignal(resolveTabIndex(initialItems, selected.Peek()))
+	if len(initialItems) == 0 && o.ItemsFunc == nil {
 		return root
 	}
-	// viewportWidth is the space the horizontal tab strip has, measured
-	// after layout.
-	viewportWidth := ui.Local(root, "tabs-viewport", func() float32 { return 0 })
-	// boxes holds the tabs' committed boxes, which place the indicator.
-	boxes := ui.Local(root, "tabs-boxes", func() []ui.Rect { return make([]ui.Rect, len(o.Items)) })
-	indicator := ui.Local(root, "tabs-indicator", func() tabsIndicator {
-		return tabsIndicator{seen: -1, sel: -1}
+	reconcile := func() {
+		items := itemsMemo.Peek()
+		want := resolveTabIndex(items, selected.Peek())
+		if active.Peek() != want {
+			active.Set(want)
+		}
+	}
+	ui.WatchFunc(itemsMemo.Get, func(_, _ []TabOptions) {
+		reconcile()
+	}, nil)
+	ui.Watch(selected.Get, func(idx, _ int) {
+		want := resolveTabIndex(itemsMemo.Peek(), idx)
+		if active.Peek() != want {
+			active.Set(want)
+		}
 	})
-	nativeSelected := ui.Local(root, "tabs-enabled-selected", func() int { return 0 })
-	if len(*boxes) != len(o.Items) {
-		*boxes = make([]ui.Rect, len(o.Items))
-		*indicator = tabsIndicator{seen: -1, sel: -1}
-	}
+	ui.Watch(active.Get, func(idx, _ int) {
+		if selected.Peek() != idx {
+			selected.Set(idx)
+		}
+	})
+
 	radius := theme.RadiusScale().MD
-	// One pill per build at most: its shadow layers are resolved here, not
-	// per tab and not in the paint callback.
-	var shadows []theme.Shadow
-	if o.Variant == TabsPrimary {
-		shadows = theme.SurfaceShadows(c.Theme().Dark)
-	}
-	face := segmentBackground(c, t)
-	var parts ui.TabsParts
-	// chosenTab is the selected tab, which controls the panel shown.
-	var chosenTab ui.Element
+	containerRadius := theme.RadiusScale().LG
 	root.Children(func() {
-		enabled := make([]int, 0, len(o.Items))
-		chosen := -1
-		for i, item := range o.Items {
-			if !item.Disabled {
-				if i == *selected {
-					chosen = len(enabled)
-				}
-				enabled = append(enabled, i)
-			}
-		}
-		if len(enabled) == 0 {
-			*selected = -1
-			*nativeSelected = -1
-		} else {
-			if chosen < 0 {
-				chosen = 0
-				for i, index := range enabled {
-					if index > *selected {
-						break
-					}
-					chosen = i
-				}
-				*selected = enabled[chosen]
-			}
-			*nativeSelected = chosen
-		}
-		// placed is the selection this pass builds for. A click applies in
-		// the pass that builds the tabs, so *selected can change halfway
-		// through it: the indicator, its boxes and its recorded selection
-		// must all come from one choice, or the next pass would jump from a
-		// box recorded for another tab.
-		placed := *selected
-		// The indicator can be painted under the tabs once their boxes are
-		// known: from the second frame on. The first frame keeps the pill on
-		// the selected tab itself.
-		target := ui.Rect{}
-		known := placed >= 0 && placed < len(*boxes) && (*boxes)[placed].W > 0
-		containerRadius := theme.RadiusScale().LG
-		var container ui.Element
+		var containerAttrs []s.Attr
 		if vertical {
-			container = ui.Column(c).Shrink(0).MinWidth(0)
+			containerAttrs = []s.Attr{s.NoShrink(true), s.MinWidth(0)}
 		} else {
-			container = ui.Column(c).FillWidth().MinWidth(0).Shrink(0)
+			containerAttrs = []s.Attr{s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true)}
 		}
 		if o.NoListContainer {
-			container.Background(ui.Transparent).Radius(0)
+			containerAttrs = append(containerAttrs, s.Background(s.Transparent), s.Radius(0))
 		} else if o.Variant == TabsSecondary {
-			container.Background(ui.Transparent).Radius(0)
+			containerAttrs = append(containerAttrs,
+				s.Background(s.Transparent), s.Radius(0),
+				s.BorderColor(func() s.Color { return theme.ColorsFor(c).Border }),
+			)
 			if vertical {
-				container.BorderWidth(0, 0, 0, hairline).BorderColor(t.Border)
+				containerAttrs = append(containerAttrs, s.BorderWidth(0, 0, 0, hairline))
 			} else {
-				container.BorderWidth(0, 0, hairline, 0).BorderColor(t.Border)
+				containerAttrs = append(containerAttrs, s.BorderWidth(0, 0, hairline, 0))
 			}
 		} else {
-			container.Background(t.MutedBackground).Radius(containerRadius).Clip().
-				Padding(scale(c, 2))
+			containerAttrs = append(containerAttrs,
+				s.Background(func() s.Color { return theme.ColorsFor(c).MutedBackground }),
+				s.Radius(containerRadius),
+				s.Overflow(s.Clip),
+				s.Padding(scale(2)),
+			)
 		}
+		container := ui.Column().Style(containerAttrs...)
 
-		// buildList creates the native tab list under whatever container or
-		// scroller is current and fills it with styled tabs. minWidth keeps
-		// a horizontal list at least as wide as its viewport, so grown tabs
-		// fill it, while longer labels can still overflow and scroll.
-		buildList := func(minWidth float32) {
-			parts = ui.TabsBase(c, nativeSelected, len(enabled))
-			list := parts.List.MinWidth(0)
-			listBox := list.LayoutBounds()
-			var paintedList ui.Rect
-			if vertical {
-				list.Column().Gap(scale(c, theme.Space(1))).AlignItems(ui.Stretch)
-			} else {
-				list.FillWidth().Gap(scale(c, theme.Space(0.5)))
-				if minWidth > 0 {
-					list.MinWidth(minWidth)
+		var tabEls []ui.Element
+		buildList := func(minWidth func() s.Length) {
+			makeList := func(items []TabOptions) {
+				parts := ui.TabsBase(active)
+				listAttrs := []s.Attr{s.MinWidth(0)}
+				if vertical {
+					listAttrs = append(listAttrs, s.Direction(s.Vertical), s.Gap(scale(theme.Space(1))), s.Align(s.Stretch))
+				} else {
+					listAttrs = append(listAttrs, s.Direction(s.Horizontal), s.Width(s.Fill), s.Gap(scale(theme.Space(0.5))))
+					if minWidth != nil {
+						listAttrs = append(listAttrs, s.MinWidth(minWidth))
+					}
 				}
-			}
-			list.Children(func() {
-				nextEnabled := 0
-				for i := range o.Items {
-					var tab ui.Element
-					if o.Items[i].Disabled {
-						tab = ui.ButtonBase(c).Role(ui.RoleTab)
-					} else {
-						tab = parts.Tab(nextEnabled)
-						nextEnabled++
-					}
-					el := buildTab(c, tab, i, o.Items[i], selected, o.Variant, o.Orientation, o.Align, known)
-					if i == *selected {
-						chosenTab = el
-					}
-					// LayoutBounds is in the coordinates a Draw callback
-					// paints in, which is where the indicator is painted.
-					switch b := el.LayoutBounds(); {
-					case b.W > 0 && b.H > 0:
-						b.X -= listBox.X
-						b.Y -= listBox.Y
-						(*boxes)[i] = b
-					default:
-						(*boxes)[i] = ui.Rect{}
-					}
-					box := (*boxes)[i]
-					el.DrawOver(func(_ *ui.Painter, measured ui.Rect) {
-						if paintedList.W <= 0 || paintedList.H <= 0 {
-							return
-						}
-						measured.X -= paintedList.X
-						measured.Y -= paintedList.Y
-						if layoutChanged(box, measured) {
-							c.Invalidate()
+				list := parts.List.Style(listAttrs...)
+				if vertical {
+					list.Orientation(ui.Vertical)
+				} else {
+					list.Orientation(ui.Horizontal)
+				}
+				if o.OnChange != nil {
+					list.OnChange(func() {
+						if idx := active.Peek(); idx >= 0 {
+							o.OnChange(idx)
 						}
 					})
 				}
-			})
-			var along, size float32
-			if known {
-				// The tabs recorded their boxes as they built, so use the
-				// freshest committed one: a strip that was still being
-				// measured must not paint the pill at its old width.
-				if b := (*boxes)[placed]; b.W > 0 {
-					target = b
-				} else {
-					known = false
-				}
+				pill := newSlidingPill(list, &tabEls, active.Get)
+				tabEls = make([]ui.Element, len(items))
+				list.Children(func() {
+					for i := range items {
+						tab := parts.Tab()
+						tabEls[i] = buildTab(c, tab, i, items[i], active, o.Variant, o.Orientation, o.Align)
+					}
+				})
+				list.Draw(func(p *ui.Painter, r ui.Rect) {
+					rect, ok := pill.rect(r)
+					if !ok {
+						return
+					}
+					t := theme.ColorsFor(c)
+					if o.Variant == TabsSecondary {
+						const thickness = 2 // h-0.5 / w-0.5
+						if vertical {
+							p.Fill(ui.Rect{X: rect.X, Y: rect.Y, W: thickness, H: rect.H}, t.Foreground, 0)
+						} else {
+							p.Fill(ui.Rect{X: rect.X, Y: rect.Y + rect.H - thickness, W: rect.W, H: thickness}, t.Foreground, 0)
+						}
+						return
+					}
+					p.Fill(rect, segmentBackground(c, t), radius)
+					for _, sh := range theme.SurfaceShadows(c.Theme().Dark) {
+						p.Shadow(rect, radius, sh.X, sh.Y, sh.Blur, sh.Spread, sh.Color)
+					}
+				})
 			}
-			if known {
-				// The first frame that places the indicator seeds it where it
-				// was: the tab the previous build showed as selected. A choice
-				// made before the tab boxes were committed (a click on the
-				// first frames, or on the pass that applies it) then still
-				// slides from the old tab instead of starting at the new one.
-				first := indicator.sel < 0
-				from := target
-				if first && indicator.seen >= 0 && indicator.seen != placed &&
-					indicator.seen < len(*boxes) && (*boxes)[indicator.seen].W > 0 {
-					from = (*boxes)[indicator.seen]
-				}
-				if first {
-					if vertical {
-						list.Jump(tabsY, from.Y)
-						list.Jump(tabsH, from.H)
-					} else {
-						list.Jump(tabsX, from.X)
-						list.Jump(tabsW, from.W)
-					}
-				}
-				// A new choice slides from where the indicator is; the same
-				// choice keeps its slide going, or rests; a layout change
-				// under the same choice (a scroll, a resize) is followed at
-				// once, as the indicator belongs to the tab in upstream.
-				animated := indicator.sel != placed || indicator.box == target
-				follow := func(key any, to float32) float32 {
-					if animated {
-						return list.AnimateTo(key, to, slideMotion())
-					}
-					return list.Jump(key, to)
-				}
-				if vertical {
-					along = follow(tabsY, target.Y)
-					size = follow(tabsH, target.H)
-				} else {
-					along = follow(tabsX, target.X)
-					size = follow(tabsW, target.W)
-				}
-				*indicator = tabsIndicator{seen: *selected, sel: placed, box: target}
+			if o.ItemsFunc != nil {
+				ui.Dynamic(func() { makeList(itemsMemo.Get()) })
 			} else {
-				indicator.seen = *selected
+				makeList(initialItems)
 			}
-			list.Draw(func(p *ui.Painter, r ui.Rect) {
-				paintedList = r
-				if !known {
-					return
-				}
-				rect := target
-				if vertical {
-					rect.Y, rect.H = along, size
-				} else {
-					rect.X, rect.W = along, size
-				}
-				rect.X += r.X
-				rect.Y += r.Y
-				if o.Variant == TabsSecondary {
-					const thickness = 2 // h-0.5 / w-0.5
-					if vertical {
-						p.Fill(ui.Rect{X: rect.X, Y: rect.Y, W: thickness, H: rect.H}, t.Foreground, 0)
-					} else {
-						p.Fill(ui.Rect{X: rect.X, Y: rect.Y + rect.H - thickness, W: rect.W, H: thickness}, t.Foreground, 0)
-					}
-					return
-				}
-				p.Fill(rect, face, radius)
-				for _, sh := range shadows {
-					p.Shadow(rect, radius, sh.X, sh.Y, sh.Blur, sh.Spread, sh.Color)
-				}
-			})
 		}
+
 		if !o.NoListContainer && vertical && o.MaxListHeight > 0 {
 			container.Children(func() {
-				ui.Scroll(c).MaxHeight(scale(c, o.MaxListHeight)).MinWidth(0).Shrink(0).
-					Children(func() { buildList(0) })
+				ui.ScrollView().Style(s.MaxHeight(scale(o.MaxListHeight)), s.MinWidth(0), s.NoShrink(true)).
+					Children(func() { buildList(nil) })
 			})
 		} else if !vertical {
 			container.Children(func() {
-				viewport := ui.ScrollHorizontal(c).FillWidth().MinWidth(0).Shrink(0)
-				// A horizontal list cannot take a percentage of a scroller's
-				// unbounded width, so record the viewport after layout and
-				// rebuild when it changes: the list then floors at that
-				// width and its tabs divide it, while longer labels still
-				// overflow and scroll.
-				viewport.DrawOver(func(_ *ui.Painter, r ui.Rect) {
-					if d := r.W - *viewportWidth; d > 0.5 || d < -0.5 {
-						*viewportWidth = r.W
-						c.Invalidate()
-					}
+				viewport := ui.ScrollView().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true))
+				viewport.Children(func() {
+					buildList(func() s.Length { return s.Percent(100) })
 				})
-				viewport.Children(func() { buildList(*viewportWidth) })
 			})
 		} else {
-			container.Children(func() { buildList(0) })
+			container.Children(func() { buildList(nil) })
 		}
-		if parts.List.Changed() && *nativeSelected >= 0 && *nativeSelected < len(enabled) {
-			*selected = enabled[*nativeSelected]
-			if o.OnChange != nil {
-				o.OnChange(*selected)
-			}
+
+		panelMargin := s.Margin(scale(theme.Space(4)), 0, 0, 0)
+		if vertical {
+			panelMargin = s.MarginStart(scale(theme.Space(4)))
 		}
-		for i, item := range o.Items {
-			if item.Content == nil || !o.KeepMounted && i != *selected {
-				continue
+		if o.KeepMounted {
+			for i, item := range initialItems {
+				if item.Content == nil {
+					continue
+				}
+				idx := i
+				panel := ui.Column().Key(tabsPanelKey(idx)).Style(
+					s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true),
+					s.Padding(scale(theme.Space(2))), panelMargin,
+				).Role(ui.RoleTabPanel).Hidden(func() bool { return active.Get() != idx })
+				if item.Label != "" {
+					panel.Label(item.Label)
+				}
+				if idx < len(tabEls) && tabEls[idx].Valid() {
+					tabEls[idx].Controls(panel)
+				}
+				panel.Children(item.Content)
 			}
-			panel := ui.Column(c.Key(tabsPanelKey(i))).Hidden(i != *selected).FillWidth().MinWidth(0).Shrink(0).
-				Padding(scale(c, theme.Space(2))).Role(ui.RoleTabPanel)
-			if item.Label != "" {
-				panel.Label(item.Label)
-			}
-			if i == *selected && chosenTab.Valid() {
-				chosenTab.Controls(panel)
-			}
-			if vertical {
-				panel.MarginStart(scale(c, theme.Space(4)))
-			} else {
-				panel.Margin(scale(c, theme.Space(4)), 0, 0, 0)
-			}
-			panel.Children(item.Content)
+		} else {
+			ui.Dynamic(func() {
+				curIdx := active.Get()
+				items := itemsMemo.Get()
+				if curIdx < 0 || curIdx >= len(items) {
+					return
+				}
+				item := items[curIdx]
+				if item.Content == nil {
+					return
+				}
+				panel := ui.Column().Key(tabsPanelKey(curIdx)).Style(
+					s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true),
+					s.Padding(scale(theme.Space(2))), panelMargin,
+				).Role(ui.RoleTabPanel)
+				if item.Label != "" {
+					panel.Label(item.Label)
+				}
+				if curIdx < len(tabEls) && tabEls[curIdx].Valid() {
+					tabEls[curIdx].Controls(panel)
+				}
+				panel.Children(item.Content)
+			})
 		}
 	})
 	return root
 }
 
-// buildTab renders one row of a native tab list. Tabs owns the list state, so
-// no ambient scope or free compound constructor is needed. known says the
-// list paints the selection indicator from the tabs' boxes; until then the
-// selected tab paints its own.
-func buildTab(c *ui.Context, tab ui.Element, index int, o TabOptions, chosen *int,
-	variant TabsVariant, orientation mygoui.Orientation, align TabsAlign, known bool) ui.Element {
-	t := theme.Colors(c)
+// buildTab styles one row of a native tab list.
+func buildTab(c *ui.Context, tab ui.Element, index int, o TabOptions, active *ui.Signal[int],
+	variant TabsVariant, orientation mygoui.Orientation, align TabsAlign) ui.Element {
 	vertical := orientation == mygoui.Vertical
-	selected := index == *chosen
-	height := scale(c, 30)
+	height := scale(30)
 	radius := theme.RadiusScale().MD
 	if variant == TabsSecondary {
 		radius = 0
 	}
-	el := tab.Row().AlignItems(ui.Center).Gap(scale(c, theme.Space(1.5))).
-		Height(height).PaddingX(scale(c, theme.Space(2.5))).MinWidth(0).Shrink(0).
-		Radius(radius).FocusRing(true).Label(o.Label).Cursor(ui.CursorPointer)
-	if vertical {
-		el.MinWidth(scale(c, theme.Space(20))).Justify(ui.Center)
-	} else {
-		el.Grow(1).MinWidth(0).Justify(ui.Center)
-	}
+	justify := s.Center
 	switch align {
 	case TabsAlignStart:
-		el.Justify(ui.Start)
+		justify = s.Start
 	case TabsAlignEnd:
-		el.Justify(ui.End)
+		justify = s.End
 	}
-	// Snapshot hover: transitions can retain paint after the element expires.
-	hovered := el.Hovered() && !o.Disabled
-	el.TextColor(selectionInk(el, "tab-ink", selected, hovered,
-		t.MutedForeground.Alpha(0.72), t.Foreground, t.MutedForeground))
-	// The pill the selected tab paints until the list knows the tab boxes;
-	// from the second frame the list paints the sliding one. Its shadow
-	// layers are resolved once here, not in the paint callback.
-	face := segmentBackground(c, t)
-	var pill []theme.Shadow
-	if selected && !known && variant != TabsSecondary {
-		pill = theme.SurfaceShadows(c.Theme().Dark)
+	attrs := []s.Attr{
+		s.Direction(s.Horizontal),
+		s.Align(s.Center),
+		s.Justify(justify),
+		s.Gap(scale(theme.Space(1.5))),
+		s.Height(height),
+		s.Padding(0, scale(theme.Space(2.5))),
+		s.NoShrink(true),
+		s.Radius(radius),
+		s.Cursor(s.CursorPointer),
 	}
-	el.Draw(func(p *ui.Painter, r ui.Rect) {
-		if variant == TabsSecondary {
-			if hovered {
-				p.Fill(r, t.Accent, theme.RadiusScale().MD)
-			}
-			if !known && selected {
-				p.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - 2, W: r.W, H: 2}, t.Foreground, 0)
-			}
-			return
+	if vertical {
+		attrs = append(attrs, s.MinWidth(scale(theme.Space(20))))
+	} else {
+		attrs = append(attrs, s.Grow(1), s.MinWidth(0))
+	}
+	hovered := ui.NewSignal(false)
+	if variant == TabsSecondary {
+		if !o.Disabled {
+			attrs = append(attrs, s.Dynamic(func() s.Attr {
+				return s.Hover(s.Background(theme.ColorsFor(c).Accent))
+			}))
 		}
-		if selected {
-			if !known {
-				p.Fill(r, face, radius)
-				for _, sh := range pill {
-					p.Shadow(r, radius, sh.X, sh.Y, sh.Blur, sh.Spread, sh.Color)
-				}
-			}
-			return
-		}
-
-	})
+	} else {
+		attrs = append(attrs,
+			s.Background(s.Transparent),
+			s.Hover(s.Background(s.Transparent)),
+			s.Pressed(s.Background(s.Transparent)),
+		)
+	}
+	el := tab.Style(attrs...).FocusRing(true).Label(o.Label)
+	if !o.Disabled {
+		el.OnHover(func(in bool) { hovered.Set(in) })
+	}
+	fg := selectionInk(
+		func() bool { return active.Get() == index },
+		func() bool { return !o.Disabled && hovered.Get() },
+		func() s.Color { return theme.ColorsFor(c).MutedForeground.Alpha(0.72) },
+		func() s.Color { return theme.ColorsFor(c).Foreground },
+		func() s.Color { return theme.ColorsFor(c).MutedForeground },
+	)
 	el.Children(func() {
-		style.Text(ui.Text(c, o.Label), c, theme.SM()).FontWeight(theme.WeightMedium).SingleLine()
+		style.Text(ui.Text(o.Label), theme.SM()).Style(
+			s.FontWeight(theme.WeightMedium),
+			s.TextColor(fg),
+			s.SingleLine(true),
+		)
 	})
 	return style.Disabled(el, o.Disabled)
 }
 
-func segmentBackground(c *ui.Context, t theme.Palette) ui.Color {
+func segmentBackground(c *ui.Context, t theme.Palette) s.Color {
 	if c.Theme().Dark {
 		return t.Input
 	}

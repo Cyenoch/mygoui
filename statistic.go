@@ -2,10 +2,10 @@ package mygoui
 
 import (
 	"github.com/Cyenoch/mygoicons/lucide"
-	"github.com/Cyenoch/mygoui/internal/motion"
 	"github.com/Cyenoch/mygoui/internal/style"
 	"github.com/Cyenoch/mygoui/locale"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -24,12 +24,13 @@ const (
 // under the value with the icon of Trend; DeltaStatus replaces the color the
 // trend implies (success up, danger down), as for a cost that rose.
 type StatisticOptions struct {
-	Label          string
-	Value          string
-	Prefix, Suffix string
-	Delta          string
-	Trend          StatisticTrend
-	DeltaStatus    StatusColor
+	Label           string
+	Value           string
+	Prefix, Suffix  string
+	Delta           string
+	Trend           StatisticTrend
+	DeltaStatus     StatusColor
+	DeltaStatusFunc func() StatusColor
 	// Content builds caller content under the value and its change, as a
 	// sparkline or a progress bar.
 	Content func()
@@ -41,33 +42,33 @@ type StatisticOptions struct {
 // Statistic shows a large value under its label, with an optional change.
 // A value wider than its room is cut with an ellipsis and shown whole in a
 // tooltip. Assistive technology reads it as a group named by the label.
-func Statistic(c *ui.Context, o StatisticOptions) ui.Element {
-	t := theme.Colors(c)
-	root := ui.Column(c).MinWidth(0).Gap(theme.Space(1)).AlignItems(ui.Start).
+func Statistic(o StatisticOptions) ui.Element {
+	c := ui.Current()
+	root := ui.Column().Style(s.MinWidth(0), s.Gap(theme.Space(1)), s.Align(s.Start)).
 		Role(ui.RoleGroup).Label(o.Label).Busy(o.Loading)
 	return root.Children(func() {
 		if o.Label != "" {
-			style.Text(ui.Text(c, o.Label), c, theme.SM()).TextColor(t.MutedForeground)
+			style.Text(ui.Text(o.Label), theme.SM()).Style(s.TextColor(func() s.Color { return theme.ColorsFor(c).MutedForeground }))
 		}
-		align := ui.Baseline
+		align := s.Baseline
 		if o.Loading {
-			align = ui.Center
+			align = s.Center
 		}
-		ui.Row(c).MinWidth(0).Gap(theme.Space(1)).AlignItems(align).Children(func() {
-			statisticAffix(c, t, o.Prefix)
+		ui.Row().Style(s.MinWidth(0), s.Gap(theme.Space(1)), s.Align(align)).Children(func() {
+			statisticAffix(o.Prefix)
 			if o.Loading {
-				SkeletonGroup(c, SkeletonGroupOptions{}, func() { loadingBar(c, theme.H2(), 96) }).Width(theme.Scale(c, 96))
+				SkeletonGroup(SkeletonGroupOptions{}, func() { loadingBar(theme.H2(), 96) }).Style(s.Width(theme.Scale(96)))
 				// A hidden digit gives the row the height the platform's
 				// font gives the value, which a token cannot know.
-				style.Text(ui.Text(c, "0"), c, theme.H2()).SingleLine().Width(0).Opacity(0).AccessHidden(true)
+				style.Text(ui.Text("0"), theme.H2()).Style(s.Width(0), s.SingleLine(true), ui.LiveOpacity(float32(0))).AccessHidden(true)
 			} else {
-				NumberFlip(c, NumberFlipOptions{Value: o.Value, Style: theme.H2(), Color: t.Foreground}).
-					Shrink(1).MinWidth(0).Tooltip(o.Value)
+				NumberFlip(NumberFlipOptions{Value: o.Value, Style: theme.H2()}).
+					Style(s.Shrink(1), s.MinWidth(0)).Tooltip(o.Value)
 			}
-			statisticAffix(c, t, o.Suffix)
+			statisticAffix(o.Suffix)
 		})
 		if o.Delta != "" && !o.Loading {
-			statisticDelta(c, &t, o)
+			statisticDelta(o)
 		}
 		if o.Content != nil {
 			o.Content()
@@ -75,35 +76,58 @@ func Statistic(c *ui.Context, o StatisticOptions) ui.Element {
 	})
 }
 
-func statisticAffix(c *ui.Context, t theme.Palette, text string) {
+func statisticAffix(text string) {
 	if text != "" {
-		style.Text(ui.Text(c, text), c, theme.LG()).TextColor(t.MutedForeground).Shrink(0)
+		c := ui.Current()
+		style.Text(ui.Text(text), theme.LG()).Style(
+			s.TextColor(func() s.Color { return theme.ColorsFor(c).MutedForeground }),
+			s.Shrink(0),
+		)
 	}
 }
 
-type statisticDeltaInkKey struct{}
-
-func statisticDelta(c *ui.Context, t *theme.Palette, o StatisticOptions) {
-	icon, name, ink := lucide.Minus(), "", t.MutedForeground
+func statisticDelta(o StatisticOptions) {
+	c := ui.Current()
+	icon, name := lucide.Minus(), ""
 	switch o.Trend {
 	case TrendUp:
-		icon, name, ink = lucide.TrendingUp(), locale.M().Increase, statusColors(t, ColorSuccess).Foreground
+		icon, name = lucide.TrendingUp(), locale.M().Increase
 	case TrendDown:
-		icon, name, ink = lucide.TrendingDown(), locale.M().Decrease, statusColors(t, ColorDanger).Foreground
+		icon, name = lucide.TrendingDown(), locale.M().Decrease
 	}
-	if o.DeltaStatus != ColorDefault {
-		ink = statusColors(t, o.DeltaStatus).Foreground
+	ink := func() s.Color {
+		t := theme.ColorsFor(c)
+		status := o.DeltaStatus
+		if o.DeltaStatusFunc != nil {
+			status = o.DeltaStatusFunc()
+		}
+		if status != ColorDefault {
+			return statusColors(&t, status).Foreground
+		}
+		switch o.Trend {
+		case TrendUp:
+			return statusColors(&t, ColorSuccess).Foreground
+		case TrendDown:
+			return statusColors(&t, ColorDanger).Foreground
+		}
+		return t.MutedForeground
 	}
-	row := ui.Row(c).Gap(theme.Space(1)).AlignItems(ui.Center)
-	row.TextColor(motion.Color(row, statisticDeltaInkKey{}, ink)).Children(func() {
-		glyph := theme.Scale(c, theme.IconSM)
+	m := theme.Motion()
+	row := ui.Row().Style(
+		s.Gap(theme.Space(1)),
+		s.Align(s.Center),
+		s.TextColor(ink),
+		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: m.State, Ease: m.Ease}, Colors: true}),
+	)
+	row.Children(func() {
+		glyph := theme.Scale(theme.IconSM)
 		// The direction is named, so it does not rest on color alone.
-		mark := stateIcon(c, icon).Size(glyph, glyph).Shrink(0)
+		mark := stateIcon(icon).Style(s.Width(glyph), s.Height(glyph), s.NoShrink(true))
 		if name == "" {
 			mark.Role(ui.RoleNone)
 		} else {
 			mark.Label(name)
 		}
-		style.Text(ui.Text(c, o.Delta), c, theme.XS()).FontWeight(theme.WeightMedium).FontFeatures("tnum")
+		style.Text(ui.Text(o.Delta), theme.XS()).Style(s.FontWeight(s.Weight(theme.WeightMedium)), s.FontFeatures("tnum"))
 	})
 }

@@ -24,8 +24,8 @@ func TestTokenCardsShowThePublishedThemeValue(t *testing.T) {
 	}
 
 	state := New()
-	state.Selected = "dialog"
-	tt := ui.NewTester(func(c *ui.Context) { View(c, state) }, 1100, 900)
+	state.Selected.Set("dialog")
+	tt := ui.NewTester(func() { View(state) }, 1100, 900)
 	tt.Frame()
 	r := revealContent(t, tt, state, "token card Motion.Dialog", 1100, 900)
 	if r.W <= 0 || r.H <= 0 {

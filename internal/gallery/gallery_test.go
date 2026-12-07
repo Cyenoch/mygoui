@@ -11,6 +11,7 @@ import (
 
 	"github.com/Cyenoch/mygoui/fonts"
 	"github.com/Cyenoch/mygoui/theme"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -147,10 +148,11 @@ func TestEveryPageRendersAtDesktopAndCompactWidths(t *testing.T) {
 		for _, page := range Pages() {
 			t.Run(mode.name+"/"+page.ID, func(t *testing.T) {
 				t.Parallel()
+				ui.TakeTurn(t)
 				state := New()
-				state.Selected = page.ID
-				state.Dark = mode.dark
-				tt := ui.NewTester(func(c *ui.Context) { View(c, state) }, mode.width, mode.height)
+				state.Selected.Set(page.ID)
+				state.Dark.Set(mode.dark)
+				tt := ui.NewTester(func() { View(state) }, float32(mode.width), float32(mode.height))
 				if !tt.HasText(pageHeading(page)) {
 					t.Fatalf("%s/%s: page title missing", mode.name, page.ID)
 				}
@@ -181,8 +183,8 @@ func pageHeading(page Page) string {
 // source, reference and tokens.
 func TestComponentPageAnatomy(t *testing.T) {
 	state := New()
-	state.Selected = "button"
-	tt := ui.NewTester(func(c *ui.Context) { View(c, state) }, 1180, 900)
+	state.Selected.Set("button")
+	tt := ui.NewTester(func() { View(state) }, 1180, 900)
 	tt.Frame()
 	for _, want := range []string{
 		"Example panel: Variants", "Install command", "Go code", "mygoui.ButtonOptions",
@@ -199,9 +201,10 @@ func TestPagesRenderWithEnlargedText(t *testing.T) {
 	for _, page := range Pages() {
 		t.Run(page.ID, func(t *testing.T) {
 			t.Parallel()
+			ui.TakeTurn(t)
 			state := New()
-			state.Selected = page.ID
-			tt := ui.NewTester(func(c *ui.Context) { View(c, state) }, 1000, 900)
+			state.Selected.Set(page.ID)
+			tt := ui.NewTester(func() { View(state) }, 1000, 900)
 			tt.SetPreferences(ui.Preferences{TextScale: 1.75})
 			if !tt.HasText(pageHeading(page)) {
 				t.Fatalf("%s: title missing at enlarged text", page.ID)
@@ -212,26 +215,26 @@ func TestPagesRenderWithEnlargedText(t *testing.T) {
 
 func TestCompactNavigationOpensAndSelects(t *testing.T) {
 	state := New()
-	state.Selected = "button"
-	tt := ui.NewTester(func(c *ui.Context) { View(c, state) }, 600, 900)
+	state.Selected.Set("button")
+	tt := ui.NewTester(func() { View(state) }, 600, 900)
 	tt.Frame()
 	if err := tt.Click("Toggle navigation"); err != nil {
 		t.Fatal(err)
 	}
-	if !state.NavOpen {
+	if !state.NavOpen.Get() {
 		t.Fatal("compact navigation did not open")
 	}
 	if err := tt.Click("Typography"); err != nil {
 		t.Fatal(err)
 	}
-	if state.Selected != "typography" || state.NavOpen {
-		t.Fatalf("compact selection = %q open=%v", state.Selected, state.NavOpen)
+	if state.Selected.Get() != "typography" || state.NavOpen.Get() {
+		t.Fatalf("compact selection = %q open=%v", state.Selected.Get(), state.NavOpen.Get())
 	}
 }
 
 func TestCompactNavigationScrollsToEveryPage(t *testing.T) {
 	state := New()
-	tt := ui.NewTester(func(c *ui.Context) { View(c, state) }, 600, 900)
+	tt := ui.NewTester(func() { View(state) }, 600, 900)
 	tt.SetPreferences(ui.Preferences{TextScale: 1, ReduceMotion: true})
 	if err := tt.Click("Toggle navigation"); err != nil {
 		t.Fatal(err)
@@ -243,32 +246,32 @@ func TestCompactNavigationScrollsToEveryPage(t *testing.T) {
 	all := filterPagesInOrder(Pages())
 	last := all[len(all)-1]
 	for range 40 {
-		if r, ok := tt.Find(last.Title); ok && r.Y+r.H <= list.Y+list.H {
+		if r, ok := tt.Find(last.Title); ok && r.H > 0 && r.Y+r.H <= list.Y+list.H {
 			break
 		}
-		tt.Wheel(list.X+list.W/2, list.Y+list.H/2, 0, 400)
+		tt.Wheel(ui.Point{X: list.X + list.W/2, Y: list.Y + list.H/2}, 0, 400, false, 0)
 	}
 	if err := tt.Click(last.Title); err != nil {
 		t.Fatal(err)
 	}
-	if state.Selected != last.ID || state.NavOpen {
-		t.Fatalf("selected %q open=%v, want %q", state.Selected, state.NavOpen, last.ID)
+	if state.Selected.Get() != last.ID || state.NavOpen.Get() {
+		t.Fatalf("selected %q open=%v, want %q", state.Selected.Get(), state.NavOpen.Get(), last.ID)
 	}
 }
 
 func TestShellSearchFiltersAndSelects(t *testing.T) {
 	state := New()
 	// The sidebar belongs to component pages; the landing page has none.
-	state.Selected = "theming"
-	tt := ui.NewTester(func(c *ui.Context) { View(c, state) }, 1180, 860)
+	state.Selected.Set("theming")
+	tt := ui.NewTester(func() { View(state) }, 1180, 860)
 	tt.Frame()
 	if err := tt.Click("Button"); err != nil {
 		t.Fatal(err)
 	}
-	if state.Selected != "button" {
-		t.Fatalf("sidebar selection = %q", state.Selected)
+	if state.Selected.Get() != "button" {
+		t.Fatalf("sidebar selection = %q", state.Selected.Get())
 	}
-	state.Search = "card"
+	state.Search.Set("card")
 	tt.Frame()
 	if !navHas(tt, "Card") {
 		t.Fatal("searching card lost the Card page")
@@ -276,7 +279,7 @@ func TestShellSearchFiltersAndSelects(t *testing.T) {
 	if navHas(tt, "Button") {
 		t.Fatal("search kept an unrelated page")
 	}
-	state.Search = ""
+	state.Search.Set("")
 	tt.Frame()
 	if !navHas(tt, "Button") || !navHas(tt, "Typography") {
 		t.Fatal("clearing the search did not restore the full navigation")
@@ -296,13 +299,13 @@ func navHas(tt *ui.Tester, name string) bool {
 func revealSidebarEntry(t *testing.T, tt *ui.Tester, state *State, name string, width, height float32) ui.Rect {
 	t.Helper()
 	for y := float32(0); ; y += height / 2 {
-		state.Sidebar.Y = y
+		state.Sidebar.ScrollTo(0, y)
 		tt.Frame()
 		if r, ok := tt.Find(name); ok && r.X < 270 && contentVisible(r, width, height) {
 			return r
 		}
-		if y >= state.Sidebar.MaxY {
-			t.Fatalf("%q is unreachable in the sidebar (scroll %v/%v)", name, state.Sidebar.Y, state.Sidebar.MaxY)
+		if y >= state.Sidebar.MaxY() {
+			t.Fatalf("%q is unreachable in the sidebar (scroll %v/%v)", name, state.Sidebar.Y(), state.Sidebar.MaxY())
 		}
 	}
 }
@@ -312,8 +315,8 @@ func TestSidebarShowsEveryComponentPage(t *testing.T) {
 	const width, height = 1180, 860
 	state := New()
 	// The sidebar belongs to component pages; the landing page has none.
-	state.Selected = "theming"
-	tt := ui.NewTester(func(c *ui.Context) { View(c, state) }, width, height)
+	state.Selected.Set("theming")
+	tt := ui.NewTester(func() { View(state) }, width, height)
 	tt.Frame()
 	for _, group := range pageGroups(filterPagesInOrder(Pages())) {
 		if group.name == "Overview" {
@@ -330,8 +333,8 @@ func TestSidebarShowsEveryComponentPage(t *testing.T) {
 func TestSidebarUsesScrollArea(t *testing.T) {
 	state := New()
 	// The sidebar belongs to component pages; the landing page has none.
-	state.Selected = "theming"
-	tt := ui.NewTester(func(c *ui.Context) { View(c, state) }, 1180, 860)
+	state.Selected.Set("theming")
+	tt := ui.NewTester(func() { View(state) }, 1180, 860)
 	tt.Frame()
 	r, ok := tt.Find("Gallery navigation")
 	if !ok {
@@ -342,13 +345,39 @@ func TestSidebarUsesScrollArea(t *testing.T) {
 	}
 }
 
+func TestSidebarVirtualizesOffscreenGroupsAndKeepsFocus(t *testing.T) {
+	state := New()
+	state.Selected.Set("theming")
+	tt := ui.NewTester(func() { View(state) }, 1180, 600)
+	tt.Frame()
+
+	if _, ok := tt.Find("Custom Indicator"); ok {
+		t.Fatal("bottom chart utility row should stay unbuilt when offscreen at scroll 0")
+	}
+	if err := tt.Focus("Typography"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.Focused("Typography") {
+		t.Fatal("Typography row did not receive focus")
+	}
+	state.Sidebar.ScrollTo(0, state.Sidebar.MaxY())
+	tt.Frame()
+	if !tt.Focused("Typography") {
+		t.Fatal("focused row lost focus when scrolled offscreen")
+	}
+	if _, ok := tt.Find("Custom Indicator"); !ok {
+		t.Fatal("bottom chart utility row was not built after scrolling to the bottom")
+	}
+}
+
 // TestSidebarRowGeometryAndSelectedPaint pins the Coss nav look: compact rows with a 2 DIP gap, group headings, and the sidebar
 // accent roles for the selected page.
 func TestSidebarRowGeometryAndSelectedPaint(t *testing.T) {
 	state := New()
-	state.Selected = "card"
+	state.Selected.Set("card")
 	var pal theme.Palette
-	tt := ui.NewTester(func(c *ui.Context) { pal = theme.Colors(c); View(c, state) }, 1180, 860)
+	tt := ui.NewTester(func() { pal = theme.Colors(); View(state) }, 1180, 860)
 	tt.Frame()
 
 	first := sidebarRect(t, tt, "Typography")
@@ -398,7 +427,7 @@ func sampleRow(img *image.RGBA, r ui.Rect) color.RGBA {
 }
 
 // closestInk returns the pixel inside a row closest to the wanted text color.
-func closestInk(img *image.RGBA, r ui.Rect, want ui.Color) (color.RGBA, int) {
+func closestInk(img *image.RGBA, r ui.Rect, want style.Color) (color.RGBA, int) {
 	best, bestDist := color.RGBA{}, 1<<30
 	for y := int(r.Y) + 6; y < int(r.Y+r.H)-6; y++ {
 		for x := int(r.X) + 14; x < int(r.X+r.W)-8; x++ {
@@ -411,13 +440,13 @@ func closestInk(img *image.RGBA, r ui.Rect, want ui.Color) (color.RGBA, int) {
 }
 
 // over composites src over an opaque dst in straight sRGB bytes.
-func over(dst, src ui.Color) color.RGBA {
+func over(dst, src style.Color) color.RGBA {
 	a := float32(src.A) / 255
 	blend := func(s, d uint8) uint8 { return uint8(float32(s)*a + float32(d)*(1-a) + 0.5) }
 	return color.RGBA{blend(src.R, dst.R), blend(src.G, dst.G), blend(src.B, dst.B), 255}
 }
 
-func opaque(c ui.Color) color.RGBA {
+func opaque(c style.Color) color.RGBA {
 	return color.RGBA{c.R, c.G, c.B, 255}
 }
 
@@ -446,7 +475,7 @@ func contentVisible(r ui.Rect, width, height float32) bool {
 // revealContent scrolls the content pane until name is fully visible.
 func revealContent(t *testing.T, tt *ui.Tester, state *State, name string, width, height float32) ui.Rect {
 	t.Helper()
-	state.Content.Y = 0
+	state.Content.ScrollTo(0, 0)
 	tt.Frame()
 	r, ok := tt.Find(name)
 	if !ok {
@@ -459,10 +488,10 @@ func revealContent(t *testing.T, tt *ui.Tester, state *State, name string, width
 	if target < 0 {
 		target = 0
 	}
-	if target > state.Content.MaxY {
-		target = state.Content.MaxY
+	if maxY := state.Content.MaxY(); target > maxY {
+		target = maxY
 	}
-	state.Content.Y = target
+	state.Content.ScrollTo(0, target)
 	tt.Frame()
 	r, ok = tt.Find(name)
 	if !ok || !contentVisible(r, width, height) || r.Y+r.H >= height-2 {
@@ -474,16 +503,16 @@ func revealContent(t *testing.T, tt *ui.Tester, state *State, name string, width
 func TestCodeBlockLineNumbersAndHighlighting(t *testing.T) {
 	for _, size := range []struct{ width, height int }{{1100, 900}, {640, 900}} {
 		state := New()
-		state.Selected = "button"
+		state.Selected.Set("button")
 		width, height := float32(size.width), float32(size.height)
-		tt := ui.NewTester(func(c *ui.Context) { View(c, state) }, size.width, size.height)
+		tt := ui.NewTester(func() { View(state) }, width, height)
 		tt.Frame()
 		if err := tt.Click("Code"); err != nil {
 			t.Fatal(err)
 		}
 		tt.Frame()
 		// Bring the listing under the title bar so every line is on screen.
-		state.Content.Y = 180
+		state.Content.ScrollTo(0, 180)
 		tt.Frame()
 		block, _ := tt.Find("Go code")
 		if block.W <= 0 || block.X < 0 || block.X+block.W > width {
@@ -526,7 +555,7 @@ func TestCodeBlockLineNumbersAndHighlighting(t *testing.T) {
 		if err := tt.Click("Collapse code"); err != nil {
 			t.Fatal(err)
 		}
-		state.Content.Y = 180
+		state.Content.ScrollTo(0, 180)
 		tt.Frame()
 		checkLines(1, codeCollapseLines)
 		if _, ok := tt.Find("line " + strconv.Itoa(codeCollapseLines+1)); ok {
@@ -542,9 +571,9 @@ func TestCodeBlockLineNumbersAndHighlighting(t *testing.T) {
 
 func TestComponentPageHeaderAndAPIPills(t *testing.T) {
 	state := New()
-	state.Selected = "button"
-	state.Search = "no such page"
-	tt := ui.NewTester(func(c *ui.Context) { View(c, state) }, 1180, 900)
+	state.Selected.Set("button")
+	state.Search.Set("no such page")
+	tt := ui.NewTester(func() { View(state) }, 1180, 900)
 	tt.Frame()
 	title, ok := tt.Find("Button")
 	if !ok || title.X < 270 {
@@ -574,15 +603,15 @@ func TestCodeBlockHighlightMatchesThemeTokens(t *testing.T) {
 	}
 	state := New()
 	var pal theme.Palette
-	tt := ui.NewTester(func(c *ui.Context) {
-		pal = theme.Colors(c)
-		buildComponentPage(c, state, p)
+	tt := ui.NewTester(func() {
+		pal = theme.Colors()
+		buildComponentPage(state, p)
 	}, 1180, 900)
 	tt.Frame()
 	img := tt.Image()
 	for _, want := range []struct {
 		text  string
-		color ui.Color
+		color style.Color
 	}{
 		{"package main", pal.Destructive},
 		{`import "github.com/Cyenoch/mygoui"`, pal.Success},
@@ -600,8 +629,8 @@ func TestCodeBlockHighlightMatchesThemeTokens(t *testing.T) {
 func TestAPIShowsFullTypeValues(t *testing.T) {
 	for _, size := range []struct{ width, height int }{{1100, 900}, {640, 900}} {
 		state := New()
-		state.Selected = "avatargroup"
-		tt := ui.NewTester(func(c *ui.Context) { View(c, state) }, size.width, size.height)
+		state.Selected.Set("avatargroup")
+		tt := ui.NewTester(func() { View(state) }, float32(size.width), float32(size.height))
 		tt.Frame()
 		if !tt.HasText("[]mygoui.AvatarOptions") {
 			t.Fatalf("%dx%d: API lost the full []mygoui.AvatarOptions type", size.width, size.height)
@@ -625,11 +654,11 @@ func TestCodeBlockScrollsLongLines(t *testing.T) {
 		Code: "package main\n\n" + long + "\n",
 	}
 	state := New()
-	tt := ui.NewTester(func(c *ui.Context) { buildComponentPage(c, state, p) }, 640, 900)
+	tt := ui.NewTester(func() { buildComponentPage(state, p) }, 640, 900)
 	tt.Frame()
 	scroll := StateOf[codeScrollState](state, "code:longcode")
-	if scroll.Scroll.MaxX <= 0 {
-		t.Fatalf("code block does not scroll a long line (MaxX = %v)", scroll.Scroll.MaxX)
+	if scroll.Scroll.MaxX() <= 0 {
+		t.Fatalf("code block does not scroll a long line (MaxX = %v)", scroll.Scroll.MaxX())
 	}
 	if !tt.HasText(long) {
 		t.Fatal("code block does not hold the whole long line")
@@ -656,17 +685,17 @@ func skipInShort(t *testing.T) {
 func TestSidebarKeepsFocusedRowScrolledOutOfView(t *testing.T) {
 	const width, height = 1180, 860
 	state := New()
-	state.Selected = "theming"
-	tt := ui.NewTester(func(c *ui.Context) { View(c, state) }, width, height)
+	state.Selected.Set("theming")
+	tt := ui.NewTester(func() { View(state) }, width, height)
 	tt.Frame()
 	title := pageGroups(filterPagesInOrder(Pages()))[1].pages[0].Title
 	r := revealSidebarEntry(t, tt, state, title, width, height)
-	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	tt.Frame()
 	if !tt.Focused(title) {
 		t.Fatalf("clicking %q did not focus it", title)
 	}
-	state.Sidebar.Y = state.Sidebar.MaxY
+	state.Sidebar.ScrollTo(0, state.Sidebar.MaxY())
 	tt.Frame()
 	tt.Frame()
 	if !tt.Focused(title) {
@@ -676,8 +705,8 @@ func TestSidebarKeepsFocusedRowScrolledOutOfView(t *testing.T) {
 
 func TestCompactNavigationOpensOnTheCurrentPage(t *testing.T) {
 	state := New()
-	state.Selected = "typography"
-	tt := ui.NewTester(func(c *ui.Context) { View(c, state) }, 390, 844)
+	state.Selected.Set("typography")
+	tt := ui.NewTester(func() { View(state) }, 390, 844)
 	tt.SetPreferences(ui.Preferences{TextScale: 1, ReduceMotion: true})
 	tt.Frame()
 	if err := tt.Click("Toggle navigation"); err != nil {
@@ -695,7 +724,7 @@ func TestCompactNavigationOpensOnTheCurrentPage(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Type("zzz")
-	state.Search = ""
+	state.Search.Set("")
 	tt.Frame()
 	tt.Frame()
 	if !tt.Focused("Search components") {

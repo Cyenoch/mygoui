@@ -8,6 +8,7 @@ import (
 	"github.com/Cyenoch/mygoui/internal/touchhint"
 	"github.com/Cyenoch/mygoui/locale"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -27,6 +28,29 @@ type Region struct {
 // MapState is a caller-owned viewport. Zero Zoom is the initial fit (1x).
 type MapState struct {
 	Zoom, PanX, PanY float64
+
+	ver *ui.Signal[uint64]
+}
+
+func (s *MapState) ensure() {
+	if s != nil && s.ver == nil {
+		s.ver = ui.NewSignal[uint64](0)
+	}
+}
+
+func (s *MapState) watch() {
+	if s != nil {
+		s.ensure()
+		_ = s.ver.Get()
+	}
+}
+
+// Bump notifies charts reading this viewport that zoom or pan changed.
+func (s *MapState) Bump() {
+	if s != nil {
+		s.ensure()
+		s.ver.Update(func(v uint64) uint64 { return v + 1 })
+	}
 }
 
 type ChoroplethOptions struct {
@@ -119,7 +143,7 @@ func projectRegions(regions []Region) (projectedMap, error) {
 	return m, nil
 }
 
-func Choropleth(c *ui.Context, o ChoroplethOptions) (ui.Element, error) {
+func Choropleth(o ChoroplethOptions) (ui.Element, error) {
 	if err := checkOptions(o.Options); err != nil {
 		return ui.Element{}, err
 	}
@@ -127,48 +151,62 @@ func Choropleth(c *ui.Context, o ChoroplethOptions) (ui.Element, error) {
 	if err != nil {
 		return ui.Element{}, err
 	}
-	zoom, panX, panY := 1.0, 0.0, 0.0
+	c := ui.Current()
 	if v := o.Viewport; v != nil {
 		if !finite(v.Zoom) || !finite(v.PanX) || !finite(v.PanY) || v.Zoom < 0 || v.Zoom > 16 {
 			return ui.Element{}, fmt.Errorf("choropleth: viewport needs finite pan and zoom between 1 and 16")
 		}
-		zoom, panX, panY = max(1, v.Zoom), v.PanX, v.PanY
+		v.ensure()
 	}
 	// view maps projected points into r: screen = origin + projected*scale,
 	// with y flipped.
 	view := func(r ui.Rect) (origin ui.Point, scale float32) {
+		zoom, panX, panY := 1.0, 0.0, 0.0
+		if o.Viewport != nil {
+			zoom, panX, panY = max(1, o.Viewport.Zoom), o.Viewport.PanX, o.Viewport.PanY
+		}
 		scale = min(r.W/(m.hi.X-m.lo.X), r.H/(m.hi.Y-m.lo.Y)) * .92 * float32(zoom)
 		origin = ui.Point{X: r.X + r.W/2 - (m.lo.X+m.hi.X)/2*scale + float32(panX)*r.W,
 			Y: r.Y + r.H/2 + (m.lo.Y+m.hi.Y)/2*scale + float32(panY)*r.H}
 		return origin, scale
 	}
 	if o.Viewport != nil {
-		o.gesture = func(ev ui.InputEvent, g *plotGesture) bool {
-			return mapGesture(o.Viewport, ev, g)
+		o.attachGesture = func(area ui.Element, g *plotGesture) {
+			mapGesture(o.Viewport, area, g)
 		}
+		o.repaintWatch = o.Viewport.watch
 	}
-	t := theme.Colors(c)
-	root := ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space(2))
+	root := ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(theme.Space(2)))
 	// One path, kept between frames, outlines every polygon in turn.
-	path := ui.Local(root, "chart.map.path", func() ui.Path { return ui.Path{} })
+	var path ui.Path
 	root.Children(func() {
 		if o.Viewport != nil {
-			ui.Row(c).Gap(theme.Space(1)).Children(func() {
+			ui.Row().Style(s.Gap(theme.Space(1))).Children(func() {
 				for _, command := range []struct {
 					label string
 					run   func()
 				}{
-					{locale.M().ZoomIn, func() { o.Viewport.Zoom = min(16, zoom*1.5) }},
-					{locale.M().ZoomOut, func() { o.Viewport.Zoom = max(1, zoom/1.5) }},
-					{locale.M().ResetZoom, func() { *o.Viewport = MapState{} }},
+					{locale.M().ZoomIn, func() {
+						o.Viewport.Zoom = min(16, max(1, o.Viewport.Zoom)*1.5)
+						o.Viewport.Bump()
+					}},
+					{locale.M().ZoomOut, func() {
+						o.Viewport.Zoom = max(1, max(1, o.Viewport.Zoom)/1.5)
+						o.Viewport.Bump()
+					}},
+					{locale.M().ResetZoom, func() {
+						o.Viewport.Zoom, o.Viewport.PanX, o.Viewport.PanY = 0, 0, 0
+						o.Viewport.Bump()
+					}},
 				} {
-					mygoui.Button(c, mygoui.ButtonOptions{Label: command.label, Size: theme.ButtonSmall, Variant: mygoui.ButtonOutline, Disabled: o.Disabled, OnClick: command.run})
+					mygoui.Button(mygoui.ButtonOptions{Label: command.label, Size: theme.ButtonSmall, Variant: mygoui.ButtonOutline, Disabled: o.Disabled, OnClick: command.run})
 				}
 			})
 		}
-		surface(c, o.Options, len(o.Regions), func(i int) string {
+		surface(o.Options, len(o.Regions), func(i int) string {
 			return o.Regions[i].Label + ": " + number(o.Regions[i].Value)
 		}, func(p *ui.Painter, r ui.Rect, selected int) {
+			t := theme.ColorsFor(c)
 			origin, scale := view(r)
 			for _, polygon := range m.polygons {
 				fill := t.Chart1.Alpha(.2 + .8*float32(o.Regions[polygon.region].Value/max(1, m.maxValue)))
@@ -187,11 +225,11 @@ func Choropleth(c *ui.Context, o ChoroplethOptions) (ui.Element, error) {
 					}
 					path.Close()
 				}
-				p.FillPath(path, fill)
-				p.StrokePath(path, 1, t.Background)
+				p.FillPath(&path, fill)
+				p.StrokePath(&path, 1, t.Background)
 			}
 		}, func(x, y float32) int {
-			bounds := o.State.Handle.Bounds(c)
+			bounds := o.State.Element.Bounds()
 			origin, scale := view(ui.Rect{W: bounds.W, H: bounds.H})
 			// The pointer in projected coordinates; the mapping is affine, so
 			// containment is the same as on screen.
@@ -219,51 +257,57 @@ func Choropleth(c *ui.Context, o ChoroplethOptions) (ui.Element, error) {
 
 // mapGesture zooms the map with the wheel or a pinch, keeping the point
 // under the pointer in place, and pans it with a drag.
-func mapGesture(v *MapState, ev ui.InputEvent, g *plotGesture) bool {
-	if g.w <= 0 || g.h <= 0 {
-		return false
-	}
-	zoomAt := func(k float64) {
+func mapGesture(v *MapState, area ui.Element, g *plotGesture) {
+	zoomAt := func(k float64, ex, ey float32) {
+		r := area.Bounds()
+		if r.W <= 0 || r.H <= 0 {
+			return
+		}
 		from := max(1, v.Zoom)
 		to := max(1, min(16, from*k))
 		k = to / from
-		x, y := float64(ev.X-g.w/2), float64(ev.Y-g.h/2)
-		w, h := float64(g.w), float64(g.h)
+		x, y := float64(ex-r.W/2), float64(ey-r.H/2)
+		w, h := float64(r.W), float64(r.H)
 		v.Zoom = to
 		v.PanX = (x - (x-v.PanX*w)*k) / w
 		v.PanY = (y - (y-v.PanY*h)*k) / h
+		v.Bump()
 	}
-	switch ev.Kind {
-	case ui.InputScroll:
-		zoomAt(math.Exp(-float64(ev.DY) / 100))
+	area.OnScroll(func(ev ui.ScrollEvent) bool {
+		zoomAt(math.Exp(-float64(ev.DY)/100), ev.X, ev.Y)
 		return true
-	case ui.InputZoom:
-		zoomAt(float64(ev.Scale))
-		return true
-	case ui.InputPointerDown:
-		// Taking the press brings its moves here; a click still activates.
-		if ev.Button != 0 {
-			return false
+	})
+	area.OnPinch(func(ev ui.Pinch) {
+		zoomAt(float64(ev.Scale), ev.X, ev.Y)
+	})
+	area.OnPointer(func(ev ui.PointerEvent) {
+		switch ev.Kind {
+		case ui.PointerPress:
+			if ev.Button != 0 {
+				return
+			}
+			g.last, g.dragging, g.dragged = ui.Point{X: ev.X, Y: ev.Y}, true, false
+			touchhint.Held(true)
+		case ui.PointerMove:
+			if !g.dragging || ev.Button != 0 {
+				return
+			}
+			r := area.Bounds()
+			if r.W <= 0 || r.H <= 0 {
+				return
+			}
+			dx, dy := ev.X-g.last.X, ev.Y-g.last.Y
+			if !g.dragged && dx*dx+dy*dy < 16 {
+				return
+			}
+			v.PanX += float64(dx / r.W)
+			v.PanY += float64(dy / r.H)
+			g.last, g.dragged = ui.Point{X: ev.X, Y: ev.Y}, true
+			v.Bump()
+		case ui.PointerRelease, ui.PointerCancel:
+			g.dragging = false
 		}
-		g.last, g.dragging, g.dragged = ui.Point{X: ev.X, Y: ev.Y}, true, false
-		touchhint.Held(true)
-		return true
-	case ui.InputPointerUp:
-		g.dragging = false
-	case ui.InputPointerMove:
-		if !g.dragging || ev.Button != 0 {
-			return false
-		}
-		dx, dy := ev.X-g.last.X, ev.Y-g.last.Y
-		if !g.dragged && dx*dx+dy*dy < 16 {
-			return true
-		}
-		v.PanX += float64(dx / g.w)
-		v.PanY += float64(dy / g.h)
-		g.last, g.dragged = ui.Point{X: ev.X, Y: ev.Y}, true
-		return true
-	}
-	return false
+	})
 }
 
 func polygonContains(points []ui.Point, x, y float32) bool {

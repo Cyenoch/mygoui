@@ -9,6 +9,7 @@ import (
 
 	"github.com/Cyenoch/mygoui"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -45,16 +46,16 @@ func TestAvatarImageSourcesAndFallback(t *testing.T) {
 		{name: "empty svg", source: new(ui.SVG), fallback: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			tt := ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c)
-				mygoui.Avatar(c, mygoui.AvatarOptions{Image: tc.source, Name: "Ada Lovelace"})
+			tt := ui.NewTester(func() {
+				theme.Apply()
+				mygoui.Avatar(mygoui.AvatarOptions{Image: tc.source, Name: "Ada Lovelace"})
 			}, 100, 80)
 			if tt.HasText("AL") != tc.fallback {
 				t.Fatalf("fallback visible = %v, want %v", tt.HasText("AL"), tc.fallback)
 			}
 			bounds := findRect(t, tt, "Ada Lovelace")
 			if !tc.fallback {
-				wantPixel(t, tt.Image(), int(bounds.X+bounds.W/2), int(bounds.Y+bounds.H/2), ui.RGB(255, 0, 0), "loaded portrait")
+				wantPixel(t, tt.Image(), int(bounds.X+bounds.W/2), int(bounds.Y+bounds.H/2), s.RGB(255, 0, 0), "loaded portrait")
 			}
 		})
 	}
@@ -63,15 +64,15 @@ func TestAvatarImageSourcesAndFallback(t *testing.T) {
 // Overlapping group members are opaque: where one avatar covers the previous
 // one, it shows its own fill, not the two translucent fills mixed.
 func TestAvatarGroupOverlapDoesNotMixFills(t *testing.T) {
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		ui.Column(c).Fill().Padding(16).Background(theme.Colors(c).Background).Children(func() {
-			mygoui.AvatarGroup(c, mygoui.AvatarGroupOptions{Avatars: []mygoui.AvatarOptions{
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16), s.Background(theme.Colors().Background)).Children(func() {
+			mygoui.AvatarGroup(mygoui.AvatarGroupOptions{Avatars: []mygoui.AvatarOptions{
 				{Name: "Ada Lovelace", Fallback: " "}, {Name: "Grace Hopper", Fallback: " "},
 			}})
 		})
 	}, 200, 100)
-	tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
+	tt.SetReduceMotion(true)
 	second, ok := tt.Find("Grace Hopper")
 	if !ok {
 		t.Fatal("second avatar is not rendered")

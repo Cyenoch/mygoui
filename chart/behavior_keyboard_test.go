@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -14,13 +15,13 @@ import (
 func TestChartArrowsStepWithoutWrappingAndValueFollows(t *testing.T) {
 	state := State{Selected: -1}
 	activations := 0
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Children(func() {
-			ui.Button(c, "Before")
-			_, _ = Pie(c, PieOptions{Options: Options{Label: "Static share", Height: 80},
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			ui.Button("Before")
+			_, _ = Pie(PieOptions{Options: Options{Label: "Static share", Height: 80},
 				Values: []Value{{ID: "a", Label: "A", Value: 1}}})
-			_, _ = Line(c, CartesianOptions{Options: Options{Label: "Revenue", State: &state,
+			_, _ = Line(CartesianOptions{Options: Options{Label: "Revenue", State: &state,
 				OnActivate: func(int) { activations++ }}, Series: samples()})
 		})
 	}, 600, 500)
@@ -57,9 +58,9 @@ func TestSunburstEnterDrillKeepsFocusOnChart(t *testing.T) {
 		{ID: "branch", Label: "Branch", Children: []*HierarchyNode{{ID: "one", Label: "One", Value: 20}}},
 	}}
 	state := SunburstState{State: State{Selected: -1}}
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		if _, err := Sunburst(c, SunburstOptions{Options: Options{Label: "Hierarchy"}, Root: root, Drill: &state}); err != nil {
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		if _, err := Sunburst(SunburstOptions{Options: Options{Label: "Hierarchy"}, Root: root, Drill: &state}); err != nil {
 			t.Fatal(err)
 		}
 	}, 500, 400)

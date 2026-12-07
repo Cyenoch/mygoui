@@ -6,6 +6,7 @@ import (
 
 	"github.com/Cyenoch/mygoui/date"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -16,8 +17,8 @@ var jan2026 = time.Date(2026, time.January, 15, 12, 0, 0, 0, time.UTC)
 // new month does not have.
 func TestCalendarKeyboardCrossesMonthBoundary(t *testing.T) {
 	st := &date.CalendarState{}
-	tt := start(t, func(c *ui.Context) {
-		date.Calendar(c, date.CalendarOptions{Today: jan2026, DayLabel: label}, st)
+	tt := start(t, func() {
+		date.Calendar(date.CalendarOptions{Today: jan2026, DayLabel: label}, st)
 	}, 340, 460)
 
 	if err := tt.Click("2026-01-31"); err != nil {
@@ -44,8 +45,8 @@ func TestCalendarKeyboardCrossesMonthBoundary(t *testing.T) {
 // calendar whose bounds sit inside one month.
 func TestCalendarBoundsStopMonthNavigation(t *testing.T) {
 	st := &date.CalendarState{}
-	tt := start(t, func(c *ui.Context) {
-		date.Calendar(c, date.CalendarOptions{
+	tt := start(t, func() {
+		date.Calendar(date.CalendarOptions{
 			Today:    jan2026,
 			Min:      time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC),
 			Max:      time.Date(2026, time.January, 31, 0, 0, 0, 0, time.UTC),
@@ -81,8 +82,8 @@ func TestCalendarBoundsStopMonthNavigation(t *testing.T) {
 // closes.
 func TestCalendarYearPickerHidesMonthNavigation(t *testing.T) {
 	st := &date.CalendarState{}
-	tt := start(t, func(c *ui.Context) {
-		date.Calendar(c, date.CalendarOptions{
+	tt := start(t, func() {
+		date.Calendar(date.CalendarOptions{
 			Today:          time.Date(2026, time.March, 15, 12, 0, 0, 0, time.UTC),
 			ShowYearPicker: true,
 		}, st)
@@ -99,7 +100,7 @@ func TestCalendarYearPickerHidesMonthNavigation(t *testing.T) {
 		t.Fatal("the next-month arrow is missing")
 	}
 	before := st.Month
-	tt.ClickAt(next.X+next.W/2, next.Y+next.H/2)
+	tt.ClickAt(ui.Point{X: next.X + next.W/2, Y: next.Y + next.H/2})
 	if !st.Month.Equal(before) {
 		t.Fatalf("a hidden arrow moved the month to %v", st.Month)
 	}
@@ -128,19 +129,19 @@ func TestCalendarYearPickerFadesIn(t *testing.T) {
 	newTester := func(reduced bool) (*ui.Tester, *theme.Palette) {
 		st := &date.CalendarState{}
 		pal := new(theme.Palette)
-		tt := ui.NewTester(func(c *ui.Context) {
-			theme.ApplyMode(c, false)
-			*pal = theme.Colors(c)
-			ui.Column(c).FillWidth().FillHeight().Padding(20).Background(pal.Background).
+		tt := ui.NewTester(func() {
+			theme.ApplyMode(false)
+			*pal = theme.Colors()
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Background(pal.Background)).
 				Children(func() {
-					date.Calendar(c, date.CalendarOptions{
+					date.Calendar(date.CalendarOptions{
 						Today:          time.Date(2026, time.March, 15, 12, 0, 0, 0, time.UTC),
 						ShowYearPicker: true,
 					}, st)
 				})
 		}, 360, 480)
 		if reduced {
-			tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+			tt.SetReduceMotion(true)
 		}
 		if err := tt.Click("March 2026, Choose year"); err != nil {
 			t.Fatal(err)
@@ -190,8 +191,8 @@ func TestCalendarYearPickerFadesIn(t *testing.T) {
 func TestRangeCalendarAcrossMonths(t *testing.T) {
 	st := &date.RangeCalendarState{}
 	var got date.DateRange
-	tt := start(t, func(c *ui.Context) {
-		date.RangeCalendar(c, date.RangeCalendarOptions{
+	tt := start(t, func() {
+		date.RangeCalendar(date.RangeCalendarOptions{
 			Today: jan2026, DayLabel: label,
 			OnChange: func(r date.DateRange) { got = r },
 		}, st)
@@ -225,8 +226,8 @@ func TestRangeCalendarAcrossMonths(t *testing.T) {
 // cannot start a range.
 func TestRangeCalendarRejectsOutOfBoundsEndpoint(t *testing.T) {
 	st := &date.RangeCalendarState{}
-	tt := start(t, func(c *ui.Context) {
-		date.RangeCalendar(c, date.RangeCalendarOptions{
+	tt := start(t, func() {
+		date.RangeCalendar(date.RangeCalendarOptions{
 			Today:        time.Date(2026, time.February, 10, 12, 0, 0, 0, time.UTC),
 			Min:          time.Date(2026, time.February, 1, 0, 0, 0, 0, time.UTC),
 			Max:          time.Date(2026, time.February, 28, 0, 0, 0, 0, time.UTC),
@@ -266,8 +267,8 @@ func TestTimeFieldNoonAndMidnight(t *testing.T) {
 	} {
 		t.Run(tc.text, func(t *testing.T) {
 			st := &date.TimeFieldState{}
-			tt := start(t, func(c *ui.Context) {
-				date.TimeField(c, date.TimeFieldOptions{Label: "Alarm", Hour12: true}, st)
+			tt := start(t, func() {
+				date.TimeField(date.TimeFieldOptions{Label: "Alarm", Hour12: true}, st)
 			}, 320, 220)
 			if err := tt.Click("Alarm"); err != nil {
 				t.Fatal(err)
@@ -285,8 +286,8 @@ func TestTimeFieldNoonAndMidnight(t *testing.T) {
 // day is an error rather than a rollover into the next month.
 func TestDateFieldRejectsImpossibleDate(t *testing.T) {
 	var value time.Time
-	tt := start(t, func(c *ui.Context) {
-		date.DateField(c, date.DateFieldOptions{Label: "Start", Value: &value})
+	tt := start(t, func() {
+		date.DateField(date.DateFieldOptions{Label: "Start", Value: &value})
 	}, 380, 260)
 
 	if err := tt.Click("Start"); err != nil {

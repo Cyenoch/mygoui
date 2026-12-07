@@ -20,15 +20,15 @@
 // The header's separator is the native resize grip and appears only for
 // resizable columns. MyGo ties moving a column to resizing it, so fixed-width
 // columns are not movable. Restore user widths and order through
-// TableState.List.Columns. Expandable rows and colspan are not implemented;
-// the footer is a separate slot, not a spanning table row.
+// TableState.Columns. Expandable rows and colspan are not implemented; the
+// footer is a separate slot, not a spanning table row.
 //
 // Single selection tracks a row position; multiple selection uses stable row
 // keys. Sorting and inserting rows keep the selected item when RowKey supplies
 // stable keys. Disabled rows are corrected after native selection, so pointer
 // or keyboard input can briefly pass through a disabled row. OnSelectionChange
 // reports user selection changes, not remapping after a sort or insertion.
-// Native cell selection and drag selection are exposed through TableState.List;
-// cell selection requires multiple selection mode, and TableState.CellsStyle
-// styles the cell selection across both table variants.
+// Native cell selection is exposed through TableState.CellSelect and
+// TableState.Cells; cell selection requires multiple selection mode, and
+// TableState.CellsStyle styles the cell selection across both table variants.
 package data

@@ -2,6 +2,7 @@ package navigation
 
 import (
 	"math"
+	"slices"
 	"strconv"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/Cyenoch/mygoui/internal/touchhint"
 	"github.com/Cyenoch/mygoui/locale"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -18,7 +20,7 @@ import (
 // and caller-owned; nil keeps it internally. MaxVisible bounds the pips built
 // around the current one (default 7), however many pages there are.
 type PipsPagerOptions struct {
-	Index      *int
+	Index      *ui.Signal[int]
 	Count      int
 	MaxVisible int
 	Label      string
@@ -28,46 +30,37 @@ type PipsPagerOptions struct {
 // CarouselOptions configures a carousel. Index is the caller-owned 0-based
 // first slide in view; nil keeps it internally. Slide builds slide index, and
 // only the slides in view are built. PerView shows several slides side by
-// side (default 1). Loop continues from the last slide to the first.
+// side (default 1). Loop continues from the last slide to the first; LoopFunc
+// provides reactive loop state when set.
 type CarouselOptions struct {
-	Index    *int
+	Index    *ui.Signal[int]
 	Count    int
 	Slide    func(index int)
 	PerView  int
 	Loop     bool
+	LoopFunc func() bool
 	Label    string
 	OnChange func(index int)
 }
 
-type (
-	pipsIndexKey     struct{}
-	carouselIndexKey struct{}
-	carouselStateKey struct{}
-	carouselPullKey  struct{}
-	// carouselNeighbourKey is the slide a drag brings in, until a step makes
-	// it a slide of its own that comes in from where it was.
-	carouselNeighbourKey struct{}
-)
+type carouselNeighbourKey struct{}
 
-// carouselState is the slide the last build showed and the way the carousel
-// last stepped: 1 forward, -1 back. The rest is the gesture in progress: the
-// pointer's pull on the slides in DIPs, whether the drag turned out vertical
-// (left to the page), and the horizontal scroll of one swipe of a touchpad.
 type carouselState struct {
-	index int
-	dir   float32
-	// slides takes the focus from an arrow that disables holding it, and
-	// stepped asks the build to announce the page a step reached.
-	slides  ui.Handle
-	stepped bool
-
-	dragging     bool
-	vertical     bool
-	pull, sx, sy float32
-	wheelAt      time.Time
-	wheelSum     float32
-	wheelSpent   bool
-	wheelBy      int
+	dir        float32
+	slides     ui.Element
+	prevBtn    ui.Element
+	nextBtn    ui.Element
+	dragging   *ui.Signal[bool]
+	vertical   bool
+	pull       *ui.Signal[float32]
+	sx, sy     float32
+	lastX      float32
+	lastY      float32
+	lastAt     time.Time
+	vel        float64
+	wheelAt    time.Time
+	wheelSum   float32
+	wheelSpent bool
 }
 
 const (
@@ -89,35 +82,54 @@ const (
 // PipsPager shows one pip per page and marks the current one. A click
 // chooses a page; the pips are one focus stop whose Left and Right arrows
 // move among them.
-func PipsPager(c *ui.Context, o PipsPagerOptions) ui.Element {
-	root := ui.Row(c).Shrink(0).AlignItems(ui.Center).Role(ui.RoleGroup).FocusGroup(ui.Horizontal)
+func PipsPager(o PipsPagerOptions) ui.Element {
+	root := ui.Row().Style(s.NoShrink(true), s.Align(s.Center)).Role(ui.RoleGroup).FocusGroup(ui.Horizontal)
 	if o.Label != "" {
 		root.Label(o.Label)
 	}
 	index := o.Index
 	if index == nil {
-		index = ui.Local(root, pipsIndexKey{}, func() int { return 0 })
+		index = ui.NewSignal(0)
 	}
 	if o.Count <= 0 {
 		return root
 	}
-	*index = max(0, min(*index, o.Count-1))
-	first, end := pipsWindow(*index, o.Count, o.MaxVisible)
-	root.Children(func() {
+	curIndex := ui.NewMemo(func() int {
+		return max(0, min(index.Get(), o.Count-1))
+	})
+	ui.Watch(index.Get, func(v, _ int) {
+		clamped := max(0, min(v, o.Count-1))
+		if clamped != v {
+			index.Set(clamped)
+		}
+	})
+	visible := ui.NewMemoFunc(func() []int {
+		first, end := pipsWindow(curIndex.Get(), o.Count, o.MaxVisible)
+		out := make([]int, 0, end-first)
 		for i := first; i < end; i++ {
-			// A pip at the window's edge shrinks while pages continue past it.
-			more := (i == first && first > 0) || (i == end-1 && end < o.Count)
-			pip := buildPip(c.Key(i), i, o.Count, i == *index, more)
-			if i == *index {
-				continue
+			out = append(out, i)
+		}
+		return out
+	}, slices.Equal[[]int])
+
+	root.Children(func() {
+		ui.For(visible, func(i int) int { return i }, func(i int) {
+			idx := i
+			more := func() bool {
+				first, end := pipsWindow(curIndex.Get(), o.Count, o.MaxVisible)
+				return (idx == first && first > 0) || (idx == end-1 && end < o.Count)
 			}
+			pip := buildPip(idx, o.Count, func() bool { return curIndex.Get() == idx }, more).Key(idx)
 			pip.OnClick(func() {
-				*index = i
+				if curIndex.Peek() == idx {
+					return
+				}
+				index.Set(idx)
 				if o.OnChange != nil {
-					o.OnChange(i)
+					o.OnChange(idx)
 				}
 			})
-		}
+		})
 	})
 	return root
 }
@@ -134,27 +146,48 @@ func pipsWindow(index, count, visible int) (first, end int) {
 	return first, first + visible
 }
 
-func buildPip(c *ui.Context, i, count int, active, more bool) ui.Element {
-	t := theme.Colors(c)
-	side := scale(c, theme.Space(4))
-	pip := ui.ButtonBase(c).Size(side, side).Center().Shrink(0).Radius(side/2).FocusRing(true).
-		Label(locale.M().Page+" "+strconv.Itoa(i+1)).PositionInSet(i+1, count)
-	dot := scale(c, theme.Space(1.5))
-	switch {
-	case active:
-		dot = scale(c, theme.Space(2))
-		pip.Current(ui.CurrentPage)
-	case more:
-		dot = scale(c, theme.Space(1))
-	}
-	// The pip that becomes current grows and darkens as the one that was
-	// current shrinks and fades; hover shows at once.
-	ink := selectionInk(pip, "pip-ink", active, pip.Hovered(),
-		t.MutedForeground.Alpha(0.4), t.Foreground, t.MutedForeground)
+func buildPip(i, count int, active, more func() bool) ui.Element {
+	c := ui.Current()
+	side := scale(theme.Space(4))
+	pip := ui.ButtonBase().Style(
+		s.Width(side), s.Height(side),
+		s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+		s.Radius(side/2),
+	).FocusRing(true).Label(locale.M().Page+" "+strconv.Itoa(i+1)).PositionInSet(i+1, count)
+	ui.Watch(active, func(on, _ bool) {
+		if on {
+			pip.Current(ui.CurrentPage)
+		} else {
+			pip.Current(ui.CurrentNone)
+		}
+	})
+
+	hovered := ui.NewSignal(false)
+	pip.OnHover(func(in bool) { hovered.Set(in) })
+	ink := selectionInk(active, hovered.Get,
+		func() s.Color { return theme.ColorsFor(c).MutedForeground.Alpha(0.4) },
+		func() s.Color { return theme.ColorsFor(c).Foreground },
+		func() s.Color { return theme.ColorsFor(c).MutedForeground },
+	)
 	m := theme.Motion()
-	dot = pip.AnimateTo("pip-size", dot, ui.Animation{Duration: m.State, Ease: m.Ease})
+	dot := ui.AnimateTo(func() float32 {
+		switch {
+		case active():
+			return scale(theme.Space(2))
+		case more():
+			return scale(theme.Space(1))
+		default:
+			return scale(theme.Space(1.5))
+		}
+	}, ui.Animation{Duration: m.State, Ease: m.Ease})
+
 	pip.Children(func() {
-		ui.Box(c).Size(dot, dot).Radius(dot / 2).Background(ink)
+		ui.Box().Style(
+			s.Width(dot.Get),
+			s.Height(dot.Get),
+			s.Radius(func() float32 { return dot.Get() / 2 }),
+			s.Background(ink),
+		)
 	})
 	return pip
 }
@@ -167,284 +200,331 @@ func buildPip(c *ui.Context, i, count int, active, more bool) ui.Element {
 // a vertical one is left to the page. Slides move a slide's width as they
 // come and go, and change at once under reduced motion. It never advances
 // on its own.
-func Carousel(c *ui.Context, o CarouselOptions) ui.Element {
-	root := ui.Column(c).FillWidth().MinWidth(0).Gap(scale(c, theme.Space(2)))
+func Carousel(o CarouselOptions) ui.Element {
+	c := ui.Current()
+	root := ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(scale(theme.Space(2))))
 	index := o.Index
 	if index == nil {
-		index = ui.Local(root, carouselIndexKey{}, func() int { return 0 })
+		index = ui.NewSignal(0)
 	}
 	perView := max(o.PerView, 1)
 	last := max(o.Count-perView, 0)
-	// The caller's index is only read here, so slides that reload do not
-	// reset it; a step writes it back.
-	current := max(0, min(*index, last))
-	st := ui.Local(root, carouselStateKey{}, func() carouselState {
-		return carouselState{index: current, dir: 1}
+	current := ui.NewMemo(func() int {
+		return max(0, min(index.Get(), last))
 	})
-	// A change made elsewhere, by the caller or the pips, goes the way the
-	// index went.
-	if current != st.index {
-		st.dir = 1
-		if current < st.index {
+	loopOf := func() bool {
+		if o.LoopFunc != nil {
+			return o.LoopFunc()
+		}
+		return o.Loop
+	}
+	st := &carouselState{
+		dir:      1,
+		dragging: ui.NewSignal(false),
+		pull:     ui.NewSignal[float32](0),
+	}
+	ui.Watch(current.Get, func(to, from int) {
+		if to > from {
+			st.dir = 1
+		} else if to < from {
 			st.dir = -1
 		}
-		st.index = current
-	}
+		clamped := max(0, min(to, last))
+		if index.Peek() != clamped {
+			index.Set(clamped)
+		}
+	})
+
 	// target is the slide a step by by goes to, if there is one.
 	target := func(by int) (int, bool) {
-		to := current + by
+		cur := current.Peek()
+		to := cur + by
 		switch {
 		case to >= 0 && to <= last:
-		case !o.Loop:
-			return current, false
+		case !loopOf():
+			return cur, false
 		case to < 0:
 			to = last
 		default:
 			to = 0
 		}
-		return to, to != current
+		return to, to != cur
 	}
 	goTo := func(to int) {
-		dir := float32(1)
-		if to < current {
-			dir = -1
+		cur := current.Peek()
+		if to < cur {
+			st.dir = -1
+		} else {
+			st.dir = 1
 		}
-		*index, st.index, st.dir, current = to, to, dir, to
-		st.stepped = true
+		index.Set(to)
+		if !loopOf() && ((to == 0 && st.prevBtn.Valid() && st.prevBtn.Focused()) ||
+			(to == last && st.nextBtn.Valid() && st.nextBtn.Focused())) {
+			if st.slides.Valid() {
+				st.slides.Focus()
+			}
+		}
 		if o.OnChange != nil {
 			o.OnChange(to)
 		}
+		c.Announce(locale.M().Page + " " + strconv.Itoa(to+1))
 	}
 	step := func(by int) {
 		if to, ok := target(by); ok {
 			goTo(to)
 		}
 	}
-	// forward is the inline direction of the next slide on screen.
-	forward := 1
-	if c.Direction() == ui.RightToLeft {
-		forward = -1
+	forwardOf := func() int {
+		if c.Direction() == ui.RightToLeft {
+			return -1
+		}
+		return 1
 	}
-	if by := st.wheelBy; by != 0 {
-		st.wheelBy = 0
-		step(by * forward)
-	}
-	swiped := 0
+
 	root.Children(func() {
 		// The arrows step from the buttons and the slides; in the pips they
 		// move the focus from pip to pip.
-		row := ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Gap(scale(c, theme.Space(2)))
-		row.OnShortcut(0, ui.KeyLeft, func() { step(-forward) })
-		row.OnShortcut(0, ui.KeyRight, func() { step(forward) })
+		row := ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Align(s.Center), s.Gap(scale(theme.Space(2))))
+		row.OnShortcut(0, ui.KeyLeft, func() { step(-forwardOf()) })
+		row.OnShortcut(0, ui.KeyRight, func() { step(forwardOf()) })
 		row.OnShortcut(0, ui.KeyHome, func() {
-			if current != 0 {
+			if current.Peek() != 0 {
 				goTo(0)
 			}
 		})
 		row.OnShortcut(0, ui.KeyEnd, func() {
-			if current != last {
+			if current.Peek() != last {
 				goTo(last)
 			}
 		})
 		row.Children(func() {
-			carouselArrow(c, st, locale.M().Previous, -forward, o.Loop || current > 0, func() { step(-1) })
-			swiped = carouselSlides(c, o, st, current, perView, forward, target)
-			carouselArrow(c, st, locale.M().Next, forward, o.Loop || current < last, func() { step(1) })
+			rtl := c.Direction() == ui.RightToLeft
+			prevSide, nextSide := -1, 1
+			if rtl {
+				prevSide, nextSide = 1, -1
+			}
+			carouselArrow(st, &st.prevBtn, locale.M().Previous, prevSide,
+				func() bool { return !loopOf() && current.Get() <= 0 },
+				func() { step(-1) })
+			carouselSlides(c, o, st, current, perView, forwardOf, target, step, goTo)
+			carouselArrow(st, &st.nextBtn, locale.M().Next, nextSide,
+				func() bool { return !loopOf() && current.Get() >= last },
+				func() { step(1) })
 		})
 		if last > 0 {
-			pager := ui.Row(c).AlignSelf(ui.Center).AlignItems(ui.Center).Gap(scale(c, theme.Space(2)))
+			pager := ui.Row().Style(s.AlignSelf(s.Center), s.Align(s.Center), s.Gap(scale(theme.Space(2))))
 			pager.Children(func() {
-				PipsPager(c, PipsPagerOptions{Index: index, Count: last + 1, OnChange: o.OnChange})
+				PipsPager(PipsPagerOptions{Index: index, Count: last + 1, OnChange: o.OnChange})
 				// Pips are a window over the pages once there are more than
 				// they hold, so the position is said as well.
 				if last+1 > pipsDefaultVisible {
-					style.Text(ui.Text(c, strconv.Itoa(current+1)+" / "+strconv.Itoa(last+1)), c, theme.XS()).
-						TextColor(theme.Colors(c).MutedForeground).FontFeatures("tnum").SingleLine().AccessHidden(true)
+					style.Text(ui.Text(func() string {
+						return strconv.Itoa(current.Get()+1) + " / " + strconv.Itoa(last+1)
+					}), theme.XS()).Style(
+						s.TextColor(func() s.Color { return theme.ColorsFor(c).MutedForeground }),
+						s.FontFeatures("tnum"),
+						s.SingleLine(true),
+					).AccessHidden(true)
 				}
 			})
 		}
 	})
-	if swiped != 0 {
-		step(swiped)
-		c.Invalidate()
-	}
-	if st.stepped {
-		// The page a step reaches is news the focus does not bring: it
-		// stays on the arrow or the slides.
-		st.stepped = false
-		c.Announce(locale.M().Page + " " + strconv.Itoa(current+1))
-	}
 	return root
 }
 
 // carouselArrow builds a step button whose chevron points toward side: -1
-// left, 1 right. One that disables holding the focus hands it to the
-// slides, whose arrows step on.
-func carouselArrow(c *ui.Context, st *carouselState, label string, side int, enabled bool, onClick func()) {
+// left, 1 right.
+func carouselArrow(_ *carouselState, ref *ui.Element, label string, side int, disabled func() bool, onClick func()) {
 	icon := lucide.ChevronRight()
 	if side < 0 {
 		icon = lucide.ChevronLeft()
 	}
-	btn := mygoui.Button(c, mygoui.ButtonOptions{
+	mygoui.Button(mygoui.ButtonOptions{
 		Label: label, Icon: icon, IconOnly: true, Variant: mygoui.ButtonOutline,
-		Size: theme.ButtonSmall, Disabled: !enabled, OnClick: onClick,
-	}).AlignSelf(ui.Center)
-	if !enabled && btn.Focused() {
-		st.slides.Focus(c)
-	}
+		Size: theme.ButtonSmall, DisabledFunc: disabled, OnClick: onClick, Ref: ref,
+	}).Style(s.AlignSelf(s.Center))
 }
 
-// carouselSlides builds the slides in view and reads the drag on them. It
-// returns the step a drag asked for: -1 or 1 as the pages go, 0 for none.
-// forward is 1 where the next slide is on the right and target says where a
-// step goes, if anywhere.
-func carouselSlides(c *ui.Context, o CarouselOptions, st *carouselState, index, perView, forward int, target func(by int) (int, bool)) (by int) {
-	viewport := ui.Row(c).Grow(1).Basis(0).MinWidth(0).AlignItems(ui.Stretch).
-		Clip().Focusable().FocusRing(true).
-		Radius(theme.RadiusScale().LG).Role(ui.RoleGroup).RoleDescription(locale.M().Carousel).Bind(&st.slides)
+// carouselSlides builds the slides in view and handles pointer drag and scroll
+// gestures.
+func carouselSlides(c *ui.Context, o CarouselOptions, st *carouselState, current *ui.Memo[int], perView int, forwardOf func() int, target func(by int) (int, bool), step func(by int), _ func(to int)) {
+	viewport := ui.Row().Style(
+		s.Grow(1), s.Basis(0), s.MinWidth(0), s.Align(s.Stretch),
+		s.Overflow(s.Clip), s.Radius(theme.RadiusScale().LG),
+	).Focusable().FocusRing(true).
+		Role(ui.RoleGroup).RoleDescription(locale.M().Carousel).Ref(&st.slides)
 	if o.Label != "" {
 		viewport.Label(o.Label)
 	}
-	animated := !theme.ReduceMotion(c)
-	viewport.HandleInput(func(ev ui.InputEvent) bool { return carouselWheel(st, ev) })
-	by = carouselDrag(viewport, st, forward, target)
+	m := theme.Motion()
+	pullAnim := ui.NewAnimated(0, ui.Animation{Duration: m.Reveal, Ease: m.Ease})
 
-	viewport.Children(func() {
-		// The slides move together, so that a drag moves them as one and the
-		// slides of a step come on from where the drag left them.
-		track := ui.Row(c).Grow(1).Basis(0).MinWidth(0).AlignItems(ui.Stretch).Gap(scale(c, theme.Space(2)))
-		m := theme.Motion()
-		switch pulled := carouselPulled(st, forward, target); {
-		case st.dragging:
-			track.Translate(track.Jump(carouselPullKey{}, pulled), 0)
-		case animated:
-			track.Translate(track.AnimateTo(carouselPullKey{}, 0, ui.Animation{Duration: m.Reveal, Ease: m.Ease}), 0)
-		default:
-			track.Translate(track.Jump(carouselPullKey{}, 0), 0)
+	viewport.OnScroll(func(ev ui.ScrollEvent) bool {
+		if ev.Mods&(ui.Ctrl|ui.Cmd|ui.Alt) != 0 || math.Abs(float64(ev.DX)) <= math.Abs(float64(ev.DY)) {
+			return false
 		}
-		// Slides only translate, so their motion needs no bitmap of the slide:
-		// the GPU moves what they paint.
-		shift := st.dir * float32(forward)
-		enter := ui.Motion{XPercent: 100 * shift, X: scale(c, theme.Space(2)) * shift}
-		exit := ui.Motion{XPercent: -100 * shift}
-		if animated {
-			// A slide leaves the way this step goes, not the way the step that
-			// built it went.
-			track.ChildExit(exit)
+		now := c.Now()
+		if now.Sub(st.wheelAt) > carouselWheelQuiet {
+			st.wheelSum, st.wheelSpent = 0, false
 		}
-		track.Children(func() {
-			for i := index; i < min(index+perView, o.Count); i++ {
-				slide := ui.Column(c.Key(i)).Grow(1).Basis(0).MinWidth(0).
-					Role(ui.RoleGroup).RoleDescription(locale.M().Slide).PositionInSet(i+1, o.Count)
-				if animated {
-					slide.Transition(ui.ElementTransition{
-						Position: true, Duration: m.Page, Ease: m.Ease,
-						Enter: &enter, Exit: &exit,
-					})
+		st.wheelAt = now
+		if st.wheelSpent {
+			return true
+		}
+		st.wheelSum += ev.DX
+		if !ev.Precise || math.Abs(float64(st.wheelSum)) >= carouselWheelStep {
+			st.wheelSpent = true
+			by := 1
+			if st.wheelSum < 0 {
+				by = -1
+			}
+			step(by * forwardOf())
+		}
+		return true
+	})
+
+	viewport.OnPointer(func(ev ui.PointerEvent) {
+		switch ev.Kind {
+		case ui.PointerPress:
+			if ev.Button != 0 {
+				return
+			}
+			st.lastX, st.lastY = ev.Window.X, ev.Window.Y
+			st.lastAt = c.Now()
+			st.vel = 0
+			st.sx, st.sy = 0, 0
+			st.vertical = false
+			st.dragging.Set(true)
+			st.pull.Set(0)
+			touchhint.Held(true)
+		case ui.PointerMove:
+			if !st.dragging.Peek() {
+				return
+			}
+			dx, dy := ev.Window.X-st.lastX, ev.Window.Y-st.lastY
+			st.lastX, st.lastY = ev.Window.X, ev.Window.Y
+			now := c.Now()
+			if dt := now.Sub(st.lastAt).Seconds(); dt > 0 {
+				st.vel = float64(dx) / dt
+			}
+			st.lastAt = now
+			st.sx += dx
+			st.sy += dy
+			if !st.vertical && math.Abs(float64(st.sy)) > math.Abs(float64(st.sx)) &&
+				math.Abs(float64(st.sy)) > carouselSlop {
+				st.vertical = true
+			}
+			if !st.vertical {
+				nextPull := st.pull.Peek() + dx
+				st.pull.Set(nextPull)
+				pullAnim.Jump(carouselPulled(nextPull, forwardOf(), target))
+			}
+		case ui.PointerRelease, ui.PointerCancel:
+			if !st.dragging.Peek() {
+				return
+			}
+			touchhint.Held(false)
+			pull, width := st.pull.Peek(), viewport.LayoutBounds().W
+			vel := st.vel
+			if c.Now().Sub(st.lastAt) > 50*time.Millisecond {
+				vel = 0
+			}
+			st.dragging.Set(false)
+			st.vertical, st.sx, st.sy = false, 0, 0
+			st.pull.Set(0)
+			far := width > 0 && math.Abs(float64(pull)) > float64(width)/4
+			flung := math.Abs(float64(pull)) > carouselSlop && math.Abs(vel) > carouselFling && (vel < 0) == (pull < 0)
+			by := forwardOf()
+			if pull > 0 {
+				by = -forwardOf()
+			}
+			if ev.Kind == ui.PointerRelease && (far || flung) {
+				if _, ok := target(by); ok {
+					pullAnim.Jump(0)
+					step(by)
+					return
 				}
-				slide.Children(func() { o.Slide(i) })
 			}
-			if st.dragging && perView == 1 {
-				carouselNeighbour(c, o, st, viewport.LayoutBounds().W, forward, target)
+			pullAnim.Animate(0, ui.Animation{Duration: m.Reveal, Ease: m.Ease})
+		}
+	})
+	ui.OnCleanup(func() { touchhint.Held(false) })
+
+	viewportSize := viewport.Size()
+	viewport.Children(func() {
+		track := ui.Row().Style(
+			s.Grow(1), s.Basis(0), s.MinWidth(0), s.Align(s.Stretch), s.Gap(scale(theme.Space(2))),
+			ui.LivePose(ui.AnimatedPose{X: pullAnim}),
+		)
+		slideIndices := ui.NewMemoFunc(func() []int {
+			cur := current.Get()
+			end := min(cur+perView, o.Count)
+			out := make([]int, 0, end-cur)
+			for i := cur; i < end; i++ {
+				out = append(out, i)
 			}
+			return out
+		}, slices.Equal[[]int])
+
+		track.Children(func() {
+			ui.For(slideIndices, func(i int) int { return i }, func(i int) {
+				idx := i
+				slide := ui.Column().Key(idx).Style(
+					s.Grow(1), s.Basis(0), s.MinWidth(0),
+					s.Dynamic(func() s.Attr {
+						shift := st.dir * float32(forwardOf())
+						return s.Of(
+							s.Enter(s.TranslatePercent(100*shift, 0), s.Translate(scale(theme.Space(2))*shift, 0)),
+							s.Exit(s.TranslatePercent(-100*shift, 0)),
+						)
+					}),
+					ui.Animate(&ui.Transition{
+						Animation: ui.Animation{Duration: m.Page, Ease: m.Ease},
+						Position:  true,
+						Pose:      true,
+					}),
+				).Role(ui.RoleGroup).RoleDescription(locale.M().Slide).PositionInSet(idx+1, o.Count)
+				slide.Children(func() { o.Slide(idx) })
+			})
+			ui.Show(func() bool {
+				return st.dragging.Get() && perView == 1 && st.pull.Get() != 0
+			}, func() {
+				ui.Dynamic(func() {
+					pull := st.pull.Get()
+					fwd := forwardOf()
+					by, side := fwd, float32(1)
+					if pull > 0 {
+						by, side = -fwd, -1
+					}
+					to, ok := target(by)
+					if !ok {
+						return
+					}
+					w := viewportSize.Get().Width
+					if w <= 0 {
+						w = viewport.LayoutBounds().W
+					}
+					gap := scale(theme.Space(2))
+					slide := ui.Column().Key(carouselNeighbourKey{}).Style(
+						s.Position(s.Absolute), s.Top(0),
+						s.Width(w), s.Left(side*(w+gap)),
+					).Role(ui.RoleGroup).PositionInSet(to+1, o.Count).AccessHidden(true)
+					slide.Children(func() { o.Slide(to) })
+				})
+			})
 		})
 	})
-	return by
-}
-
-// carouselDrag follows the pointer pulling the slides and, once it lets go,
-// returns the step the pull amounts to: past a quarter of the slides' width
-// or flung fast enough, and not a vertical drag.
-func carouselDrag(viewport ui.Element, st *carouselState, forward int, target func(by int) (int, bool)) int {
-	dx, dy, held := viewport.Dragged()
-	touchhint.Held(held)
-	vx, _, ended := viewport.DragEnded()
-	if held {
-		st.dragging = true
-		st.sx += dx
-		st.sy += dy
-		if !st.vertical && math.Abs(float64(st.sy)) > math.Abs(float64(st.sx)) &&
-			math.Abs(float64(st.sy)) > carouselSlop {
-			st.vertical = true
-		}
-		if !st.vertical {
-			st.pull += dx
-		}
-	}
-	if !ended && (held || !st.dragging) {
-		return 0
-	}
-	// By the build after the pointer let go, or the system took the press.
-	pull, width := st.pull, viewport.LayoutBounds().W
-	st.dragging, st.vertical, st.pull, st.sx, st.sy = false, false, 0, 0, 0
-	far := math.Abs(float64(pull)) > float64(width)/4
-	flung := math.Abs(float64(pull)) > carouselSlop && math.Abs(float64(vx)) > carouselFling && (vx < 0) == (pull < 0)
-	if !ended || !far && !flung {
-		return 0
-	}
-	// Pulled toward the start of the screen shows what comes after.
-	by := forward
-	if pull > 0 {
-		by = -forward
-	}
-	if _, ok := target(by); !ok {
-		return 0
-	}
-	return by
 }
 
 // carouselPulled is how far the slides are shown pulled: the pointer's pull,
 // held back where there is no slide to go to.
-func carouselPulled(st *carouselState, forward int, target func(by int) (int, bool)) float32 {
+func carouselPulled(pull float32, forward int, target func(by int) (int, bool)) float32 {
 	by := forward
-	if st.pull > 0 {
+	if pull > 0 {
 		by = -forward
 	}
 	if _, ok := target(by); ok {
-		return st.pull
+		return pull
 	}
-	return st.pull * carouselResist
-}
-
-// carouselWheel takes the sideways scrolling of a touchpad over the slides:
-// one swipe, momentum included, asks for one step. Scrolling that is not
-// mostly sideways is left to the page.
-func carouselWheel(st *carouselState, ev ui.InputEvent) bool {
-	if ev.Kind != ui.InputScroll || ev.Mods&(ui.Ctrl|ui.Cmd|ui.Alt) != 0 ||
-		math.Abs(float64(ev.DX)) <= math.Abs(float64(ev.DY)) {
-		return false
-	}
-	if ev.Time.Sub(st.wheelAt) > carouselWheelQuiet {
-		st.wheelSum, st.wheelSpent = 0, false
-	}
-	st.wheelAt = ev.Time
-	if st.wheelSpent {
-		return true
-	}
-	st.wheelSum += ev.DX
-	// A notch of a wheel is a step by itself.
-	if !ev.Precise || math.Abs(float64(st.wheelSum)) >= carouselWheelStep {
-		st.wheelBy, st.wheelSpent = 1, true
-		if st.wheelSum < 0 {
-			st.wheelBy = -1
-		}
-	}
-	return true
-}
-
-// carouselNeighbour builds the slide the pull is bringing in, beside the
-// one in view, so that the drag shows where it goes.
-func carouselNeighbour(c *ui.Context, o CarouselOptions, st *carouselState, width float32, forward int, target func(by int) (int, bool)) {
-	by, side := forward, float32(1)
-	if st.pull > 0 {
-		by, side = -forward, -1
-	}
-	to, ok := target(by)
-	if !ok {
-		return
-	}
-	gap := scale(c, theme.Space(2))
-	slide := ui.Column(c.Key(carouselNeighbourKey{})).Absolute().Top(0).Width(width).Left(side*(width+gap)).
-		Role(ui.RoleGroup).PositionInSet(to+1, o.Count).AccessHidden(true)
-	slide.Children(func() { o.Slide(to) })
+	return pull * carouselResist
 }

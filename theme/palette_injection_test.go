@@ -4,60 +4,61 @@ import (
 	"testing"
 
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // Distinct values expose crossed wires between similarly named Coss tokens.
 func palettePatch() theme.PalettePatch {
 	return theme.PalettePatch{
-		Background:               new(ui.Hex("#102030")),
-		Foreground:               new(ui.Hex("#e1e2e3")),
-		Card:                     new(ui.Hex("#203040")),
-		CardForeground:           new(ui.Hex("#d1d2d3")),
-		Popover:                  new(ui.Hex("#304050")),
-		PopoverForeground:        new(ui.Hex("#c1c2c3")),
-		Primary:                  new(ui.Hex("#40506080")),
-		PrimaryForeground:        new(ui.Hex("#b1b2b3")),
-		Secondary:                new(ui.Hex("#50607080")),
-		SecondaryForeground:      new(ui.Hex("#a1a2a3")),
-		MutedBackground:          new(ui.Hex("#60708040")),
-		MutedForeground:          new(ui.Hex("#919293")),
-		Accent:                   new(ui.Hex("#70809060")),
-		AccentForeground:         new(ui.Hex("#818283")),
-		Destructive:              new(ui.Hex("#c0304080")),
-		DestructiveForeground:    new(ui.Hex("#d04050")),
-		Info:                     new(ui.Hex("#3060c080")),
-		InfoForeground:           new(ui.Hex("#4070d0")),
-		Success:                  new(ui.Hex("#30c06080")),
-		SuccessForeground:        new(ui.Hex("#40d070")),
-		Warning:                  new(ui.Hex("#c0903080")),
-		WarningForeground:        new(ui.Hex("#d0a040")),
-		Border:                   new(ui.Hex("#8090a020")),
-		Input:                    new(ui.Hex("#90a0b030")),
-		Ring:                     new(ui.Hex("#a0b0c0")),
-		Chart1:                   new(ui.Hex("#112233")),
-		Chart2:                   new(ui.Hex("#223344")),
-		Chart3:                   new(ui.Hex("#334455")),
-		Chart4:                   new(ui.Hex("#445566")),
-		Chart5:                   new(ui.Hex("#556677")),
-		Sidebar:                  new(ui.Hex("#182838")),
-		SidebarForeground:        new(ui.Hex("#e8d8c8")),
-		SidebarPrimary:           new(ui.Hex("#283848")),
-		SidebarPrimaryForeground: new(ui.Hex("#d8c8b8")),
-		SidebarAccent:            new(ui.Hex("#38485850")),
-		SidebarAccentForeground:  new(ui.Hex("#c8b8a8")),
-		SidebarBorder:            new(ui.Hex("#48586820")),
-		SidebarRing:              new(ui.Hex("#586878")),
-		Code:                     new(ui.Hex("#213141")),
-		CodeForeground:           new(ui.Hex("#d1c1b1")),
-		CodeHighlight:            new(ui.Hex("#31415170")),
+		Background:               new(s.Hex("#102030")),
+		Foreground:               new(s.Hex("#e1e2e3")),
+		Card:                     new(s.Hex("#203040")),
+		CardForeground:           new(s.Hex("#d1d2d3")),
+		Popover:                  new(s.Hex("#304050")),
+		PopoverForeground:        new(s.Hex("#c1c2c3")),
+		Primary:                  new(s.Hex("#40506080")),
+		PrimaryForeground:        new(s.Hex("#b1b2b3")),
+		Secondary:                new(s.Hex("#50607080")),
+		SecondaryForeground:      new(s.Hex("#a1a2a3")),
+		MutedBackground:          new(s.Hex("#60708040")),
+		MutedForeground:          new(s.Hex("#919293")),
+		Accent:                   new(s.Hex("#70809060")),
+		AccentForeground:         new(s.Hex("#818283")),
+		Destructive:              new(s.Hex("#c0304080")),
+		DestructiveForeground:    new(s.Hex("#d04050")),
+		Info:                     new(s.Hex("#3060c080")),
+		InfoForeground:           new(s.Hex("#4070d0")),
+		Success:                  new(s.Hex("#30c06080")),
+		SuccessForeground:        new(s.Hex("#40d070")),
+		Warning:                  new(s.Hex("#c0903080")),
+		WarningForeground:        new(s.Hex("#d0a040")),
+		Border:                   new(s.Hex("#8090a020")),
+		Input:                    new(s.Hex("#90a0b030")),
+		Ring:                     new(s.Hex("#a0b0c0")),
+		Chart1:                   new(s.Hex("#112233")),
+		Chart2:                   new(s.Hex("#223344")),
+		Chart3:                   new(s.Hex("#334455")),
+		Chart4:                   new(s.Hex("#445566")),
+		Chart5:                   new(s.Hex("#556677")),
+		Sidebar:                  new(s.Hex("#182838")),
+		SidebarForeground:        new(s.Hex("#e8d8c8")),
+		SidebarPrimary:           new(s.Hex("#283848")),
+		SidebarPrimaryForeground: new(s.Hex("#d8c8b8")),
+		SidebarAccent:            new(s.Hex("#38485850")),
+		SidebarAccentForeground:  new(s.Hex("#c8b8a8")),
+		SidebarBorder:            new(s.Hex("#48586820")),
+		SidebarRing:              new(s.Hex("#586878")),
+		Code:                     new(s.Hex("#213141")),
+		CodeForeground:           new(s.Hex("#d1c1b1")),
+		CodeHighlight:            new(s.Hex("#31415170")),
 	}
 }
 
 type paletteToken struct {
 	name  string
-	patch **ui.Color
-	color ui.Color
+	patch **s.Color
+	color s.Color
 }
 
 func cossTokens(p *theme.PalettePatch, c theme.Palette) []paletteToken {
@@ -123,10 +124,10 @@ func TestPalettePatchOverridesEveryCossToken(t *testing.T) {
 				t.Run(token.name, func(t *testing.T) {
 					for _, value := range []struct {
 						name  string
-						color ui.Color
+						color s.Color
 					}{
-						{name: "translucent", color: ui.Hex("#17436580")},
-						{name: "transparent", color: ui.Transparent},
+						{name: "translucent", color: s.Hex("#17436580")},
+						{name: "transparent", color: s.Transparent},
 					} {
 						t.Run(value.name, func(t *testing.T) {
 							var patch theme.PalettePatch
@@ -154,10 +155,10 @@ func TestPalettePatchOverridesEveryCossToken(t *testing.T) {
 func TestApplyInstallsFullCossPalette(t *testing.T) {
 	defer theme.Configure(theme.Preferences{})
 	light, dark := palettePatch(), palettePatch()
-	dark.Primary = new(ui.Hex("#c8d8e8"))
-	dark.PrimaryForeground = new(ui.Hex("#182838"))
+	dark.Primary = new(s.Hex("#c8d8e8"))
+	dark.PrimaryForeground = new(s.Hex("#182838"))
 	theme.Configure(theme.Preferences{
-		Accent:  ui.RGB(255, 0, 0),
+		Accent:  s.RGB(255, 0, 0),
 		Palette: theme.PaletteOverrides{Light: &light, Dark: &dark},
 	})
 	for _, mode := range []struct {
@@ -173,10 +174,10 @@ func TestApplyInstallsFullCossPalette(t *testing.T) {
 			var installed *ui.Theme
 			var previous ui.Theme
 			var frames int
-			tt := ui.NewTester(func(c *ui.Context) {
-				installed = theme.ApplyMode(c, mode.dark)
-				got = theme.Colors(c)
-				if again := theme.Apply(c); again != installed {
+			tt := ui.NewTester(func() {
+				installed = theme.ApplyMode(mode.dark)
+				got = theme.Colors()
+				if again := theme.Apply(); again != installed {
 					t.Error("reapplying the current theme replaced the installed theme")
 				}
 				if frames > 0 && previous != *installed {
@@ -197,7 +198,7 @@ func TestApplyInstallsFullCossPalette(t *testing.T) {
 			}
 			for _, token := range []struct {
 				name      string
-				got, want ui.Color
+				got, want s.Color
 			}{
 				{name: "background", got: installed.Background, want: *mode.patch.Background},
 				{name: "surface", got: installed.Surface, want: *mode.patch.Popover},
@@ -245,7 +246,7 @@ func TestDerivedColorsPreserveAlphaAndStatusForegrounds(t *testing.T) {
 			p := theme.ColorsForMode(mode.dark)
 			for _, token := range []struct {
 				name      string
-				got, want ui.Color
+				got, want s.Color
 			}{
 				{name: "secondary hover", got: p.DefaultHover, want: patch.Secondary.Alpha(0.9)},
 				{name: "accent hover", got: p.AccentHover, want: patch.Accent.Alpha(0.9)},
@@ -291,12 +292,12 @@ func TestPaletteSnapshotsDetachCallerPointers(t *testing.T) {
 	light, dark := palettePatch(), palettePatch()
 	for _, patch := range []*theme.PalettePatch{&light, &dark} {
 		for _, token := range convenienceTokens(patch) {
-			*token.patch = new(ui.Hex("#38685880"))
+			*token.patch = new(s.Hex("#38685880"))
 		}
 	}
 	theme.Configure(theme.Preferences{Palette: theme.PaletteOverrides{Light: &light, Dark: &dark}})
 	prefs := theme.PreferencesSnapshot()
-	var want [2][]ui.Color
+	var want [2][]s.Color
 	for i, patch := range []*theme.PalettePatch{prefs.Palette.Light, prefs.Palette.Dark} {
 		for _, token := range append(cossTokens(patch, theme.Palette{}), convenienceTokens(patch)...) {
 			want[i] = append(want[i], **token.patch)
@@ -320,9 +321,9 @@ func TestPaletteSnapshotsDetachCallerPointers(t *testing.T) {
 	}
 	mutate := func(patch *theme.PalettePatch) {
 		for _, token := range append(cossTokens(patch, theme.Palette{}), convenienceTokens(patch)...) {
-			**token.patch = ui.Hex("#f0e0d040")
+			**token.patch = s.Hex("#f0e0d040")
 		}
-		patch.Primary = new(ui.Transparent)
+		patch.Primary = new(s.Transparent)
 	}
 	t.Run("configure input", func(t *testing.T) {
 		mutate(&light)
@@ -339,7 +340,7 @@ func TestPaletteSnapshotsDetachCallerPointers(t *testing.T) {
 
 func TestForegroundPatchInheritsWithoutReplacingExplicitPairs(t *testing.T) {
 	defer theme.Configure(theme.Preferences{})
-	ink, explicit := ui.Hex("#d8e8f8"), ui.Transparent
+	ink, explicit := s.Hex("#d8e8f8"), s.Transparent
 	for _, mode := range []struct {
 		name string
 		dark bool
@@ -364,7 +365,7 @@ func TestForegroundPatchInheritsWithoutReplacingExplicitPairs(t *testing.T) {
 				p := theme.ColorsForMode(mode.dark)
 				for _, pair := range []struct {
 					name  string
-					color ui.Color
+					color s.Color
 				}{
 					{name: "card", color: p.CardForeground},
 					{name: "popover", color: p.PopoverForeground},
@@ -383,19 +384,19 @@ func TestForegroundPatchInheritsWithoutReplacingExplicitPairs(t *testing.T) {
 
 func TestConveniencePatchStillReachesConsumers(t *testing.T) {
 	defer theme.Configure(theme.Preferences{})
-	surface, ink := ui.Hex("#405060"), ui.Hex("#e0e8f0")
-	muted, selected := ui.Hex("#8090a0"), ui.Hex("#c0306080")
+	surface, ink := s.Hex("#405060"), s.Hex("#e0e8f0")
+	muted, selected := s.Hex("#8090a0"), s.Hex("#c0306080")
 	patch := theme.PalettePatch{
 		Surface: &surface, Foreground: &ink, Muted: &muted,
-		FieldBorder: new(ui.Transparent), Border: new(ui.Transparent),
+		FieldBorder: new(s.Transparent), Border: new(s.Transparent),
 		Selected: &selected,
 	}
 	theme.Configure(theme.Preferences{Palette: theme.PaletteOverrides{Light: &patch}})
 	var got theme.Palette
 	var native ui.Theme
-	tt := ui.NewTester(func(c *ui.Context) {
-		native = *theme.ApplyMode(c, false)
-		got = theme.Colors(c)
+	tt := ui.NewTester(func() {
+		native = *theme.ApplyMode(false)
+		got = theme.Colors()
 	}, 120, 80)
 	tt.Frame()
 	if got.Surface != surface || got.FieldBackground != surface || native.Surface != surface {
@@ -404,7 +405,7 @@ func TestConveniencePatchStillReachesConsumers(t *testing.T) {
 	if got.FieldForeground != ink || native.Text != ink || got.FieldPlaceholder != muted || native.TextMuted != muted {
 		t.Error("consumer ink customization was lost")
 	}
-	if got.FieldBorder != ui.Transparent || native.Border != ui.Transparent {
+	if got.FieldBorder != s.Transparent || native.Border != s.Transparent {
 		t.Error("explicit transparent border override was lost")
 	}
 	if got.Selection != selected || native.Selection != selected {

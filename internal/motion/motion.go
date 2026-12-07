@@ -5,24 +5,25 @@ package motion
 
 import (
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-// Progress returns how far e has gone from off (0) to on (1) over the state
-// duration. It moves nothing on screen by itself, so it runs under reduced
-// motion: use it for an opacity, a colour mix or a mark drawing in.
-func Progress(e ui.Element, key any, on bool) float32 {
-	target := float32(0)
-	if on {
-		target = 1
-	}
+// Progress returns an animated value moving from 0 to 1 as on changes, over
+// the state duration. It moves nothing on screen by itself, so it runs under
+// reduced motion: use it for an opacity, a colour mix or a mark drawing in.
+func Progress(on func() bool) *ui.Animated {
 	m := theme.Motion()
-	return e.AnimateTo(key, target, ui.Animation{Duration: m.State, Ease: m.Ease, NonMotion: true})
+	return ui.AnimateTo(func() float32 {
+		if on() {
+			return 1
+		}
+		return 0
+	}, ui.Animation{Duration: m.State, Ease: m.Ease, NonMotion: true})
 }
 
-// Color returns e's colour for key on its way to target over the state
-// duration.
-func Color(e ui.Element, key any, target ui.Color) ui.Color {
+// Color returns an animated colour following target over the state duration.
+func Color(target func() s.Color) *ui.AnimatedColor {
 	m := theme.Motion()
-	return e.AnimateColor(key, target, ui.Animation{Duration: m.State, Ease: m.Ease})
+	return ui.AnimateColorTo(target, ui.Animation{Duration: m.State, Ease: m.Ease})
 }

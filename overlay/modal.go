@@ -1,8 +1,8 @@
 package overlay
 
 import (
-	"github.com/Cyenoch/mygoui/internal/anchored"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -48,66 +48,132 @@ type ModalOptions struct {
 	// OnDismiss runs when the backdrop, Escape or the close button closed
 	// the modal, after Open is set false.
 	OnDismiss func()
+	Ref       *ui.Element
 }
 
-// Modal shows a modal over a dimmed window while *open is true. The
-// native dialog base keeps the focus inside, restores it to the opener, and
-// closes on backdrop press or Escape unless PreventDismiss is set.
-func Modal(c *ui.Context, open *bool, o ModalOptions) ui.Element {
+// dialogRelay bridges caller open state and native DialogBase dismissal.
+// Native DialogBase clears its signal on backdrop click or Escape; forwarding
+// that back to open allows OnDismiss to fire strictly on dismissals rather than
+// programmatic open.Set(false) closes.
+func dialogRelay(open *ui.Signal[bool], onDismiss func()) (shown *ui.Signal[bool], closeFn func()) {
+	shown = ui.NewSignal(open.Peek())
+	ui.Watch(open.Get, func(on, _ bool) {
+		if shown.Peek() != on {
+			shown.Set(on)
+		}
+	})
+	ui.Watch(shown.Get, func(on, was bool) {
+		if was && !on && open.Peek() {
+			open.Set(false)
+			if onDismiss != nil {
+				onDismiss()
+			}
+		}
+	})
+	closeFn = func() {
+		open.Set(false)
+		shown.Set(false)
+		if onDismiss != nil {
+			onDismiss()
+		}
+	}
+	return shown, closeFn
+}
+
+func openModalLayer(open *ui.Signal[bool], blockBackdrop, blockEscape bool, onDismiss func(), fn func(back, panel ui.Element, closeFn func())) (closeFn func()) {
+	shown, closeFn := dialogRelay(open, onDismiss)
+	ui.DialogBase(shown, func(back, panel ui.Element) {
+		if blockBackdrop {
+			back.Children(func() {
+				ui.Box().Style(
+					s.Position(s.Absolute),
+					s.Left(0), s.Top(0), s.Right(0), s.Bottom(0),
+					s.ZIndex(-1),
+				).KeepFocus().OnPointer(func(ui.PointerEvent) {})
+			})
+		}
+		if blockEscape {
+			panel.OverlayShortcut(0, ui.KeyEscape, func() {})
+			back.OverlayShortcut(0, ui.KeyEscape, func() {})
+		}
+		fn(back, panel, closeFn)
+	})
+	return closeFn
+}
+
+// Modal shows a modal over a dimmed window while open is true. The native
+// dialog base keeps the focus inside, restores it to the opener, and closes on
+// backdrop press or Escape unless PreventDismiss is set.
+func Modal(open *ui.Signal[bool], o ModalOptions) ui.Element {
 	if open == nil {
 		return ui.Element{}
 	}
-	anchored.Warm(c)
-	wasOpen := *open
-	close := func() {
-		*open = false
-		if o.OnDismiss != nil {
-			o.OnDismiss()
+	c := ui.Current()
+	size := c.Size()
+	var out ui.Element
+	openModalLayer(open, o.PreventDismiss, o.PreventDismiss, o.OnDismiss, func(back, panel ui.Element, closeFn func()) {
+		out = panel
+		if o.Ref != nil {
+			panel.Ref(o.Ref)
 		}
-	}
-	if *open {
-		c.Key(dialogKey{open})
-	}
-	p := ui.DialogBase(c, open, func(back, panel ui.Element) {
-		w, h := c.Size()
 		full := o.Size == ModalFull
-		pad := float32(theme.Space(10))
-		if w < 640 {
-			pad = theme.Space(4)
-		}
-		if full {
-			pad = 0
-		}
-		back = paintBackdrop(c, back, o.Backdrop)
-		back = surfaceMotion(c, back, theme.Motion().Dialog, theme.Motion().EaseTravel)
-		back.Padding(pad).Row().Center()
-
-		t := theme.Colors(c)
 		radius := overlayRadius()
 		if full {
 			radius = 0
 		}
-		panel.Radius(radius).Background(t.Popover).TextColor(t.PopoverForeground).Border(theme.Hairline, t.Border)
-		if !full {
-			panel = panelElevation(c, panel)
+		padOf := func(w float32) float32 {
+			if full {
+				return 0
+			}
+			if w < 640 {
+				return theme.Space(4)
+			}
+			return theme.Space(10)
 		}
-		availW := max(float32(0), w-2*pad)
-		availH := max(float32(0), h-2*pad)
-		switch {
-		case full:
-			panel.Width(w).Height(h)
-		case o.Size == ModalCover:
-			panel.Width(availW).MaxWidth(availW).Height(availH).
-				MaxHeight(availH).MinHeight(0)
-		default:
-			panel.Width(min(modalWidth(o.Size), availW)).MaxWidth(availW).
-				MaxHeight(availH).MinHeight(0)
+		availH := func() float32 {
+			sz := size.Get()
+			return max(float32(0), sz.Height-2*padOf(sz.Width))
+		}
+		paintBackdrop(back, o.Backdrop)
+		back.Style(
+			s.Direction(s.Horizontal),
+			s.Align(s.Center),
+			s.Justify(s.Center),
+			s.Dynamic(func() s.Attr {
+				return s.Padding(padOf(size.Get().Width))
+			}),
+		)
+
+		panel.Style(
+			s.Radius(radius),
+			s.BorderWidth(theme.Hairline),
+			s.Dynamic(func() s.Attr {
+				t := theme.ColorsFor(c)
+				sz := size.Get()
+				pad := padOf(sz.Width)
+				aw := max(float32(0), sz.Width-2*pad)
+				ah := max(float32(0), sz.Height-2*pad)
+				var dim s.Attr
+				switch {
+				case full:
+					dim = s.Of(s.Width(sz.Width), s.Height(sz.Height))
+				case o.Size == ModalCover:
+					dim = s.Of(s.Width(aw), s.MaxWidth(aw), s.Height(ah), s.MaxHeight(ah), s.MinHeight(0))
+				default:
+					dim = s.Of(s.Width(min(modalWidth(o.Size), aw)), s.MaxWidth(aw), s.MaxHeight(ah), s.MinHeight(0))
+				}
+				return s.Of(s.Background(t.Popover), s.TextColor(t.PopoverForeground), s.BorderColor(t.Border), dim)
+			}),
+			surfaceScaleMotionAttr(theme.Motion().Dialog, theme.Motion().EaseTravel, theme.Effects().PopupScale),
+		)
+		if !full {
+			panelElevation(panel)
 		}
 		panel.Label(o.Title)
 		if o.Description != "" {
 			panel.Description(o.Description)
 		}
-		fillPanel(c, panel, chrome{
+		fillPanel(panel, chrome{
 			title:            o.Title,
 			description:      o.Description,
 			header:           o.Header,
@@ -115,24 +181,17 @@ func Modal(c *ui.Context, open *bool, o ModalOptions) ui.Element {
 			footer:           o.Footer,
 			bodyLabel:        o.BodyLabel,
 			hideClose:        o.HideClose,
-			onClose:          close,
+			onClose:          closeFn,
 			titleStyle:       theme.H4(),
 			descriptionStyle: theme.SM(),
 			padding:          theme.Space(6),
 			headerGap:        theme.Space(2),
 			maxHeight:        availH,
 			fillHeight:       full || o.Size == ModalCover,
-			corners:          innerCorners([4]float32{radius, radius, radius, radius}),
+			corners:          func() [4]float32 { return innerCorners([4]float32{radius, radius, radius, radius}) },
 		})
 	})
-	if wasOpen && !*open && p.Valid() && p.Dismissed() {
-		if o.PreventDismiss {
-			*open = true
-		} else if o.OnDismiss != nil {
-			o.OnDismiss()
-		}
-	}
-	return p
+	return out
 }
 
 // modalWidth is the maximum width for a floating size. ModalFull and ModalCover

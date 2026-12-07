@@ -7,6 +7,7 @@ import (
 	"github.com/Cyenoch/mygoui/form"
 	"github.com/Cyenoch/mygoui/list"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -15,10 +16,11 @@ func comboItems() []list.ListBoxItem {
 }
 
 func TestComboBoxPointerChoosesOnce(t *testing.T) {
-	state := form.ComboBoxState{Open: true}
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		form.ComboBox(c, form.ComboBoxOptions{
+	var state form.ComboBoxState
+	state.SetOpen(true)
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		form.ComboBox(form.ComboBoxOptions{
 			Label: "Letters", Items: comboItems(), State: &state,
 			Selection: list.SelectionMultiple,
 		})
@@ -33,10 +35,11 @@ func TestComboBoxPointerChoosesOnce(t *testing.T) {
 }
 
 func TestAutocompletePointerChoosesOnce(t *testing.T) {
-	state := form.AutocompleteState{Open: true}
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		form.Autocomplete(c, form.AutocompleteOptions{
+	var state form.AutocompleteState
+	state.SetOpen(true)
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		form.Autocomplete(form.AutocompleteOptions{
 			Label: "Letters", Items: comboItems(), State: &state,
 			Selection: list.SelectionMultiple,
 		})
@@ -52,10 +55,10 @@ func TestAutocompletePointerChoosesOnce(t *testing.T) {
 
 func TestComboBoxEscapeClosesAndStaysClosed(t *testing.T) {
 	state := form.ComboBoxState{}
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Padding(16).Children(func() {
-			form.ComboBox(c, form.ComboBoxOptions{
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16)).Children(func() {
+			form.ComboBox(form.ComboBoxOptions{
 				Label: "Letters", Items: comboItems(), State: &state,
 			})
 		})
@@ -66,37 +69,35 @@ func TestComboBoxEscapeClosesAndStaysClosed(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !state.Open {
+	if !state.Open() {
 		t.Fatal("label click did not focus the editor")
 	}
 	tt.Type("Al")
-	if state.Text != "Al" {
-		t.Fatalf("typing after label click committed %q", state.Text)
+	if state.Text() != "Al" {
+		t.Fatalf("typing after label click committed %q", state.Text())
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if state.Open {
+	if state.Open() {
 		t.Fatal("Escape reopened the popup it closed")
 	}
 	// The editor keeps the focus; typing opens the popup again.
 	tt.Type("p")
-	if state.Text != "Alp" || !state.Open {
-		t.Fatalf("after Escape: text %q, open %v", state.Text, state.Open)
+	if state.Text() != "Alp" || !state.Open() {
+		t.Fatalf("after Escape: text %q, open %v", state.Text(), state.Open())
 	}
 }
 
 func TestComboBoxKeyboardChoosesAndKeepsFocus(t *testing.T) {
 	var state form.ComboBoxState
 	var changed []string
-	var focused bool
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		ui.Column(c).Fill().Padding(16).Children(func() {
-			form.ComboBox(c, form.ComboBoxOptions{
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16)).Children(func() {
+			form.ComboBox(form.ComboBoxOptions{
 				Label: "Letters", Items: comboItems(), State: &state,
 				OnChange: func(keys []string) { changed = keys },
 			})
-			focused = state.Input.Focused(c)
 		})
 	}, 360, 480)
 	if err := tt.Click("Letters"); err != nil {
@@ -105,23 +106,23 @@ func TestComboBoxKeyboardChoosesAndKeepsFocus(t *testing.T) {
 	tt.Type("Be")
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	if state.Text != "Beta" || state.Open || !focused || len(changed) != 1 || changed[0] != "b" {
-		t.Fatalf("keyboard choice: text %q open %v focused %v callback %v", state.Text, state.Open, focused, changed)
+	if state.Text() != "Beta" || state.Open() || !state.Input.Focused() || len(changed) != 1 || changed[0] != "b" {
+		t.Fatalf("keyboard choice: text %q open %v focused %v callback %v", state.Text(), state.Open(), state.Input.Focused(), changed)
 	}
 	tt.Key(0, ui.KeyDown)
 	tt.Frame()
-	if !state.Open || !tt.HasText("Alpha") || !tt.HasText("Beta") {
-		t.Fatalf("reopened choices: open %v text %q", state.Open, tt.Texts())
+	if !state.Open() || !tt.HasText("Alpha") || !tt.HasText("Beta") {
+		t.Fatalf("reopened choices: open %v text %q", state.Open(), tt.Texts())
 	}
 }
 
 func TestComboBoxSelectionCallbackCanEditText(t *testing.T) {
 	var state form.ComboBoxState
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		form.ComboBox(c, form.ComboBoxOptions{
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		form.ComboBox(form.ComboBoxOptions{
 			Label: "Letters", Items: comboItems(), State: &state,
-			OnChange: func([]string) { state.Text = "custom" },
+			OnChange: func([]string) { state.SetText("custom") },
 		})
 	}, 360, 480)
 	if err := tt.Click("Letters"); err != nil {
@@ -130,8 +131,8 @@ func TestComboBoxSelectionCallbackCanEditText(t *testing.T) {
 	tt.Type("Al")
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	if state.Text != "custom" {
-		t.Fatalf("text after callback = %q", state.Text)
+	if state.Text() != "custom" {
+		t.Fatalf("text after callback = %q", state.Text())
 	}
 }
 
@@ -149,16 +150,16 @@ func TestEditablePopupKeyboardFiltersGroupedOptions(t *testing.T) {
 				Label: "Group",
 				Items: []list.ListBoxItem{{Key: "b", Label: "Beta"}, {Key: "c", Label: "Bravo"}},
 			}}
-			tt := ui.NewTester(func(c *ui.Context) {
-				theme.ApplyMode(c, false)
-				ui.Column(c).Fill().Padding(16).Children(func() {
+			tt := ui.NewTester(func() {
+				theme.ApplyMode(false)
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16)).Children(func() {
 					onChange := func(keys []string) { changed = keys }
 					if kind == "autocomplete" {
-						form.Autocomplete(c, form.AutocompleteOptions{
+						form.Autocomplete(form.AutocompleteOptions{
 							Label: "Fruit", State: &autocomplete, Items: items, Sections: sections, OnChange: onChange,
 						})
 					} else {
-						form.ComboBox(c, form.ComboBoxOptions{
+						form.ComboBox(form.ComboBoxOptions{
 							Label: "Fruit", State: &combo, Items: items, Sections: sections, OnChange: onChange,
 						})
 					}
@@ -182,14 +183,14 @@ func TestComboboxesOutsideClickClosesAndStaysClosed(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			combo := form.ComboBoxState{}
 			auto := form.AutocompleteState{}
-			open := func() bool { return combo.Open || auto.Open }
-			tt := ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c)
-				ui.Column(c).Fill().Padding(16).Children(func() {
+			open := func() bool { return combo.Open() || auto.Open() }
+			tt := ui.NewTester(func() {
+				theme.Apply()
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16)).Children(func() {
 					if kind == "combobox" {
-						form.ComboBox(c, form.ComboBoxOptions{Label: "Letters", Items: comboItems(), State: &combo})
+						form.ComboBox(form.ComboBoxOptions{Label: "Letters", Items: comboItems(), State: &combo})
 					} else {
-						form.Autocomplete(c, form.AutocompleteOptions{Label: "Letters", Items: comboItems(), State: &auto})
+						form.Autocomplete(form.AutocompleteOptions{Label: "Letters", Items: comboItems(), State: &auto})
 					}
 				})
 			}, 360, 420)
@@ -200,7 +201,7 @@ func TestComboboxesOutsideClickClosesAndStaysClosed(t *testing.T) {
 			if !open() {
 				t.Fatal("focusing the field did not open the list")
 			}
-			tt.ClickAt(340, 400)
+			tt.ClickAt(ui.Point{X: 340, Y: 400})
 			for range 5 {
 				tt.Advance(100 * time.Millisecond)
 				tt.Frame()
@@ -214,11 +215,11 @@ func TestComboboxesOutsideClickClosesAndStaysClosed(t *testing.T) {
 
 func TestComboBoxListFollowsQueryAndNewOptions(t *testing.T) {
 	var state form.ComboBoxState
-	items := comboItems()
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		ui.Column(c).Fill().Padding(16).Children(func() {
-			form.ComboBox(c, form.ComboBoxOptions{Label: "Letters", Items: items, State: &state})
+	items := ui.NewSignalFunc(comboItems(), nil)
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16)).Children(func() {
+			form.ComboBox(form.ComboBoxOptions{Label: "Letters", ItemsFunc: items.Get, State: &state})
 		})
 	}, 360, 480)
 	if err := tt.Click("Letters"); err != nil {
@@ -235,12 +236,14 @@ func TestComboBoxListFollowsQueryAndNewOptions(t *testing.T) {
 		t.Fatalf("query Be shows %q", tt.Texts())
 	}
 	// A new slice is noticed without a revision, at the same length too.
-	items = []list.ListBoxItem{{Key: "a", Label: "Alpha"}, {Key: "b", Label: "Bet"}}
+	items.Set([]list.ListBoxItem{{Key: "a", Label: "Alpha"}, {Key: "b", Label: "Bet"}})
 	tt.Frame()
 	if !tt.HasText("Bet") || tt.HasText("Beta") {
 		t.Fatalf("same-length replacement shows %q", tt.Texts())
 	}
-	items = append(items, list.ListBoxItem{Key: "c", Label: "Better"})
+	next := append([]list.ListBoxItem(nil), items.Peek()...)
+	next = append(next, list.ListBoxItem{Key: "c", Label: "Better"})
+	items.Set(next)
 	tt.Frame()
 	if !tt.HasText("Better") {
 		t.Fatalf("appended option missing: %q", tt.Texts())
@@ -251,10 +254,10 @@ func TestComboBoxFilterRunsOnlyWhenInputsChange(t *testing.T) {
 	var state form.ComboBoxState
 	items := comboItems()
 	calls := 0
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		ui.Column(c).Fill().Padding(16).Children(func() {
-			form.ComboBox(c, form.ComboBoxOptions{
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16)).Children(func() {
+			form.ComboBox(form.ComboBoxOptions{
 				Label: "Letters", Items: items, State: &state,
 				Filter: func(string, *list.ListBoxItem) bool { calls++; return true },
 			})
@@ -270,7 +273,7 @@ func TestComboBoxFilterRunsOnlyWhenInputsChange(t *testing.T) {
 	if calls != before {
 		t.Fatalf("unchanged frames ran Filter %d more times", calls-before)
 	}
-	state.Revision++
+	state.BumpRevision()
 	tt.Frame()
 	if calls == before {
 		t.Fatal("a new revision did not run Filter")

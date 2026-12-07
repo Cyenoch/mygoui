@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/Cyenoch/mygoui/fonts"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -73,13 +74,12 @@ func TestRegister(t *testing.T) {
 				if len(shaped[i][j]) == 0 {
 					t.Fatal("no shaped glyphs")
 				}
-				tester := ui.NewTester(func(c *ui.Context) {
-					ui.Column(c).Fill().Background(ui.RGB(255, 255, 255)).Children(func() {
-						text := ui.Text(c, sample).Font(fonts.Family).FontSize(64).
-							FontWeight(weight).TextColor(ui.RGB(0, 0, 0))
-						if face.italic {
-							text.Italic()
-						}
+				tester := ui.NewTester(func() {
+					ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.RGB(255, 255, 255))).Children(func() {
+						ui.Text(sample).Style(
+							s.Font(fonts.Family), s.FontSize(64), s.FontWeight(s.Weight(weight)),
+							s.Italic(face.italic), s.TextColor(s.RGB(0, 0, 0)),
+						)
 					})
 				}, 256, 128)
 				if _, ok := tester.Find(sample); !ok {

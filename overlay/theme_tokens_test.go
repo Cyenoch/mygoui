@@ -24,11 +24,11 @@ func TestOverlayMotionFollowsTheThemeAndStillYieldsToReducedMotion(t *testing.T)
 	}
 
 	for _, reduced := range []bool{false, true} {
-		open := false
-		tt := ui.NewTester(func(c *ui.Context) {
-			theme.Apply(c)
-			ui.Button(c, "Open").OnClick(func() { open = true })
-			Modal(c, &open, ModalOptions{Title: "Settings", Body: func() { ui.Button(c, "Confirm") }})
+		open := ui.NewSignal(false)
+		tt := ui.NewTester(func() {
+			theme.Apply()
+			ui.Button("Open").OnClick(func() { open.Set(true) })
+			Modal(open, ModalOptions{Title: "Settings", Body: func() { ui.Button("Confirm") }})
 		}, 640, 480)
 		tt.SetPreferences(ui.Preferences{ReduceMotion: reduced, TextScale: 1})
 		if err := tt.Click("Open"); err != nil {
@@ -36,7 +36,7 @@ func TestOverlayMotionFollowsTheThemeAndStillYieldsToReducedMotion(t *testing.T)
 		}
 		tt.Frame()
 		tt.Advance(2 * dialogMotionDuration)
-		if moving := tt.FramePending(); moving == reduced {
+		if moving := tt.FrameRequested(); moving == reduced {
 			t.Errorf("reduced motion %v: modal moving %v after twice the built-in duration", reduced, moving)
 		}
 	}

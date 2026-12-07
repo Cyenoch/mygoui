@@ -1,14 +1,15 @@
 package color
 
 import (
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // Checker colors of the transparency pattern (16 DIP tile, 8 DIP
 // squares).
 var (
-	checkerLight = ui.RGB(0xf7, 0xf7, 0xf7)
-	checkerDark  = ui.RGB(0xef, 0xef, 0xef)
+	checkerLight = style.RGB(0xf7, 0xf7, 0xf7)
+	checkerDark  = style.RGB(0xef, 0xef, 0xef)
 )
 
 // checkers paints the transparency checkerboard inside r. It allocates
@@ -33,7 +34,7 @@ func checkers(p *ui.Painter, r ui.Rect, size float32) {
 }
 
 // paintSwatch paints color over a checkerboard, rounded by radius.
-func paintSwatch(p *ui.Painter, r ui.Rect, color ui.Color, radius float32) {
+func paintSwatch(p *ui.Painter, r ui.Rect, color style.Color, radius float32) {
 	if color.A < 255 {
 		p.Clip(r, radius, func() { checkers(p, r, 8) })
 	}
@@ -45,33 +46,33 @@ func paintSwatch(p *ui.Painter, r ui.Rect, color ui.Color, radius float32) {
 // paintSwatchBorder paints the hairline that separates a swatch from a
 // similarly colored surface.
 func paintSwatchBorder(p *ui.Painter, r ui.Rect, radius float32) {
-	p.Stroke(r, ui.RGBA(0, 0, 0, 0.1), radius, 1)
+	p.Border(r, style.RGBA(0, 0, 0, 0.1), 1, radius)
 }
 
 // paintThumb paints a color thumb: a 1 DIP outer shadow, a three DIP white
 // ring around the chosen color and a hairline inside that ring, as the control's
 // border and stacked shadows draw it.
-func paintThumb(p *ui.Painter, centerX, centerY, diameter float32, color ui.Color) {
+func paintThumb(p *ui.Painter, centerX, centerY, diameter float32, color style.Color) {
 	outer := diameter + 2
 	p.Fill(ui.Rect{
 		X: centerX - outer/2, Y: centerY - outer/2,
 		W: outer, H: outer,
-	}, ui.RGBA(0, 0, 0, 0.1), outer/2)
+	}, style.RGBA(0, 0, 0, 0.1), outer/2)
 	p.Fill(ui.Rect{
 		X: centerX - diameter/2, Y: centerY - diameter/2,
 		W: diameter, H: diameter,
-	}, ui.RGB(255, 255, 255), diameter/2)
+	}, style.RGB(255, 255, 255), diameter/2)
 	inner := max(4, diameter-6)
 	innerRect := ui.Rect{
 		X: centerX - inner/2, Y: centerY - inner/2,
 		W: inner, H: inner,
 	}
 	p.Fill(innerRect, color, inner/2)
-	p.Stroke(innerRect, ui.RGBA(0, 0, 0, 0.1), inner/2, 1)
+	p.Border(innerRect, style.RGBA(0, 0, 0, 0.1), 1, inner/2)
 }
 
 // luminance returns the perceived brightness of a color, from 0 to 1.
-func luminance(c ui.Color) float64 {
+func luminance(c style.Color) float64 {
 	return (0.2126*float64(c.R) + 0.7152*float64(c.G) + 0.0722*float64(c.B)) / 255
 }
 
@@ -79,7 +80,7 @@ func luminance(c ui.Color) float64 {
 // the way along its path. It strokes a
 // ui.Path: ui.Painter.Line paints only horizontal and vertical strokes, so
 // the tick's diagonals became a bar.
-func paintCheckmark(p *ui.Painter, r ui.Rect, color ui.Color, drawn float32) {
+func paintCheckmark(p *ui.Painter, r ui.Rect, color style.Color, drawn float32) {
 	s := min(r.W, r.H) / 3
 	if s < 6 {
 		s = 6

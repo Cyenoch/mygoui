@@ -6,6 +6,7 @@ import (
 	"github.com/Cyenoch/mygoui"
 	"github.com/Cyenoch/mygoui/form"
 	"github.com/Cyenoch/mygoui/theme"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -14,41 +15,41 @@ import (
 type formsState struct {
 	ready bool
 
-	name, email, username, password, bare, bio string
-	accountID, disabledSearch                  string
-	price, website                             string
-	lastEdit                                   string
+	name, email, username, password, bare, bio *ui.Signal[string]
+	accountID, disabledSearch                  *ui.Signal[string]
+	price, website                             *ui.Signal[string]
+	lastEdit                                   *ui.Signal[string]
 
 	otp     form.OTPState
 	otpNote string
-	search  string
+	search  *ui.Signal[string]
 
 	quantity         form.NumberFieldState
 	quantityDisabled form.NumberFieldState
 
-	terms          bool
-	partial        bool
-	partialChecked bool
-	secondaryCheck bool
-	features       [3]bool
+	terms          *ui.Signal[bool]
+	partial        *ui.Signal[bool]
+	partialChecked *ui.Signal[bool]
+	secondaryCheck *ui.Signal[bool]
+	features       [3]*ui.Signal[bool]
 	checks         form.CheckboxGroupState
-	channels       [2]bool
+	channels       [2]*ui.Signal[bool]
 
-	plan      string
+	plan      *ui.Signal[string]
 	planRadio form.RadioGroupState[string]
-	shipping  string
+	shipping  *ui.Signal[string]
 	shipRadio form.RadioGroupState[string]
-	seat      string
+	seat      *ui.Signal[string]
 	seatRadio form.RadioGroupState[string]
-	billing   string
+	billing   *ui.Signal[string]
 	billRadio form.RadioGroupState[string]
 
-	wifi, bluetooth, airplane, locked bool
-	syncPending, syncApplied          bool
-	analytics, sync, syncInvalid      bool
-	controlSwitch, controlCheckbox    bool
-	volume, rangeLow, rangeHigh, zoom float64
-	lockedVolume                      float64
+	wifi, bluetooth, airplane, locked *ui.Signal[bool]
+	syncPending, syncApplied          *ui.Signal[bool]
+	analytics, sync, syncInvalid      *ui.Signal[bool]
+	controlSwitch, controlCheckbox    *ui.Signal[bool]
+	volume, rangeLow, rangeHigh, zoom *ui.Signal[float64]
+	lockedVolume                      *ui.Signal[float64]
 }
 
 // initState fills the specimen's defaults once. It is lazy because StateOf
@@ -59,58 +60,69 @@ func (st *formsState) initState() {
 	}
 	st.ready = true
 
-	st.name = "Ada Lovelace"
-	st.email = "ada@example.com"
-	st.username = "ada"
-	st.password = "correct-horse-battery"
-	st.accountID = "acct_1042"
-	st.disabledSearch = "archived query"
-	st.bio = "Building native interfaces with MyGo."
-	st.price = "499.00"
-	st.website = "example.com"
-	st.lastEdit = "Nothing changed yet"
+	st.name = ui.NewSignal("Ada Lovelace")
+	st.email = ui.NewSignal("ada@example.com")
+	st.username = ui.NewSignal("ada")
+	st.password = ui.NewSignal("correct-horse-battery")
+	st.bare = ui.NewSignal("")
+	st.accountID = ui.NewSignal("acct_1042")
+	st.disabledSearch = ui.NewSignal("archived query")
+	st.bio = ui.NewSignal("Building native interfaces with MyGo.")
+	st.price = ui.NewSignal("499.00")
+	st.website = ui.NewSignal("example.com")
+	st.lastEdit = ui.NewSignal("Nothing changed yet")
 
-	st.otp.Value = "1234"
+	st.otp.Initial = "1234"
 	st.otpNote = "Four of six digits entered."
+	st.search = ui.NewSignal("")
 
-	st.quantity.Value = 2
-	st.quantityDisabled.Value = 8
+	st.quantity.Initial = 2
+	st.quantityDisabled.Initial = 8
 
-	st.terms = true
-	st.partial = true
-	st.partialChecked = false
-	st.features = [3]bool{true, false, true}
-	st.checks.Items = []*bool{&st.features[0], &st.features[1], &st.features[2]}
-	st.channels = [2]bool{true, false}
+	st.terms = ui.NewSignal(true)
+	st.partial = ui.NewSignal(true)
+	st.partialChecked = ui.NewSignal(false)
+	st.secondaryCheck = ui.NewSignal(false)
+	st.features = [3]*ui.Signal[bool]{ui.NewSignal(true), ui.NewSignal(false), ui.NewSignal(true)}
+	st.checks.Items = []*ui.Signal[bool]{st.features[0], st.features[1], st.features[2]}
+	st.channels = [2]*ui.Signal[bool]{ui.NewSignal(true), ui.NewSignal(false)}
 
-	st.plan = "pro"
-	st.planRadio = form.RadioGroupState[string]{Selected: &st.plan}
-	st.shipping = ""
-	st.shipRadio = form.RadioGroupState[string]{Selected: &st.shipping}
-	st.seat = "standard"
-	st.seatRadio = form.RadioGroupState[string]{Selected: &st.seat}
-	st.billing = "monthly"
-	st.billRadio = form.RadioGroupState[string]{Selected: &st.billing}
+	st.plan = ui.NewSignal("pro")
+	st.planRadio = form.RadioGroupState[string]{Selected: st.plan}
+	st.shipping = ui.NewSignal("")
+	st.shipRadio = form.RadioGroupState[string]{Selected: st.shipping}
+	st.seat = ui.NewSignal("standard")
+	st.seatRadio = form.RadioGroupState[string]{Selected: st.seat}
+	st.billing = ui.NewSignal("monthly")
+	st.billRadio = form.RadioGroupState[string]{Selected: st.billing}
 
-	st.wifi = true
-	st.analytics = true
-	st.volume = 64
-	st.rangeLow = 25
-	st.rangeHigh = 75
-	st.zoom = 40
-	st.lockedVolume = 30
+	st.wifi = ui.NewSignal(true)
+	st.bluetooth = ui.NewSignal(false)
+	st.airplane = ui.NewSignal(false)
+	st.locked = ui.NewSignal(false)
+	st.syncPending = ui.NewSignal(false)
+	st.syncApplied = ui.NewSignal(false)
+	st.analytics = ui.NewSignal(true)
+	st.sync = ui.NewSignal(false)
+	st.syncInvalid = ui.NewSignal(false)
+	st.controlSwitch = ui.NewSignal(false)
+	st.controlCheckbox = ui.NewSignal(false)
+	st.volume = ui.NewSignal(float64(64))
+	st.rangeLow = ui.NewSignal(float64(25))
+	st.rangeHigh = ui.NewSignal(float64(75))
+	st.zoom = ui.NewSignal(float64(40))
+	st.lockedVolume = ui.NewSignal(float64(30))
 }
 
 // formsFieldStack keeps fields close to their natural reading width while
 // still filling narrow cards.
-func formsFieldStack(c *ui.Context, body func()) ui.Element {
-	return ui.Column(c).FillWidth().MinWidth(0).MaxWidth(theme.Scale(c, 520)).
-		Gap(theme.Space16).Children(body)
+func formsFieldStack(body func()) ui.Element {
+	return ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.MaxWidth(theme.Scale(520)), style.Gap(theme.Space16)).Children(body)
 }
 
 // formsMutedText is a small helper for inline addon text.
-func formsMutedText(c *ui.Context, text string) {
-	mygoui.Typography(c, text, mygoui.TypographyOptions{
+func formsMutedText(text string) {
+	mygoui.Typography(text, mygoui.TypographyOptions{
 		Type: theme.TypeBodySM, Muted: true,
 	})
 }
@@ -118,19 +130,19 @@ func formsMutedText(c *ui.Context, text string) {
 // formsExampleDemo adapts one single-variant forms specimen to a named
 // ComponentExample demo. The shared field stack keeps the control at a
 // readable width inside the example panel.
-func formsExampleDemo(body func(c *ui.Context, st *formsState)) func(c *ui.Context, s *State) {
-	return func(c *ui.Context, s *State) {
+func formsExampleDemo(body func(st *formsState)) func(s *State) {
+	return func(s *State) {
 		st := formsPageState(s)
-		formsFieldStack(c, func() { body(c, st) })
+		formsFieldStack(func() { body(st) })
 	}
 }
 
 // formsFormExampleDefault shows a labelled field group with supporting copy.
-func formsFormExampleDefault(c *ui.Context, st *formsState) {
-	form.Form(c, form.FormOptions{Label: "Account form"}, func() {
-		form.FieldGroup(c, func() {
-			form.TextField(c, form.TextFieldOptions{
-				Value:       &st.email,
+func formsFormExampleDefault(st *formsState) {
+	form.Form(form.FormOptions{Label: "Account form"}, func() {
+		form.FieldGroup(func() {
+			form.TextField(form.TextFieldOptions{
+				Value:       st.email,
 				Label:       "Email",
 				Description: "We send account notices here.",
 				Required:    true,
@@ -141,11 +153,11 @@ func formsFormExampleDefault(c *ui.Context, st *formsState) {
 }
 
 // formsFormExampleInvalid shows the form's top-level failure message.
-func formsFormExampleInvalid(c *ui.Context, st *formsState) {
-	form.Form(c, form.FormOptions{Label: "Account form", Invalid: true}, func() {
-		form.FieldGroup(c, func() {
-			form.TextField(c, form.TextFieldOptions{
-				Value:     &st.email,
+func formsFormExampleInvalid(st *formsState) {
+	form.Form(form.FormOptions{Label: "Account form", Invalid: true}, func() {
+		form.FieldGroup(func() {
+			form.TextField(form.TextFieldOptions{
+				Value:     st.email,
 				Label:     "Email",
 				Required:  true,
 				FullWidth: true,
@@ -155,45 +167,45 @@ func formsFormExampleInvalid(c *ui.Context, st *formsState) {
 }
 
 // formsFormExampleActions shows the field actions row under the fields.
-func formsFormExampleActions(c *ui.Context, st *formsState) {
-	form.Form(c, form.FormOptions{Label: "Account form"}, func() {
-		form.FieldGroup(c, func() {
-			form.TextField(c, form.TextFieldOptions{
-				Value:     &st.email,
+func formsFormExampleActions(st *formsState) {
+	form.Form(form.FormOptions{Label: "Account form"}, func() {
+		form.FieldGroup(func() {
+			form.TextField(form.TextFieldOptions{
+				Value:     st.email,
 				Label:     "Email",
 				Required:  true,
 				FullWidth: true,
 			})
 		})
-		form.FieldActions(c, func() {
-			mygoui.Button(c.Key("form-submit-example"), mygoui.ButtonOptions{
+		form.FieldActions(func() {
+			mygoui.Button(mygoui.ButtonOptions{
 				Label: "Submit form", Size: theme.ButtonSmall,
-				OnClick: func() { st.lastEdit = "Form submitted" },
-			})
-			mygoui.Button(c.Key("form-reset-example"), mygoui.ButtonOptions{
+				OnClick: func() { st.lastEdit.Set("Form submitted") },
+			}).Key("form-submit-example")
+			mygoui.Button(mygoui.ButtonOptions{
 				Label:   "Reset",
 				Variant: mygoui.ButtonGhost,
 				Size:    theme.ButtonSmall,
-				OnClick: func() { st.email = "ada@example.com" },
-			})
+				OnClick: func() { st.email.Set("ada@example.com") },
+			}).Key("form-reset-example")
 		})
 	})
 }
 
 // formsFieldsetExampleDefault groups check boxes under a legend and copy.
-func formsFieldsetExampleDefault(c *ui.Context, st *formsState) {
-	form.Fieldset(c, form.FieldsetOptions{
+func formsFieldsetExampleDefault(st *formsState) {
+	form.Fieldset(form.FieldsetOptions{
 		Legend:      "Notifications",
 		Description: "Choose what we send to your inbox.",
 		FullWidth:   true,
 	}, func() {
-		form.Checkbox(c, form.CheckboxOptions{
-			Checked:     &st.terms,
+		form.Checkbox(form.CheckboxOptions{
+			Checked:     st.terms,
 			Label:       "Product updates",
 			Description: "New features and fixes.",
 		})
-		form.Checkbox(c, form.CheckboxOptions{
-			Checked:     &st.partialChecked,
+		form.Checkbox(form.CheckboxOptions{
+			Checked:     st.partialChecked,
 			Label:       "Security alerts",
 			Description: "Sign-ins and policy changes.",
 		})
@@ -201,15 +213,15 @@ func formsFieldsetExampleDefault(c *ui.Context, st *formsState) {
 }
 
 // formsFieldsetExampleDisabled shows a fieldset that disables its controls.
-func formsFieldsetExampleDisabled(c *ui.Context, st *formsState) {
-	form.Fieldset(c, form.FieldsetOptions{
+func formsFieldsetExampleDisabled(st *formsState) {
+	form.Fieldset(form.FieldsetOptions{
 		Legend:      "Managed by your administrator",
 		Description: "Administrators control these settings.",
 		Disabled:    true,
 		FullWidth:   true,
 	}, func() {
-		form.Checkbox(c, form.CheckboxOptions{
-			Checked:  &st.features[0],
+		form.Checkbox(form.CheckboxOptions{
+			Checked:  st.features[0],
 			Label:    "Weekly digest",
 			Disabled: true,
 		})
@@ -217,95 +229,95 @@ func formsFieldsetExampleDisabled(c *ui.Context, st *formsState) {
 }
 
 // formsLabelExampleDefault shows the default field label.
-func formsLabelExampleDefault(c *ui.Context, st *formsState) {
-	form.Label(c, "Display name", form.LabelOptions{})
+func formsLabelExampleDefault(st *formsState) {
+	form.Label("Display name", form.LabelOptions{})
 }
 
 // formsLabelExampleRequired shows the required marker.
-func formsLabelExampleRequired(c *ui.Context, st *formsState) {
-	form.Label(c, "Email address", form.LabelOptions{Required: true})
+func formsLabelExampleRequired(st *formsState) {
+	form.Label("Email address", form.LabelOptions{Required: true})
 }
 
 // formsLabelExampleInvalid paints the label with the danger color.
-func formsLabelExampleInvalid(c *ui.Context, st *formsState) {
-	form.Label(c, "Account ID", form.LabelOptions{Invalid: true})
+func formsLabelExampleInvalid(st *formsState) {
+	form.Label("Account ID", form.LabelOptions{Invalid: true})
 }
 
 // formsLabelExampleDisabled dims the label and drops its focus target.
-func formsLabelExampleDisabled(c *ui.Context, st *formsState) {
-	form.Label(c, "Managed by your organization", form.LabelOptions{Disabled: true})
+func formsLabelExampleDisabled(st *formsState) {
+	form.Label("Managed by your organization", form.LabelOptions{Disabled: true})
 }
 
 // formsDescriptionExampleStandalone shows help copy under a label.
-func formsDescriptionExampleStandalone(c *ui.Context, st *formsState) {
-	ui.Column(c).Gap(theme.Space4).Children(func() {
-		form.Label(c, "API key", form.LabelOptions{})
-		form.Description(c, "Rotate keys every ninety days.")
+func formsDescriptionExampleStandalone(st *formsState) {
+	ui.Column().Style(style.Gap(theme.Space4)).Children(func() {
+		form.Label("API key", form.LabelOptions{})
+		form.Description("Rotate keys every ninety days.")
 	})
 }
 
 // formsDescriptionExampleField shows the description a field supplies.
-func formsDescriptionExampleField(c *ui.Context, st *formsState) {
-	form.Field(c, form.FieldOptions{
+func formsDescriptionExampleField(st *formsState) {
+	form.Field(form.FieldOptions{
 		Label:       "Slug",
 		Description: "Appears in the workspace URL.",
 	}, func() {
-		form.Input(c, &st.username, form.InputOptions{FullWidth: true})
+		form.Input(st.username, form.InputOptions{FullWidth: true})
 	})
 }
 
 // formsDescriptionExampleHidden shows the error replacing the description.
-func formsDescriptionExampleHidden(c *ui.Context, st *formsState) {
-	form.Field(c, form.FieldOptions{
+func formsDescriptionExampleHidden(st *formsState) {
+	form.Field(form.FieldOptions{
 		Label:       "Slug",
 		Description: "Appears in the workspace URL.",
 		Invalid:     true,
 		Error:       "This slug is already taken.",
 	}, func() {
-		form.Input(c, &st.username, form.InputOptions{Invalid: true, FullWidth: true})
+		form.Input(st.username, form.InputOptions{Invalid: true, FullWidth: true})
 	})
 }
 
 // formsFieldErrorExampleStandalone shows validation copy under a label.
-func formsFieldErrorExampleStandalone(c *ui.Context, st *formsState) {
-	ui.Column(c).Gap(theme.Space4).Children(func() {
-		form.Label(c, "Email", form.LabelOptions{})
-		form.FieldError(c, "Enter an address containing @.")
+func formsFieldErrorExampleStandalone(st *formsState) {
+	ui.Column().Style(style.Gap(theme.Space4)).Children(func() {
+		form.Label("Email", form.LabelOptions{})
+		form.FieldError("Enter an address containing @.")
 	})
 }
 
 // formsFieldErrorExampleField shows the same copy through a field root.
-func formsFieldErrorExampleField(c *ui.Context, st *formsState) {
-	form.Field(c, form.FieldOptions{
+func formsFieldErrorExampleField(st *formsState) {
+	form.Field(form.FieldOptions{
 		Label:   "Username",
 		Invalid: true,
 		Error:   "This username is already taken.",
 	}, func() {
-		form.Input(c, &st.username, form.InputOptions{Invalid: true, FullWidth: true})
+		form.Input(st.username, form.InputOptions{Invalid: true, FullWidth: true})
 	})
 }
 
 // formsErrorMessageExampleCustom shows low-level error copy in a layout.
-func formsErrorMessageExampleCustom(c *ui.Context, st *formsState) {
-	ui.Column(c).Gap(theme.Space8).Children(func() {
-		form.Label(c, "Password", form.LabelOptions{Required: true})
-		form.Input(c, &st.password, form.InputOptions{
+func formsErrorMessageExampleCustom(st *formsState) {
+	ui.Column().Style(style.Gap(theme.Space8)).Children(func() {
+		form.Label("Password", form.LabelOptions{Required: true})
+		form.Input(st.password, form.InputOptions{
 			Password: true, Invalid: true, FullWidth: true,
 		})
-		form.ErrorMessage(c, "Use at least twelve characters.")
+		form.ErrorMessage("Use at least twelve characters.")
 	})
 }
 
 // formsErrorMessageExampleForm shows a form-level failure above its fields.
-func formsErrorMessageExampleForm(c *ui.Context, st *formsState) {
-	form.Form(c, form.FormOptions{Label: "Profile", Invalid: true}, func() {
-		form.Input(c, &st.name, form.InputOptions{FullWidth: true})
+func formsErrorMessageExampleForm(st *formsState) {
+	form.Form(form.FormOptions{Label: "Profile", Invalid: true}, func() {
+		form.Input(st.name, form.InputOptions{FullWidth: true})
 	})
 }
 
 // formsInputExampleDefault shows a bare editor with an accessible name.
-func formsInputExampleDefault(c *ui.Context, st *formsState) {
-	form.Input(c, &st.bare, form.InputOptions{
+func formsInputExampleDefault(st *formsState) {
+	form.Input(st.bare, form.InputOptions{
 		AriaLabel:   "Project name",
 		Placeholder: "Bare input without a label",
 		FullWidth:   true,
@@ -313,8 +325,8 @@ func formsInputExampleDefault(c *ui.Context, st *formsState) {
 }
 
 // formsInputExampleDescription shows the field composition with help copy.
-func formsInputExampleDescription(c *ui.Context, st *formsState) {
-	form.Input(c, &st.username, form.InputOptions{
+func formsInputExampleDescription(st *formsState) {
+	form.Input(st.username, form.InputOptions{
 		Label:       "Username",
 		Description: "Letters and digits only.",
 		Required:    true,
@@ -323,8 +335,8 @@ func formsInputExampleDescription(c *ui.Context, st *formsState) {
 }
 
 // formsInputExampleInvalid shows the danger border and error message.
-func formsInputExampleInvalid(c *ui.Context, st *formsState) {
-	form.Input(c, &st.email, form.InputOptions{
+func formsInputExampleInvalid(st *formsState) {
+	form.Input(st.email, form.InputOptions{
 		Label:     "Email",
 		Invalid:   true,
 		Error:     "Enter an address containing @.",
@@ -334,8 +346,8 @@ func formsInputExampleInvalid(c *ui.Context, st *formsState) {
 }
 
 // formsInputExamplePassword masks the typed text.
-func formsInputExamplePassword(c *ui.Context, st *formsState) {
-	form.Input(c, &st.password, form.InputOptions{
+func formsInputExamplePassword(st *formsState) {
+	form.Input(st.password, form.InputOptions{
 		Label:     "Password",
 		Password:  true,
 		FullWidth: true,
@@ -343,8 +355,8 @@ func formsInputExamplePassword(c *ui.Context, st *formsState) {
 }
 
 // formsInputExampleDisabled stops editing and dims the surface.
-func formsInputExampleDisabled(c *ui.Context, st *formsState) {
-	form.Input(c, &st.accountID, form.InputOptions{
+func formsInputExampleDisabled(st *formsState) {
+	form.Input(st.accountID, form.InputOptions{
 		Label:     "Account ID",
 		Disabled:  true,
 		FullWidth: true,
@@ -352,8 +364,8 @@ func formsInputExampleDisabled(c *ui.Context, st *formsState) {
 }
 
 // formsTextAreaExampleDefault shows the growing multiline editor.
-func formsTextAreaExampleDefault(c *ui.Context, st *formsState) {
-	form.TextArea(c, &st.bio, form.TextAreaOptions{
+func formsTextAreaExampleDefault(st *formsState) {
+	form.TextArea(st.bio, form.TextAreaOptions{
 		Label:       "Bio",
 		Description: "Grows to six lines, then scrolls.",
 		Placeholder: "Tell your team what you are working on",
@@ -364,8 +376,8 @@ func formsTextAreaExampleDefault(c *ui.Context, st *formsState) {
 }
 
 // formsTextAreaExampleReadOnly shows selectable but uneditable text.
-func formsTextAreaExampleReadOnly(c *ui.Context, st *formsState) {
-	form.TextArea(c, &st.bio, form.TextAreaOptions{
+func formsTextAreaExampleReadOnly(st *formsState) {
+	form.TextArea(st.bio, form.TextAreaOptions{
 		Label:     "Meeting notes",
 		ReadOnly:  true,
 		MinLines:  2,
@@ -375,8 +387,8 @@ func formsTextAreaExampleReadOnly(c *ui.Context, st *formsState) {
 }
 
 // formsTextAreaExampleInvalid shows the danger border and error message.
-func formsTextAreaExampleInvalid(c *ui.Context, st *formsState) {
-	form.TextArea(c, &st.bio, form.TextAreaOptions{
+func formsTextAreaExampleInvalid(st *formsState) {
+	form.TextArea(st.bio, form.TextAreaOptions{
 		Label:     "Release notes",
 		Invalid:   true,
 		Error:     "Keep the summary under 400 characters.",
@@ -386,9 +398,9 @@ func formsTextAreaExampleInvalid(c *ui.Context, st *formsState) {
 }
 
 // formsTextFieldExampleDefault shows the complete field in one call.
-func formsTextFieldExampleDefault(c *ui.Context, st *formsState) {
-	form.TextField(c, form.TextFieldOptions{
-		Value:       &st.name,
+func formsTextFieldExampleDefault(st *formsState) {
+	form.TextField(form.TextFieldOptions{
+		Value:       st.name,
 		Label:       "Full name",
 		Placeholder: "Ada Lovelace",
 		FullWidth:   true,
@@ -396,9 +408,9 @@ func formsTextFieldExampleDefault(c *ui.Context, st *formsState) {
 }
 
 // formsTextFieldExampleDescription adds supporting copy under the label.
-func formsTextFieldExampleDescription(c *ui.Context, st *formsState) {
-	form.TextField(c, form.TextFieldOptions{
-		Value:       &st.email,
+func formsTextFieldExampleDescription(st *formsState) {
+	form.TextField(form.TextFieldOptions{
+		Value:       st.email,
 		Label:       "Email",
 		Description: "We only use this for account notices.",
 		Placeholder: "you@example.com",
@@ -408,9 +420,9 @@ func formsTextFieldExampleDescription(c *ui.Context, st *formsState) {
 }
 
 // formsTextFieldExampleInvalid shows validation copy from the field.
-func formsTextFieldExampleInvalid(c *ui.Context, st *formsState) {
-	form.TextField(c, form.TextFieldOptions{
-		Value:       &st.username,
+func formsTextFieldExampleInvalid(st *formsState) {
+	form.TextField(form.TextFieldOptions{
+		Value:       st.username,
 		Label:       "Username",
 		Error:       "This username is already taken.",
 		Invalid:     true,
@@ -420,9 +432,9 @@ func formsTextFieldExampleInvalid(c *ui.Context, st *formsState) {
 }
 
 // formsTextFieldExamplePassword masks the value with a required label.
-func formsTextFieldExamplePassword(c *ui.Context, st *formsState) {
-	form.TextField(c, form.TextFieldOptions{
-		Value:       &st.password,
+func formsTextFieldExamplePassword(st *formsState) {
+	form.TextField(form.TextFieldOptions{
+		Value:       st.password,
 		Label:       "Password",
 		Description: "At least twelve characters.",
 		Password:    true,
@@ -432,9 +444,9 @@ func formsTextFieldExamplePassword(c *ui.Context, st *formsState) {
 }
 
 // formsTextFieldExampleDisabled shows a caller-owned value that cannot change.
-func formsTextFieldExampleDisabled(c *ui.Context, st *formsState) {
-	form.TextField(c, form.TextFieldOptions{
-		Value:       &st.accountID,
+func formsTextFieldExampleDisabled(st *formsState) {
+	form.TextField(form.TextFieldOptions{
+		Value:       st.accountID,
 		Label:       "Account ID",
 		Description: "Managed by your organization.",
 		Disabled:    true,
@@ -443,70 +455,72 @@ func formsTextFieldExampleDisabled(c *ui.Context, st *formsState) {
 }
 
 // formsInputGroupExamplePrefixSuffix shows inline addon regions.
-func formsInputGroupExamplePrefixSuffix(c *ui.Context, st *formsState) {
-	form.InputGroup(c, &st.price, form.InputGroupOptions{
+func formsInputGroupExamplePrefixSuffix(st *formsState) {
+	form.InputGroup(st.price, form.InputGroupOptions{
 		Label:       "Price",
 		Description: "List price in US dollars.",
 		Placeholder: "0.00",
 		FullWidth:   true,
 		Prefix: func() {
-			formsMutedText(c, "$")
+			formsMutedText("$")
 		},
 		Suffix: func() {
-			mygoui.Button(c.Key("max-price-example"), mygoui.ButtonOptions{
+			mygoui.Button(mygoui.ButtonOptions{
 				Label:   "Max",
 				Tooltip: "Set the maximum price",
 				Variant: mygoui.ButtonGhost,
 				Size:    theme.ButtonSmall,
-				OnClick: func() { st.price = "999.00" },
-			})
+				OnClick: func() { st.price.Set("999.00") },
+			}).Key("max-price-example")
 		},
 	})
 }
 
 // formsInputGroupExampleBlock shows full-width rows above and below the editor.
-func formsInputGroupExampleBlock(c *ui.Context, st *formsState) {
-	form.InputGroup(c, &st.website, form.InputGroupOptions{
+func formsInputGroupExampleBlock(st *formsState) {
+	form.InputGroup(st.website, form.InputGroupOptions{
 		Label:       "Public URL",
 		Description: "Changes apply as soon as you save.",
 		Placeholder: "your-workspace",
 		FullWidth:   true,
 		Prefix: func() {
-			formsMutedText(c, "https://")
+			formsMutedText("https://")
 		},
 		Suffix: func() {
-			formsMutedText(c, ".mygo.dev")
+			formsMutedText(".mygo.dev")
 		},
 		BlockPrefix: func() {
-			mygoui.Typography(c, "Address preview", mygoui.TypographyOptions{
+			mygoui.Typography("Address preview", mygoui.TypographyOptions{
 				Type: theme.TypeBodyXS, Muted: true,
 			})
 		},
 		BlockSuffix: func() {
-			formsMutedText(c, fmt.Sprintf("%d characters", len(st.website)))
+			ui.DynamicOn(func() int { return len(st.website.Get()) }, func(n int) {
+				formsMutedText(fmt.Sprintf("%d characters", n))
+			})
 		},
 	})
 }
 
 // formsInputGroupExampleInvalid paints the danger shell and error message.
-func formsInputGroupExampleInvalid(c *ui.Context, st *formsState) {
-	form.InputGroup(c, &st.website, form.InputGroupOptions{
+func formsInputGroupExampleInvalid(st *formsState) {
+	form.InputGroup(st.website, form.InputGroupOptions{
 		Label:     "Public URL",
 		Invalid:   true,
 		Error:     "Enter a workspace name without spaces.",
 		FullWidth: true,
 		Prefix: func() {
-			formsMutedText(c, "https://")
+			formsMutedText("https://")
 		},
 		Suffix: func() {
-			formsMutedText(c, ".mygo.dev")
+			formsMutedText(".mygo.dev")
 		},
 	})
 }
 
 // formsOTPExampleDefault shows the six painted code slots.
-func formsOTPExampleDefault(c *ui.Context, st *formsState) {
-	form.InputOTP(c, &st.otp, form.OTPOptions{
+func formsOTPExampleDefault(st *formsState) {
+	form.InputOTP(&st.otp, form.OTPOptions{
 		Label:       "Verification code",
 		Description: "We sent a six-digit code to ada@example.com.",
 		Length:      6,
@@ -514,8 +528,8 @@ func formsOTPExampleDefault(c *ui.Context, st *formsState) {
 }
 
 // formsOTPExampleInvalid paints every slot with the danger border.
-func formsOTPExampleInvalid(c *ui.Context, st *formsState) {
-	form.InputOTP(c, &st.otp, form.OTPOptions{
+func formsOTPExampleInvalid(st *formsState) {
+	form.InputOTP(&st.otp, form.OTPOptions{
 		Label:   "Verification code",
 		Invalid: true,
 		Error:   "That code is incorrect or expired.",
@@ -524,8 +538,8 @@ func formsOTPExampleInvalid(c *ui.Context, st *formsState) {
 }
 
 // formsOTPExampleDisabled stops editing and dims the slots.
-func formsOTPExampleDisabled(c *ui.Context, st *formsState) {
-	form.InputOTP(c, &st.otp, form.OTPOptions{
+func formsOTPExampleDisabled(st *formsState) {
+	form.InputOTP(&st.otp, form.OTPOptions{
 		Label:       "Verification code",
 		Description: "Confirmed and locked for this session.",
 		Length:      6,
@@ -534,8 +548,8 @@ func formsOTPExampleDisabled(c *ui.Context, st *formsState) {
 }
 
 // formsSearchFieldExampleDefault shows the search editor and clear action.
-func formsSearchFieldExampleDefault(c *ui.Context, st *formsState) {
-	form.SearchField(c, &st.search, form.SearchFieldOptions{
+func formsSearchFieldExampleDefault(st *formsState) {
+	form.SearchField(st.search, form.SearchFieldOptions{
 		Label:       "Search components",
 		Placeholder: "Search by name",
 		FullWidth:   true,
@@ -543,8 +557,8 @@ func formsSearchFieldExampleDefault(c *ui.Context, st *formsState) {
 }
 
 // formsSearchFieldExampleInvalid shows the danger border and error message.
-func formsSearchFieldExampleInvalid(c *ui.Context, st *formsState) {
-	form.SearchField(c, &st.search, form.SearchFieldOptions{
+func formsSearchFieldExampleInvalid(st *formsState) {
+	form.SearchField(st.search, form.SearchFieldOptions{
 		Label:     "Filter",
 		Invalid:   true,
 		Error:     "Enter at least two characters.",
@@ -553,8 +567,8 @@ func formsSearchFieldExampleInvalid(c *ui.Context, st *formsState) {
 }
 
 // formsSearchFieldExampleDisabled stops editing and disables the clear action.
-func formsSearchFieldExampleDisabled(c *ui.Context, st *formsState) {
-	form.SearchField(c, &st.disabledSearch, form.SearchFieldOptions{
+func formsSearchFieldExampleDisabled(st *formsState) {
+	form.SearchField(st.disabledSearch, form.SearchFieldOptions{
 		Label:       "Archived queries",
 		Placeholder: "Search past sessions",
 		FullWidth:   true,
@@ -564,9 +578,9 @@ func formsSearchFieldExampleDisabled(c *ui.Context, st *formsState) {
 
 // formsNumberFieldExampleBounded shows stepper buttons between bounds. The
 // field keeps the native library's intrinsic 200 DIP group instead of stretching.
-func formsNumberFieldExampleBounded(c *ui.Context, st *formsState) {
-	ui.Column(c).Width(theme.Scale(c, 200)).Children(func() {
-		form.NumberField(c, &st.quantity, form.NumberFieldOptions{
+func formsNumberFieldExampleBounded(st *formsState) {
+	ui.Column().Style(style.Width(theme.Scale(200))).Children(func() {
+		form.NumberField(&st.quantity, form.NumberFieldOptions{
 			Label:       "Seats",
 			Description: "Between one and twelve, in whole seats.",
 			Min:         new(float64(1)),
@@ -577,9 +591,9 @@ func formsNumberFieldExampleBounded(c *ui.Context, st *formsState) {
 }
 
 // formsNumberFieldExampleDisabled stops stepping and typed changes.
-func formsNumberFieldExampleDisabled(c *ui.Context, st *formsState) {
-	ui.Column(c).Width(theme.Scale(c, 200)).Children(func() {
-		form.NumberField(c, &st.quantityDisabled, form.NumberFieldOptions{
+func formsNumberFieldExampleDisabled(st *formsState) {
+	ui.Column().Style(style.Width(theme.Scale(200))).Children(func() {
+		form.NumberField(&st.quantityDisabled, form.NumberFieldOptions{
 			Label:       "Seats",
 			Description: "Billing controls this value.",
 			Min:         new(float64(1)),
@@ -591,17 +605,17 @@ func formsNumberFieldExampleDisabled(c *ui.Context, st *formsState) {
 }
 
 // formsCheckboxExampleDefault shows a single caller-owned check box.
-func formsCheckboxExampleDefault(c *ui.Context, st *formsState) {
-	form.Checkbox(c, form.CheckboxOptions{
-		Checked: &st.terms,
+func formsCheckboxExampleDefault(st *formsState) {
+	form.Checkbox(form.CheckboxOptions{
+		Checked: st.terms,
 		Label:   "Release notes",
 	})
 }
 
 // formsCheckboxExampleSecondary shows the flat secondary control face.
-func formsCheckboxExampleSecondary(c *ui.Context, st *formsState) {
-	form.Checkbox(c, form.CheckboxOptions{
-		Checked:     &st.secondaryCheck,
+func formsCheckboxExampleSecondary(st *formsState) {
+	form.Checkbox(form.CheckboxOptions{
+		Checked:     st.secondaryCheck,
 		Label:       "Only on Wi-Fi",
 		Description: "Uses the flat secondary control face.",
 		Variant:     form.ControlSecondary,
@@ -609,28 +623,28 @@ func formsCheckboxExampleSecondary(c *ui.Context, st *formsState) {
 }
 
 // formsCheckboxExampleDescription adds supporting copy under the label.
-func formsCheckboxExampleDescription(c *ui.Context, st *formsState) {
-	form.Checkbox(c, form.CheckboxOptions{
-		Checked:     &st.analytics,
+func formsCheckboxExampleDescription(st *formsState) {
+	form.Checkbox(form.CheckboxOptions{
+		Checked:     st.analytics,
 		Label:       "Product updates",
 		Description: "Email me when a new version ships.",
 	})
 }
 
 // formsCheckboxExampleMixed shows the indeterminate mark.
-func formsCheckboxExampleMixed(c *ui.Context, st *formsState) {
-	form.Checkbox(c, form.CheckboxOptions{
-		Checked:       &st.partialChecked,
-		Indeterminate: &st.partial,
+func formsCheckboxExampleMixed(st *formsState) {
+	form.Checkbox(form.CheckboxOptions{
+		Checked:       st.partialChecked,
+		Indeterminate: st.partial,
 		Label:         "Parent folder",
 		Description:   "Mixed while only some children are selected.",
 	})
 }
 
 // formsCheckboxExampleInvalid paints the danger control and error.
-func formsCheckboxExampleInvalid(c *ui.Context, st *formsState) {
-	form.Checkbox(c, form.CheckboxOptions{
-		Checked:  &st.syncInvalid,
+func formsCheckboxExampleInvalid(st *formsState) {
+	form.Checkbox(form.CheckboxOptions{
+		Checked:  st.syncInvalid,
 		Label:    "Background sync",
 		Invalid:  true,
 		Error:    "Background sync requires a network connection.",
@@ -639,69 +653,69 @@ func formsCheckboxExampleInvalid(c *ui.Context, st *formsState) {
 }
 
 // formsCheckboxExampleDisabled removes activation and dims the row.
-func formsCheckboxExampleDisabled(c *ui.Context, st *formsState) {
-	form.Checkbox(c, form.CheckboxOptions{
-		Checked:  &st.locked,
+func formsCheckboxExampleDisabled(st *formsState) {
+	form.Checkbox(form.CheckboxOptions{
+		Checked:  st.locked,
 		Label:    "Locked by policy",
 		Disabled: true,
 	})
 }
 
 // formsCheckboxGroupExampleDefault shows related check boxes under one label.
-func formsCheckboxGroupExampleDefault(c *ui.Context, st *formsState) {
-	form.CheckboxGroup(c, form.CheckboxGroupOptions{
+func formsCheckboxGroupExampleDefault(st *formsState) {
+	form.CheckboxGroup(form.CheckboxGroupOptions{
 		Label:       "Delivery channels",
 		Description: "Pick every channel you want to use.",
 	}, func() {
-		form.Checkbox(c.Key("channel-email-example"), form.CheckboxOptions{
-			Checked: &st.channels[0],
+		form.Checkbox(form.CheckboxOptions{
+			Checked: st.channels[0],
 			Label:   "Email",
-		})
-		form.Checkbox(c.Key("channel-sms-example"), form.CheckboxOptions{
-			Checked: &st.channels[1],
+		}).Key("channel-email-example")
+		form.Checkbox(form.CheckboxOptions{
+			Checked: st.channels[1],
 			Label:   "SMS",
-		})
+		}).Key("channel-sms-example")
 	})
 }
 
 // formsCheckboxGroupExampleSelectAll adds the mixed select-all row.
-func formsCheckboxGroupExampleSelectAll(c *ui.Context, st *formsState) {
-	form.CheckboxGroup(c, form.CheckboxGroupOptions{
+func formsCheckboxGroupExampleSelectAll(st *formsState) {
+	form.CheckboxGroup(form.CheckboxGroupOptions{
 		Label:          "Notifications",
 		State:          &st.checks,
 		SelectAllLabel: "All notifications",
 	}, func() {
 		labels := [3]string{"Product updates", "Weekly digest", "Security alerts"}
 		for i := range st.features {
-			form.Checkbox(c.Key(fmt.Sprintf("select-all-%d", i)), form.CheckboxOptions{
-				Checked: &st.features[i],
+			form.Checkbox(form.CheckboxOptions{
+				Checked: st.features[i],
 				Label:   labels[i],
-			})
+			}).Key(fmt.Sprintf("select-all-%d", i))
 		}
 	})
 }
 
 // formsCheckboxGroupExampleHorizontal lays the check boxes in a wrapping row.
-func formsCheckboxGroupExampleHorizontal(c *ui.Context, st *formsState) {
-	form.CheckboxGroup(c, form.CheckboxGroupOptions{
+func formsCheckboxGroupExampleHorizontal(st *formsState) {
+	form.CheckboxGroup(form.CheckboxGroupOptions{
 		Label:       "Delivery channels",
 		Orientation: form.GroupHorizontal,
 	}, func() {
-		form.Checkbox(c.Key("horizontal-email"), form.CheckboxOptions{
-			Checked: &st.channels[0],
+		form.Checkbox(form.CheckboxOptions{
+			Checked: st.channels[0],
 			Label:   "Email",
-		})
-		form.Checkbox(c.Key("horizontal-sms"), form.CheckboxOptions{
-			Checked: &st.channels[1],
+		}).Key("horizontal-email")
+		form.Checkbox(form.CheckboxOptions{
+			Checked: st.channels[1],
 			Label:   "SMS",
-		})
+		}).Key("horizontal-sms")
 	})
 }
 
 // formsRadioExampleDefault shows one choice inside a live group.
-func formsRadioExampleDefault(c *ui.Context, st *formsState) {
-	form.RadioGroup(c, form.RadioGroupOptions{Label: "Plan"}, func() {
-		form.Radio(c, form.RadioOptions[string]{
+func formsRadioExampleDefault(st *formsState) {
+	form.RadioGroup(form.RadioGroupOptions{Label: "Plan"}, func() {
+		form.Radio(form.RadioOptions[string]{
 			State: &st.planRadio,
 			Value: "pro",
 			Label: "Pro",
@@ -710,9 +724,9 @@ func formsRadioExampleDefault(c *ui.Context, st *formsState) {
 }
 
 // formsRadioExampleDescription adds supporting copy under the choice.
-func formsRadioExampleDescription(c *ui.Context, st *formsState) {
-	form.RadioGroup(c, form.RadioGroupOptions{Label: "Plan"}, func() {
-		form.Radio(c, form.RadioOptions[string]{
+func formsRadioExampleDescription(st *formsState) {
+	form.RadioGroup(form.RadioGroupOptions{Label: "Plan"}, func() {
+		form.Radio(form.RadioOptions[string]{
 			State:       &st.planRadio,
 			Value:       "pro",
 			Label:       "Pro",
@@ -722,9 +736,9 @@ func formsRadioExampleDescription(c *ui.Context, st *formsState) {
 }
 
 // formsRadioExampleInvalid paints the danger control and error.
-func formsRadioExampleInvalid(c *ui.Context, st *formsState) {
-	form.RadioGroup(c, form.RadioGroupOptions{Label: "Plan"}, func() {
-		form.Radio(c, form.RadioOptions[string]{
+func formsRadioExampleInvalid(st *formsState) {
+	form.RadioGroup(form.RadioGroupOptions{Label: "Plan"}, func() {
+		form.Radio(form.RadioOptions[string]{
 			State:   &st.planRadio,
 			Value:   "free",
 			Label:   "Free",
@@ -735,9 +749,9 @@ func formsRadioExampleInvalid(c *ui.Context, st *formsState) {
 }
 
 // formsRadioExampleDisabled removes selection and dims the row.
-func formsRadioExampleDisabled(c *ui.Context, st *formsState) {
-	form.RadioGroup(c, form.RadioGroupOptions{Label: "Plan"}, func() {
-		form.Radio(c, form.RadioOptions[string]{
+func formsRadioExampleDisabled(st *formsState) {
+	form.RadioGroup(form.RadioGroupOptions{Label: "Plan"}, func() {
+		form.Radio(form.RadioOptions[string]{
 			State:    &st.planRadio,
 			Value:    "team",
 			Label:    "Team",
@@ -747,8 +761,8 @@ func formsRadioExampleDisabled(c *ui.Context, st *formsState) {
 }
 
 // formsRadioGroupExampleDefault shows the vertical single-choice group.
-func formsRadioGroupExampleDefault(c *ui.Context, st *formsState) {
-	form.RadioGroup(c, form.RadioGroupOptions{
+func formsRadioGroupExampleDefault(st *formsState) {
+	form.RadioGroup(form.RadioGroupOptions{
 		Label:       "Plan",
 		Description: "Change at any time.",
 		FullWidth:   true,
@@ -759,18 +773,18 @@ func formsRadioGroupExampleDefault(c *ui.Context, st *formsState) {
 			{"team", "Team"},
 		}
 		for _, plan := range plans {
-			form.Radio(c.Key("group-plan-"+plan.value), form.RadioOptions[string]{
+			form.Radio(form.RadioOptions[string]{
 				State: &st.planRadio,
 				Value: plan.value,
 				Label: plan.label,
-			})
+			}).Key("group-plan-" + plan.value)
 		}
 	})
 }
 
 // formsRadioGroupExampleHorizontal lays the choices in a wrapping row.
-func formsRadioGroupExampleHorizontal(c *ui.Context, st *formsState) {
-	form.RadioGroup(c, form.RadioGroupOptions{
+func formsRadioGroupExampleHorizontal(st *formsState) {
+	form.RadioGroup(form.RadioGroupOptions{
 		Label:       "Billing",
 		Orientation: form.GroupHorizontal,
 		FullWidth:   true,
@@ -779,18 +793,18 @@ func formsRadioGroupExampleHorizontal(c *ui.Context, st *formsState) {
 			{"monthly", "Monthly"},
 			{"yearly", "Yearly"},
 		} {
-			form.Radio(c.Key("group-billing-"+choice.value), form.RadioOptions[string]{
+			form.Radio(form.RadioOptions[string]{
 				State: &st.billRadio,
 				Value: choice.value,
 				Label: choice.label,
-			})
+			}).Key("group-billing-" + choice.value)
 		}
 	})
 }
 
 // formsRadioGroupExampleInvalid marks the group and each radio invalid.
-func formsRadioGroupExampleInvalid(c *ui.Context, st *formsState) {
-	form.RadioGroup(c, form.RadioGroupOptions{
+func formsRadioGroupExampleInvalid(st *formsState) {
+	form.RadioGroup(form.RadioGroupOptions{
 		Label:       "Shipping",
 		Description: "Choose a delivery speed.",
 		Orientation: form.GroupHorizontal,
@@ -802,19 +816,19 @@ func formsRadioGroupExampleInvalid(c *ui.Context, st *formsState) {
 			{"standard", "Standard"},
 			{"express", "Express"},
 		} {
-			form.Radio(c.Key("group-shipping-"+choice.value), form.RadioOptions[string]{
+			form.Radio(form.RadioOptions[string]{
 				State:   &st.shipRadio,
 				Value:   choice.value,
 				Label:   choice.label,
 				Invalid: true,
-			})
+			}).Key("group-shipping-" + choice.value)
 		}
 	})
 }
 
 // formsRadioGroupExampleDisabled disables the group and dims it.
-func formsRadioGroupExampleDisabled(c *ui.Context, st *formsState) {
-	form.RadioGroup(c, form.RadioGroupOptions{
+func formsRadioGroupExampleDisabled(st *formsState) {
+	form.RadioGroup(form.RadioGroupOptions{
 		Label:       "Seat type",
 		Description: "Fixed by your contract.",
 		Orientation: form.GroupHorizontal,
@@ -825,53 +839,53 @@ func formsRadioGroupExampleDisabled(c *ui.Context, st *formsState) {
 			{"standard", "Standard"},
 			{"accessible", "Accessible"},
 		} {
-			form.Radio(c.Key("group-seat-"+choice.value), form.RadioOptions[string]{
+			form.Radio(form.RadioOptions[string]{
 				State:    &st.seatRadio,
 				Value:    choice.value,
 				Label:    choice.label,
 				Disabled: true,
-			})
+			}).Key("group-seat-" + choice.value)
 		}
 	})
 }
 
 // formsSwitchExampleDefault shows an on/off row with supporting copy.
-func formsSwitchExampleDefault(c *ui.Context, st *formsState) {
-	form.Switch(c, form.SwitchOptions{
-		On:          &st.wifi,
+func formsSwitchExampleDefault(st *formsState) {
+	form.Switch(form.SwitchOptions{
+		On:          st.wifi,
 		Label:       "Wi-Fi",
 		Description: "Connect automatically on known networks.",
 	})
 }
 
 // formsSwitchExampleSizes shows the three track sizes.
-func formsSwitchExampleSizes(c *ui.Context, st *formsState) {
-	ui.Column(c).Gap(theme.Space12).Children(func() {
-		form.Switch(c, form.SwitchOptions{
-			On: &st.bluetooth, Label: "Small", Size: form.SwitchSmall,
+func formsSwitchExampleSizes(st *formsState) {
+	ui.Column().Style(style.Gap(theme.Space12)).Children(func() {
+		form.Switch(form.SwitchOptions{
+			On: st.bluetooth, Label: "Small", Size: form.SwitchSmall,
 		})
-		form.Switch(c, form.SwitchOptions{
-			On: &st.wifi, Label: "Medium",
+		form.Switch(form.SwitchOptions{
+			On: st.wifi, Label: "Medium",
 		})
-		form.Switch(c, form.SwitchOptions{
-			On: &st.airplane, Label: "Large", Size: form.SwitchLarge,
+		form.Switch(form.SwitchOptions{
+			On: st.airplane, Label: "Large", Size: form.SwitchLarge,
 		})
 	})
 }
 
 // formsSwitchExampleLabelBefore puts the label before the track.
-func formsSwitchExampleLabelBefore(c *ui.Context, st *formsState) {
-	form.Switch(c, form.SwitchOptions{
-		On:            &st.bluetooth,
+func formsSwitchExampleLabelBefore(st *formsState) {
+	form.Switch(form.SwitchOptions{
+		On:            st.bluetooth,
 		Label:         "Bluetooth",
 		LabelPosition: form.SwitchLabelBefore,
 	})
 }
 
 // formsSwitchExampleInvalid marks the row invalid and shows its error.
-func formsSwitchExampleInvalid(c *ui.Context, st *formsState) {
-	form.Switch(c, form.SwitchOptions{
-		On:      &st.syncInvalid,
+func formsSwitchExampleInvalid(st *formsState) {
+	form.Switch(form.SwitchOptions{
+		On:      st.syncInvalid,
 		Label:   "Background sync",
 		Invalid: true,
 		Error:   "Background sync requires a network connection.",
@@ -879,82 +893,82 @@ func formsSwitchExampleInvalid(c *ui.Context, st *formsState) {
 }
 
 // formsSwitchExampleLoading holds the value while a change is pending.
-func formsSwitchExampleLoading(c *ui.Context, st *formsState) {
-	ui.Column(c).Gap(theme.Space12).Children(func() {
-		form.Switch(c, form.SwitchOptions{
-			On: &st.syncApplied, Label: "Sync across devices", Loading: st.syncPending,
+func formsSwitchExampleLoading(st *formsState) {
+	ui.Column().Style(style.Gap(theme.Space12)).Children(func() {
+		form.Switch(form.SwitchOptions{
+			On: st.syncApplied, Label: "Sync across devices", LoadingFunc: st.syncPending.Get,
 		})
-		form.Switch(c.Key("loading-driver"), form.SwitchOptions{On: &st.syncPending, Label: "Loading"})
+		form.Switch(form.SwitchOptions{On: st.syncPending, Label: "Loading"}).Key("loading-driver")
 	})
 }
 
 // formsSwitchExampleDisabled removes activation and dims the row.
-func formsSwitchExampleDisabled(c *ui.Context, st *formsState) {
-	form.Switch(c, form.SwitchOptions{
-		On:       &st.locked,
+func formsSwitchExampleDisabled(st *formsState) {
+	form.Switch(form.SwitchOptions{
+		On:       st.locked,
 		Label:    "Locked by policy",
 		Disabled: true,
 	})
 }
 
 // formsSwitchGroupExampleDefault shows a vertical group under one label.
-func formsSwitchGroupExampleDefault(c *ui.Context, st *formsState) {
-	form.SwitchGroup(c, form.SwitchGroupOptions{
+func formsSwitchGroupExampleDefault(st *formsState) {
+	form.SwitchGroup(form.SwitchGroupOptions{
 		Label:       "Privacy",
 		Description: "Applies to every workspace you belong to.",
 		FullWidth:   true,
 	}, func() {
-		form.Switch(c.Key("privacy-analytics"), form.SwitchOptions{
-			On:          &st.analytics,
+		form.Switch(form.SwitchOptions{
+			On:          st.analytics,
 			Label:       "Usage analytics",
 			Description: "Share anonymous performance data.",
-		})
-		form.Switch(c.Key("privacy-sync"), form.SwitchOptions{
-			On:          &st.sync,
+		}).Key("privacy-analytics")
+		form.Switch(form.SwitchOptions{
+			On:          st.sync,
 			Label:       "Sync settings",
 			Description: "Keep preferences across devices.",
-		})
+		}).Key("privacy-sync")
 	})
 }
 
 // formsSwitchGroupExampleHorizontal lays the group in a wrapping row.
-func formsSwitchGroupExampleHorizontal(c *ui.Context, st *formsState) {
-	form.SwitchGroup(c, form.SwitchGroupOptions{
+func formsSwitchGroupExampleHorizontal(st *formsState) {
+	form.SwitchGroup(form.SwitchGroupOptions{
 		Label:       "Privacy",
 		Orientation: form.GroupHorizontal,
 		FullWidth:   true,
 	}, func() {
-		form.Switch(c.Key("horizontal-analytics"), form.SwitchOptions{
-			On: &st.analytics, Label: "Usage analytics",
-		})
-		form.Switch(c.Key("horizontal-sync"), form.SwitchOptions{
-			On: &st.sync, Label: "Sync settings",
-		})
+		form.Switch(form.SwitchOptions{
+			On: st.analytics, Label: "Usage analytics",
+		}).Key("horizontal-analytics")
+		form.Switch(form.SwitchOptions{
+			On: st.sync, Label: "Sync settings",
+		}).Key("horizontal-sync")
 	})
 }
 
 // formsSwitchGroupExampleDisabled disables every switch and dims the group.
-func formsSwitchGroupExampleDisabled(c *ui.Context, st *formsState) {
-	form.SwitchGroup(c, form.SwitchGroupOptions{
+func formsSwitchGroupExampleDisabled(st *formsState) {
+	form.SwitchGroup(form.SwitchGroupOptions{
 		Label:       "Managed by policy",
 		Description: "Your administrator controls both switches.",
 		Orientation: form.GroupHorizontal,
 		Disabled:    true,
 		FullWidth:   true,
 	}, func() {
-		form.Switch(c.Key("policy-auto-update"), form.SwitchOptions{
-			On: &st.locked, Label: "Auto-update", Disabled: true,
-		})
-		form.Switch(c.Key("policy-diagnostics"), form.SwitchOptions{
-			On: &st.syncInvalid, Label: "Diagnostics", Disabled: true,
-		})
+		form.Switch(form.SwitchOptions{
+			On: st.locked, Label: "Auto-update", Disabled: true,
+		}).Key("policy-auto-update")
+		form.Switch(form.SwitchOptions{
+			On: st.syncInvalid, Label: "Diagnostics", Disabled: true,
+		}).Key("policy-diagnostics")
 	})
 }
 
 // formsControlFieldExampleSwitch shows a switch trailing the whole row.
-func formsControlFieldExampleSwitch(c *ui.Context, st *formsState) {
-	form.ControlField(c, form.ControlFieldOptions{
-		Checked:     &st.controlSwitch,
+func formsControlFieldExampleSwitch(st *formsState) {
+	form.ControlField(form.ControlFieldOptions{
+		Checked:     st.controlSwitch,
 		Label:       "Auto-save",
 		Description: "Save drafts a moment after you stop typing.",
 		Kind:        form.ControlFieldSwitch,
@@ -962,9 +976,9 @@ func formsControlFieldExampleSwitch(c *ui.Context, st *formsState) {
 }
 
 // formsControlFieldExampleCheckbox shows a check box trailing the whole row.
-func formsControlFieldExampleCheckbox(c *ui.Context, st *formsState) {
-	form.ControlField(c, form.ControlFieldOptions{
-		Checked:     &st.controlCheckbox,
+func formsControlFieldExampleCheckbox(st *formsState) {
+	form.ControlField(form.ControlFieldOptions{
+		Checked:     st.controlCheckbox,
 		Label:       "Offline mode",
 		Description: "Keep the last synced copy on this device.",
 		Kind:        form.ControlFieldCheckbox,
@@ -972,9 +986,9 @@ func formsControlFieldExampleCheckbox(c *ui.Context, st *formsState) {
 }
 
 // formsControlFieldExampleInvalid paints the danger indicator and error.
-func formsControlFieldExampleInvalid(c *ui.Context, st *formsState) {
-	form.ControlField(c, form.ControlFieldOptions{
-		Checked:     &st.controlCheckbox,
+func formsControlFieldExampleInvalid(st *formsState) {
+	form.ControlField(form.ControlFieldOptions{
+		Checked:     st.controlCheckbox,
 		Label:       "Offline mode",
 		Description: "Keep the last synced copy on this device.",
 		Kind:        form.ControlFieldCheckbox,
@@ -984,9 +998,9 @@ func formsControlFieldExampleInvalid(c *ui.Context, st *formsState) {
 }
 
 // formsSliderExampleDefault shows a single thumb with labelled marks.
-func formsSliderExampleDefault(c *ui.Context, st *formsState) {
-	form.Slider(c, form.SliderOptions{
-		State:       form.SliderState{Value: &st.volume},
+func formsSliderExampleDefault(st *formsState) {
+	form.Slider(form.SliderOptions{
+		State:       form.SliderState{Value: st.volume},
 		Label:       "Volume",
 		Description: "Marks show the soft, balanced and loud stops.",
 		Min:         0,
@@ -1002,9 +1016,9 @@ func formsSliderExampleDefault(c *ui.Context, st *formsState) {
 }
 
 // formsSliderExampleRange shows the ordered two-thumb track.
-func formsSliderExampleRange(c *ui.Context, st *formsState) {
-	form.Slider(c, form.SliderOptions{
-		State:       form.SliderState{Low: &st.rangeLow, High: &st.rangeHigh},
+func formsSliderExampleRange(st *formsState) {
+	form.Slider(form.SliderOptions{
+		State:       form.SliderState{Low: st.rangeLow, High: st.rangeHigh},
 		Label:       "Price range",
 		Description: "Thumbs stay ordered; drag either end.",
 		Min:         0,
@@ -1015,24 +1029,24 @@ func formsSliderExampleRange(c *ui.Context, st *formsState) {
 }
 
 // formsSliderExampleVertical shows the vertical single-thumb track.
-func formsSliderExampleVertical(c *ui.Context, st *formsState) {
-	ui.Column(c).Width(theme.Scale(c, 160)).Children(func() {
-		form.Slider(c, form.SliderOptions{
-			State:    form.SliderState{Value: &st.zoom},
+func formsSliderExampleVertical(st *formsState) {
+	ui.Column().Style(style.Width(theme.Scale(160))).Children(func() {
+		form.Slider(form.SliderOptions{
+			State:    form.SliderState{Value: st.zoom},
 			Label:    "Zoom",
 			Min:      0,
 			Max:      100,
 			Step:     10,
 			Vertical: true,
-			Height:   theme.Scale(c, 160),
+			Height:   theme.Scale(160),
 		})
 	})
 }
 
 // formsSliderExampleDisabled stops dragging and keyboard changes.
-func formsSliderExampleDisabled(c *ui.Context, st *formsState) {
-	form.Slider(c, form.SliderOptions{
-		State:       form.SliderState{Value: &st.lockedVolume},
+func formsSliderExampleDisabled(st *formsState) {
+	form.Slider(form.SliderOptions{
+		State:       form.SliderState{Value: st.lockedVolume},
 		Label:       "Locked level",
 		Description: "Set by your administrator.",
 		Min:         0,

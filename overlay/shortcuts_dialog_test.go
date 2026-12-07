@@ -9,11 +9,12 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func shortcutsTester(state *ShortcutsDialogState, groups []ShortcutGroup, w, h int) *ui.Tester {
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Button(c, "Open").OnClick(func() { state.Open = true })
-		ShortcutsDialog(c, state, ShortcutsDialogOptions{Title: "Keyboard shortcuts", Groups: groups})
+func shortcutsTester(state *ShortcutsDialogState, groups []ShortcutGroup, w, h float32) *ui.Tester {
+	state.ensure()
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Button("Open").OnClick(func() { state.Open.Set(true) })
+		ShortcutsDialog(state, ShortcutsDialogOptions{Title: "Keyboard shortcuts", Groups: groups})
 	}, w, h)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
 	return tt
@@ -35,7 +36,7 @@ func TestShortcutsDialogSearchNarrowsRowsAndGroups(t *testing.T) {
 	if !tt.Focused("Search") {
 		t.Fatal("the search field did not take the focus")
 	}
-	if chord, ok := tt.Access("⌘ K"); !ok || chord.Bounds.W <= 0 {
+	if chord, ok := tt.AccessNamed("⌘ K"); !ok || chord.Bounds.W <= 0 {
 		t.Fatalf("the chord is not exposed: %+v (found %v)", chord, ok)
 	}
 
@@ -43,38 +44,38 @@ func TestShortcutsDialogSearchNarrowsRowsAndGroups(t *testing.T) {
 	tt.Type("SIDE")
 	tt.Frame()
 	if !tt.HasText("Toggle sidebar") || tt.HasText("Open command menu") || tt.HasText("Editing") {
-		t.Fatalf("query %q shows %v", state.Query, tt.Texts())
+		t.Fatalf("query %q shows %v", state.Query.Peek(), tt.Texts())
 	}
-	state.Query = "über"
+	state.Query.Set("über")
 	tt.Frame()
 	if !tt.HasText("Über-paste") || tt.HasText("General") {
-		t.Fatalf("query %q shows %v", state.Query, tt.Texts())
+		t.Fatalf("query %q shows %v", state.Query.Peek(), tt.Texts())
 	}
-	state.Query = "zzz"
+	state.Query.Set("zzz")
 	tt.Frame()
 	if !tt.HasText("No results") || tt.HasText("Editing") {
-		t.Fatalf("query %q shows %v", state.Query, tt.Texts())
+		t.Fatalf("query %q shows %v", state.Query.Peek(), tt.Texts())
 	}
 
 	// A reopened sheet starts from the whole list again.
 	tt.Key(0, ui.KeyEscape) // clears the field
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if state.Open {
+	if state.Open.Peek() {
 		t.Fatal("Escape did not close the dialog")
 	}
-	state.Query = "stale"
+	state.Query.Set("stale")
 	if err := tt.Click("Open"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if state.Query != "" || !tt.HasText("Open command menu") {
-		t.Fatalf("reopened with query %q", state.Query)
+	if state.Query.Peek() != "" || !tt.HasText("Open command menu") {
+		t.Fatalf("reopened with query %q", state.Query.Peek())
 	}
 }
 
 func TestShortcutsDialogKeepsSearchInPlaceWhileRowsScroll(t *testing.T) {
-	state := ShortcutsDialogState{Open: true}
+	state := ShortcutsDialogState{Open: ui.NewSignal(true)}
 	items := make([]Shortcut, 60)
 	for i := range items {
 		items[i] = Shortcut{Label: "Action " + string(rune('A'+i%26)) + string(rune('a'+i/26)), Keys: []string{"F1"}}
@@ -86,7 +87,7 @@ func TestShortcutsDialogKeepsSearchInPlaceWhileRowsScroll(t *testing.T) {
 	if !ok {
 		t.Fatal("missing search field")
 	}
-	tt.Wheel(first.X+10, first.Y+10, 0, 400)
+	tt.Wheel(ui.Point{X: first.X + 10, Y: first.Y + 10}, 0, 400, false, 0)
 	tt.Frame()
 	after, _ := tt.Find("Search")
 	moved, _ := tt.Find(items[0].Label)
@@ -107,9 +108,9 @@ func TestShortcutsDialogSearchFindsKeysAndBuildsChordsFromHotkeys(t *testing.T) 
 		{Label: "Print", Hotkey: hotkey},
 		{Label: "Quit", Keys: []string{"Esc"}},
 	}}}, 400, 600)
-	state.Open = true
+	state.Open.Set(true)
 	tt.Frame()
-	if _, ok := tt.Access(strings.Join(hotkey.Keys(), " ")); !ok {
+	if _, ok := tt.AccessNamed(strings.Join(hotkey.Keys(), " ")); !ok {
 		t.Fatal("a Hotkey is not shown as its platform's key caps")
 	}
 	for query, want := range map[string]string{
@@ -119,7 +120,7 @@ func TestShortcutsDialogSearchFindsKeysAndBuildsChordsFromHotkeys(t *testing.T) 
 		"esc":    "Quit",
 		"shift":  "Print",
 	} {
-		state.Query = query
+		state.Query.Set(query)
 		tt.Frame()
 		for _, label := range []string{"Open command menu", "Print", "Quit"} {
 			if shown := tt.HasText(label); shown != (label == want) {

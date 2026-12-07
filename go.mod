@@ -4,7 +4,7 @@ go 1.27.3
 
 require (
 	github.com/Cyenoch/mygoicons v0.4.0
-	github.com/egoist/mygo v0.11.1
+	github.com/egoist/mygo v1.0.0-beta.2
 	rsc.io/qr v0.2.0
 )
 

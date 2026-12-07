@@ -4,6 +4,7 @@ import (
 	"github.com/Cyenoch/mygoui/internal/formstyle"
 	"github.com/Cyenoch/mygoui/internal/style"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -21,7 +22,7 @@ const (
 // Checked is caller-owned; a click anywhere in the row, or Space while it has
 // the focus, flips it. The indicator sits at the row's trailing edge.
 type ControlFieldOptions struct {
-	Checked     *bool
+	Checked     *ui.Signal[bool]
 	Label       string
 	Description string
 	Error       string
@@ -30,36 +31,40 @@ type ControlFieldOptions struct {
 	Invalid     bool
 	Disabled    bool
 	OnChange    func(bool)
-	Handle      *ui.Handle
+	Control     *ui.Element
 }
 
 // ControlField is a single native toggle whose whole row—label, description
 // and indicator—is the target.
-func ControlField(c *ui.Context, o ControlFieldOptions) ui.Element {
+func ControlField(o ControlFieldOptions) ui.Element {
 	// An error message implies the invalid state.
+	c := ui.Current()
 	o.Invalid = o.Invalid || o.Error != ""
 	checked := o.Checked
 	if checked == nil {
-		var off bool
-		checked = &off
+		checked = ui.NewSignal(false)
 		o.Disabled = true
 	}
-	t := theme.Colors(c)
 	disabled := o.Disabled
 	errText := formstyle.ErrorText(o.Invalid, o.Error)
 
-	root := ui.Column(c).MinWidth(0).Gap(theme.Space(1))
+	root := ui.Column().Style(s.MinWidth(0), s.Gap(theme.Space(1)))
 	root.Children(func() {
 		var row ui.Element
 		if o.Kind == ControlFieldCheckbox {
-			row = ui.CheckboxBase(c, checked)
+			row = ui.CheckboxBase(checked)
 		} else {
-			row = ui.SwitchBase(c, checked)
+			row = ui.SwitchBase(checked)
 		}
-		row = row.Gap(theme.Space(3)).FillWidth().MinWidth(0).AlignItems(ui.Center).
-			FocusRing(false).TextColor(t.Foreground).Label(o.Label)
-		if o.Handle != nil {
-			row.Bind(o.Handle)
+		row = row.Style(
+			s.Gap(theme.Space(3)),
+			s.Width(s.Fill),
+			s.MinWidth(0),
+			s.Align(s.Center),
+			s.TextColor(func() s.Color { return theme.ColorsFor(c).Foreground }),
+		).FocusRing(false).Label(o.Label)
+		if o.Control != nil {
+			row.Ref(o.Control)
 		}
 		if o.Description != "" {
 			row.Description(o.Description)
@@ -68,28 +73,28 @@ func ControlField(c *ui.Context, o ControlFieldOptions) ui.Element {
 			row.Error(errText)
 		}
 		if o.OnChange != nil && o.Checked != nil && !disabled {
-			row.OnChange(func() { o.OnChange(*checked) })
+			row.OnChange(func() { o.OnChange(checked.Peek()) })
 		}
 
 		row.Children(func() {
-			ui.Column(c).MinWidth(0).FillWidth().Gap(theme.Space(0.5)).Children(func() {
+			ui.Column().Style(s.MinWidth(0), s.Width(s.Fill), s.Gap(theme.Space(0.5))).Children(func() {
 				if o.Label != "" {
-					Label(c, o.Label, LabelOptions{
+					Label(o.Label, LabelOptions{
 						Required: o.Required, Invalid: o.Invalid,
 					})
 				}
 				if o.Description != "" {
-					Description(c, o.Description)
+					Description(o.Description)
 				}
 			})
 			if o.Kind == ControlFieldCheckbox {
-				checkboxControl(c, checked, nil, o.Invalid, ControlPrimary, row)
+				checkboxControl(checked, nil, func() bool { return o.Invalid }, ControlPrimary, row)
 			} else {
-				switchIndicator(c, checked, SwitchMedium, disabled, false, row)
+				switchIndicator(checked, SwitchMedium, disabled, func() bool { return false }, row)
 			}
 		})
 		if errText != "" {
-			FieldError(c, errText)
+			FieldError(errText)
 		}
 	})
 	return style.Disabled(root, disabled)

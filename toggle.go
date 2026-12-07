@@ -2,9 +2,9 @@ package mygoui
 
 import (
 	"github.com/Cyenoch/mygoui/internal/busy"
-	"github.com/Cyenoch/mygoui/internal/motion"
 	"github.com/Cyenoch/mygoui/internal/style"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -26,35 +26,48 @@ type ToggleButtonOptions struct {
 	Size      theme.ButtonSize
 	IconOnly  bool
 	FullWidth bool
-	Selected  *bool
+	Selected  *ui.Signal[bool]
 	// Loading answers a press in flight: the control keeps its size and
 	// state, shows a spinner and takes no press until it clears.
-	Loading  bool
-	Disabled bool
-	OnChange func(bool)
-	Tooltip  string
+	Loading      bool
+	LoadingFunc  func() bool
+	Disabled     bool
+	DisabledFunc func() bool
+	OnChange     func(bool)
+	Tooltip      string
 	// Corners overrides the uniform radius. Nil keeps it.
 	Corners *[4]float32
 }
 
 // ToggleButton is a focusable native toggle whose selected paint follows the
-// caller's bool. It is not a radio: each button owns its state.
-func ToggleButton(c *ui.Context, o ToggleButtonOptions) ui.Element {
+// caller's signal. It is not a radio: each button owns its state.
+func ToggleButton(o ToggleButtonOptions) ui.Element {
 	var adj joinAdjust
 	if o.Corners != nil {
 		adj.corners, adj.hasCorners = *o.Corners, true
 	}
-	return toggleButtonView(c, o, adj)
+	return toggleButtonView(o, adj)
 }
 
-type toggleSelectedKey struct{}
-
 // toggleButtonView is the builder ToggleButton and ToggleButtonGroup share.
-func toggleButtonView(c *ui.Context, o ToggleButtonOptions, adj joinAdjust) ui.Element {
-	t := theme.Colors(c)
-	selected := o.Selected != nil && *o.Selected
+func toggleButtonView(o ToggleButtonOptions, adj joinAdjust) ui.Element {
+	c := ui.Current()
+	isSelected := func() bool {
+		return o.Selected != nil && o.Selected.Get()
+	}
+	isLoading := func() bool {
+		if o.LoadingFunc != nil {
+			return o.LoadingFunc()
+		}
+		return o.Loading
+	}
+	isDisabled := func() bool {
+		if o.DisabledFunc != nil {
+			return o.DisabledFunc()
+		}
+		return o.Disabled
+	}
 	height := theme.ButtonHeight(o.Size)
-	radius := theme.RadiusScale().LG
 	paddingX := float32(7)
 	glyph := float32(theme.IconMD)
 	font := theme.SM()
@@ -72,10 +85,10 @@ func toggleButtonView(c *ui.Context, o ToggleButtonOptions, adj joinAdjust) ui.E
 	}
 	// A selection change fades between the two faces; the pointer picks the
 	// face within each at once.
-	faces := func(selected bool) (normal, hover, fg ui.Color) {
-		normal, hover, fg = ui.Transparent, t.Accent, t.Foreground
+	faces := func(t theme.Palette, selected bool) (normal, hover, fg s.Color) {
+		normal, hover, fg = s.Transparent, t.Accent, t.Foreground
 		if o.Variant == ToggleGhost {
-			normal, hover, fg = ui.Transparent, t.Default, t.DefaultForeground
+			normal, hover, fg = s.Transparent, t.Default, t.DefaultForeground
 		}
 		if selected {
 			normal, hover, fg = t.Input.Alpha(0.64), t.Input, t.AccentForeground
@@ -93,87 +106,146 @@ func toggleButtonView(c *ui.Context, o ToggleButtonOptions, adj joinAdjust) ui.E
 		}
 		return normal, hover, fg
 	}
-	side := theme.Scale(c, height)
-	iconSize := theme.Scale(c, glyph)
+	side := theme.Scale(height)
+	iconSize := theme.Scale(glyph)
+	m := theme.Motion()
 
-	e := ui.ButtonBase(c).MinHeight(side).Gap(theme.Space(2)).
-		PaddingX(paddingX).PaddingY(0).Center().Shrink(0).
-		FocusRing(true).Label(o.Label).
-		Role(ui.RoleToggleButton).Checked(selected).Busy(o.Loading)
-	swap := busy.Swap(e, o.Loading)
+	attrs := []s.Attr{
+		s.MinHeight(side),
+		s.Gap(theme.Space(2)),
+		s.Padding(0, paddingX, 0, paddingX),
+		s.Align(s.Center),
+		s.Justify(s.Center),
+		s.NoShrink(true),
+		s.Overflow(s.Clip),
+		ui.Animate(&ui.Transition{
+			Animation: ui.Animation{Duration: m.State, Ease: m.Ease},
+			Shadow:    true,
+		}),
+	}
 	if adj.hasCorners {
-		e = e.Radius(adj.corners[0], adj.corners[1], adj.corners[2], adj.corners[3])
+		attrs = append(attrs, s.Radius(adj.corners[0], adj.corners[1], adj.corners[2], adj.corners[3]))
+	} else if adj.grouped && adj.count > 0 {
+		attrs = append(attrs, s.Dynamic(func() s.Attr {
+			_ = theme.Version()
+			corners := joinCorners(adj.vertical, adj.index, adj.count, theme.RadiusScale().LG, c.Direction() == ui.RightToLeft)
+			return s.Radius(corners[0], corners[1], corners[2], corners[3])
+		}))
 	} else {
-		e = e.Radius(radius)
+		attrs = append(attrs, s.Radius(func() float32 {
+			_ = theme.Version()
+			return theme.RadiusScale().LG
+		}))
+	}
+	if o.FullWidth {
+		attrs = append(attrs, s.Width(s.Fill))
+	} else {
+		attrs = append(attrs, s.AlignSelf(s.Start))
+	}
+	if o.IconOnly {
+		attrs = append(attrs, s.Width(side), s.MinWidth(side))
 	}
 	if o.Variant == ToggleOutline {
 		if adj.hasBorders {
-			e.BorderWidth(adj.borders[0], adj.borders[1], adj.borders[2], adj.borders[3]).BorderColor(t.Input)
+			attrs = append(attrs, s.BorderWidth(adj.borders[0], adj.borders[1], adj.borders[2], adj.borders[3]))
+		} else if adj.grouped && adj.count > 0 {
+			attrs = append(attrs, s.Dynamic(func() s.Attr {
+				borders := joinBorders(adj.vertical, adj.index, adj.count, c.Direction() == ui.RightToLeft)
+				return s.BorderWidth(borders[0], borders[1], borders[2], borders[3])
+			}))
 		} else {
-			e.Border(theme.Hairline, t.Input)
+			attrs = append(attrs, s.BorderWidth(theme.Hairline))
 		}
-		if !selected {
-			e = style.Shadow(e, c, theme.FieldShadows(c.Theme().Dark))
-		}
+		attrs = append(attrs, s.BorderColor(func() s.Color { return theme.ColorsFor(c).Input }))
 	}
-	offNormal, offHover, offInk := faces(false)
-	onNormal, onHover, onInk := faces(true)
-	on := motion.Progress(e, toggleSelectedKey{}, selected)
-	normal, hover, fg := mixState(offNormal, onNormal, on), mixState(offHover, onHover, on),
-		mixState(offInk, onInk, on)
-	e.TextColor(fg)
-	// Disable before the faces read their pointer state: a disabled toggle
-	// paints its rest face, matching coss ui's pointer-events:none.
-	e = style.Disabled(e, o.Disabled)
-	if o.FullWidth {
-		e.FillWidth()
+	anim := ui.Animation{Duration: m.State, Ease: m.Ease}
+	normalBg := ui.AnimateColorTo(func() s.Color {
+		normal, _, _ := faces(theme.ColorsFor(c), isSelected())
+		return normal
+	}, anim)
+	hoverBg := ui.AnimateColorTo(func() s.Color {
+		_, hover, _ := faces(theme.ColorsFor(c), isSelected())
+		return hover
+	}, anim)
+	attrs = append(attrs,
+		s.TextColor(func() s.Color {
+			_, _, fg := faces(theme.ColorsFor(c), isSelected())
+			return fg
+		}),
+		style.DynamicBackgroundAttr(func() (normal, hover, pressed s.Color) {
+			normal = normalBg.Get()
+			if isLoading() {
+				return normal, normal, normal
+			}
+			hover = hoverBg.Get()
+			return normal, hover, hover
+		}),
+	)
+	if o.Variant == ToggleOutline {
+		attrs = append(attrs, s.Shadow(func() []s.BoxShadow {
+			if isSelected() {
+				return nil
+			}
+			return style.BoxShadows(theme.FieldShadows(c.Theme().Dark))
+		}))
+	}
+
+	e := ui.ButtonBase().Label(o.Label).Role(ui.RoleToggleButton).Checked(isSelected)
+	if o.LoadingFunc != nil {
+		e.Busy(o.LoadingFunc)
 	} else {
-		e.AlignSelf(ui.Start)
+		e.Busy(o.Loading)
 	}
-	if o.IconOnly {
-		e.Width(side).MinWidth(side)
+	if o.DisabledFunc != nil {
+		e.Disabled(o.DisabledFunc)
+	} else if o.Disabled {
+		e.Disabled(true)
 	}
-	if o.Loading {
-		hover = normal
+	if adj.hasCorners || (adj.grouped && adj.count > 0) {
+		e = style.CornerFocusRing(e, adj.corners)
+	} else {
+		e.FocusRing(true)
 	}
-	content := func() {
-		row := ui.Row(c).Center().Gap(theme.Space(2)).MinWidth(0)
-		if swap > 0 {
-			row.Opacity(1 - swap)
-		}
-		row.Children(func() {
+	e = e.Style(attrs...)
+
+	swap := busy.Swap(isLoading)
+	e.Children(func() {
+		ui.Row().Style(
+			s.Align(s.Center),
+			s.Justify(s.Center),
+			s.Gap(theme.Space(2)),
+			s.MinWidth(0),
+			ui.LiveOpacity(func() float32 { return 1 - swap.Get() }),
+		).Children(func() {
 			if o.Icon != nil {
-				stateIcon(c, o.Icon).Size(iconSize, iconSize).Shrink(0).Margin(0, -2)
+				stateIcon(o.Icon).Style(s.Width(iconSize), s.Height(iconSize), s.NoShrink(true), s.Margin(0, -2))
 			}
 			if !o.IconOnly {
-				style.Text(ui.Text(c, o.Label), c, font).SingleLine()
+				style.Text(ui.Text(o.Label), font).Style(s.SingleLine(true))
 			}
 		})
-	}
-	var overlay func()
-	if swap > 0 {
-		overlay = func() {
-			ui.Box(c).Absolute().Left(0).Right(0).Top(0).Bottom(0).Center().Opacity(swap).Children(func() {
-				busy.Spinner(c, glyph, fg)
+		ui.Show(func() bool { return swap.Get() > 0 }, func() {
+			ui.Box().Style(
+				s.Position(s.Absolute),
+				s.Left(0), s.Right(0), s.Top(0), s.Bottom(0),
+				s.Align(s.Center),
+				s.Justify(s.Center),
+				ui.LiveOpacity(swap),
+			).Children(func() {
+				_, _, fg := faces(theme.ColorsFor(c), isSelected())
+				busy.Spinner(glyph, fg)
 			})
-		}
-	}
-	if adj.hasCorners {
-		e = style.CornerFill(c, e, theme.Space(2), adj.corners, normal, hover, hover, content, overlay)
-	} else {
-		e = style.Background(e, radius, normal, hover, hover)
-		e.Children(func() {
-			content()
-			if overlay != nil {
-				overlay()
-			}
 		})
-	}
-	if !o.Disabled && !o.Loading && o.Selected != nil {
+	})
+	if o.Selected != nil {
 		e.OnClick(func() {
-			*o.Selected = !*o.Selected
+			if isDisabled() || isLoading() {
+				return
+			}
+			next := !o.Selected.Peek()
+			o.Selected.Set(next)
 			if o.OnChange != nil {
-				o.OnChange(*o.Selected)
+				o.OnChange(next)
 			}
 		})
 	}
@@ -183,7 +255,10 @@ func toggleButtonView(c *ui.Context, o ToggleButtonOptions, adj joinAdjust) ui.E
 		e.Tooltip(o.Label)
 	}
 	if adj.seam {
-		e = joinSeam(e, adj.vertical, c.Direction() == ui.RightToLeft, fg)
+		e = joinSeam(e, adj.vertical, func() bool { return c.Direction() == ui.RightToLeft }, func() s.Color {
+			_, _, fg := faces(theme.ColorsFor(c), isSelected())
+			return fg
+		})
 	}
 	return e
 }
@@ -202,7 +277,7 @@ type ToggleButtonGroupOptions struct {
 // its own Selected pointer, so single- and multi-select are both explicit Go
 // state rather than an ambient group context. Outline-only groups join their
 // items; other groups use independent rounded items with a 2 DIP gap.
-func ToggleButtonGroup(c *ui.Context, o ToggleButtonGroupOptions, buttons ...ToggleButtonOptions) ui.Element {
+func ToggleButtonGroup(o ToggleButtonGroupOptions, buttons ...ToggleButtonOptions) ui.Element {
 	vertical := o.Orientation == Vertical
 	joined := !o.Detached && len(buttons) > 0
 	for _, b := range buttons {
@@ -219,38 +294,35 @@ func ToggleButtonGroup(c *ui.Context, o ToggleButtonGroupOptions, buttons ...Tog
 	}
 	var e ui.Element
 	if vertical {
-		e = ui.Column(c).Gap(gap).MinWidth(0)
+		e = ui.Column().Style(s.Gap(gap), s.MinWidth(0))
 	} else {
-		e = ui.Row(c).Gap(gap).MinWidth(0)
+		e = ui.Row().Style(s.Gap(gap), s.MinWidth(0))
 	}
 	if o.FullWidth {
-		e.FillWidth()
+		e.Style(s.Width(s.Fill))
 	} else {
-		e.AlignSelf(ui.Start)
+		e.Style(s.AlignSelf(s.Start))
 	}
-	radius := theme.RadiusScale().LG
-	rtl := c.Direction() == ui.RightToLeft
 	n := len(buttons)
 	e.Children(func() {
 		for i := range buttons {
 			b := buttons[i]
 			adj := joinAdjust{grouped: true, vertical: vertical}
 			if joined {
-				adj.corners, adj.hasCorners = joinCorners(vertical, i, n, radius, rtl), true
+				adj.index, adj.count = i, n
 				adj.seam = o.Separators && i > 0
-				adj.borders, adj.hasBorders = joinBorders(vertical, i, n, rtl), true
 			} else if b.Corners != nil {
 				adj.corners, adj.hasCorners = *b.Corners, true
 			}
 			if o.FullWidth && vertical {
 				b.FullWidth = true
 			}
-			item := toggleButtonView(c, b, adj)
+			item := toggleButtonView(b, adj)
 			if vertical {
-				item.FillWidth()
+				item.Style(s.Width(s.Fill))
 			}
 			if o.FullWidth && !vertical {
-				item.Grow(1).Basis(0).MinWidth(0)
+				item.Style(s.Grow(1), s.Basis(0), s.MinWidth(0))
 			}
 		}
 	})

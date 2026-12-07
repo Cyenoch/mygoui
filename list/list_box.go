@@ -9,13 +9,16 @@ package list
 
 import (
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
 
 	"github.com/Cyenoch/mygoicons/lucide"
+	"github.com/Cyenoch/mygoui/internal/busy"
 	"github.com/Cyenoch/mygoui/internal/style"
 	"github.com/Cyenoch/mygoui/theme"
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -98,8 +101,12 @@ type ListBoxOptions struct {
 	Label string
 	// Items are ungrouped rows shown before Sections.
 	Items []ListBoxItem
+	// ItemsFunc supplies reactive items. When non-nil, it overrides Items.
+	ItemsFunc func() []ListBoxItem
 	// Sections are labelled groups shown in order.
 	Sections []ListBoxSection
+	// SectionsFunc supplies reactive sections. When non-nil, it overrides Sections.
+	SectionsFunc func() []ListBoxSection
 	// Selection selects the selection mode. The zero value allows no
 	// choice, only OnAction.
 	Selection SelectionMode
@@ -107,12 +114,16 @@ type ListBoxOptions struct {
 	Variant ListBoxVariant
 	// Disabled dims the list and stops every activation.
 	Disabled bool
+	// DisabledFunc supplies a reactive disabled state.
+	DisabledFunc func() bool
 	// State is required and owned by the caller.
 	State *ListBoxState
 	// Height fixes the visible rows' viewport in DIPs.
 	Height float32
 	// MaxHeight caps a content-sized viewport in DIPs.
 	MaxHeight float32
+	// MaxHeightFunc supplies a reactive MaxHeight in DIPs.
+	MaxHeightFunc func() float32
 	// Padding is the content inset; zero uses the 4 DIP base, scaled
 	// with the host's text scale.
 	Padding float32
@@ -122,6 +133,8 @@ type ListBoxOptions struct {
 	// LoadingRows placeholder rows; with rows it dims them, ignores input
 	// and draws a progress line along the top edge.
 	Loading bool
+	// LoadingFunc supplies a reactive loading state.
+	LoadingFunc func() bool
 	// LoadingRows is the number of placeholder rows; 0 shows 5.
 	LoadingRows int
 	// NoFocusOnClick leaves the keyboard focus where it is, as a text
@@ -130,11 +143,12 @@ type ListBoxOptions struct {
 	// KeyboardHighlight paints the highlighted row while a separate editor
 	// drives navigation. Pointer movement updates the same highlight.
 	KeyboardHighlight bool
+	// KeyboardHighlightFunc supplies a reactive KeyboardHighlight state.
+	KeyboardHighlightFunc func() bool
 	// Editor is bound to the element that keeps the focus while it drives
-	// the list, as a combo box's text input, built before the list. The
-	// highlighted row becomes its active descendant too, so assistive
-	// technology follows the arrows.
-	Editor *ui.Handle
+	// the list, as a combo box's text input. The highlighted row becomes its
+	// active descendant too, so assistive technology follows the arrows.
+	Editor *ui.Element
 	// IndicatorStart places selection checks before the label, as in select
 	// and combobox menus. The default keeps checks at the end.
 	IndicatorStart bool
@@ -147,22 +161,23 @@ type ListBoxOptions struct {
 // ListBoxState is the caller-owned selection, highlight and scroll state of one
 // ListBox. Keep one per list and do not copy it.
 type ListBoxState struct {
-	// List keeps the virtual list's place, row heights and focus.
-	List ui.ListState
-	// SelectedKey is the chosen key in SelectionSingle mode; empty for none.
-	SelectedKey string
-	// Selected holds the chosen keys in SelectionMultiple mode.
-	Selected ui.Selection[string]
-	// Highlight is the flattened row under the keyboard or pointer.
-	Highlight int
+	c *ui.Context
 
-	rows []listBoxRow
-	dim  rowDim
-	// typed is the prefix typed within typeWindow of typedAt; letters
-	// waits for the build, which knows the time.
+	el        *ui.ListElement[listBoxRow, string]
+	selKey    *ui.Signal[string]
+	selSet    *ui.Set[string]
+	highlight *ui.Signal[int]
+	rowsSig   *ui.Signal[[]listBoxRow]
+
+	items    []ListBoxItem
+	sections []ListBoxSection
+	rows     []listBoxRow
+	rowEls   map[string]ui.Element
+	editor   *ui.Element
+
+	// typed is the prefix typed within typeWindow of typedAt.
 	typed   string
 	typedAt time.Time
-	letters []rune
 	// anchor is the row a Shift range of a multiple selection starts from.
 	anchor     string
 	pending    string
@@ -171,86 +186,161 @@ type ListBoxState struct {
 	pointerY   float32
 	pointerKey string
 	pointerIn  bool
-	pointerHit bool
 }
 
-// listBoxRow is a flattened row, kept between frames for keyboard handling.
+func (s *ListBoxState) init() {
+	if s.selKey == nil {
+		s.selKey = ui.NewSignal("")
+	}
+	if s.selSet == nil {
+		s.selSet = ui.NewSet[string]()
+	}
+	if s.highlight == nil {
+		s.highlight = ui.NewSignal(0)
+	}
+	if s.rowsSig == nil {
+		s.rowsSig = ui.NewSignalFunc([]listBoxRow(nil), slices.Equal)
+	}
+	if s.rowEls == nil {
+		s.rowEls = make(map[string]ui.Element)
+	}
+}
+
+// listBoxRow is a flattened row, kept between builds for keyboard handling and
+// list item diffing. It holds only comparable values so unchanged rows persist.
 type listBoxRow struct {
-	key      string
-	label    string
-	header   bool
-	disabled bool
-	section  int // -1 for an ungrouped item
-	item     int // -1 for a header
+	key         string
+	label       string
+	description string
+	header      bool
+	disabled    bool
+	variant     ListBoxVariant
+	height      float32
+	indicator   int8 // -1 default, 0 hidden, 1 shown
+	hasStart    bool
+	hasEnd      bool
+	section     int // -1 for an ungrouped item
+	item        int // -1 for a header
 }
 
-// Focus gives the list the keyboard focus and reports whether it was built
-// in the current pass. Call it after building the list.
-func (s *ListBoxState) Focus(c *ui.Context) bool { return s.List.Focus(c) }
+// SelectedKey returns the chosen key in SelectionSingle mode.
+func (s *ListBoxState) SelectedKey() string {
+	s.init()
+	return s.selKey.Get()
+}
+
+// SetSelectedKey sets the chosen key in SelectionSingle mode.
+func (s *ListBoxState) SetSelectedKey(key string) {
+	s.init()
+	s.selKey.Set(key)
+}
+
+// SelectedKeySignal returns the signal backing the single selection key.
+func (s *ListBoxState) SelectedKeySignal() *ui.Signal[string] {
+	s.init()
+	return s.selKey
+}
+
+// Selected returns the chosen keys set in SelectionMultiple mode.
+func (s *ListBoxState) Selected() *ui.Set[string] {
+	s.init()
+	return s.selSet
+}
+
+// Highlight returns the flattened row index under the keyboard or pointer.
+func (s *ListBoxState) Highlight() int {
+	s.init()
+	return s.highlight.Get()
+}
+
+// Focus gives the list the keyboard focus and reports whether it was mounted.
+func (s *ListBoxState) Focus() bool {
+	if s.el == nil || !s.el.Valid() {
+		return false
+	}
+	s.el.Focus()
+	return true
+}
 
 // Focused reports whether the list holds the keyboard focus.
-func (s *ListBoxState) Focused(c *ui.Context) bool { return s.List.Focused(c) }
+func (s *ListBoxState) Focused() bool {
+	return s.el != nil && s.el.Focused()
+}
 
 // FocusWithin reports whether the list or a row inside it holds the focus.
-func (s *ListBoxState) FocusWithin(c *ui.Context) bool { return s.List.FocusWithin(c) }
+func (s *ListBoxState) FocusWithin() bool {
+	return s.el != nil && s.el.FocusWithin()
+}
+
+// ScrollTo scrolls row into view according to align.
+func (s *ListBoxState) ScrollTo(row int, align mygostyle.Alignment) {
+	if s.el != nil {
+		s.el.ScrollTo(row, align)
+	}
+}
+
+// Visible reports the first and last row indices currently visible.
+func (s *ListBoxState) Visible() (first, last int) {
+	if s.el == nil {
+		return 0, 0
+	}
+	return s.el.Visible()
+}
 
 // IsSelected reports whether key is chosen in either mode.
 func (s *ListBoxState) IsSelected(key string) bool {
-	return s.SelectedKey == key || s.Selected.Has(key)
+	s.init()
+	return s.selKey.Get() == key || s.selSet.Has(key)
 }
 
-// SetSelected chooses or unchoses key for mode.
+// SetSelected chooses or unchooses key for mode.
 func (s *ListBoxState) SetSelected(mode SelectionMode, key string, on bool) {
+	s.init()
 	if key == "" {
 		return
 	}
 	switch mode {
 	case SelectionSingle:
 		if on {
-			s.SelectedKey = key
-		} else if s.SelectedKey == key {
-			s.SelectedKey = ""
+			s.selKey.Set(key)
+		} else if s.selKey.Peek() == key {
+			s.selKey.Set("")
 		}
 	case SelectionMultiple:
-		if on {
-			s.Selected.Add(key)
-		} else {
-			s.Selected.Remove(key)
-		}
+		s.selSet.Set(key, on)
 	}
 }
 
 // Toggle flips the choice of key for mode. Single mode always ends with key
 // chosen; choosing the chosen row again keeps it.
 func (s *ListBoxState) Toggle(mode SelectionMode, key string) {
+	s.init()
 	switch mode {
 	case SelectionSingle:
-		s.SelectedKey = key
+		s.selKey.Set(key)
 	case SelectionMultiple:
 		s.anchor = key
-		if s.Selected.Has(key) {
-			s.Selected.Remove(key)
-		} else {
-			s.Selected.Add(key)
-		}
+		s.selSet.Toggle(key)
 	}
 }
 
 // ClearSelection chooses nothing in either mode.
 func (s *ListBoxState) ClearSelection() {
-	s.SelectedKey = ""
-	s.Selected.Clear()
+	s.init()
+	s.selKey.Set("")
+	s.selSet.Clear()
 }
 
 // SelectionCount reports how many keys mode holds.
 func (s *ListBoxState) SelectionCount(mode SelectionMode) int {
+	s.init()
 	switch mode {
 	case SelectionSingle:
-		if s.SelectedKey != "" {
+		if s.selKey.Get() != "" {
 			return 1
 		}
 	case SelectionMultiple:
-		return s.Selected.Len()
+		return s.selSet.Len()
 	}
 	return 0
 }
@@ -258,43 +348,49 @@ func (s *ListBoxState) SelectionCount(mode SelectionMode) int {
 // SelectedKeys returns the chosen keys for mode. Multiple keys come in no
 // order; components displaying values order them by their items.
 func (s *ListBoxState) SelectedKeys(mode SelectionMode) []string {
+	s.init()
 	switch mode {
 	case SelectionSingle:
-		if s.SelectedKey != "" {
-			return []string{s.SelectedKey}
+		if k := s.selKey.Get(); k != "" {
+			return []string{k}
 		}
 	case SelectionMultiple:
-		if n := s.Selected.Len(); n > 0 {
-			keys := make([]string, 0, n)
-			for k := range s.Selected.All() {
-				keys = append(keys, k)
-			}
-			return keys
-		}
+		return s.selSet.Keys()
 	}
 	return nil
 }
 
 // SetHighlight moves the keyboard highlight to key, scrolling it into view.
-// A key not built yet is applied on the next build.
+// A key not built yet is applied on the next row sync.
 func (s *ListBoxState) SetHighlight(key string) {
+	s.init()
 	for i := range s.rows {
 		if s.rows[i].key == key && !s.rows[i].header && !s.rows[i].disabled {
-			s.Highlight = i
-			s.List.ScrollIntoView(i)
+			s.highlight.Set(i)
+			s.ScrollTo(i, 0)
 			return
 		}
 	}
 	s.pending, s.hasPending = key, true
 }
 
+// SetHighlightIndex sets the flattened highlight index and resolves to the
+// nearest selectable row.
+func (s *ListBoxState) SetHighlightIndex(i int) {
+	s.init()
+	s.highlight.Set(i)
+	s.resolveHighlight()
+}
+
 // HighlightKey returns the highlighted item's key, or "" when the highlight is
 // on no item.
 func (s *ListBoxState) HighlightKey() string {
-	if s.Highlight < 0 || s.Highlight >= len(s.rows) {
+	s.init()
+	hi := s.highlight.Peek()
+	if hi < 0 || hi >= len(s.rows) {
 		return ""
 	}
-	r := s.rows[s.Highlight]
+	r := s.rows[hi]
 	if r.header || r.disabled {
 		return ""
 	}
@@ -304,6 +400,7 @@ func (s *ListBoxState) HighlightKey() string {
 // MoveHighlight moves the keyboard highlight by delta rows, skipping headers
 // and disabled rows, and returns the new key.
 func (s *ListBoxState) MoveHighlight(delta int) string {
+	s.init()
 	if len(s.rows) == 0 {
 		return ""
 	}
@@ -311,7 +408,7 @@ func (s *ListBoxState) MoveHighlight(delta int) string {
 	if delta < 0 {
 		step, delta = -1, -delta
 	}
-	i := s.Highlight
+	i := s.highlight.Peek()
 	if i < 0 || i >= len(s.rows) {
 		i = 0
 		if step < 0 {
@@ -331,13 +428,14 @@ func (s *ListBoxState) MoveHighlight(delta int) string {
 		}
 		i = j
 	}
-	s.Highlight = i
-	s.List.ScrollIntoView(i)
+	s.highlight.Set(i)
+	s.ScrollTo(i, 0)
 	return s.HighlightKey()
 }
 
 // HighlightEdge moves the highlight to the first or the last selectable row.
 func (s *ListBoxState) HighlightEdge(last bool) string {
+	s.init()
 	n := len(s.rows)
 	if n == 0 {
 		return ""
@@ -352,8 +450,8 @@ func (s *ListBoxState) HighlightEdge(last bool) string {
 	}
 	for i := start; i >= 0 && i < n; i += step {
 		if s.selectable(i) {
-			s.Highlight = i
-			s.List.ScrollIntoView(i)
+			s.highlight.Set(i)
+			s.ScrollTo(i, 0)
 			return s.rows[i].key
 		}
 	}
@@ -373,81 +471,139 @@ func (s *ListBoxState) step(from, by int) (int, bool) {
 	return from, false
 }
 
-// buildRows flattens the caller's items into the scratch rows slice.
+// buildRows flattens items and sections into a new row slice and updates rowsSig.
 func (s *ListBoxState) buildRows(o ListBoxOptions) {
-	s.rows = s.rows[:0]
-	for i := range o.Items {
-		it := &o.Items[i]
-		s.rows = append(s.rows, listBoxRow{
-			key: it.key(), label: it.Label, disabled: it.Disabled, section: -1, item: i,
+	items := o.Items
+	if o.ItemsFunc != nil {
+		items = o.ItemsFunc()
+	}
+	sections := o.Sections
+	if o.SectionsFunc != nil {
+		sections = o.SectionsFunc()
+	}
+	s.items = items
+	s.sections = sections
+
+	rows := make([]listBoxRow, 0, len(items))
+	for i := range items {
+		it := &items[i]
+		ind := int8(-1)
+		if it.Options.Indicator != nil {
+			if *it.Options.Indicator {
+				ind = 1
+			} else {
+				ind = 0
+			}
+		}
+		rows = append(rows, listBoxRow{
+			key:         it.key(),
+			label:       it.Label,
+			description: it.Description,
+			disabled:    it.Disabled,
+			variant:     rowVariant(o.Variant, it),
+			height:      it.Options.Height,
+			indicator:   ind,
+			hasStart:    it.Start != nil,
+			hasEnd:      it.End != nil,
+			section:     -1,
+			item:        i,
 		})
 	}
-	for si := range o.Sections {
-		sec := &o.Sections[si]
+	for si := range sections {
+		sec := &sections[si]
 		if sec.Label != "" && !sec.Options.HideLabel {
 			key := sec.Key
 			if key == "" {
 				key = "section:" + sec.Label
 			}
-			s.rows = append(s.rows, listBoxRow{
-				key: key, label: sec.Label, header: true, section: si, item: -1,
+			rows = append(rows, listBoxRow{
+				key:     key,
+				label:   sec.Label,
+				header:  true,
+				hasEnd:  sec.Options.End != nil,
+				section: si,
+				item:    -1,
 			})
 		}
 		for ii := range sec.Items {
 			it := &sec.Items[ii]
-			s.rows = append(s.rows, listBoxRow{
-				key: it.key(), label: it.Label, disabled: it.Disabled, section: si, item: ii,
+			ind := int8(-1)
+			if it.Options.Indicator != nil {
+				if *it.Options.Indicator {
+					ind = 1
+				} else {
+					ind = 0
+				}
+			}
+			rows = append(rows, listBoxRow{
+				key:         it.key(),
+				label:       it.Label,
+				description: it.Description,
+				disabled:    it.Disabled,
+				variant:     rowVariant(o.Variant, it),
+				height:      it.Options.Height,
+				indicator:   ind,
+				hasStart:    it.Start != nil,
+				hasEnd:      it.End != nil,
+				section:     si,
+				item:        ii,
 			})
 		}
 	}
+	s.rows = rows
+	s.rowsSig.Set(rows)
 	s.resolveHighlight()
 }
 
 func (s *ListBoxState) resolveHighlight() {
+	hi := s.highlight.Peek()
 	if s.hasPending {
 		for i := range s.rows {
 			if s.rows[i].key == s.pending && s.selectable(i) {
-				s.Highlight = i
-				s.List.ScrollIntoView(i)
+				hi = i
+				s.ScrollTo(i, 0)
 				break
 			}
 		}
 		s.pending, s.hasPending = "", false
 	}
 	if len(s.rows) == 0 {
-		s.Highlight = 0
+		s.highlight.Set(0)
 		return
 	}
-	if s.Highlight < 0 {
-		s.Highlight = 0
+	if hi < 0 {
+		hi = 0
 	}
-	if s.Highlight >= len(s.rows) {
-		s.Highlight = len(s.rows) - 1
+	if hi >= len(s.rows) {
+		hi = len(s.rows) - 1
 	}
-	if s.selectable(s.Highlight) {
+	if s.selectable(hi) {
+		s.highlight.Set(hi)
 		return
 	}
-	if i, ok := s.step(s.Highlight, 1); ok {
-		s.Highlight = i
+	if i, ok := s.step(hi, 1); ok {
+		s.highlight.Set(i)
 		return
 	}
-	if i, ok := s.step(s.Highlight, -1); ok {
-		s.Highlight = i
+	if i, ok := s.step(hi, -1); ok {
+		s.highlight.Set(i)
+		return
 	}
+	s.highlight.Set(hi)
 }
 
-func (s *ListBoxState) keyAt(i int) any {
-	if i < 0 || i >= len(s.rows) {
-		return i
+func (s *ListBoxState) syncActiveDescendant() {
+	if s.el == nil {
+		return
 	}
-	return s.rows[i].key
-}
-
-func (s *ListBoxState) labelAt(i int) string {
-	if i < 0 || i >= len(s.rows) {
-		return ""
+	var el ui.Element
+	if k := s.HighlightKey(); k != "" {
+		el = s.rowEls[k]
 	}
-	return s.rows[i].label
+	s.el.ActiveDescendant(el)
+	if s.editor != nil && (*s.editor).Valid() {
+		(*s.editor).ActiveDescendant(el)
+	}
 }
 
 // rowVariant resolves a row's variant from the item and the list.
@@ -456,14 +612,6 @@ func rowVariant(list ListBoxVariant, it *ListBoxItem) ListBoxVariant {
 		return it.Options.Variant
 	}
 	return list
-}
-
-// indicator reports whether the check indicator is reserved for a row.
-func indicator(mode SelectionMode, it *ListBoxItem) bool {
-	if it.Options.Indicator != nil {
-		return *it.Options.Indicator
-	}
-	return mode != SelectionNone
 }
 
 // typeKeys are the keys that type a row's first letters. A list that does
@@ -507,15 +655,15 @@ func (s *ListBoxState) typeahead(r rune, now time.Time) {
 		return
 	}
 	prefix, next := typePrefix(&s.typed, &s.typedAt, r, now)
-	from := max(s.Highlight, 0)
+	from := max(s.highlight.Peek(), 0)
 	if next && s.selectable(from) {
 		from++
 	}
 	for d := range n {
 		i := (from + d) % n
 		if s.selectable(i) && strings.HasPrefix(strings.ToLower(s.rows[i].label), prefix) {
-			s.Highlight = i
-			s.List.ScrollIntoView(i)
+			s.highlight.Set(i)
+			s.ScrollTo(i, 0)
 			return
 		}
 	}
@@ -527,19 +675,20 @@ func (s *ListBoxState) extend(o ListBoxOptions, step int) {
 	if s.anchorRow() < 0 {
 		s.anchor = s.HighlightKey()
 	}
-	before := s.Highlight
+	before := s.highlight.Peek()
 	s.MoveHighlight(step)
-	if s.Highlight == before {
+	after := s.highlight.Peek()
+	if after == before {
 		return
 	}
-	from, to := s.anchorRow(), s.Highlight
+	from, to := s.anchorRow(), after
 	if from > to {
 		from, to = to, from
 	}
-	s.Selected.Clear()
+	s.selSet.Clear()
 	for i := from; i <= to; i++ {
 		if s.selectable(i) {
-			s.Selected.Add(s.rows[i].key)
+			s.selSet.Add(s.rows[i].key)
 		}
 	}
 	notify(o, s)
@@ -558,7 +707,7 @@ func (s *ListBoxState) anchorRow() int {
 func (s *ListBoxState) selectAll(o ListBoxOptions) {
 	for i := range s.rows {
 		if s.selectable(i) {
-			s.Selected.Add(s.rows[i].key)
+			s.selSet.Add(s.rows[i].key)
 		}
 	}
 	notify(o, s)
@@ -566,272 +715,381 @@ func (s *ListBoxState) selectAll(o ListBoxOptions) {
 
 // page moves the highlight by the rows in view.
 func (s *ListBoxState) page(dir int) {
-	first, last := s.List.Visible()
+	first, last := s.Visible()
 	s.MoveHighlight(dir * max(last-first, 1))
 }
 
 // ListBox renders a list box. Rows are virtualized through the native
-// List, and hover, highlight and check paints read live pointer and focus
-// state.
-func ListBox(c *ui.Context, o ListBoxOptions) ui.Element {
+// List, and hover, highlight and selection indicators track live signals.
+func ListBox(o ListBoxOptions) ui.Element {
+	c := ui.Current()
 	s := o.State
 	if s == nil {
 		panic("list: ListBox requires a caller-owned State")
 	}
+	s.init()
+	s.c = c
+	s.editor = o.Editor
 	s.buildRows(o)
-	for _, r := range s.letters {
-		s.typeahead(r, c.Now())
-	}
-	s.letters = s.letters[:0]
-	if s.List.Key == nil {
-		s.List.Key = s.keyAt
-		s.List.Label = s.labelAt
-		// Headers scroll with their section. The native
-		// ListState.Header would pin them to the viewport top, where they
-		// would overlap the rows scrolling under them.
-		s.List.Header = nil
-	}
-	n := len(s.rows)
+
 	padding := o.Padding
 	if padding == 0 {
-		padding = theme.Scale(c, theme.Space(1))
+		padding = theme.Scale(theme.Space(1))
 	}
-	t := theme.Colors(c)
 	mode := o.Selection
 	st := rowStyle{
-		dim:     s.dim.value(),
-		palette: t,
-		radius:  theme.RadiusScale().SM,
-		padX:    theme.Scale(c, theme.Space(2)),
-		padY:    theme.Scale(c, theme.Space(1)),
-		gap:     theme.Scale(c, theme.Space(2)),
-		// The trailing indicator reserves its own space alongside the label.
-		endPad:   theme.Scale(c, theme.Space(7)),
-		mark:     theme.Scale(c, theme.Space(4)),
-		check:    theme.Scale(c, theme.Space(2.5)),
+		radius:   theme.RadiusScale().SM,
+		padX:     theme.Scale(theme.Space(2)),
+		padY:     theme.Scale(theme.Space(1)),
+		gap:      theme.Scale(theme.Space(2)),
+		endPad:   theme.Scale(theme.Space(7)),
+		mark:     theme.Scale(theme.Space(4)),
+		check:    theme.Scale(theme.Space(2.5)),
 		blockGap: 0,
 	}
-	// The list's focus is the same for every row built in this pass; resolve
-	// it once, when the first row is built and the list is bound.
-	var focused, focusKnown bool
-	var highlighted ui.Element
-	s.pointerHit = false
-	list := ui.List(c, &s.List, n, func(i int) {
-		if !focusKnown {
-			focused = c.Resolve(s.List.Handle).FocusVisible()
-			focusKnown = true
+	isLoading := func() bool {
+		if o.LoadingFunc != nil {
+			return o.LoadingFunc()
 		}
-		if row := buildRow(c, s, o, i, st, focused); i == s.Highlight {
-			highlighted = row
+		return o.Loading
+	}
+	isDisabled := func() bool {
+		if o.DisabledFunc != nil {
+			return o.DisabledFunc()
 		}
-	}).Padding(padding).Gap(0).MinWidth(0).FillWidth().
-		Focusable().FocusRing(false).Role(ui.RoleListBox).Label(o.Label).
-		Multiselectable(mode == SelectionMultiple)
-	s.pointerIn = s.pointerHit
-	if highlighted.Valid() {
-		// The list holds the focus; this tells assistive technology which
-		// row the keys are on.
-		list.ActiveDescendant(highlighted)
-		if o.Editor != nil {
-			if editor := c.Resolve(*o.Editor); editor.Valid() {
-				editor.ActiveDescendant(highlighted)
-			}
+		return o.Disabled
+	}
+	keyboardHighlight := func() bool {
+		if o.KeyboardHighlightFunc != nil {
+			return o.KeyboardHighlightFunc()
 		}
+		return o.KeyboardHighlight
+	}
+
+	rootAttrs := []mygostyle.Attr{
+		mygostyle.Width(mygostyle.Fill),
+		mygostyle.MinWidth(0),
+		mygostyle.Gap(0),
+		mygostyle.Position(mygostyle.Relative),
 	}
 	if o.Height > 0 {
-		list.Height(o.Height)
+		rootAttrs = append(rootAttrs, mygostyle.Height(o.Height))
 	}
-	if o.MaxHeight > 0 {
-		list.MaxHeight(o.MaxHeight)
+	if o.MaxHeightFunc != nil {
+		rootAttrs = append(rootAttrs, mygostyle.MaxHeight(o.MaxHeightFunc))
+	} else if o.MaxHeight > 0 {
+		rootAttrs = append(rootAttrs, mygostyle.MaxHeight(o.MaxHeight))
 	}
-	if o.Disabled {
-		list = style.Disabled(list, true)
+	root := ui.Column().Style(rootAttrs...).Disabled(isDisabled)
+
+	var listEl *ui.ListElement[listBoxRow, string]
+	listAttrs := []mygostyle.Attr{
+		mygostyle.Width(mygostyle.Fill),
+		mygostyle.MinWidth(0),
+		mygostyle.Gap(0),
+		mygostyle.Dynamic(func() mygostyle.Attr {
+			if len(s.rowsSig.Get()) == 0 {
+				return mygostyle.Of(
+					mygostyle.Padding(0),
+					mygostyle.Height(0),
+					mygostyle.MinHeight(0),
+					mygostyle.MaxHeight(0),
+				)
+			}
+			var attrs []mygostyle.Attr
+			attrs = append(attrs, mygostyle.Padding(padding))
+			if o.Height > 0 {
+				attrs = append(attrs, mygostyle.Grow(1), mygostyle.MinHeight(0))
+			} else if o.MaxHeightFunc != nil {
+				if mh := o.MaxHeightFunc(); mh > 0 {
+					attrs = append(attrs, mygostyle.MaxHeight(mh))
+				}
+			} else if o.MaxHeight > 0 {
+				attrs = append(attrs, mygostyle.MaxHeight(o.MaxHeight))
+			}
+			return mygostyle.Of(attrs...)
+		}),
 	}
-	list.Busy(o.Loading)
-	switch {
-	case n == 0 && o.Loading:
-		list.Children(func() {
-			buildSkeletonRows(c, o.LoadingRows, theme.Scale(c, 28), st.padX, func(int) float32 { return 0 })
+
+	root.Children(func() {
+		listEl = ui.List(s.rowsSig, func(r listBoxRow) string { return r.key }, func(r listBoxRow, lr ui.ListRow) {
+			buildRow(s, o, r, lr, st, isDisabled, keyboardHighlight, listEl)
+		}).RowLabel(func(r listBoxRow) string { return r.label }).Style(listAttrs...)
+		ui.Show(func() bool { return len(s.rowsSig.Get()) == 0 && isLoading() }, func() {
+			ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(padding)).Children(func() {
+				buildSkeletonRows(o.LoadingRows, theme.Scale(28), st.padX, func(int) float32 { return 0 })
+			})
 		})
-	case n > 0:
-		s.dim.set(c, refreshing(c, list, o.Loading))
-	case o.Empty != "":
-		list.Children(func() {
-			style.Text(ui.Text(c, o.Empty), c, theme.SM()).
-				TextColor(t.Muted).Padding(theme.Scale(c, theme.Space(2)))
+		ui.Show(func() bool { return len(s.rowsSig.Get()) == 0 && !isLoading() && o.Empty != "" }, func() {
+			style.Text(ui.Text(o.Empty), theme.SM()).
+				Style(
+					mygostyle.TextColor(func() mygostyle.Color { return theme.ColorsFor(c).Muted }),
+					mygostyle.Padding(padding+theme.Scale(theme.Space(2))),
+				)
+		})
+	})
+
+	s.el = listEl
+	listEl.Focusable().
+		FocusRing(false).
+		Role(ui.RoleListBox).
+		Label(o.Label).
+		Multiselectable(mode == SelectionMultiple).
+		Busy(isLoading)
+	if o.NoFocusOnClick {
+		listEl.KeepFocus()
+	}
+
+	shown := refreshing(root, listEl.Element, func() bool {
+		return len(s.rowsSig.Get()) > 0 && isLoading()
+	})
+	listEl.Style(ui.LiveOpacity(func() float32 {
+		if len(s.rowsSig.Get()) == 0 {
+			return 1
+		}
+		return busy.Dimmed(shown.Get())
+	}))
+
+	if o.ItemsFunc != nil || o.SectionsFunc != nil {
+		ui.Effect(func() {
+			s.buildRows(o)
 		})
 	}
-	if !o.Disabled {
-		bindKeys(c, s, list, o, mode)
-	}
-	return list
+	ui.Effect(func() {
+		_ = s.highlight.Get()
+		_ = s.rowsSig.Get()
+		s.syncActiveDescendant()
+	})
+
+	bindKeys(s, listEl.Element, o, mode, isDisabled)
+	return root
 }
 
-// rowStyle holds metrics shared by the rows built in one pass.
+// rowStyle holds metrics shared by rows.
 type rowStyle struct {
-	palette             theme.Palette
 	radius              float32
 	padX, padY, gap     float32
 	endPad, mark, check float32
-	// blockGap separates a block: an ungrouped row, or a whole section. A
-	// section's own rows sit flush.
-	blockGap float32
-	// dim is the rows' opacity under a refresh.
-	dim float32
+	blockGap            float32
 }
 
-// buildRow builds row i and returns its option, invalid for a header.
-func buildRow(c *ui.Context, s *ListBoxState, o ListBoxOptions, i int, st rowStyle, focused bool) ui.Element {
-	r := s.rows[i]
-	gap := st.blockGapAfter(s, i)
+// buildRow builds one virtualized row inside lr.
+func buildRow(s *ListBoxState, o ListBoxOptions, r listBoxRow, lr ui.ListRow, st rowStyle, isDisabled, keyboardHighlight func() bool, listEl *ui.ListElement[listBoxRow, string]) {
+	c := ui.Current()
 	if r.header {
-		sec := &o.Sections[r.section]
-		header := ui.Row(c).FillWidth().Shrink(0).
-			Gap(theme.Scale(c, theme.Space(2))).AlignItems(ui.Center).
-			Margin(0, 0, gap, 0).Opacity(st.dim).
-			Padding(theme.Scale(c, theme.Space(1.5)), theme.Scale(c, theme.Space(2)),
-				theme.Scale(c, theme.Space(1)), theme.Scale(c, theme.Space(2)))
+		var sec *ListBoxSection
+		if r.section >= 0 && r.section < len(s.sections) {
+			sec = &s.sections[r.section]
+		}
+		header := ui.Row().Style(
+			mygostyle.Width(mygostyle.Fill),
+			mygostyle.NoShrink(true),
+			mygostyle.Gap(theme.Scale(theme.Space(2))),
+			mygostyle.Align(mygostyle.Center),
+			mygostyle.Padding(theme.Scale(theme.Space(1.5)), theme.Scale(theme.Space(2)), theme.Scale(theme.Space(1)), theme.Scale(theme.Space(2))),
+		)
 		header.Children(func() {
-			style.Text(ui.Text(c, sec.Label), c, theme.XS()).
-				FontWeight(theme.WeightMedium).TextColor(st.palette.Muted).
-				Role(ui.RoleHeading).Level(3).Grow(1)
-			if sec.Options.End != nil {
+			style.Text(ui.Text(r.label), theme.XS()).
+				Style(
+					mygostyle.FontWeight(theme.WeightMedium),
+					mygostyle.TextColor(func() mygostyle.Color { return theme.ColorsFor(c).Muted }),
+					mygostyle.Grow(1),
+				).
+				Role(ui.RoleHeading).Level(3)
+			if sec != nil && sec.Options.End != nil {
 				sec.Options.End()
 			}
 		})
-		return ui.Element{}
+		return
 	}
 	var it *ListBoxItem
-	if r.section < 0 {
-		it = &o.Items[r.item]
-	} else {
-		it = &o.Sections[r.section].Items[r.item]
+	if r.section < 0 && r.item >= 0 && r.item < len(s.items) {
+		it = &s.items[r.item]
+	} else if r.section >= 0 && r.section < len(s.sections) && r.item >= 0 && r.item < len(s.sections[r.section].Items) {
+		it = &s.sections[r.section].Items[r.item]
 	}
-	variant := rowVariant(o.Variant, it)
-	fg := st.palette.Foreground
-	if variant == ListBoxDanger {
-		fg = st.palette.Danger
+	fgColor := func() mygostyle.Color {
+		pal := theme.ColorsFor(c)
+		if r.variant == ListBoxDanger {
+			return pal.Danger
+		}
+		return pal.Foreground
 	}
-	height := it.Options.Height
+	height := r.height
 	if height == 0 {
 		height = 28
 	}
-	showIndicator := indicator(o.Selection, it)
-	selected := s.IsSelected(r.key)
-	row := ui.Row(c).FillWidth().Shrink(0).Gap(st.gap).AlignItems(ui.Center).
-		Margin(0, 0, gap, 0).Padding(st.padY, st.padX).
-		MinHeight(theme.Scale(c, height)).Radius(st.radius).Clip().
-		Label(it.Label).TextColor(fg).Opacity(st.dim)
+	showIndicator := r.indicator > 0 || (r.indicator < 0 && o.Selection != SelectionNone)
+	rowAttrs := []mygostyle.Attr{
+		mygostyle.Width(mygostyle.Fill),
+		mygostyle.NoShrink(true),
+		mygostyle.Gap(st.gap),
+		mygostyle.Align(mygostyle.Center),
+		mygostyle.Padding(st.padY, st.padX),
+		mygostyle.MinHeight(theme.Scale(height)),
+		mygostyle.Radius(st.radius),
+		mygostyle.Overflow(mygostyle.Clip),
+		mygostyle.TextColor(fgColor),
+		mygostyle.Background(mygostyle.Transparent),
+	}
 	if showIndicator {
 		if o.IndicatorStart {
-			row.PaddingStart(st.padX + st.mark + st.gap)
+			rowAttrs = append(rowAttrs, mygostyle.PaddingStart(st.padX+st.mark+st.gap))
 		} else {
-			row.PaddingEnd(st.endPad)
+			rowAttrs = append(rowAttrs, mygostyle.PaddingEnd(st.endPad))
 		}
 	}
-	// The choice is exposed to assistive technology; its indicator marks it
-	// while hover and keyboard highlight paint the surface.
-	row.Role(ui.RoleOption).Selected(selected).TextColor(fg).Background(ui.Transparent)
-	// Snapshot the row's hover in the build: a retained copy of a leaving
-	// row paints in later passes, where row has expired.
-	enabled := !o.Disabled && !it.Disabled
-	hovered := enabled && row.Hovered()
-	if o.KeyboardHighlight && enabled {
-		x, y, over := row.PointerPosition()
-		if over {
-			x, y = row.LocalToWindow(x, y)
-			if !s.pointerIn || x != s.pointerX || y != s.pointerY || r.key != s.pointerKey {
-				s.Highlight = i
-				s.pointerX, s.pointerY, s.pointerKey = x, y, r.key
-			}
-			s.pointerHit = true
-		}
+	if !r.disabled {
+		rowAttrs = append(rowAttrs, mygostyle.Cursor(mygostyle.CursorPointer))
 	}
-	row.Draw(func(p *ui.Painter, box ui.Rect) {
-		highlighted := s.Highlight == i
-		if enabled && (hovered && !o.KeyboardHighlight || highlighted && (focused || o.KeyboardHighlight)) {
-			p.Fill(box, st.palette.Accent, st.radius)
-		}
-		if focused && highlighted {
-			p.FocusRing(box, [4]float32{st.radius, st.radius, st.radius, st.radius})
+
+	rowEl := lr.Element()
+	rowEl.Role(ui.RoleOption).
+		AccessSelected(func() bool { return s.IsSelected(r.key) }).
+		Disabled(func() bool { return r.disabled && !isDisabled() })
+
+	row := ui.Row().Style(rowAttrs...)
+
+	s.rowEls[r.key] = rowEl
+	if s.HighlightKey() == r.key {
+		s.syncActiveDescendant()
+	}
+	ui.OnCleanup(func() {
+		if s.rowEls[r.key] == rowEl {
+			delete(s.rowEls, r.key)
 		}
 	})
-	if enabled {
-		row.Cursor(ui.CursorPointer)
-	}
-	row.Children(func() {
-		if it.Start != nil {
-			it.Start()
-		}
-		column := ui.Column(c).Grow(1).MinWidth(0).Gap(0).Justify(ui.Center)
-		column.Children(func() {
-			if it.Description == "" {
-				style.Text(ui.Text(c, it.Label), c, theme.SM()).
-					TextColor(fg).SingleLine()
-			} else {
-				style.Text(ui.Text(c, it.Label), c, theme.SM()).
-					TextColor(fg).SingleLine()
-				style.Text(ui.Text(c, it.Description), c, theme.XS()).
-					TextColor(st.palette.Muted).SingleLine()
+
+	hovered := ui.NewSignal(false)
+	if !r.disabled {
+		row.OnHover(func(in bool) {
+			hovered.Set(in)
+			if !in && keyboardHighlight() && s.pointerKey == r.key {
+				s.pointerIn = false
 			}
 		})
-		if it.End != nil {
+	}
+	if (o.KeyboardHighlight || o.KeyboardHighlightFunc != nil) && !r.disabled {
+		row.OnPointerMove(func(x, y float32) {
+			if isDisabled() || !keyboardHighlight() {
+				return
+			}
+			winPos := row.LayoutBounds()
+			wx, wy := winPos.X+x, winPos.Y+y
+			if !s.pointerIn || wx != s.pointerX || wy != s.pointerY || r.key != s.pointerKey {
+				s.highlight.Set(lr.Index())
+				s.pointerX, s.pointerY, s.pointerKey = wx, wy, r.key
+				s.pointerIn = true
+			}
+		})
+	}
+
+	isHighlighted := func() bool {
+		hi := s.highlight.Get()
+		rows := s.rowsSig.Get()
+		return hi >= 0 && hi < len(rows) && rows[hi].key == r.key
+	}
+	peekHighlighted := func() bool {
+		hi := s.highlight.Peek()
+		rows := s.rowsSig.Peek()
+		return hi >= 0 && hi < len(rows) && rows[hi].key == r.key
+	}
+	ui.Effect(func() {
+		_ = hovered.Get()
+		_ = isHighlighted()
+		_ = listEl.FocusVisible()
+		_ = isDisabled()
+		_ = keyboardHighlight()
+		row.Repaint()
+	})
+
+	row.Draw(func(p *ui.Painter, box ui.Rect) {
+		if r.disabled || isDisabled() {
+			return
+		}
+		highlighted := peekHighlighted()
+		focused := listEl.FocusVisible()
+		kh := keyboardHighlight()
+		if hovered.Peek() && !kh || highlighted && (focused || kh) {
+			p.Fill(box, theme.ColorsFor(c).Accent, st.radius)
+		}
+		if focused && highlighted {
+			p.FocusRing(box, st.radius)
+		}
+	})
+
+	row.Children(func() {
+		if it != nil && it.Start != nil {
+			it.Start()
+		}
+		column := ui.Column().Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Gap(0), mygostyle.Justify(mygostyle.Center))
+		column.Children(func() {
+			style.Text(ui.Text(r.label), theme.SM()).
+				Style(mygostyle.TextColor(fgColor), mygostyle.SingleLine(true))
+			if r.description != "" {
+				style.Text(ui.Text(r.description), theme.XS()).
+					Style(
+						mygostyle.TextColor(func() mygostyle.Color { return theme.ColorsFor(c).Muted }),
+						mygostyle.SingleLine(true),
+					)
+			}
+		})
+		if it != nil && it.End != nil {
 			it.End()
 		}
 		if showIndicator {
-			indicatorMark(c, st, fg, selected, o.IndicatorStart)
+			indicatorMark(st, fgColor, func() bool { return s.IsSelected(r.key) }, o.IndicatorStart)
 		}
 	})
-	if enabled {
+
+	if !r.disabled {
 		row.OnClick(func() {
-			if !o.NoFocusOnClick {
-				s.List.Focus(c)
+			if isDisabled() {
+				return
 			}
-			activate(c, s, o, r.key, o.Selection)
+			if !o.NoFocusOnClick && !s.Focused() {
+				s.Focus()
+			}
+			activate(s, o, r.key, o.Selection)
 		})
 	}
-	return style.Disabled(row, !enabled)
-}
-
-// blockGapAfter returns the space below row i: none inside a section, and the
-// list's block gap after an ungrouped row or a whole section. The last row
-// leaves the end to the list's padding.
-func (st rowStyle) blockGapAfter(s *ListBoxState, i int) float32 {
-	if i+1 >= len(s.rows) {
-		return 0
-	}
-	r, next := s.rows[i], s.rows[i+1]
-	if r.section >= 0 && next.section == r.section && !next.header {
-		return 0
-	}
-	return st.blockGap
 }
 
 // indicatorMark places a check in the reserved leading or trailing slot.
-func indicatorMark(c *ui.Context, st rowStyle, fg ui.Color, selected, start bool) {
-	mark := ui.Box(c).Absolute().Top(0).Bottom(0).
-		Width(st.mark).Height(st.mark).
-		Margin(ui.Auto, 0, ui.Auto, 0).Center().
-		Role(ui.RoleNone)
-	if start {
-		mark.Start(st.padX)
-	} else {
-		mark.End(st.padX)
+func indicatorMark(st rowStyle, fg func() mygostyle.Color, selected func() bool, start bool) {
+	markAttrs := []mygostyle.Attr{
+		mygostyle.Position(mygostyle.Absolute),
+		mygostyle.Top(0),
+		mygostyle.Bottom(0),
+		mygostyle.Width(st.mark),
+		mygostyle.Height(st.mark),
+		mygostyle.Margin(mygostyle.AutoMargin, 0, mygostyle.AutoMargin, 0),
+		mygostyle.Align(mygostyle.Center),
+		mygostyle.Justify(mygostyle.Center),
 	}
+	if start {
+		markAttrs = append(markAttrs, mygostyle.InsetStart(st.padX))
+	} else {
+		markAttrs = append(markAttrs, mygostyle.InsetEnd(st.padX))
+	}
+	mark := ui.Box().Style(markAttrs...).Role(ui.RoleNone)
+	m := theme.Motion()
+	anim := ui.Animation{Duration: m.State, Ease: m.Ease, NonMotion: theme.ReduceMotion()}
 	mark.Children(func() {
-		// The check scales in while it fades in and leaves by fading; under
-		// reduced motion only the fade remains. A row built selected shows
-		// it at once, as a pose starts where it is first posed.
-		check := ui.Icon(c, checkIcon).Size(st.check, st.check).TextColor(fg)
-		pose := ui.Pose{Fade: 1}
-		if !theme.ReduceMotion(c) {
-			pose.Scale = 0.6
-		}
-		if selected {
-			pose = ui.Pose{}
-		}
-		m := theme.Motion()
-		check.AnimatePose(pose, ui.Animation{Duration: m.State, Ease: m.Ease, NonMotion: theme.ReduceMotion(c)})
+		ui.Show(selected, func() {
+			enterAttrs := []mygostyle.Attr{mygostyle.Opacity(0)}
+			if !theme.ReduceMotion() {
+				enterAttrs = append(enterAttrs, mygostyle.Scale(0.6))
+			}
+			ui.Icon(checkIcon).Style(
+				mygostyle.Width(st.check),
+				mygostyle.Height(st.check),
+				mygostyle.TextColor(fg),
+				mygostyle.Enter(enterAttrs...),
+				mygostyle.Exit(mygostyle.Opacity(0)),
+				ui.Animate(&ui.Transition{Animation: anim, Opacity: true, Pose: true}),
+			)
+		})
 	})
 }
 
@@ -843,11 +1101,11 @@ func notify(o ListBoxOptions, s *ListBoxState) {
 }
 
 // activate chooses a row for the list's mode and reports the action.
-func activate(c *ui.Context, s *ListBoxState, o ListBoxOptions, key string, mode SelectionMode) {
+func activate(s *ListBoxState, o ListBoxOptions, key string, mode SelectionMode) {
 	switch mode {
 	case SelectionSingle:
-		changed := s.SelectedKey != key
-		s.SelectedKey = key
+		changed := s.selKey.Peek() != key
+		s.selKey.Set(key)
 		if changed {
 			notify(o, s)
 		}
@@ -861,12 +1119,31 @@ func activate(c *ui.Context, s *ListBoxState, o ListBoxOptions, key string, mode
 }
 
 // bindKeys registers the list's keyboard behavior on its focusable element.
-func bindKeys(c *ui.Context, s *ListBoxState, list ui.Element, o ListBoxOptions, mode SelectionMode) {
-	list.OnShortcut(0, ui.KeyDown, func() { s.MoveHighlight(1) })
-	list.OnShortcut(0, ui.KeyUp, func() { s.MoveHighlight(-1) })
-	list.OnShortcut(0, ui.KeyHome, func() { s.HighlightEdge(false) })
-	list.OnShortcut(0, ui.KeyEnd, func() { s.HighlightEdge(true) })
+func bindKeys(s *ListBoxState, list ui.Element, o ListBoxOptions, mode SelectionMode, isDisabled func() bool) {
+	list.OnShortcut(0, ui.KeyDown, func() {
+		if !isDisabled() {
+			s.MoveHighlight(1)
+		}
+	})
+	list.OnShortcut(0, ui.KeyUp, func() {
+		if !isDisabled() {
+			s.MoveHighlight(-1)
+		}
+	})
+	list.OnShortcut(0, ui.KeyHome, func() {
+		if !isDisabled() {
+			s.HighlightEdge(false)
+		}
+	})
+	list.OnShortcut(0, ui.KeyEnd, func() {
+		if !isDisabled() {
+			s.HighlightEdge(true)
+		}
+	})
 	list.OnShortcut(0, ui.KeySpace, func() {
+		if isDisabled() {
+			return
+		}
 		if mode == SelectionNone {
 			if key := s.HighlightKey(); key != "" && o.OnAction != nil {
 				o.OnAction(key)
@@ -874,10 +1151,13 @@ func bindKeys(c *ui.Context, s *ListBoxState, list ui.Element, o ListBoxOptions,
 			return
 		}
 		if key := s.HighlightKey(); key != "" {
-			activate(c, s, o, key, mode)
+			activate(s, o, key, mode)
 		}
 	})
 	list.OnShortcut(0, ui.KeyEnter, func() {
+		if isDisabled() {
+			return
+		}
 		key := s.HighlightKey()
 		if key == "" {
 			return
@@ -885,8 +1165,8 @@ func bindKeys(c *ui.Context, s *ListBoxState, list ui.Element, o ListBoxOptions,
 		if mode != SelectionNone {
 			switch mode {
 			case SelectionSingle:
-				if s.SelectedKey != key {
-					s.SelectedKey = key
+				if s.selKey.Peek() != key {
+					s.selKey.Set(key)
 					notify(o, s)
 				}
 			case SelectionMultiple:
@@ -899,19 +1179,43 @@ func bindKeys(c *ui.Context, s *ListBoxState, list ui.Element, o ListBoxOptions,
 		}
 	})
 	if mode == SelectionMultiple {
-		list.OnShortcut(ui.Shift, ui.KeyDown, func() { s.extend(o, 1) })
-		list.OnShortcut(ui.Shift, ui.KeyUp, func() { s.extend(o, -1) })
-		list.OnShortcut(ui.Cmd, ui.KeyA, func() { s.selectAll(o) })
+		list.OnShortcut(ui.Shift, ui.KeyDown, func() {
+			if !isDisabled() {
+				s.extend(o, 1)
+			}
+		})
+		list.OnShortcut(ui.Shift, ui.KeyUp, func() {
+			if !isDisabled() {
+				s.extend(o, -1)
+			}
+		})
+		list.OnShortcut(ui.Cmd, ui.KeyA, func() {
+			if !isDisabled() {
+				s.selectAll(o)
+			}
+		})
 	}
 	// On macOS the page keys scroll, as in the toolkit's lists (MyGo
 	// ui/list.go, navigate); elsewhere they move the highlight a page.
 	if runtime.GOOS != "darwin" {
-		list.OnShortcut(0, ui.KeyPageDown, func() { s.page(1) })
-		list.OnShortcut(0, ui.KeyPageUp, func() { s.page(-1) })
+		list.OnShortcut(0, ui.KeyPageDown, func() {
+			if !isDisabled() {
+				s.page(1)
+			}
+		})
+		list.OnShortcut(0, ui.KeyPageUp, func() {
+			if !isDisabled() {
+				s.page(-1)
+			}
+		})
 	}
 	for i := range typeKeys {
 		r := typeRunes[i]
-		list.OnShortcut(0, typeKeys[i], func() { s.letters = append(s.letters, r) })
+		list.OnShortcut(0, typeKeys[i], func() {
+			if !isDisabled() && s.c != nil {
+				s.typeahead(r, s.c.Now())
+			}
+		})
 	}
 }
 

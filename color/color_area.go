@@ -4,8 +4,8 @@ import (
 	"math"
 	"strconv"
 
-	"github.com/Cyenoch/mygoui/internal/style"
 	"github.com/Cyenoch/mygoui/theme"
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -36,37 +36,56 @@ type ColorAreaOptions struct {
 //
 // Assistive technology reads one slider whose number is the saturation and
 // whose value text holds both channels: a MyGo element exposes one range.
-func ColorArea(c *ui.Context, o ColorAreaOptions) ui.Element {
+func ColorArea(o ColorAreaOptions) ui.Element {
+	c := ui.Current()
 	if c == nil || o.State == nil {
 		return ui.Element{}
 	}
 	s := o.State
+	s.init()
 	size := o.Size
 	if size <= 0 {
 		size = 224
 	}
-	radius := theme.RadiusScale().XXL
 	label := o.Label
 	if label == "" {
 		label = "Color area"
 	}
-	var areaHandle ui.Handle
-	area := ui.Box(c).FillWidth().MaxWidth(size).AspectRatio(1).Shrink(0).Radius(radius).
-		Focusable().FocusRing(false).Role(ui.RoleSlider).
-		Label(label).Range(0, 100, s.Saturation()*100).Step(1).
-		Cursor(ui.CursorCrosshair).Bind(&areaHandle)
-	area = style.Disabled(area, o.Disabled)
+
+	pressed := ui.NewSignal(false)
+	var area ui.Element
+	area = ui.Box().Style(
+		mygostyle.Width(mygostyle.Fill),
+		mygostyle.MaxWidth(size),
+		mygostyle.AspectRatio(1),
+		mygostyle.NoShrink(true),
+		mygostyle.Radius(func() float32 { return theme.RadiusScale().XXL }),
+		mygostyle.Cursor(mygostyle.CursorCrosshair),
+	).Focusable().FocusRing(false).Role(ui.RoleSlider).
+		Label(label).
+		Range(0, 100, func() float64 {
+			_ = s.watch()
+			return s.Saturation() * 100
+		}).
+		Step(1).
+		Value(func() string {
+			_ = s.watch()
+			return strconv.FormatInt(int64(math.Round(s.Saturation()*100)), 10) + "%, " +
+				strconv.FormatInt(int64(math.Round(s.Brightness()*100)), 10) + "%"
+		}).
+		Disabled(o.Disabled).
+		Ref(&area)
 	if o.autofocus {
 		area.AutoFocus()
 	}
-	rtl := c.Direction() == ui.RightToLeft
 
-	notify := func(before ui.Color) {
+	notify := func(before mygostyle.Color) {
 		if o.OnChange != nil && s.Value != before {
 			o.OnChange()
 		}
 	}
-	set := func(x, y float32, width, height float32) {
+	set := func(x, y, width, height float32) {
+		rtl := c.Direction() == ui.RightToLeft
 		before := s.Value
 		if width > 0 {
 			f := clamp(float64(x/width), 0, 1)
@@ -81,120 +100,136 @@ func ColorArea(c *ui.Context, o ColorAreaOptions) ui.Element {
 		notify(before)
 	}
 
-	area = area.HandleInput(func(ev ui.InputEvent) bool {
+	area.OnPointer(func(ev ui.PointerEvent) {
+		if o.Disabled {
+			return
+		}
+		switch ev.Kind {
+		case ui.PointerPress:
+			if ev.Button != 0 {
+				return
+			}
+			pressed.Set(true)
+			r := area.Bounds()
+			set(ev.X, ev.Y, r.W, r.H)
+		case ui.PointerMove:
+			if !pressed.Peek() {
+				return
+			}
+			r := area.Bounds()
+			set(ev.X, ev.Y, r.W, r.H)
+		case ui.PointerRelease, ui.PointerCancel:
+			pressed.Set(false)
+		}
+	})
+
+	area.OnKey(func(ev ui.KeyEvent) bool {
 		if o.Disabled {
 			return false
 		}
-		switch ev.Kind {
-		case ui.InputPointerDown:
-			if ev.Button != 0 {
-				return false
-			}
-			r := areaHandle.Bounds(c)
-			set(ev.X, ev.Y, r.W, r.H)
-			return true
-		case ui.InputPointerMove:
-			if ev.Button != 0 {
-				return false
-			}
-			r := areaHandle.Bounds(c)
-			set(ev.X, ev.Y, r.W, r.H)
-			return true
-		case ui.InputKeyDown:
-			step := 0.01
-			if ev.Mods&ui.Shift != 0 {
-				step = 0.1
-			}
-			before := s.Value
-			less, more := ui.KeyLeft, ui.KeyRight
-			if rtl {
-				less, more = more, less
-			}
-			switch ev.Key {
-			case less:
-				s.SetSaturation(s.Saturation() - step)
-			case more:
-				s.SetSaturation(s.Saturation() + step)
-			case ui.KeyPageDown:
-				s.SetBrightness(s.Brightness() - 0.1)
-			case ui.KeyPageUp:
-				s.SetBrightness(s.Brightness() + 0.1)
-			case ui.KeyDown:
-				s.SetBrightness(s.Brightness() - step)
-			case ui.KeyUp:
-				s.SetBrightness(s.Brightness() + step)
-			case ui.KeyHome:
-				s.SetSaturation(0)
-			case ui.KeyEnd:
-				s.SetSaturation(1)
-			default:
-				return false
-			}
-			notify(before)
-			return true
+		step := 0.01
+		if ev.Mods&ui.Shift != 0 {
+			step = 0.1
 		}
-		return false
+		before := s.Value
+		less, more := ui.KeyLeft, ui.KeyRight
+		if c.Direction() == ui.RightToLeft {
+			less, more = more, less
+		}
+		switch ev.Key {
+		case less:
+			s.SetSaturation(s.Saturation() - step)
+		case more:
+			s.SetSaturation(s.Saturation() + step)
+		case ui.KeyPageDown:
+			s.SetBrightness(s.Brightness() - 0.1)
+		case ui.KeyPageUp:
+			s.SetBrightness(s.Brightness() + 0.1)
+		case ui.KeyDown:
+			s.SetBrightness(s.Brightness() - step)
+		case ui.KeyUp:
+			s.SetBrightness(s.Brightness() + step)
+		case ui.KeyHome:
+			s.SetSaturation(0)
+		case ui.KeyEnd:
+			s.SetSaturation(1)
+		default:
+			return false
+		}
+		notify(before)
+		return true
 	})
 
-	sat, bright := s.Saturation(), s.Brightness()
-	area = area.Value(strconv.FormatInt(int64(math.Round(sat*100)), 10) + "%, " +
-		strconv.FormatInt(int64(math.Round(bright*100)), 10) + "%")
-	hue := hsvColor(s.Hue(), 1, 1)
-	white := ui.RGB(255, 255, 255)
-	clear := ui.RGBA(0, 0, 0, 0)
-	black := ui.RGB(0, 0, 0)
-	// Snapshot the area's states in the build: a retained copy of a
-	// leaving element paints in later passes, where area has expired.
-	pressed, focused := area.Pressed(), area.FocusVisible()
-	thumbColor := s.Value
-	thumbSize := theme.Scale(c, 16)
-	angle := gradientAngle(false, rtl)
+	white := mygostyle.RGB(255, 255, 255)
+	clear := mygostyle.Transparent
+	black := mygostyle.RGB(0, 0, 0)
+	ui.Effect(func() {
+		_ = s.watch()
+		_ = c.Direction()
+		area.Repaint()
+	})
 	area.Draw(func(p *ui.Painter, r ui.Rect) {
+		radius := theme.RadiusScale().XXL
+		hue := hsvColor(s.Hue(), 1, 1)
+		angle := gradientAngle(false, c.Direction() == ui.RightToLeft)
 		p.FillGradient(r, ui.LinearGradient{From: white, To: hue, Angle: angle}, radius)
 		p.FillGradient(r, ui.LinearGradient{From: clear, To: black, Angle: 180}, radius)
-		p.Stroke(r, ui.RGBA(0, 0, 0, 0.1), radius, 1)
+		p.Border(r, mygostyle.RGBA(0, 0, 0, 0.1), 1, radius)
 		if o.ShowDots {
 			const gap = 8
-			dot := ui.RGBA(255, 255, 255, 0.2)
+			dot := mygostyle.RGBA(255, 255, 255, 0.2)
 			p.Clip(r, radius, func() {
 				for y := r.Y; y < r.Y+r.H; y += gap {
 					for x := r.X; x < r.X+r.W; x += gap {
-						// The radial dot is 2 DIP across, one pixel of
-						// body each side of the 8 DIP grid point.
 						p.Fill(ui.Rect{X: x - 1, Y: y - 1, W: 2, H: 2}, dot, 1)
 					}
 				}
 			})
 		}
 	})
-	// The thumb is its own element so the native pose can grow it on press
-	// by Effects.ThumbPressScale over Motion.State in paint-only frames.
-	// Tracking it as a 1 DIP anchor keeps the pointer position exact and the
-	// scale centered.
-	scale := float32(1)
-	if pressed {
-		scale = theme.Effects().ThumbPressScale
-	}
-	thumbAt := float32(sat * 100)
-	if rtl {
-		thumbAt = 100 - thumbAt
-	}
+
 	area.Children(func() {
-		thumb := ui.Box(c.Key(colorAreaThumbKey{})).Absolute().Role(ui.RoleNone).
-			Size(1, 1).LeftPercent(thumbAt).TopPercent(float32((1 - bright) * 100))
 		m := theme.Motion()
-		thumb.AnimatePose(ui.Pose{Scale: scale}, ui.Animation{Duration: m.State, Ease: m.Ease})
+		pressScale := ui.AnimateTo(func() float32 {
+			if pressed.Get() && !o.Disabled {
+				return theme.Effects().ThumbPressScale
+			}
+			return 1
+		}, ui.Animation{Duration: m.State, Ease: m.Ease})
+
+		thumb := ui.Box().Style(
+			mygostyle.Position(mygostyle.Absolute),
+			mygostyle.Width(1),
+			mygostyle.Height(1),
+			mygostyle.Scale(pressScale.Get),
+			mygostyle.Left(func() mygostyle.Length {
+				_ = s.watch()
+				at := float32(s.Saturation() * 100)
+				if c.Direction() == ui.RightToLeft {
+					at = 100 - at
+				}
+				return mygostyle.Percent(at)
+			}),
+			mygostyle.Top(func() mygostyle.Length {
+				_ = s.watch()
+				return mygostyle.Percent(float32((1 - s.Brightness()) * 100))
+			}),
+		).Role(ui.RoleNone)
+
+		ui.Effect(func() {
+			_ = s.watch()
+			_ = area.FocusVisible()
+			thumb.Repaint()
+		})
 		thumb.Draw(func(p *ui.Painter, r ui.Rect) {
+			thumbSize := theme.ScaleFor(c, 16)
 			cx, cy := r.X+r.W/2, r.Y+r.H/2
-			paintThumb(p, cx, cy, thumbSize, thumbColor)
-			if focused {
+			paintThumb(p, cx, cy, thumbSize, s.Value)
+			if area.FocusVisible() {
 				half := thumbSize / 2
-				p.FocusRing(ui.Rect{X: cx - half, Y: cy - half, W: thumbSize, H: thumbSize},
-					[4]float32{half, half, half, half})
+				p.FocusRing(ui.Rect{X: cx - half, Y: cy - half, W: thumbSize, H: thumbSize}, half)
 			}
 		})
 	})
 	return area
 }
-
-type colorAreaThumbKey struct{}

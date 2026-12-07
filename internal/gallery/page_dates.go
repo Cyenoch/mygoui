@@ -6,6 +6,7 @@ import (
 	"github.com/Cyenoch/mygoui"
 	"github.com/Cyenoch/mygoui/date"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -39,19 +40,32 @@ type datesState struct {
 
 	PickerFree        time.Time
 	PickerFreeCal     date.CalendarState
-	PickerFreeOpen    bool
+	PickerFreeOpen    *ui.Signal[bool]
 	RangePickFree     date.DateRange
 	RangePickFreeCal  date.RangeCalendarState
-	RangePickFreeOpen bool
+	RangePickFreeOpen *ui.Signal[bool]
 
 	Time   date.TimeFieldState
 	Time12 date.TimeFieldState
 
-	PickerOpen bool
-	RangeOpen  bool
+	PickerOpen *ui.Signal[bool]
+	RangeOpen  *ui.Signal[bool]
 }
 
-func (st *datesState) ensure(c *ui.Context) {
+func (st *datesState) ensure() {
+	c := ui.Current()
+	if st.PickerOpen == nil {
+		st.PickerOpen = ui.NewSignal(false)
+	}
+	if st.PickerFreeOpen == nil {
+		st.PickerFreeOpen = ui.NewSignal(false)
+	}
+	if st.RangeOpen == nil {
+		st.RangeOpen = ui.NewSignal(false)
+	}
+	if st.RangePickFreeOpen == nil {
+		st.RangePickFreeOpen = ui.NewSignal(false)
+	}
 	if st.ready {
 		return
 	}
@@ -93,9 +107,9 @@ func (st *datesState) ensure(c *ui.Context) {
 	st.Time12 = date.TimeFieldState{Value: datesClock(st.Today, 16, 45)}
 }
 
-func calendarDefaultExample(c *ui.Context, st *datesState) {
-	ui.Row(c).FillWidth().MinWidth(0).Justify(ui.Center).Children(func() {
-		date.Calendar(c, date.CalendarOptions{
+func calendarDefaultExample(st *datesState) {
+	ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Justify(s.Center)).Children(func() {
+		date.Calendar(date.CalendarOptions{
 			Label: "Calendar",
 			Today: st.Today,
 		}, &st.CalDefault)
@@ -103,9 +117,9 @@ func calendarDefaultExample(c *ui.Context, st *datesState) {
 }
 
 // calendarBoundedExample bounds the grid and disables weekends.
-func calendarBoundedExample(c *ui.Context, st *datesState) {
-	ui.Row(c).Wrap().Gap(theme.Space24).AlignItems(ui.Start).Children(func() {
-		date.Calendar(c, date.CalendarOptions{
+func calendarBoundedExample(st *datesState) {
+	ui.Row().Style(s.Wrap(true), s.Gap(theme.Space24), s.Align(s.Start)).Children(func() {
+		date.Calendar(date.CalendarOptions{
 			Label:          "Deployment day",
 			Today:          st.Today,
 			Min:            st.Min,
@@ -113,22 +127,24 @@ func calendarBoundedExample(c *ui.Context, st *datesState) {
 			DisabledDates:  datesWeekend,
 			ShowYearPicker: true,
 		}, &st.Cal)
-		datesAside(c).Children(func() {
-			mygoui.Typography(c, "Selected day", mygoui.TypographyOptions{Type: theme.TypeH6})
-			mygoui.Typography(c, datesDayLabel(st.Cal.Value), mygoui.TypographyOptions{Type: theme.TypeBodySM})
-			ui.Row(c).Wrap().Gap(theme.Space4).Children(func() {
-				datesChip(c, "Weekends disabled")
-				datesChip(c, "From "+st.Min.Format("Jan 2"))
-				datesChip(c, "Through "+st.Max.Format("Jan 2"))
+		datesAside().Children(func() {
+			mygoui.Typography("Selected day", mygoui.TypographyOptions{Type: theme.TypeH6})
+			ui.DynamicOn(st.Cal.Selected, func(d time.Time) {
+				mygoui.Typography(datesDayLabel(d), mygoui.TypographyOptions{Type: theme.TypeBodySM})
+			})
+			ui.Row().Style(s.Wrap(true), s.Gap(theme.Space4)).Children(func() {
+				datesChip("Weekends disabled")
+				datesChip("From " + st.Min.Format("Jan 2"))
+				datesChip("Through " + st.Max.Format("Jan 2"))
 			})
 		})
 	})
 }
 
 // calendarMondayExample starts the week on Monday.
-func calendarMondayExample(c *ui.Context, st *datesState) {
-	ui.Row(c).Wrap().Gap(theme.Space24).AlignItems(ui.Start).Children(func() {
-		date.Calendar(c, date.CalendarOptions{
+func calendarMondayExample(st *datesState) {
+	ui.Row().Style(s.Wrap(true), s.Gap(theme.Space24), s.Align(s.Start)).Children(func() {
+		date.Calendar(date.CalendarOptions{
 			Label:          "Review day",
 			Today:          st.Today,
 			Min:            st.Min,
@@ -136,47 +152,53 @@ func calendarMondayExample(c *ui.Context, st *datesState) {
 			FirstWeekday:   time.Monday,
 			ShowYearPicker: true,
 		}, &st.CalMonday)
-		datesAside(c).Children(func() {
-			mygoui.Typography(c, datesDayLabel(st.CalMonday.Value), mygoui.TypographyOptions{Type: theme.TypeBodySM})
-			datesChip(c, "Monday first")
+		datesAside().Children(func() {
+			ui.DynamicOn(st.CalMonday.Selected, func(d time.Time) {
+				mygoui.Typography(datesDayLabel(d), mygoui.TypographyOptions{Type: theme.TypeBodySM})
+			})
+			datesChip("Monday first")
 		})
 	})
 }
 
 // calendarStaticHeadingExample keeps the default static month heading.
-func calendarStaticHeadingExample(c *ui.Context, st *datesState) {
-	ui.Row(c).Wrap().Gap(theme.Space24).AlignItems(ui.Start).Children(func() {
-		date.Calendar(c, date.CalendarOptions{
+func calendarStaticHeadingExample(st *datesState) {
+	ui.Row().Style(s.Wrap(true), s.Gap(theme.Space24), s.Align(s.Start)).Children(func() {
+		date.Calendar(date.CalendarOptions{
 			Label: "Static heading day",
 			Today: st.Today,
 			Min:   st.Min,
 			Max:   st.Max,
 		}, &st.CalStatic)
-		datesAside(c).Children(func() {
-			mygoui.Typography(c, datesDayLabel(st.CalStatic.Value), mygoui.TypographyOptions{Type: theme.TypeBodySM})
-			datesChip(c, "No year grid")
+		datesAside().Children(func() {
+			ui.DynamicOn(st.CalStatic.Selected, func(d time.Time) {
+				mygoui.Typography(datesDayLabel(d), mygoui.TypographyOptions{Type: theme.TypeBodySM})
+			})
+			datesChip("No year grid")
 		})
 	})
 }
 
 // calendarYearPickerExample enables the optional year selector.
-func calendarYearPickerExample(c *ui.Context, st *datesState) {
-	ui.Row(c).Wrap().Gap(theme.Space24).AlignItems(ui.Start).Children(func() {
-		date.Calendar(c, date.CalendarOptions{
+func calendarYearPickerExample(st *datesState) {
+	ui.Row().Style(s.Wrap(true), s.Gap(theme.Space24), s.Align(s.Start)).Children(func() {
+		date.Calendar(date.CalendarOptions{
 			Label:          "Year picker day",
 			Today:          st.Today,
 			ShowYearPicker: true,
 		}, &st.CalYear)
-		datesAside(c).Children(func() {
-			mygoui.Typography(c, datesDayLabel(st.CalYear.Value), mygoui.TypographyOptions{Type: theme.TypeBodySM})
-			datesChip(c, "Choose year")
+		datesAside().Children(func() {
+			ui.DynamicOn(st.CalYear.Selected, func(d time.Time) {
+				mygoui.Typography(datesDayLabel(d), mygoui.TypographyOptions{Type: theme.TypeBodySM})
+			})
+			datesChip("Choose year")
 		})
 	})
 }
 
 // calendarReadOnlyExample renders the grid at reduced opacity.
-func calendarReadOnlyExample(c *ui.Context, st *datesState) {
-	date.Calendar(c, date.CalendarOptions{
+func calendarReadOnlyExample(st *datesState) {
+	date.Calendar(date.CalendarOptions{
 		Label:          "Archived day",
 		Today:          st.Today,
 		Min:            st.Min,
@@ -188,14 +210,14 @@ func calendarReadOnlyExample(c *ui.Context, st *datesState) {
 
 // datesAside is the readout beside a demo. Its width does not follow its
 // text, so a changing value does not move the centered demo.
-func datesAside(c *ui.Context) ui.Element {
-	return ui.Column(c).Width(theme.Scale(c, 280)).Shrink(1).MinWidth(0).Gap(theme.Space8)
+func datesAside() ui.Element {
+	return ui.Column().Style(s.Width(theme.Scale(280)), s.Shrink(1), s.MinWidth(0), s.Gap(theme.Space8))
 }
 
 // rangeBoundedExample picks two endpoints over bounded weekdays.
-func rangeBoundedExample(c *ui.Context, st *datesState) {
-	ui.Row(c).Wrap().Gap(theme.Space24).AlignItems(ui.Start).Children(func() {
-		date.RangeCalendar(c, date.RangeCalendarOptions{
+func rangeBoundedExample(st *datesState) {
+	ui.Row().Style(s.Wrap(true), s.Gap(theme.Space24), s.Align(s.Start)).Children(func() {
+		date.RangeCalendar(date.RangeCalendarOptions{
 			Label:          "Release window",
 			Today:          st.Today,
 			Min:            st.Min,
@@ -203,18 +225,20 @@ func rangeBoundedExample(c *ui.Context, st *datesState) {
 			DisabledDates:  datesWeekend,
 			ShowYearPicker: true,
 		}, &st.Range)
-		datesAside(c).Children(func() {
-			mygoui.Typography(c, "Selected range", mygoui.TypographyOptions{Type: theme.TypeH6})
-			mygoui.Typography(c, datesRangeLabel(st.Range.Value), mygoui.TypographyOptions{Type: theme.TypeBodySM})
-			datesChip(c, "Weekends disabled")
+		datesAside().Children(func() {
+			mygoui.Typography("Selected range", mygoui.TypographyOptions{Type: theme.TypeH6})
+			ui.DynamicOn(st.Range.Selected, func(r date.DateRange) {
+				mygoui.Typography(datesRangeLabel(r), mygoui.TypographyOptions{Type: theme.TypeBodySM})
+			})
+			datesChip("Weekends disabled")
 		})
 	})
 }
 
 // rangeMondayExample starts both grids on Monday.
-func rangeMondayExample(c *ui.Context, st *datesState) {
-	ui.Row(c).Wrap().Gap(theme.Space24).AlignItems(ui.Start).Children(func() {
-		date.RangeCalendar(c, date.RangeCalendarOptions{
+func rangeMondayExample(st *datesState) {
+	ui.Row().Style(s.Wrap(true), s.Gap(theme.Space24), s.Align(s.Start)).Children(func() {
+		date.RangeCalendar(date.RangeCalendarOptions{
 			Label:          "Sprint window",
 			Today:          st.Today,
 			Min:            st.Min,
@@ -222,121 +246,147 @@ func rangeMondayExample(c *ui.Context, st *datesState) {
 			FirstWeekday:   time.Monday,
 			ShowYearPicker: true,
 		}, &st.RangeMonday)
-		datesAside(c).Children(func() {
-			mygoui.Typography(c, datesRangeLabel(st.RangeMonday.Value), mygoui.TypographyOptions{Type: theme.TypeBodySM})
-			datesChip(c, "Monday first")
+		datesAside().Children(func() {
+			ui.DynamicOn(st.RangeMonday.Selected, func(r date.DateRange) {
+				mygoui.Typography(datesRangeLabel(r), mygoui.TypographyOptions{Type: theme.TypeBodySM})
+			})
+			datesChip("Monday first")
 		})
 	})
 }
 
 // rangeFreeExample leaves the endpoints unbounded.
-func rangeFreeExample(c *ui.Context, st *datesState) {
-	ui.Row(c).Wrap().Gap(theme.Space24).AlignItems(ui.Start).Children(func() {
-		date.RangeCalendar(c, date.RangeCalendarOptions{
+func rangeFreeExample(st *datesState) {
+	ui.Row().Style(s.Wrap(true), s.Gap(theme.Space24), s.Align(s.Start)).Children(func() {
+		date.RangeCalendar(date.RangeCalendarOptions{
 			Label:          "Travel window",
 			Today:          st.Today,
 			ShowYearPicker: true,
 		}, &st.RangeFree)
-		datesAside(c).Children(func() {
-			mygoui.Typography(c, datesRangeLabel(st.RangeFree.Value), mygoui.TypographyOptions{Type: theme.TypeBodySM})
-			datesChip(c, "No bounds")
+		datesAside().Children(func() {
+			ui.DynamicOn(st.RangeFree.Selected, func(r date.DateRange) {
+				mygoui.Typography(datesRangeLabel(r), mygoui.TypographyOptions{Type: theme.TypeBodySM})
+			})
+			datesChip("No bounds")
 		})
 	})
 }
 
 // dateFieldBoundedExample commits complete, in-bounds weekdays.
-func dateFieldBoundedExample(c *ui.Context, st *datesState) {
-	ui.Column(c).Gap(theme.Space8).Children(func() {
-		date.DateField(c, date.DateFieldOptions{
+func dateFieldBoundedExample(st *datesState) {
+	val := ui.NewSignal(st.Field)
+	ui.Column().Style(s.Gap(theme.Space8)).Children(func() {
+		date.DateField(date.DateFieldOptions{
 			Label: "Launch date", Description: "YYYY-MM-DD, weekdays only",
 			Value: &st.Field, Min: st.Min, Max: st.Max,
 			DisabledDates: datesWeekend, Width: 200,
+			OnChange: func(t time.Time) { val.Set(t) },
 		})
-		datesChip(c, "Launch "+st.Field.Format("Mon, Jan 2"))
+		ui.DynamicOn(val.Get, func(t time.Time) {
+			datesChip("Launch " + t.Format("Mon, Jan 2"))
+		})
 	})
 }
 
 // dateFieldFreeExample accepts any complete ISO date.
-func dateFieldFreeExample(c *ui.Context, st *datesState) {
-	ui.Column(c).Gap(theme.Space8).Children(func() {
-		date.DateField(c, date.DateFieldOptions{
+func dateFieldFreeExample(st *datesState) {
+	val := ui.NewSignal(st.FieldFree)
+	ui.Column().Style(s.Gap(theme.Space8)).Children(func() {
+		date.DateField(date.DateFieldOptions{
 			Label: "Renewal date", Description: "No bounds",
 			Value: &st.FieldFree, Width: 200,
+			OnChange: func(t time.Time) { val.Set(t) },
 		})
-		datesChip(c, "Renewal "+st.FieldFree.Format("Mon, Jan 2"))
+		ui.DynamicOn(val.Get, func(t time.Time) {
+			datesChip("Renewal " + t.Format("Mon, Jan 2"))
+		})
 	})
 }
 
 // dateFieldDisabledExample is read-only.
-func dateFieldDisabledExample(c *ui.Context, st *datesState) {
-	date.DateField(c, date.DateFieldOptions{
+func dateFieldDisabledExample(st *datesState) {
+	date.DateField(date.DateFieldOptions{
 		Label: "Archived date", Description: "Disabled field",
 		Value: &st.FieldFree, Placeholder: "Locked", Disabled: true, Width: 200,
 	})
 }
 
 // timeField24Example edits a 24-hour clock.
-func timeField24Example(c *ui.Context, st *datesState) {
-	ui.Column(c).Gap(theme.Space8).Children(func() {
-		date.TimeField(c, date.TimeFieldOptions{
+func timeField24Example(st *datesState) {
+	ui.Column().Style(s.Gap(theme.Space8)).Children(func() {
+		date.TimeField(date.TimeFieldOptions{
 			Label: "Window start", Description: "24-hour clock", Width: 140,
 		}, &st.Time)
-		datesChip(c, "Start "+st.Time.Value.Format("15:04"))
+		ui.DynamicOn(st.Time.Selected, func(t time.Time) {
+			datesChip("Start " + t.Format("15:04"))
+		})
 	})
 }
 
 // timeField12Example edits an hh:mm AM/PM clock.
-func timeField12Example(c *ui.Context, st *datesState) {
-	ui.Column(c).Gap(theme.Space8).Children(func() {
-		date.TimeField(c, date.TimeFieldOptions{
+func timeField12Example(st *datesState) {
+	ui.Column().Style(s.Gap(theme.Space8)).Children(func() {
+		date.TimeField(date.TimeFieldOptions{
 			Label: "Review", Description: "12-hour clock", Hour12: true, Width: 140,
 		}, &st.Time12)
-		datesChip(c, "Review "+st.Time12.Value.Format("03:04 PM"))
+		ui.DynamicOn(st.Time12.Selected, func(t time.Time) {
+			datesChip("Review " + t.Format("03:04 PM"))
+		})
 	})
 }
 
 // timeFieldDisabledExample is read-only.
-func timeFieldDisabledExample(c *ui.Context, st *datesState) {
-	date.TimeField(c, date.TimeFieldOptions{
+func timeFieldDisabledExample(st *datesState) {
+	date.TimeField(date.TimeFieldOptions{
 		Label: "Archived time", Description: "Disabled field", Disabled: true, Width: 140,
 	}, &st.Time)
 }
 
 // datePickerBoundedExample opens a bounded popup calendar.
-func datePickerBoundedExample(c *ui.Context, st *datesState) {
-	ui.Column(c).Gap(theme.Space8).MinWidth(theme.Scale(c, 200)).Children(func() {
-		date.DatePicker(c, date.DatePickerOptions{
+func datePickerBoundedExample(st *datesState) {
+	st.ensure()
+	val := ui.NewSignal(st.Picker)
+	ui.Column().Style(s.Gap(theme.Space8), s.MinWidth(theme.Scale(200))).Children(func() {
+		date.DatePicker(date.DatePickerOptions{
 			Label: "Deploy date", Description: "Bounded, weekdays only",
-			Value: &st.Picker, State: &st.PickerCal, Open: &st.PickerOpen,
+			Value: &st.Picker, State: &st.PickerCal, Open: st.PickerOpen,
 			Min: st.Min, Max: st.Max, DisabledDates: datesWeekend,
 			Width: 220, OpenLabel: "Open deploy calendar", ShowYearPicker: true,
 			DayLabel: func(d time.Time) string {
 				return "Deploy " + d.Format("Monday, January 2, 2006")
 			},
+			OnChange: func(t time.Time) { val.Set(t) },
 		})
-		mygoui.Typography(c, datesDayLabel(st.Picker), mygoui.TypographyOptions{
-			Type: theme.TypeBodyXS, Muted: true,
+		ui.DynamicOn(val.Get, func(t time.Time) {
+			mygoui.Typography(datesDayLabel(t), mygoui.TypographyOptions{
+				Type: theme.TypeBodyXS, Muted: true,
+			})
 		})
 	})
 }
 
 // datePickerFreeExample leaves the popup unbounded.
-func datePickerFreeExample(c *ui.Context, st *datesState) {
-	ui.Column(c).Gap(theme.Space8).MinWidth(theme.Scale(c, 200)).Children(func() {
-		date.DatePicker(c, date.DatePickerOptions{
+func datePickerFreeExample(st *datesState) {
+	st.ensure()
+	val := ui.NewSignal(st.PickerFree)
+	ui.Column().Style(s.Gap(theme.Space8), s.MinWidth(theme.Scale(200))).Children(func() {
+		date.DatePicker(date.DatePickerOptions{
 			Label: "Travel date", Description: "No bounds",
-			Value: &st.PickerFree, State: &st.PickerFreeCal, Open: &st.PickerFreeOpen,
+			Value: &st.PickerFree, State: &st.PickerFreeCal, Open: st.PickerFreeOpen,
 			Width: 220, OpenLabel: "Open travel calendar", ShowYearPicker: true,
+			OnChange: func(t time.Time) { val.Set(t) },
 		})
-		mygoui.Typography(c, datesDayLabel(st.PickerFree), mygoui.TypographyOptions{
-			Type: theme.TypeBodyXS, Muted: true,
+		ui.DynamicOn(val.Get, func(t time.Time) {
+			mygoui.Typography(datesDayLabel(t), mygoui.TypographyOptions{
+				Type: theme.TypeBodyXS, Muted: true,
+			})
 		})
 	})
 }
 
 // datePickerDisabledExample blocks the field and its popup.
-func datePickerDisabledExample(c *ui.Context, st *datesState) {
-	date.DatePicker(c, date.DatePickerOptions{
+func datePickerDisabledExample(st *datesState) {
+	date.DatePicker(date.DatePickerOptions{
 		Label: "Archived deploy", Description: "Disabled picker",
 		Value: &st.Picker, State: &st.PickerCal, Disabled: true, Width: 220,
 		ShowYearPicker: true,
@@ -344,48 +394,58 @@ func datePickerDisabledExample(c *ui.Context, st *datesState) {
 }
 
 // rangePickerBoundedExample edits two bounded endpoints.
-func rangePickerBoundedExample(c *ui.Context, st *datesState) {
-	ui.Column(c).Gap(theme.Space8).MinWidth(theme.Scale(c, 240)).Children(func() {
-		date.DateRangePicker(c, date.DateRangePickerOptions{
+func rangePickerBoundedExample(st *datesState) {
+	st.ensure()
+	val := ui.NewSignal(st.RangePick)
+	ui.Column().Style(s.Gap(theme.Space8), s.MinWidth(theme.Scale(240))).Children(func() {
+		date.DateRangePicker(date.DateRangePickerOptions{
 			Label: "Release window", Description: "Two editable endpoints",
-			Value: &st.RangePick, State: &st.RangePickCal, Open: &st.RangeOpen,
+			Value: &st.RangePick, State: &st.RangePickCal, Open: st.RangeOpen,
 			Min: st.Min, Max: st.Max, DisabledDates: datesWeekend,
 			Width: 264, OpenLabel: "Open release calendar", ShowYearPicker: true,
 			DayLabel: func(d time.Time) string {
 				return "Window " + d.Format("Monday, January 2, 2006")
 			},
+			OnChange: func(r date.DateRange) { val.Set(r) },
 		})
-		mygoui.Typography(c, datesRangeLabel(st.RangePick), mygoui.TypographyOptions{
-			Type: theme.TypeBodyXS, Muted: true,
+		ui.DynamicOn(val.Get, func(r date.DateRange) {
+			mygoui.Typography(datesRangeLabel(r), mygoui.TypographyOptions{
+				Type: theme.TypeBodyXS, Muted: true,
+			})
 		})
 	})
 }
 
 // rangePickerFreeExample leaves both endpoints unbounded.
-func rangePickerFreeExample(c *ui.Context, st *datesState) {
-	ui.Column(c).Gap(theme.Space8).MinWidth(theme.Scale(c, 240)).Children(func() {
-		date.DateRangePicker(c, date.DateRangePickerOptions{
+func rangePickerFreeExample(st *datesState) {
+	st.ensure()
+	val := ui.NewSignal(st.RangePickFree)
+	ui.Column().Style(s.Gap(theme.Space8), s.MinWidth(theme.Scale(240))).Children(func() {
+		date.DateRangePicker(date.DateRangePickerOptions{
 			Label: "Travel window", Description: "No bounds",
-			Value: &st.RangePickFree, State: &st.RangePickFreeCal, Open: &st.RangePickFreeOpen,
+			Value: &st.RangePickFree, State: &st.RangePickFreeCal, Open: st.RangePickFreeOpen,
 			Width: 264, OpenLabel: "Open travel calendar", ShowYearPicker: true,
+			OnChange: func(r date.DateRange) { val.Set(r) },
 		})
-		mygoui.Typography(c, datesRangeLabel(st.RangePickFree), mygoui.TypographyOptions{
-			Type: theme.TypeBodyXS, Muted: true,
+		ui.DynamicOn(val.Get, func(r date.DateRange) {
+			mygoui.Typography(datesRangeLabel(r), mygoui.TypographyOptions{
+				Type: theme.TypeBodyXS, Muted: true,
+			})
 		})
 	})
 }
 
 // rangePickerDisabledExample is read-only.
-func rangePickerDisabledExample(c *ui.Context, st *datesState) {
-	date.DateRangePicker(c, date.DateRangePickerOptions{
+func rangePickerDisabledExample(st *datesState) {
+	date.DateRangePicker(date.DateRangePickerOptions{
 		Label: "Archived window", Description: "Disabled picker",
 		Value: &st.RangePick, State: &st.RangePickCal, Disabled: true, Width: 264,
 		ShowYearPicker: true,
 	})
 }
 
-func datesChip(c *ui.Context, label string) {
-	mygoui.Chip(c, mygoui.ChipOptions{
+func datesChip(label string) {
+	mygoui.Chip(mygoui.ChipOptions{
 		Label: label, Variant: mygoui.ChipSoft, Size: mygoui.ChipSmall,
 	})
 }

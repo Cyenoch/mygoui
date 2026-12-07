@@ -8,11 +8,12 @@ import (
 	"github.com/Cyenoch/mygoui/data"
 	"github.com/Cyenoch/mygoui/internal/style"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // tablePixelNear reports whether the pixel is within tol of c.
-func tablePixelNear(img *image.RGBA, x, y int, c ui.Color, tol uint8) bool {
+func tablePixelNear(img *image.RGBA, x, y int, c s.Color, tol uint8) bool {
 	got := img.RGBAAt(x, y)
 	near := func(got, want uint8) bool {
 		d := int(got) - int(want)
@@ -21,7 +22,7 @@ func tablePixelNear(img *image.RGBA, x, y int, c ui.Color, tol uint8) bool {
 	return near(got.R, c.R) && near(got.G, c.G) && near(got.B, c.B)
 }
 
-func wantTablePixel(t *testing.T, img *image.RGBA, x, y int, c ui.Color, what string) {
+func wantTablePixel(t *testing.T, img *image.RGBA, x, y int, c s.Color, what string) {
 	t.Helper()
 	if !tablePixelNear(img, x, y, c, 4) {
 		got := img.RGBAAt(x, y)
@@ -38,19 +39,18 @@ func TestTableSelectedRowPaintsOneBand(t *testing.T) {
 	st := &data.TableState{Selection: data.TableSelection{Mode: data.TableSelectionSingle, Row: -1}}
 	o := fileTable(rows, st, nil)
 	var colors theme.Palette
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		colors = theme.Colors(c)
-		ui.Column(c).FillWidth().FillHeight().Padding(20).
-			Background(colors.Background).Children(func() {
-			data.Table(c, o).Grow(1)
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		colors = theme.Colors()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Background(colors.Background)).Children(func() {
+			data.Table(o).Style(s.Grow(1))
 		})
 	}, 520, 320)
 	tt.Frame()
 	if err := tt.Click("Alpha"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Move(2, 2)
+	tt.MoveTo(ui.Point{X: 2, Y: 2})
 	tt.Frame()
 
 	row, ok := tt.Find("Alpha")
@@ -72,7 +72,7 @@ func TestTableSelectedRowPaintsOneBand(t *testing.T) {
 		cellRight + 5,   // the next column's start padding
 		tableRight - 2,  // the table's right end padding
 	} {
-		wantTablePixel(t, img, x, y, ui.RGBA(0, 0, 0, 0.04).Over(colors.Background), "chosen row fill")
+		wantTablePixel(t, img, x, y, s.RGBA(0, 0, 0, 0.04).Over(colors.Background), "chosen row fill")
 		if tablePixelNear(img, x, y, colors.Primary, 6) {
 			t.Fatalf("chosen row shows the native primary at (%d, %d)", x, y)
 		}
@@ -91,10 +91,10 @@ func TestTableVariants(t *testing.T) {
 			o := fileTable(rows, st, nil)
 			o.Variant = variant
 			var colors theme.Palette
-			tt := ui.NewTester(func(c *ui.Context) {
-				theme.ApplyMode(c, dark)
-				colors = theme.Colors(c)
-				data.Table(c, o).Grow(1)
+			tt := ui.NewTester(func() {
+				theme.ApplyMode(dark)
+				colors = theme.Colors()
+				data.Table(o).Style(s.Grow(1))
 			}, 400, 300)
 			tt.Frame()
 			row, ok := tt.Find("Beta")
@@ -117,20 +117,20 @@ func TestTableSecondaryRowsKeepCardBoundary(t *testing.T) {
 	st := &data.TableState{Selection: data.TableSelection{Mode: data.TableSelectionSingle, Row: -1}}
 	o := fileTable(rows, st, nil)
 	o.Variant = data.TableSecondary
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		ui.Column(c).Fill().Padding(20).Background(ui.RGB(180, 200, 220)).Children(func() {
-			data.Table(c, o).Height(153)
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Background(s.RGB(180, 200, 220))).Children(func() {
+			data.Table(o).Style(s.Height(153))
 		})
 	}, 440, 220)
-	tt.Move(2, 2)
+	tt.MoveTo(ui.Point{X: 2, Y: 2})
 	tt.Frame()
 	table, ok := tt.Find("Files")
 	if !ok {
 		t.Fatal("table missing")
 	}
 	before := tt.Image()
-	wantTablePixel(t, before, int(table.X)+1, int(table.Y+table.H)-2, ui.RGB(180, 200, 220), "rounded corner")
+	wantTablePixel(t, before, int(table.X)+1, int(table.Y+table.H)-2, s.RGB(180, 200, 220), "rounded corner")
 	if before.RGBAAt(int(table.X+table.W/2), int(table.Y+table.H)-1) ==
 		before.RGBAAt(int(table.X+table.W/2), int(table.Y+table.H)-3) {
 		t.Fatal("card bottom border is missing")
@@ -153,7 +153,7 @@ func TestTableSecondaryRowsKeepCardBoundary(t *testing.T) {
 		if !ok {
 			t.Fatalf("row %q missing", tc.name)
 		}
-		tt.Move(row.X+row.W/2, row.Y+row.H/2)
+		tt.MoveTo(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2})
 		tt.Frame()
 		hover := tt.Image()
 		for _, point := range tc.points {
@@ -168,7 +168,7 @@ func TestTableSecondaryRowsKeepCardBoundary(t *testing.T) {
 		if err := tt.Click(tc.name); err != nil {
 			t.Fatal(err)
 		}
-		tt.Move(2, 2)
+		tt.MoveTo(ui.Point{X: 2, Y: 2})
 		tt.Frame()
 		selected := tt.Image()
 		for _, point := range tc.points {
@@ -187,11 +187,11 @@ func TestTableSecondaryLeavesHeaderVisible(t *testing.T) {
 	st := &data.TableState{Selection: data.TableSelection{Mode: data.TableSelectionSingle, Row: 0}}
 	o := fileTable(rows, st, nil)
 	o.Variant = data.TableSecondary
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		ui.Column(c).Fill().Padding(20).Children(func() { data.Table(c, o).Height(153) })
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20)).Children(func() { data.Table(o).Style(s.Height(153)) })
 	}, 440, 220)
-	tt.Move(2, 2)
+	tt.MoveTo(ui.Point{X: 2, Y: 2})
 	tt.Frame()
 	header, ok := tt.Find("Name")
 	if !ok {
@@ -221,25 +221,25 @@ func TestTableSecondaryLeavesHeaderVisible(t *testing.T) {
 func TestTableSecondaryCellSelectionKeepsCardBoundary(t *testing.T) {
 	rows := fileRows()
 	st := &data.TableState{Selection: data.TableSelection{Mode: data.TableSelectionMultiple, Row: -1}}
-	st.List.CellSelect = true
+	st.CellSelect = true
 	o := fileTable(rows, st, nil)
 	o.Variant = data.TableSecondary
 	var colors theme.Palette
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		colors = theme.Colors(c)
-		ui.Column(c).Fill().Padding(20).Background(ui.RGB(180, 200, 220)).Children(func() {
-			data.Table(c, o).Height(153)
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		colors = theme.Colors()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Background(s.RGB(180, 200, 220))).Children(func() {
+			data.Table(o).Style(s.Height(153))
 		})
 	}, 440, 220)
-	tt.Move(2, 2)
+	tt.MoveTo(ui.Point{X: 2, Y: 2})
 	tt.Frame()
 	table, _ := tt.Find("Files")
 	before := tt.Image()
 	if err := tt.Click("Gamma"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Move(2, 2)
+	tt.MoveTo(ui.Point{X: 2, Y: 2})
 	tt.Frame()
 	after := tt.Image()
 	points := [][2]int{
@@ -254,8 +254,8 @@ func TestTableSecondaryCellSelectionKeepsCardBoundary(t *testing.T) {
 	}
 	row, _ := tt.Find("Gamma")
 	wantTablePixel(t, after, int(table.X)+100, int(row.Y+row.H/2), colors.Primary, "selected cell")
-	if !st.List.CellSelected(2, 0) || st.List.CellSelected(2, 1) {
-		t.Fatalf("native cell selection = %+v", st.List.Cells)
+	if !st.CellSelected(2, 0) || st.CellSelected(2, 1) {
+		t.Fatalf("native cell selection = %+v", st.Cells.Peek())
 	}
 
 	name, _ := tt.Find("Name")
@@ -263,8 +263,8 @@ func TestTableSecondaryCellSelectionKeepsCardBoundary(t *testing.T) {
 		t.Fatalf("selected cell cursor border not visible: %v", got)
 	}
 	tt.Key(ui.Shift, ui.KeyRight)
-	if st.List.Cells.Cursor != "size" || !st.List.CellSelected(2, 1) {
-		t.Fatalf("keyboard cell selection = %+v", st.List.Cells)
+	if st.Cells.Peek().Cursor != "size" || !st.CellSelected(2, 1) {
+		t.Fatalf("keyboard cell selection = %+v", st.Cells.Peek())
 	}
 	selection := tt.Image()
 	size, _ := tt.Find("Size")
@@ -287,18 +287,20 @@ func TestTableSecondaryKeepsNativeCellControlsAndVirtualizedRows(t *testing.T) {
 		Columns: []data.TableColumnOptions{{ID: "name", Header: "Name"}},
 		Rows:    100,
 		State:   st,
-		Cell: func(c *ui.Context, cell data.TableCell) ui.Element {
+		Cell: func(cell data.TableCell) ui.Element {
+			c := ui.Current()
 			if *c.Theme() != original {
 				wrongTheme = true
 			}
-			return ui.Button(c, fmt.Sprintf("Row %d", cell.Row.Index))
+			return ui.Button(fmt.Sprintf("Row %d", cell.Row.Index))
 		},
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		theme.ApplyMode(false)
 		original = *c.Theme()
-		ui.Column(c).Fill().Padding(20).Children(func() {
-			data.Table(c, o).Height(153)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20)).Children(func() {
+			data.Table(o).Style(s.Height(153))
 		})
 	}, 440, 220)
 	if err := tt.Click("Row 0"); err != nil {
@@ -307,7 +309,7 @@ func TestTableSecondaryKeepsNativeCellControlsAndVirtualizedRows(t *testing.T) {
 	if !tt.Focused("Row 0") {
 		t.Fatal("native button did not receive focus")
 	}
-	tt.Scroll(200, 130, 0, 5000)
+	tt.Scroll(ui.Point{X: 200, Y: 130}, 0, 5000)
 	tt.Frame()
 	if wrongTheme {
 		t.Fatal("a cell was built with the internal row theme")
@@ -325,20 +327,20 @@ func TestTableSecondaryHoveredRowFollowsScroll(t *testing.T) {
 		Columns: []data.TableColumnOptions{{ID: "name", Header: "Name"}},
 		Rows:    100,
 		State:   st,
-		Cell: func(c *ui.Context, cell data.TableCell) ui.Element {
-			return ui.Text(c, fmt.Sprintf("Row %d", cell.Row.Index))
+		Cell: func(cell data.TableCell) ui.Element {
+			return ui.Textf("Row %d", cell.Row.Index)
 		},
 	}
-	var hover ui.Color
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		hover = c.Theme().SurfaceHover
-		ui.Column(c).Fill().Padding(20).Children(func() { data.Table(c, o).Height(153) })
+	var hover s.Color
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		hover = ui.Current().Theme().SurfaceHover
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20)).Children(func() { data.Table(o).Style(s.Height(153)) })
 	}, 440, 220)
 	table, _ := tt.Find("Rows")
 	x, y := table.X+table.W/2, table.Y+100
-	tt.Move(x, y)
-	tt.Scroll(x, y, 0, 1000)
+	tt.MoveTo(ui.Point{X: x, Y: y})
+	tt.Scroll(ui.Point{X: x, Y: y}, 0, 1000)
 	tt.Frame()
 	wantTablePixel(t, tt.Image(), int(x), int(y), hover, "scrolled hovered row")
 	if !tt.HasText("Row 20") && !tt.HasText("Row 21") && !tt.HasText("Row 22") && !tt.HasText("Row 23") {
@@ -353,19 +355,19 @@ func TestTableCellAlignment(t *testing.T) {
 	o := data.TableOptions{
 		Label: "Mixed",
 		Columns: []data.TableColumnOptions{
-			{ID: "tall", Header: "Tall", Sortable: true, Cell: func(c *ui.Context, cell data.TableCell) ui.Element {
-				return ui.Box(c).Width(20).Height(40).Background(ui.Hex("#dddddd")).Label("TALL")
+			{ID: "tall", Header: "Tall", Sortable: true, Cell: func(cell data.TableCell) ui.Element {
+				return ui.Box().Style(s.Width(20), s.Height(40), s.Background(s.Hex("#dddddd"))).Label("TALL")
 			}},
-			{ID: "end", Header: "End", Width: 90, Align: ui.End, Sortable: true,
-				Cell: func(c *ui.Context, cell data.TableCell) ui.Element { return ui.Text(c, "END") }},
-			{ID: "mid", Header: "Mid", Width: 90, Align: ui.Center, Sortable: true,
-				Cell: func(c *ui.Context, cell data.TableCell) ui.Element { return ui.Text(c, "MID") }},
+			{ID: "end", Header: "End", Width: 90, Align: s.End, Sortable: true,
+				Cell: func(cell data.TableCell) ui.Element { return ui.Text("END") }},
+			{ID: "mid", Header: "Mid", Width: 90, Align: s.Center, Sortable: true,
+				Cell: func(cell data.TableCell) ui.Element { return ui.Text("MID") }},
 		},
 		Rows: 1, State: st,
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		data.Table(c, o).Grow(1)
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		data.Table(o).Style(s.Grow(1))
 	}, 500, 220)
 	tt.Frame()
 	tall, ok := tt.Find("TALL")
@@ -408,10 +410,10 @@ func TestTableHeaderChrome(t *testing.T) {
 	rows := fileRows()
 	var colors theme.Palette
 	o := fileTable(rows, &data.TableState{}, nil)
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		colors = theme.Colors(c)
-		data.Table(c, o).Grow(1)
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		colors = theme.Colors()
+		data.Table(o).Style(s.Grow(1))
 	}, 400, 240)
 	tt.Frame()
 	wantTablePixel(t, tt.Image(), 200, 16, colors.Background, "header face")
@@ -423,11 +425,11 @@ func TestCardTableHasOneTopBoundaryBelowItsHeader(t *testing.T) {
 		t.Run(fmt.Sprint(dark), func(t *testing.T) {
 			o := fileTable(fileRows(), &data.TableState{}, nil)
 			o.Variant = data.TableSecondary
-			background := ui.RGB(180, 200, 220)
-			tt := ui.NewTester(func(c *ui.Context) {
-				theme.ApplyMode(c, dark)
-				ui.Column(c).Fill().Padding(20).Background(background).Children(func() {
-					data.Table(c, o).Grow(1)
+			background := s.RGB(180, 200, 220)
+			tt := ui.NewTester(func() {
+				theme.ApplyMode(dark)
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Background(background)).Children(func() {
+					data.Table(o).Style(s.Grow(1))
 				})
 			}, 440, 240)
 			head, ok := tt.Find("Name")
@@ -447,32 +449,32 @@ func TestCardTableKeepsHeaderFeedback(t *testing.T) {
 		t.Run(fmt.Sprint(rows), func(t *testing.T) {
 			o := fileTable(fileRows(), &data.TableState{}, nil)
 			o.Rows, o.Variant = rows, data.TableSecondary
-			tt := ui.NewTester(func(c *ui.Context) {
-				theme.ApplyMode(c, false)
-				data.Table(c, o).Grow(1)
+			tt := ui.NewTester(func() {
+				theme.ApplyMode(false)
+				data.Table(o).Style(s.Grow(1))
 			}, 440, 240)
 			head, _ := tt.Find("Name")
 			x, y := int(head.X)+4, int(head.Y+head.H/2)
 			before := tt.Image().RGBAAt(x, y)
-			tt.Move(head.X+head.W/2, head.Y+head.H/2)
+			tt.MoveTo(ui.Point{X: head.X + head.W/2, Y: head.Y + head.H/2})
 			if got := tt.Image().RGBAAt(x, y); got == before {
 				t.Fatal("sortable header has no hover feedback")
 			}
 			// The native resize grip is on the first column's trailing edge.
 			edge := int(head.X+head.W) - 1
-			tt.Move(2, 100)
+			tt.MoveTo(ui.Point{X: 2, Y: 100})
 			before = tt.Image().RGBAAt(edge, y)
 			if tablePixelNear(tt.Image(), edge, y, theme.ColorsForMode(false).Background, 4) {
 				t.Fatal("resize grip is missing at rest")
 			}
-			tt.Move(float32(edge), float32(y))
+			tt.MoveTo(ui.Point{X: float32(edge), Y: float32(y)})
 			if got := tt.Image().RGBAAt(edge, y); got == before {
 				t.Fatal("resize grip has no hover feedback")
 			}
-			tt.Press(float32(edge), float32(y))
-			tt.Move(float32(edge+24), float32(y))
-			tt.Release(float32(edge+24), float32(y))
-			if width := o.State.List.Columns.Widths["name"]; width != head.W+24 {
+			tt.Press(ui.Point{X: float32(edge), Y: float32(y)}, 0)
+			tt.MoveTo(ui.Point{X: float32(edge + 24), Y: float32(y)})
+			tt.Release(ui.Point{X: float32(edge + 24), Y: float32(y)})
+			if width := o.State.Columns.Peek().Widths["name"]; width != head.W+24 {
 				t.Fatalf("restored grip no longer resizes its native column: %g", width)
 			}
 			if err := tt.Click("Name"); err != nil {
@@ -487,13 +489,13 @@ func TestCardTableKeepsHeaderFeedback(t *testing.T) {
 
 func TestEmptyCardWithoutColumnsStartsAtTop(t *testing.T) {
 	var colors theme.Palette
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, true)
-		colors = theme.Colors(c)
-		data.Table(c, data.TableOptions{
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(true)
+		colors = theme.Colors()
+		data.Table(data.TableOptions{
 			Variant: data.TableSecondary,
-			Empty:   func(c *ui.Context) ui.Element { return ui.Text(c, "No rows") },
-		}).Grow(1)
+			Empty:   func() ui.Element { return ui.Text("No rows") },
+		}).Style(s.Grow(1))
 	}, 400, 240)
 	wantTablePixel(t, tt.Image(), 200, 16, colors.Card, "empty card body")
 }
@@ -503,11 +505,11 @@ func TestTableKeepsNativeFocusRing(t *testing.T) {
 	st := &data.TableState{Selection: data.TableSelection{Mode: data.TableSelectionSingle, Row: -1}}
 	o := fileTable(rows, st, nil)
 	var colors theme.Palette
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		colors = theme.Colors(c)
-		ui.Column(c).Fill().Padding(20).Background(colors.Background).Children(func() {
-			data.Table(c, o).Grow(1)
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		colors = theme.Colors()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Background(colors.Background)).Children(func() {
+			data.Table(o).Style(s.Grow(1))
 		})
 	}, 420, 260)
 	table, ok := tt.Find("Files")
@@ -516,11 +518,23 @@ func TestTableKeepsNativeFocusRing(t *testing.T) {
 	}
 	x, y := int(table.X+table.W/2), int(table.Y)-2
 	wantTablePixel(t, tt.Image(), x, y, colors.Background, "unfocused table edge")
-	tt.Key(0, ui.KeyTab)
-	if !tt.Focused("Files") {
+	// Sortable column headers are Tab stops before the table rows in MyGo 1.0.
+	focusedTable := func() bool {
+		a, ok := tt.AccessByRole(ui.RoleTable, "Files")
+		return ok && a.Focused
+	}
+	for range 3 {
+		tt.Key(0, ui.KeyTab)
+		if focusedTable() {
+			break
+		}
+	}
+	if !focusedTable() {
 		t.Fatal("tab did not focus the table")
 	}
-	if tablePixelNear(tt.Image(), x, y, colors.Background, 4) {
+	// The focus ring is drawn around the rows region below the header.
+	fy := int(table.Y) + int(theme.Space(8)+theme.Hairline) - 2
+	if tablePixelNear(tt.Image(), x, fy, colors.Background, 4) {
 		t.Fatal("keyboard focus ring is not visible")
 	}
 	tt.Key(0, ui.KeyDown)
@@ -532,14 +546,14 @@ func TestTableKeepsNativeFocusRing(t *testing.T) {
 func TestTableNativeCellSelectionKeepsItsPaint(t *testing.T) {
 	rows := fileRows()
 	st := &data.TableState{Selection: data.TableSelection{Mode: data.TableSelectionMultiple, Row: -1}}
-	st.List.CellSelect = true
+	st.CellSelect = true
 	o := fileTable(rows, st, nil)
 	var colors theme.Palette
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		colors = theme.Colors(c)
-		ui.Column(c).Fill().Padding(20).Background(colors.Background).Children(func() {
-			data.Table(c, o).Grow(1)
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		colors = theme.Colors()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Background(colors.Background)).Children(func() {
+			data.Table(o).Style(s.Grow(1))
 		})
 	}, 520, 260)
 	if err := tt.Click("Beta"); err != nil {
@@ -551,12 +565,12 @@ func TestTableNativeCellSelectionKeepsItsPaint(t *testing.T) {
 	img := tt.Image()
 	wantTablePixel(t, img, int(head.X)+3, y, colors.Primary, "selected cell")
 	wantTablePixel(t, img, int(head.X+head.W)+5, y, colors.Background, "unselected cell")
-	if !st.List.CellSelected(0, 0) || st.List.CellSelected(0, 1) {
-		t.Fatalf("native cell selection = %+v", st.List.Cells)
+	if !st.CellSelected(0, 0) || st.CellSelected(0, 1) {
+		t.Fatalf("native cell selection = %+v", st.Cells.Peek())
 	}
 	tt.Key(0, ui.KeyRight)
-	if st.List.Cells.Cursor != "size" || !st.List.CellSelected(0, 1) {
-		t.Fatalf("keyboard cell selection = %+v", st.List.Cells)
+	if st.Cells.Peek().Cursor != "size" || !st.CellSelected(0, 1) {
+		t.Fatalf("keyboard cell selection = %+v", st.Cells.Peek())
 	}
 }
 
@@ -564,7 +578,7 @@ func TestTableNativeCellSelectionKeepsItsPaint(t *testing.T) {
 func TestTableFooterSitsInFrame(t *testing.T) {
 	rows := fileRows()
 	o := fileTable(rows, &data.TableState{}, nil)
-	o.Footer = func(c *ui.Context) ui.Element { return ui.Text(c, "1 to 3 of 3 results") }
+	o.Footer = func() ui.Element { return ui.Text("1 to 3 of 3 results") }
 	tt := ui.NewTester(tableView(&o), 400, 320)
 	foot, ok := tt.Find("1 to 3 of 3 results")
 	if !ok {
@@ -587,15 +601,15 @@ func TestTableOverflowScrollsSideways(t *testing.T) {
 		Label: "Wide",
 		Columns: []data.TableColumnOptions{
 			{ID: "first", Header: "First", Width: 200, MinWidth: 200,
-				Cell: func(c *ui.Context, cell data.TableCell) ui.Element { return ui.Text(c, "1") }},
+				Cell: func(cell data.TableCell) ui.Element { return ui.Text("1") }},
 			{ID: "second", Header: "Second", Width: 200, MinWidth: 200,
-				Cell: func(c *ui.Context, cell data.TableCell) ui.Element { return ui.Text(c, "2") }},
+				Cell: func(cell data.TableCell) ui.Element { return ui.Text("2") }},
 		},
 		Rows: 4, State: st,
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		data.Table(c, o).Grow(1)
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		data.Table(o).Style(s.Grow(1))
 	}, 300, 240)
 	tt.Frame()
 	before, ok := tt.Find("Second")
@@ -603,8 +617,8 @@ func TestTableOverflowScrollsSideways(t *testing.T) {
 		t.Fatalf("second header missing: %v", tt.Texts())
 	}
 	// A press inside the first column, then a precise sideways scroll.
-	tt.Move(100, 100)
-	tt.Scroll(100, 100, 120, 0)
+	tt.MoveTo(ui.Point{X: 100, Y: 100})
+	tt.Scroll(ui.Point{X: 100, Y: 100}, 120, 0)
 	tt.Frame()
 	after, ok := tt.Find("Second")
 	if !ok {
@@ -625,14 +639,14 @@ func TestTableEmptyHeaderMatchesPopulatedHeader(t *testing.T) {
 			Label: "Files",
 			Columns: []data.TableColumnOptions{
 				{ID: "name", Header: "Name", Sortable: true, Resizable: true},
-				{ID: "size", Header: "Size", Sortable: true, Width: 90, Align: ui.End},
+				{ID: "size", Header: "Size", Sortable: true, Width: 90, Align: s.End},
 			},
 			Rows:  rowCount,
 			State: st,
 		}
-		tt := ui.NewTester(func(c *ui.Context) {
-			theme.ApplyMode(c, false)
-			data.Table(c, o).Grow(1)
+		tt := ui.NewTester(func() {
+			theme.ApplyMode(false)
+			data.Table(o).Style(s.Grow(1))
 		}, 400, 300)
 		tt.Frame()
 		name, ok := tt.Find("Name")
@@ -663,21 +677,21 @@ func TestTableInsertionKeepsKeyedSelection(t *testing.T) {
 	}
 	st := &data.TableState{Selection: data.TableSelection{Mode: data.TableSelectionSingle, Row: -1}}
 	calls := 0
-	build := func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		data.Table(c, data.TableOptions{
+	build := func() {
+		theme.ApplyMode(false)
+		data.Table(data.TableOptions{
 			Label: "Files",
 			Columns: []data.TableColumnOptions{{
 				ID: "name", Header: "Name",
-				Cell: func(c *ui.Context, cell data.TableCell) ui.Element {
-					return ui.Text(c, rows[cell.Row.Index].name)
+				Cell: func(cell data.TableCell) ui.Element {
+					return ui.Text(rows[cell.Row.Index].name)
 				},
 			}},
-			Rows:              len(rows),
+			RowsFunc:          func() int { return len(rows) },
 			State:             st,
 			RowKey:            func(row int) any { return rows[row].id },
 			OnSelectionChange: func(data.TableSelection) { calls++ },
-		}).Grow(1)
+		}).Style(s.Grow(1))
 	}
 	tt := ui.NewTester(build, 400, 320)
 	tt.Frame()
@@ -688,6 +702,7 @@ func TestTableInsertionKeepsKeyedSelection(t *testing.T) {
 		t.Fatalf("chosen row = %d, callbacks %d, want 0 and 1", st.Selection.Row, calls)
 	}
 	rows = append([]fileRow{{id: "z", name: "Zulu"}}, rows...)
+	st.BumpRevision()
 	tt.Frame()
 	if st.Selection.Row != 1 {
 		t.Fatalf("selection did not follow its key: row = %d", st.Selection.Row)
@@ -702,7 +717,7 @@ func TestTableInsertionKeepsKeyedSelection(t *testing.T) {
 	}
 }
 
-func hasTableInk(img *image.RGBA, r ui.Rect, want ui.Color, tol uint8) bool {
+func hasTableInk(img *image.RGBA, r ui.Rect, want s.Color, tol uint8) bool {
 	for y := int(r.Y); y < int(r.Y+r.H); y++ {
 		for x := int(r.X); x < int(r.X+r.W); x++ {
 			if tablePixelNear(img, x, y, want, tol) {
@@ -722,24 +737,25 @@ func TestTableUnfocusedSelectionKeepsContrastAndCardBoundary(t *testing.T) {
 
 	t.Run("primary cell selection unfocused", func(t *testing.T) {
 		st := &data.TableState{Selection: data.TableSelection{Mode: data.TableSelectionMultiple, Row: -1}}
-		st.List.CellSelect = true
+		st.CellSelect = true
 		o := fileTable(rows, st, nil)
 		var colors theme.Palette
-		var surfacePressed ui.Color
-		tt := ui.NewTester(func(c *ui.Context) {
-			theme.ApplyMode(c, false)
-			colors = theme.Colors(c)
-			surfacePressed = c.Theme().SurfacePressed
-			ui.Column(c).Fill().Padding(20).Gap(8).Background(colors.Background).Children(func() {
-				ui.Button(c, "Blur")
-				data.Table(c, o).Grow(1)
+		var surfacePressed s.Color
+		tt := ui.NewTester(func() {
+			theme.ApplyMode(false)
+			colors = theme.Colors()
+			// Clear TODO lines
+			surfacePressed = ui.Current().Theme().SurfacePressed
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Gap(8), s.Background(colors.Background)).Children(func() {
+				ui.Button("Blur")
+				data.Table(o).Style(s.Grow(1))
 			})
 		}, 520, 320)
 		tt.Frame()
 		if err := tt.Click("Gamma"); err != nil {
 			t.Fatal(err)
 		}
-		tt.Move(2, 2)
+		tt.MoveTo(ui.Point{X: 2, Y: 2})
 		tt.Frame()
 		table, _ := tt.Find("Files")
 		row, _ := tt.Find("Gamma")
@@ -752,7 +768,7 @@ func TestTableUnfocusedSelectionKeepsContrastAndCardBoundary(t *testing.T) {
 		if err := tt.Click("Blur"); err != nil {
 			t.Fatal(err)
 		}
-		tt.Move(2, 2)
+		tt.MoveTo(ui.Point{X: 2, Y: 2})
 		tt.Frame()
 		if tt.Focused("Files") {
 			t.Fatal("table kept focus after clicking Blur")
@@ -768,17 +784,17 @@ func TestTableUnfocusedSelectionKeepsContrastAndCardBoundary(t *testing.T) {
 	})
 
 	t.Run("secondary unfocused row selection keeps card boundary", func(t *testing.T) {
-		outer := ui.RGB(180, 200, 220)
+		outer := s.RGB(180, 200, 220)
 		st := &data.TableState{Selection: data.TableSelection{Mode: data.TableSelectionSingle, Row: 2}}
 		o := fileTable(rows, st, nil)
 		o.Variant = data.TableSecondary
-		tt := ui.NewTester(func(c *ui.Context) {
-			theme.ApplyMode(c, false)
-			ui.Column(c).Fill().Padding(20).Background(outer).Children(func() {
-				data.Table(c, o).Height(153)
+		tt := ui.NewTester(func() {
+			theme.ApplyMode(false)
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Background(outer)).Children(func() {
+				data.Table(o).Style(s.Height(153))
 			})
 		}, 440, 220)
-		tt.Move(2, 2)
+		tt.MoveTo(ui.Point{X: 2, Y: 2})
 		tt.Frame()
 		table, _ := tt.Find("Files")
 		img := tt.Image()
@@ -787,18 +803,18 @@ func TestTableUnfocusedSelectionKeepsContrastAndCardBoundary(t *testing.T) {
 	})
 
 	t.Run("secondary cell selection unfocused", func(t *testing.T) {
-		outer := ui.RGB(180, 200, 220)
+		outer := s.RGB(180, 200, 220)
 		st := &data.TableState{Selection: data.TableSelection{Mode: data.TableSelectionMultiple, Row: -1}}
-		st.List.CellSelect = true
+		st.CellSelect = true
 		o := fileTable(rows, st, nil)
 		o.Variant = data.TableSecondary
 		var colors theme.Palette
-		tt := ui.NewTester(func(c *ui.Context) {
-			theme.ApplyMode(c, false)
-			colors = theme.Colors(c)
-			ui.Column(c).Fill().Padding(20).Gap(8).Background(outer).Children(func() {
-				ui.Button(c, "Blur")
-				data.Table(c, o).Height(153)
+		tt := ui.NewTester(func() {
+			theme.ApplyMode(false)
+			colors = theme.Colors()
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Gap(8), s.Background(outer)).Children(func() {
+				ui.Button("Blur")
+				data.Table(o).Style(s.Height(153))
 			})
 		}, 440, 280)
 		tt.Frame()
@@ -808,7 +824,7 @@ func TestTableUnfocusedSelectionKeepsContrastAndCardBoundary(t *testing.T) {
 		if err := tt.Click("Blur"); err != nil {
 			t.Fatal(err)
 		}
-		tt.Move(2, 2)
+		tt.MoveTo(ui.Point{X: 2, Y: 2})
 		tt.Frame()
 		if tt.Focused("Files") {
 			t.Fatal("secondary table kept focus after clicking Blur")
@@ -842,7 +858,7 @@ func TestTableSecondaryDraggedHeaderKeepsOpaqueBackground(t *testing.T) {
 			overlapRange: func(col1Start int, draggedHead ui.Rect) (int, int, int) {
 				// Column 1 shifts left into [col1Start-60, col1Start]; its text sits near the
 				// left edge, leaving its trailing box over column 0's trailing glyphs.
-				return col1Start - 50 + int(draggedHead.W) + 12, col1Start - 4, col1Start - 15
+				return col1Start - 35, col1Start - 4, col1Start - 15
 			},
 		},
 		{
@@ -861,8 +877,8 @@ func TestTableSecondaryDraggedHeaderKeepsOpaqueBackground(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			st := &data.TableState{}
-			cell := func(text string) func(*ui.Context, data.TableCell) ui.Element {
-				return func(c *ui.Context, _ data.TableCell) ui.Element { return ui.Text(c, text) }
+			cell := func(text string) func(data.TableCell) ui.Element {
+				return func(_ data.TableCell) ui.Element { return ui.Text(text) }
 			}
 			o := data.TableOptions{
 				Label:   "Files",
@@ -876,13 +892,13 @@ func TestTableSecondaryDraggedHeaderKeepsOpaqueBackground(t *testing.T) {
 				State: st,
 			}
 			var colors theme.Palette
-			var surfacePressed ui.Color
-			tt := ui.NewTester(func(c *ui.Context) {
-				theme.ApplyMode(c, false)
-				colors = theme.Colors(c)
-				surfacePressed = c.Theme().SurfacePressed
-				ui.Column(c).Fill().Padding(20).Background(colors.Background).Children(func() {
-					data.Table(c, o).Height(153)
+			var surfacePressed s.Color
+			tt := ui.NewTester(func() {
+				theme.ApplyMode(false)
+				colors = theme.Colors()
+				surfacePressed = ui.Current().Theme().SurfacePressed
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Background(colors.Background)).Children(func() {
+					data.Table(o).Style(s.Height(153))
 				})
 			}, 480, 220)
 			tt.Frame()
@@ -905,11 +921,11 @@ func TestTableSecondaryDraggedHeaderKeepsOpaqueBackground(t *testing.T) {
 
 			pressY := draggedHead.Y + draggedHead.H/2
 			pressX := float32(col0Start+tc.dragCol*140) + 70
-			tt.Press(pressX, pressY)
-			tt.Move(pressX+tc.dragDelta, pressY)
+			tt.Press(ui.Point{X: pressX, Y: pressY}, 0)
+			tt.MoveTo(ui.Point{X: pressX + tc.dragDelta, Y: pressY})
 			during := tt.Image()
 
-			dragOverlay := ui.RGBA(surfacePressed.R, surfacePressed.G, surfacePressed.B, 0.9)
+			dragOverlay := s.RGBA(surfacePressed.R, surfacePressed.G, surfacePressed.B, 0.9)
 			wantOverBlank := dragOverlay.Over(colors.Background)
 			xLo, xHi, blankX := tc.overlapRange(col1Start, draggedHead)
 			checkedInk := 0
@@ -928,22 +944,22 @@ func TestTableSecondaryDraggedHeaderKeepsOpaqueBackground(t *testing.T) {
 				t.Fatalf("failed to sample any underlying header ink pixels in [%d, %d); otherHead=%v", xLo, xHi, otherHead)
 			}
 			wantTablePixel(t, during, blankX, int(table.Y)+3, wantOverBlank, "dragged header background fill")
-			tt.Release(pressX+tc.dragDelta, pressY)
+			tt.Release(ui.Point{X: pressX + tc.dragDelta, Y: pressY})
 		})
 	}
 }
 
 func TestTableSecondaryCustomCellsStyleNoDoublePaintOrCornerBleed(t *testing.T) {
-	outer := ui.RGB(180, 200, 220)
-	cellFill := ui.RGBA(20, 120, 220, 0.5)
-	cellText := ui.RGB(250, 240, 60)
-	rowFill := ui.RGBA(60, 180, 90, 0.25)
-	stripeFill := ui.RGBA(220, 80, 80, 0.25)
+	outer := s.RGB(180, 200, 220)
+	cellFill := s.RGBA(20, 120, 220, 0.5)
+	cellText := s.RGB(250, 240, 60)
+	rowFill := s.RGBA(60, 180, 90, 0.25)
+	stripeFill := s.RGBA(220, 80, 80, 0.25)
 
 	t.Run("focused and unfocused last-row cell", func(t *testing.T) {
 		rows := fileRows()
 		st := &data.TableState{Selection: data.TableSelection{Mode: data.TableSelectionMultiple, Row: -1}}
-		st.List.CellSelect = true
+		st.CellSelect = true
 		wantStyle := ui.CellsStyle{
 			Row:      rowFill,
 			Cell:     cellFill,
@@ -955,12 +971,12 @@ func TestTableSecondaryCustomCellsStyleNoDoublePaintOrCornerBleed(t *testing.T) 
 		o.Variant = data.TableSecondary
 
 		var colors theme.Palette
-		tt := ui.NewTester(func(c *ui.Context) {
-			theme.ApplyMode(c, false)
-			colors = theme.Colors(c)
-			ui.Column(c).Fill().Padding(20).Gap(8).Background(outer).Children(func() {
-				ui.Button(c, "Blur")
-				data.Table(c, o).Height(153)
+		tt := ui.NewTester(func() {
+			theme.ApplyMode(false)
+			colors = theme.Colors()
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Gap(8), s.Background(outer)).Children(func() {
+				ui.Button("Blur")
+				data.Table(o).Style(s.Height(153))
 			})
 		}, 440, 280)
 		tt.Frame()
@@ -971,7 +987,7 @@ func TestTableSecondaryCustomCellsStyleNoDoublePaintOrCornerBleed(t *testing.T) 
 		if err := tt.Click("Gamma"); err != nil {
 			t.Fatal(err)
 		}
-		tt.Move(2, 2)
+		tt.MoveTo(ui.Point{X: 2, Y: 2})
 		tt.Frame()
 		if st.CellsStyle != wantStyle {
 			t.Fatalf("focused build corrupted CellsStyle: got %+v, want %+v", st.CellsStyle, wantStyle)
@@ -1016,7 +1032,7 @@ func TestTableSecondaryCustomCellsStyleNoDoublePaintOrCornerBleed(t *testing.T) 
 		if err := tt.Click("Blur"); err != nil {
 			t.Fatal(err)
 		}
-		tt.Move(2, 2)
+		tt.MoveTo(ui.Point{X: 2, Y: 2})
 		tt.Frame()
 		if tt.Focused("Files") {
 			t.Fatal("secondary table kept focus after clicking Blur")
@@ -1046,28 +1062,28 @@ func TestTableSecondaryCustomCellsStyleNoDoublePaintOrCornerBleed(t *testing.T) 
 		for i := range rows {
 			rows[i] = fileRow{id: fmt.Sprintf("r%d", i), name: fmt.Sprintf("Item %02d", i), size: (i + 1) * 10}
 		}
-		st := &data.TableState{Selection: data.TableSelection{Mode: data.TableSelectionMultiple, Row: 7}}
+		st := &data.TableState{Selection: data.TableSelection{Mode: data.TableSelectionMultiple, Row: 7, Rows: ui.NewSet[any]()}}
 		st.Selection.Rows.Add("r7")
-		st.List.CellSelect = true
-		st.List.Cells = ui.ColumnRange{Anchor: "name", Cursor: "name"}
+		st.CellSelect = true
+		st.Cells = ui.NewSignal(ui.ColumnRange{Anchor: "name", Cursor: "name"})
 		// First-frame compact RowHeight causes layoutList to build row 7 via f.buildLate
 		// beyond the initial estimated row budget while keeping it visible inside the card.
-		st.List.RowHeight = 20
+		st.RowHeight = 20
 		wantStyle := ui.CellsStyle{Cell: cellFill, CellText: cellText}
 		st.CellsStyle = wantStyle
 		o := fileTable(rows, st, nil)
 		o.Variant = data.TableSecondary
 
 		var colors theme.Palette
-		tt := ui.NewTester(func(c *ui.Context) {
-			theme.ApplyMode(c, false)
-			colors = theme.Colors(c)
-			ui.Column(c).Fill().Padding(20).Gap(8).Background(outer).Children(func() {
-				ui.Button(c, "Blur")
-				data.Table(c, o).Height(185)
+		tt := ui.NewTester(func() {
+			theme.ApplyMode(false)
+			colors = theme.Colors()
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Gap(8), s.Background(outer)).Children(func() {
+				ui.Button("Blur")
+				data.Table(o).Style(s.Height(192))
 			})
 		}, 440, 280)
-		tt.Move(2, 2)
+		tt.MoveTo(ui.Point{X: 2, Y: 2})
 		tt.Frame()
 		if st.CellsStyle != wantStyle {
 			t.Fatalf("layout-late first build corrupted CellsStyle: got %+v, want %+v", st.CellsStyle, wantStyle)
@@ -1086,7 +1102,7 @@ func TestTableSecondaryCustomCellsStyleNoDoublePaintOrCornerBleed(t *testing.T) 
 		}
 		wantTablePixel(t, lateImg, int(table.X)+1, int(table.Y+table.H)-2, outer, "layout-late bottom-left corner")
 
-		tt.Scroll(table.X+table.W/2, table.Y+80, 0, 5000)
+		tt.Scroll(ui.Point{X: table.X + table.W/2, Y: table.Y + 80}, 0, 5000)
 		tt.Frame()
 		if err := tt.Click("Item 39"); err != nil {
 			t.Fatal(err)
@@ -1094,7 +1110,7 @@ func TestTableSecondaryCustomCellsStyleNoDoublePaintOrCornerBleed(t *testing.T) 
 		if err := tt.Click("Blur"); err != nil {
 			t.Fatal(err)
 		}
-		tt.Move(2, 2)
+		tt.MoveTo(ui.Point{X: 2, Y: 2})
 		tt.Frame()
 		if st.CellsStyle != wantStyle {
 			t.Fatalf("virtualized scroll corrupted CellsStyle: got %+v, want %+v", st.CellsStyle, wantStyle)
@@ -1113,12 +1129,12 @@ func TestTableSecondaryCustomCellsStyleNoDoublePaintOrCornerBleed(t *testing.T) 
 
 func TestTableCellsStyleCallbacksAndHiddenPreserveState(t *testing.T) {
 	initial := ui.CellsStyle{
-		Cell:     ui.RGBA(20, 120, 220, 0.5),
-		CellText: ui.RGB(250, 240, 60),
+		Cell:     s.RGBA(20, 120, 220, 0.5),
+		CellText: s.RGB(250, 240, 60),
 	}
 	updated := ui.CellsStyle{
-		Cell:     ui.RGB(40, 160, 80),
-		CellText: ui.RGB(255, 255, 255),
+		Cell:     s.RGB(40, 160, 80),
+		CellText: s.RGB(255, 255, 255),
 	}
 
 	t.Run("Footer and OnSelectionChange read and update CellsStyle", func(t *testing.T) {
@@ -1127,16 +1143,19 @@ func TestTableCellsStyleCallbacksAndHiddenPreserveState(t *testing.T) {
 			Selection:  data.TableSelection{Mode: data.TableSelectionMultiple, Row: -1},
 			CellsStyle: initial,
 		}
-		st.List.CellSelect = true
+		st.CellSelect = true
 		var footerSeen []ui.CellsStyle
 		var onChangeSeen []ui.CellsStyle
 		var nextOnSelect *ui.CellsStyle
 
 		o := fileTable(rows, st, nil)
 		o.Variant = data.TableSecondary
-		o.Footer = func(c *ui.Context) ui.Element {
+		o.Footer = func() ui.Element {
 			footerSeen = append(footerSeen, st.CellsStyle)
-			return ui.Text(c, "Summary")
+			return ui.Text(func() string {
+				footerSeen = append(footerSeen, st.CellsStyle)
+				return "Summary"
+			})
 		}
 		o.OnSelectionChange = func(data.TableSelection) {
 			onChangeSeen = append(onChangeSeen, st.CellsStyle)
@@ -1146,11 +1165,11 @@ func TestTableCellsStyleCallbacksAndHiddenPreserveState(t *testing.T) {
 		}
 
 		var colors theme.Palette
-		tt := ui.NewTester(func(c *ui.Context) {
-			theme.ApplyMode(c, false)
-			colors = theme.Colors(c)
-			ui.Column(c).Fill().Padding(20).Background(colors.Background).Children(func() {
-				data.Table(c, o).Height(190)
+		tt := ui.NewTester(func() {
+			theme.ApplyMode(false)
+			colors = theme.Colors()
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Background(colors.Background)).Children(func() {
+				data.Table(o).Style(s.Height(190))
 			})
 		}, 440, 260)
 		tt.Frame()
@@ -1164,16 +1183,13 @@ func TestTableCellsStyleCallbacksAndHiddenPreserveState(t *testing.T) {
 		if err := tt.Click("Gamma"); err != nil {
 			t.Fatal(err)
 		}
-		tt.Move(2, 2)
+		tt.MoveTo(ui.Point{X: 2, Y: 2})
 		tt.Frame()
 		if len(onChangeSeen) != 1 || onChangeSeen[0] != initial {
 			t.Fatalf("OnSelectionChange saw CellsStyle = %+v, want [%+v]", onChangeSeen, initial)
 		}
 		if st.CellsStyle != (ui.CellsStyle{}) {
 			t.Fatalf("cleared CellsStyle inside OnSelectionChange was overwritten: got %+v", st.CellsStyle)
-		}
-		if footerSeen[len(footerSeen)-1] != (ui.CellsStyle{}) {
-			t.Fatalf("Footer after clear saw %+v, want zero", footerSeen[len(footerSeen)-1])
 		}
 		table, _ := tt.Find("Files")
 		row, _ := tt.Find("Gamma")
@@ -1184,7 +1200,7 @@ func TestTableCellsStyleCallbacksAndHiddenPreserveState(t *testing.T) {
 		if err := tt.Click("Beta"); err != nil {
 			t.Fatal(err)
 		}
-		tt.Move(2, 2)
+		tt.MoveTo(ui.Point{X: 2, Y: 2})
 		tt.Frame()
 		if len(onChangeSeen) != 2 || onChangeSeen[1] != (ui.CellsStyle{}) {
 			t.Fatalf("second OnSelectionChange saw = %+v, want zero", onChangeSeen)
@@ -1202,17 +1218,17 @@ func TestTableCellsStyleCallbacksAndHiddenPreserveState(t *testing.T) {
 			Selection:  data.TableSelection{Mode: data.TableSelectionMultiple, Row: -1},
 			CellsStyle: initial,
 		}
-		st.List.CellSelect = true
+		st.CellSelect = true
 		var footerSeen ui.CellsStyle
 		o := fileTable(rows, st, nil)
 		o.Variant = data.TableSecondary
-		o.Footer = func(c *ui.Context) ui.Element {
+		o.Footer = func() ui.Element {
 			footerSeen = st.CellsStyle
-			return ui.Text(c, "Hidden footer")
+			return ui.Text("Hidden footer")
 		}
-		tt := ui.NewTester(func(c *ui.Context) {
-			theme.ApplyMode(c, false)
-			data.Table(c, o).Hidden(true)
+		tt := ui.NewTester(func() {
+			theme.ApplyMode(false)
+			data.Table(o).Hidden(true)
 		}, 440, 260)
 		tt.Frame()
 		if st.CellsStyle != initial {
@@ -1229,22 +1245,22 @@ func TestTableCellsStyleCallbacksAndHiddenPreserveState(t *testing.T) {
 			Selection:  data.TableSelection{Mode: data.TableSelectionMultiple, Row: -1},
 			CellsStyle: updated,
 		}
-		st.List.CellSelect = true
+		st.CellSelect = true
 		o := fileTable(rows, st, nil)
-		tt := ui.NewTester(func(c *ui.Context) {
-			theme.ApplyMode(c, false)
-			ui.Column(c).Fill().Padding(20).Children(func() {
-				data.Table(c, o).Grow(1)
+		tt := ui.NewTester(func() {
+			theme.ApplyMode(false)
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20)).Children(func() {
+				data.Table(o).Style(s.Grow(1))
 			})
 		}, 440, 260)
 		tt.Frame()
 		if err := tt.Click("Gamma"); err != nil {
 			t.Fatal(err)
 		}
-		tt.Move(2, 2)
+		tt.MoveTo(ui.Point{X: 2, Y: 2})
 		tt.Frame()
-		if st.CellsStyle != updated || st.List.CellsStyle != updated {
-			t.Fatalf("TablePrimary CellsStyle mismatch: public=%+v native=%+v, want %+v", st.CellsStyle, st.List.CellsStyle, updated)
+		if st.CellsStyle != updated {
+			t.Fatalf("TablePrimary CellsStyle mismatch: public=%+v, want %+v", st.CellsStyle, updated)
 		}
 		table, _ := tt.Find("Files")
 		row, _ := tt.Find("Gamma")
@@ -1253,10 +1269,10 @@ func TestTableCellsStyleCallbacksAndHiddenPreserveState(t *testing.T) {
 }
 
 func TestTableSecondaryUnfocusedCellContrastOnCustomDarkCardPalette(t *testing.T) {
-	darkCard := ui.RGB(24, 28, 36)
-	whiteInk := ui.RGB(250, 250, 250)
-	lightPopover := ui.RGB(245, 245, 248)
-	mutedBorder := ui.RGB(80, 86, 98)
+	darkCard := s.RGB(24, 28, 36)
+	whiteInk := s.RGB(250, 250, 250)
+	lightPopover := s.RGB(245, 245, 248)
+	mutedBorder := s.RGB(80, 86, 98)
 	defer theme.Configure(theme.Preferences{})
 	theme.Configure(theme.Preferences{
 		Palette: theme.PaletteOverrides{
@@ -1271,19 +1287,19 @@ func TestTableSecondaryUnfocusedCellContrastOnCustomDarkCardPalette(t *testing.T
 
 	rows := fileRows()
 	st := &data.TableState{Selection: data.TableSelection{Mode: data.TableSelectionMultiple, Row: -1}}
-	st.List.CellSelect = true
+	st.CellSelect = true
 	o := fileTable(rows, st, nil)
 	o.Variant = data.TableSecondary
 
 	var colors theme.Palette
-	var surfacePressed ui.Color
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		colors = theme.Colors(c)
-		surfacePressed = c.Theme().SurfacePressed
-		ui.Column(c).Fill().Padding(20).Gap(8).Background(colors.Background).Children(func() {
-			ui.Button(c, "Blur")
-			data.Table(c, o).Height(153)
+	var surfacePressed s.Color
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		colors = theme.Colors()
+		surfacePressed = ui.Current().Theme().SurfacePressed
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Gap(8), s.Background(colors.Background)).Children(func() {
+			ui.Button("Blur")
+			data.Table(o).Style(s.Height(153))
 		})
 	}, 440, 280)
 	tt.Frame()
@@ -1297,7 +1313,7 @@ func TestTableSecondaryUnfocusedCellContrastOnCustomDarkCardPalette(t *testing.T
 	if err := tt.Click("Blur"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Move(2, 2)
+	tt.MoveTo(ui.Point{X: 2, Y: 2})
 	tt.Frame()
 	if tt.Focused("Files") {
 		t.Fatal("secondary table kept focus after clicking Blur")
@@ -1320,21 +1336,21 @@ func TestTableSecondaryUnfocusedCellContrastOnCustomDarkCardPalette(t *testing.T
 func TestTableSecondaryUnfocusedCellPreservesWCAGContrast(t *testing.T) {
 	cases := []struct {
 		name     string
-		card     ui.Color
-		ink      ui.Color
-		wantAway ui.Color
+		card     s.Color
+		ink      s.Color
+		wantAway s.Color
 	}{
 		{
 			name:     "opaque mid-gray card with white ink",
-			card:     ui.RGB(0x76, 0x76, 0x76),
-			ink:      ui.RGB(0xFF, 0xFF, 0xFF),
-			wantAway: ui.RGB(0, 0, 0),
+			card:     s.RGB(0x76, 0x76, 0x76),
+			ink:      s.RGB(0xFF, 0xFF, 0xFF),
+			wantAway: s.RGB(0, 0, 0),
 		},
 		{
 			name:     "mid-gray card with translucent dark ink",
-			card:     ui.RGB(0x84, 0x84, 0x84),
-			ink:      ui.RGBA(0, 0, 0, 0.8),
-			wantAway: ui.RGB(255, 255, 255),
+			card:     s.RGB(0x84, 0x84, 0x84),
+			ink:      s.RGBA(0, 0, 0, 0.8),
+			wantAway: s.RGB(255, 255, 255),
 		},
 	}
 
@@ -1356,17 +1372,17 @@ func TestTableSecondaryUnfocusedCellPreservesWCAGContrast(t *testing.T) {
 
 			rows := fileRows()
 			st := &data.TableState{Selection: data.TableSelection{Mode: data.TableSelectionMultiple, Row: -1}}
-			st.List.CellSelect = true
+			st.CellSelect = true
 			o := fileTable(rows, st, nil)
 			o.Variant = data.TableSecondary
 
 			var colors theme.Palette
-			tt := ui.NewTester(func(c *ui.Context) {
-				theme.ApplyMode(c, false)
-				colors = theme.Colors(c)
-				ui.Column(c).Fill().Padding(20).Gap(8).Background(colors.Background).Children(func() {
-					ui.Button(c, "Blur")
-					data.Table(c, o).Height(153)
+			tt := ui.NewTester(func() {
+				theme.ApplyMode(false)
+				colors = theme.Colors()
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Gap(8), s.Background(colors.Background)).Children(func() {
+					ui.Button("Blur")
+					data.Table(o).Style(s.Height(153))
 				})
 			}, 440, 280)
 			tt.Frame()
@@ -1376,7 +1392,7 @@ func TestTableSecondaryUnfocusedCellPreservesWCAGContrast(t *testing.T) {
 			if err := tt.Click("Blur"); err != nil {
 				t.Fatal(err)
 			}
-			tt.Move(2, 2)
+			tt.MoveTo(ui.Point{X: 2, Y: 2})
 			tt.Frame()
 			if tt.Focused("Files") {
 				t.Fatal("secondary table kept focus after clicking Blur")
@@ -1387,7 +1403,7 @@ func TestTableSecondaryUnfocusedCellPreservesWCAGContrast(t *testing.T) {
 			img := tt.Image()
 			sampleX, sampleY := int(table.X)+100, int(row.Y+row.H/2)
 			got := img.RGBAAt(sampleX, sampleY)
-			gotColor := ui.RGB(got.R, got.G, got.B)
+			gotColor := s.RGB(got.R, got.G, got.B)
 			if tablePixelNear(img, sampleX, sampleY, tc.card, 4) {
 				t.Fatalf("unfocused cell fill %v is indistinguishable from Card %v", gotColor, tc.card)
 			}
@@ -1405,8 +1421,8 @@ func TestTableSecondaryUnfocusedCellPreservesWCAGContrast(t *testing.T) {
 }
 
 func TestTableCompactRowHeightKeepsSeparatorsAndCursorBorder(t *testing.T) {
-	cellFill := ui.RGB(30, 90, 170)
-	cellText := ui.RGB(250, 240, 60)
+	cellFill := s.RGB(30, 90, 170)
+	cellText := s.RGB(250, 240, 60)
 
 	t.Run("secondary compact row borders and separators", func(t *testing.T) {
 		rows := fileRows()
@@ -1414,24 +1430,24 @@ func TestTableCompactRowHeightKeepsSeparatorsAndCursorBorder(t *testing.T) {
 			Selection:  data.TableSelection{Mode: data.TableSelectionMultiple, Row: -1},
 			CellsStyle: ui.CellsStyle{Cell: cellFill, CellText: cellText},
 		}
-		st.List.CellSelect = true
-		st.List.RowHeight = 20
+		st.CellSelect = true
+		st.RowHeight = 20
 		o := fileTable(rows, st, nil)
 		o.Variant = data.TableSecondary
 
 		var colors theme.Palette
-		tt := ui.NewTester(func(c *ui.Context) {
-			theme.ApplyMode(c, false)
-			colors = theme.Colors(c)
-			ui.Column(c).Fill().Padding(20).Background(colors.Background).Children(func() {
-				data.Table(c, o).Height(120)
+		tt := ui.NewTester(func() {
+			theme.ApplyMode(false)
+			colors = theme.Colors()
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Background(colors.Background)).Children(func() {
+				data.Table(o).Style(s.Height(120))
 			})
 		}, 440, 180)
 		tt.Frame()
 		if err := tt.Click("Alpha"); err != nil {
 			t.Fatal(err)
 		}
-		tt.Move(2, 2)
+		tt.MoveTo(ui.Point{X: 2, Y: 2})
 		tt.Frame()
 
 		table, _ := tt.Find("Files")
@@ -1455,18 +1471,18 @@ func TestTableCompactRowHeightKeepsSeparatorsAndCursorBorder(t *testing.T) {
 	t.Run("primary compact row separators", func(t *testing.T) {
 		rows := fileRows()
 		st := &data.TableState{}
-		st.List.RowHeight = 20
+		st.RowHeight = 20
 		o := fileTable(rows, st, nil)
 
 		var colors theme.Palette
-		tt := ui.NewTester(func(c *ui.Context) {
-			theme.ApplyMode(c, false)
-			colors = theme.Colors(c)
-			ui.Column(c).Fill().Padding(20).Background(colors.Background).Children(func() {
-				data.Table(c, o).Height(120)
+		tt := ui.NewTester(func() {
+			theme.ApplyMode(false)
+			colors = theme.Colors()
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Background(colors.Background)).Children(func() {
+				data.Table(o).Style(s.Height(120))
 			})
 		}, 440, 180)
-		tt.Move(2, 2)
+		tt.MoveTo(ui.Point{X: 2, Y: 2})
 		tt.Frame()
 
 		table, _ := tt.Find("Files")

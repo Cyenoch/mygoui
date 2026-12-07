@@ -8,6 +8,7 @@ import (
 
 	"github.com/Cyenoch/mygoui"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -22,14 +23,14 @@ func solidImage(c color.RGBA) ui.ImageSource {
 }
 
 func TestImageViewerZoomGlidesAndNextImageCrossfades(t *testing.T) {
-	open, index := true, 0
+	open, index := ui.NewSignal(true), ui.NewSignal(0)
 	images := []ImageViewerItem{
 		{Source: solidImage(color.RGBA{R: 255, A: 255}), Label: "Red"},
 		{Source: solidImage(color.RGBA{B: 255, A: 255}), Label: "Blue"},
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ImageViewer(c, &open, ImageViewerOptions{Images: images, Index: &index})
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ImageViewer(open, ImageViewerOptions{Images: images, Index: index})
 	}, 640, 480)
 	tt.Frame()
 	tt.Advance(400 * time.Millisecond)
@@ -50,7 +51,7 @@ func TestImageViewerZoomGlidesAndNextImageCrossfades(t *testing.T) {
 	tt.Key(0, ui.Key0)
 	tt.Advance(400 * time.Millisecond)
 	tt.Key(0, ui.KeyRight)
-	tt.Advance(50 * time.Millisecond)
+	tt.Advance(20 * time.Millisecond)
 	px := tt.Image().RGBAAt(320, 240)
 	if px.R < 20 || px.B < 20 {
 		t.Fatalf("pixel %v partway through the step is not a mix of both images", px)
@@ -62,14 +63,14 @@ func TestImageViewerZoomGlidesAndNextImageCrossfades(t *testing.T) {
 }
 
 func TestTourStepCrossfadesItsText(t *testing.T) {
-	state := TourState{Open: true}
-	var first, second ui.Handle
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		ui.Row(c).Padding(16).Gap(120).Children(func() {
-			mygoui.Button(c, mygoui.ButtonOptions{Label: "Inbox"}).Bind(&first)
-			mygoui.Button(c, mygoui.ButtonOptions{Label: "Archive"}).Bind(&second)
-			Tour(c, &state, []TourStep{
+	state := TourState{Open: ui.NewSignal(true)}
+	var first, second ui.Element
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		ui.Row().Style(s.Padding(16), s.Gap(120)).Children(func() {
+			mygoui.Button(mygoui.ButtonOptions{Label: "Inbox", Ref: &first})
+			mygoui.Button(mygoui.ButtonOptions{Label: "Archive", Ref: &second})
+			Tour(&state, []TourStep{
 				{Anchor: &first, Title: "Your inbox"},
 				{Anchor: &second, Title: "The archive"},
 			}, TourOptions{})

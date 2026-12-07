@@ -6,6 +6,7 @@ import (
 
 	"github.com/Cyenoch/mygoui/list"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -19,7 +20,7 @@ func listHoverNear(got, want uint8) bool {
 	return d >= -3 && d <= 3
 }
 
-func wantListHoverPixel(t *testing.T, img *image.RGBA, x, y int, c ui.Color, what string) {
+func wantListHoverPixel(t *testing.T, img *image.RGBA, x, y int, c s.Color, what string) {
 	t.Helper()
 	r, g, b := listHoverPixel(img, x, y)
 	if !listHoverNear(r, c.R) || !listHoverNear(g, c.G) || !listHoverNear(b, c.B) {
@@ -33,12 +34,14 @@ func wantListHoverPixel(t *testing.T, img *image.RGBA, x, y int, c ui.Color, wha
 func TestListBoxRowHoverPaint(t *testing.T) {
 	var colors theme.Palette
 	var state list.ListBoxState
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		colors = theme.Colors(c)
-		ui.Column(c).FillWidth().FillHeight().Padding(24).
-			Background(colors.Background).Children(func() {
-			list.ListBox(c, list.ListBoxOptions{
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		colors = theme.Colors()
+		ui.Column().Style(
+			s.Width(s.Fill), s.Height(s.Fill), s.Padding(24),
+			s.Background(colors.Background),
+		).Children(func() {
+			list.ListBox(list.ListBoxOptions{
 				Label: "Fruit", State: &state,
 				Items: []list.ListBoxItem{
 					{Key: "apple", Label: "Apple"},
@@ -56,11 +59,11 @@ func TestListBoxRowHoverPaint(t *testing.T) {
 	x, y := int(row.X)+4, int(row.Y+row.H/2)
 	wantListHoverPixel(t, tt.Image(), x, y, colors.Background, "list row normal fill")
 
-	tt.Move(row.X+row.W/2, row.Y+row.H/2)
+	tt.MoveTo(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2})
 	tt.Frame()
 	wantListHoverPixel(t, tt.Image(), x, y, colors.Accent.Over(colors.Background), "list row hover fill")
 
-	tt.Move(2, 2)
+	tt.MoveTo(ui.Point{X: 2, Y: 2})
 	tt.Frame()
 	wantListHoverPixel(t, tt.Image(), x, y, colors.Background, "list row fill after leaving")
 }
@@ -68,21 +71,24 @@ func TestListBoxRowHoverPaint(t *testing.T) {
 func TestListBoxEditorHighlightPaintsOnceAndMoves(t *testing.T) {
 	var state list.ListBoxState
 	var colors theme.Palette
-	var query string
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		colors = theme.Colors(c)
-		ui.Column(c).Fill().Padding(20).Background(colors.Background).Children(func() {
-			input := ui.TextInputBase(c, &query).Label("Search").Height(32)
-			input.OnTextKey(func(k ui.TextKey) bool {
+	query := ui.NewSignal("")
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		theme.ApplyMode(false)
+		colors = theme.Colors()
+		ui.Column().Style(
+			s.Width(s.Fill), s.Height(s.Fill), s.Padding(20),
+			s.Background(func() s.Color { return theme.ColorsFor(c).Background }),
+		).Children(func() {
+			input := ui.TextInputBase(query).OnTextKey(func(k ui.TextKey) bool {
 				if k.Key != ui.KeyDown {
 					return false
 				}
 				state.MoveHighlight(1)
 				return true
-			})
-			list.ListBox(c, list.ListBoxOptions{
-				State: &state, KeyboardHighlight: input.Focused(), NoFocusOnClick: true,
+			}).Label("Search").Style(s.Height(32))
+			list.ListBox(list.ListBoxOptions{
+				State: &state, KeyboardHighlightFunc: input.Focused, NoFocusOnClick: true,
 				Items: []list.ListBoxItem{{Label: "Apple"}, {Label: "Pear"}},
 			})
 		})
@@ -90,7 +96,7 @@ func TestListBoxEditorHighlightPaintsOnceAndMoves(t *testing.T) {
 	if err := tt.Click("Search"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Move(2, 2)
+	tt.MoveTo(ui.Point{X: 2, Y: 2})
 	tt.Key(0, ui.KeyDown)
 	tt.Frame()
 	if !tt.Focused("Search") || state.HighlightKey() != "Pear" {

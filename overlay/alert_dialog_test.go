@@ -23,24 +23,24 @@ func TestAlertDialogOptionalIconAndClose(t *testing.T) {
 		{name: "hidden close overrides show", options: AlertDialogOptions{ShowClose: true, HideClose: true}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var open bool
-			var panel ui.Rect
+			open := ui.NewSignal(false)
+			var panelEl ui.Element
 			cancelled := 0
-			tt := ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c)
-				ui.Button(c, "Open").OnClick(func() { open = true })
+			tt := ui.NewTester(func() {
+				theme.Apply()
+				ui.Button("Open").OnClick(func() { open.Set(true) })
 				o := tc.options
 				o.Title, o.Description, o.CancelLabel = "Confirm", "Details", "Cancel"
 				o.OnCancel = func() { cancelled++ }
-				if p := AlertDialog(c, &open, o); p.Valid() {
-					panel = p.Bounds()
-				}
+				o.Ref = &panelEl
+				AlertDialog(open, o)
 			}, 800, 600)
 			tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
 			if err := tt.Click("Open"); err != nil {
 				t.Fatal(err)
 			}
 			tt.Frame()
+			panel := panelEl.Bounds()
 			description, ok := tt.Find("Details")
 			if !ok {
 				t.Fatal("missing description")
@@ -64,8 +64,8 @@ func TestAlertDialogOptionalIconAndClose(t *testing.T) {
 				if err := tt.Click("Close"); err != nil {
 					t.Fatal(err)
 				}
-				if open || cancelled != 1 || !tt.Focused("Open") {
-					t.Fatalf("close: open=%v cancellations=%d opener focused=%v", open, cancelled, tt.Focused("Open"))
+				if open.Peek() || cancelled != 1 || !tt.Focused("Open") {
+					t.Fatalf("close: open=%v cancellations=%d opener focused=%v", open.Peek(), cancelled, tt.Focused("Open"))
 				}
 			}
 		})
@@ -87,32 +87,32 @@ func TestAlertDialogWidthOptions(t *testing.T) {
 		{"mobile fills window", AlertDialogOptions{Width: 200}, 320, 320},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			open := true
-			var panel ui.Rect
-			tt := ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c)
-				if p := AlertDialog(c, &open, tc.options); p.Valid() {
-					panel = p.Bounds()
-				}
-			}, tc.width, 480)
+			open := ui.NewSignal(true)
+			var panelEl ui.Element
+			tt := ui.NewTester(func() {
+				theme.Apply()
+				o := tc.options
+				o.Ref = &panelEl
+				AlertDialog(open, o)
+			}, float32(tc.width), 480)
 			tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
 			tt.Frame()
+			panel := panelEl.Bounds()
 			if panel.W != tc.want {
 				t.Fatalf("panel width=%v, want %v", panel.W, tc.want)
 			}
 		})
 	}
 
-	open := true
-	var panel ui.Rect
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		if p := Modal(c, &open, ModalOptions{Size: ModalMedium}); p.Valid() {
-			panel = p.Bounds()
-		}
+	open := ui.NewSignal(true)
+	var panelEl ui.Element
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		Modal(open, ModalOptions{Size: ModalMedium, Ref: &panelEl})
 	}, 800, 480)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
 	tt.Frame()
+	panel := panelEl.Bounds()
 	if panel.W != 448 {
 		t.Fatalf("ModalMedium width=%v, want 448", panel.W)
 	}

@@ -6,11 +6,11 @@ import (
 	"time"
 
 	"github.com/Cyenoch/mygoui/internal/busy"
-	"github.com/Cyenoch/mygoui/internal/motion"
 	"github.com/Cyenoch/mygoui/internal/style"
 	"github.com/Cyenoch/mygoui/locale"
 	"github.com/Cyenoch/mygoui/theme"
 	"github.com/egoist/mygo/plugins/loading"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -48,22 +48,25 @@ func indicatorAnimation() ui.Animation {
 
 // progressFill lays the bar's fill in its track and eases a value change,
 // unless the desktop asks for less motion.
-func progressFill(c *ui.Context, pct, height, radius float32, fill ui.Color) {
-	bar := ui.Box(c).Height(height).WidthPercent(pct * 100).Radius(radius)
-	bar.Background(motion.Color(bar, progressFillKey{}, fill))
-	if theme.ReduceMotion(c) {
-		return
-	}
+func progressFill(pct func() float32, height, radius float32, fill func() s.Color) {
 	move := indicatorAnimation()
-	bar.Transition(ui.ElementTransition{Duration: move.Duration, Ease: move.Ease, Size: true})
+	ui.Box().Style(
+		s.Height(height),
+		s.Width(func() s.Length { return s.Percent(pct() * 100) }),
+		s.Radius(radius),
+		s.Background(fill),
+		ui.Animate(&ui.Transition{Animation: move, Size: true, Colors: true}),
+	)
 }
 
 // ProgressOptions configures a bar indicator.
 type ProgressOptions struct {
 	Label           string
 	Value, Min, Max float64
+	ValueFunc       func() float64
 	Indeterminate   bool
 	Color           IndicatorColor
+	ColorFunc       func() IndicatorColor
 	Size            ProgressSize
 	ShowOutput      bool
 	OutputText      string
@@ -71,45 +74,73 @@ type ProgressOptions struct {
 
 // ProgressBar draws a linear determinate or indeterminate indicator, with an
 // optional label and value output above the track.
-func ProgressBar(c *ui.Context, o ProgressOptions) ui.Element {
-	t := theme.Colors(c)
+func ProgressBar(o ProgressOptions) ui.Element {
+	c := ui.Current()
 	lo, hi := progressBounds(o.Min, o.Max)
-	e := ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space(2)).
+	val := func() float64 {
+		if o.ValueFunc != nil {
+			return o.ValueFunc()
+		}
+		return o.Value
+	}
+	e := ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(theme.Space(2))).
 		Role(ui.RoleProgress).Label(o.Label)
 	if o.Indeterminate {
 		e.Range(0, 1, -1)
+	} else if o.ValueFunc != nil {
+		e.Range(lo, hi, val)
 	} else {
 		e.Range(lo, hi, o.Value)
 	}
 	e.Children(func() {
-		output := ""
+		var output func() string
 		if o.ShowOutput {
-			output = progressText(o)
+			output = func() string {
+				cur := o
+				cur.Value = val()
+				return progressText(cur)
+			}
 		}
-		progressHeading(c, o.Label, o.ShowOutput, output)
+		progressHeading(o.Label, o.ShowOutput, output)
 		height, radius := progressMetrics(o.Size)
-		fill := indicatorFill(c, o.Color)
-		track := ui.Box(c).FillWidth().Height(height).Radius(radius).Clip().
-			Background(t.Input)
+		fill := func() s.Color {
+			color := o.Color
+			if o.ColorFunc != nil {
+				color = o.ColorFunc()
+			}
+			return indicatorFill(c, color)
+		}
+		track := ui.Box().Style(
+			s.Width(s.Fill),
+			s.Height(height),
+			s.Radius(radius),
+			s.Overflow(s.Clip),
+			s.Background(func() s.Color { return theme.ColorsFor(c).Input }),
+		)
 		if o.Indeterminate {
-			start := ui.Local(track, progressStartKey{}, func() time.Time { return c.Now() })
-			reduced := theme.ReduceMotion(c)
+			start := c.Now()
+			fillColor := ui.NewMemo(fill)
+			ui.Effect(func() {
+				_ = fillColor.Get()
+				track.Repaint()
+			})
 			track.DrawOver(func(p *ui.Painter, r ui.Rect) {
 				if r.W <= 0 || r.H <= 0 {
 					return
 				}
-				x, band := busy.Sweep(r.X, r.W, p.Now().Sub(*start), reduced)
+				reduced := p.ReduceMotion()
+				x, band := busy.Sweep(r.X, r.W, p.Now().Sub(start), reduced)
 				p.Clip(r, radius, func() {
-					p.Fill(ui.Rect{X: x, Y: r.Y, W: band, H: r.H}, fill, radius)
+					p.Fill(ui.Rect{X: x, Y: r.Y, W: band, H: r.H}, fillColor.Peek(), radius)
 				})
 				if !reduced {
 					p.AnimationFrameRate(60)
 				}
 			})
 		} else {
-			pct := progressFraction(o.Value, lo, hi)
+			pct := func() float32 { return progressFraction(val(), lo, hi) }
 			track.Children(func() {
-				progressFill(c, pct, height, radius, fill)
+				progressFill(pct, height, radius, fill)
 			})
 		}
 	})
@@ -120,55 +151,86 @@ func ProgressBar(c *ui.Context, o ProgressOptions) ui.Element {
 type MeterOptions struct {
 	Label           string
 	Value, Min, Max float64
+	ValueFunc       func() float64
 	Color           IndicatorColor
+	ColorFunc       func() IndicatorColor
 	Size            ProgressSize
 	ShowOutput      bool
 	OutputText      string
 }
 
 // Meter renders a coss ui meter with its label and output.
-func Meter(c *ui.Context, o MeterOptions) ui.Element {
-	t := theme.Colors(c)
+func Meter(o MeterOptions) ui.Element {
+	c := ui.Current()
 	lo, hi := progressBounds(o.Min, o.Max)
-	e := ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space(2)).
-		Role(ui.RoleMeter).Label(o.Label).Range(lo, hi, o.Value)
-	e.Children(func() {
-		output := ""
-		if o.ShowOutput {
-			output = meterText(o)
+	val := func() float64 {
+		if o.ValueFunc != nil {
+			return o.ValueFunc()
 		}
-		progressHeading(c, o.Label, o.ShowOutput, output)
+		return o.Value
+	}
+	e := ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(theme.Space(2))).
+		Role(ui.RoleMeter).Label(o.Label)
+	if o.ValueFunc != nil {
+		e.Range(lo, hi, val)
+	} else {
+		e.Range(lo, hi, o.Value)
+	}
+	e.Children(func() {
+		var output func() string
+		if o.ShowOutput {
+			output = func() string {
+				cur := o
+				cur.Value = val()
+				return meterText(cur)
+			}
+		}
+		progressHeading(o.Label, o.ShowOutput, output)
 		height, _ := progressMetrics(o.Size)
 		if o.Size == ProgressMedium {
 			height = theme.Space(2)
 		}
 		radius := float32(0)
-		pct := progressFraction(o.Value, lo, hi)
-		fill := indicatorFill(c, o.Color)
-		ui.Box(c).FillWidth().Height(height).Radius(radius).Clip().Background(t.Input).
-			Children(func() {
-				progressFill(c, pct, height, radius, fill)
-			})
+		pct := func() float32 { return progressFraction(val(), lo, hi) }
+		fill := func() s.Color {
+			color := o.Color
+			if o.ColorFunc != nil {
+				color = o.ColorFunc()
+			}
+			return indicatorFill(c, color)
+		}
+		ui.Box().Style(
+			s.Width(s.Fill),
+			s.Height(height),
+			s.Radius(radius),
+			s.Overflow(s.Clip),
+			s.Background(func() s.Color { return theme.ColorsFor(c).Input }),
+		).Children(func() {
+			progressFill(pct, height, radius, fill)
+		})
 	})
 	return e
 }
 
-func progressHeading(c *ui.Context, label string, showOutput bool, output string) {
+func progressHeading(label string, showOutput bool, output func() string) {
 	if label == "" && !showOutput {
 		return
 	}
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+	c := ui.Current()
+	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
 		if label != "" {
 			ts := theme.SM()
 			ts.Weight = theme.WeightMedium
-			style.Text(ui.Text(c, label), c, ts).TextColor(theme.Colors(c).Foreground)
+			style.Text(ui.Text(label), ts).Style(s.TextColor(func() s.Color { return theme.ColorsFor(c).Foreground }))
 		}
-		if showOutput {
-			ui.Spacer(c)
+		if showOutput && output != nil {
+			ui.Spacer()
 			ts := theme.SM()
 			ts.Weight = theme.WeightMedium
-			style.Text(ui.Text(c, output), c, ts).TextColor(theme.Colors(c).Foreground).
-				FontFeatures("tnum")
+			style.Text(ui.Text(output), ts).Style(
+				s.TextColor(func() s.Color { return theme.ColorsFor(c).Foreground }),
+				s.FontFeatures("tnum"),
+			)
 		}
 	})
 }
@@ -183,11 +245,6 @@ func progressMetrics(size ProgressSize) (height, radius float32) {
 	}
 	return height, radius
 }
-
-type (
-	progressStartKey struct{}
-	progressFillKey  struct{}
-)
 
 func progressText(o ProgressOptions) string {
 	if o.OutputText != "" {
@@ -228,8 +285,8 @@ func percentText(value, min, max float64) string {
 	return strconv.Itoa(int(progressFraction(value, lo, hi)*100+0.5)) + "%"
 }
 
-func indicatorFill(c *ui.Context, color IndicatorColor) ui.Color {
-	t := theme.Colors(c)
+func indicatorFill(c *ui.Context, color IndicatorColor) s.Color {
+	t := theme.ColorsFor(c)
 	switch color {
 	case IndicatorDefault:
 		return t.DefaultForeground
@@ -257,16 +314,18 @@ func clamp01(v float64) float32 {
 type ProgressCircleOptions struct {
 	Label           string
 	Value, Min, Max float64
+	ValueFunc       func() float64
 	Indeterminate   bool
 	Color           IndicatorColor
+	ColorFunc       func() IndicatorColor
 	Size            ProgressSize
 	ShowOutput      bool
 }
 
 // ProgressCircle draws a determinate ring or an indeterminate native spinner
 // and exposes its progress through native accessibility semantics.
-func ProgressCircle(c *ui.Context, o ProgressCircleOptions) ui.Element {
-	t := theme.Colors(c)
+func ProgressCircle(o ProgressCircleOptions) ui.Element {
+	c := ui.Current()
 	size := float32(28)
 	switch o.Size {
 	case ProgressSmall:
@@ -274,44 +333,69 @@ func ProgressCircle(c *ui.Context, o ProgressCircleOptions) ui.Element {
 	case ProgressLarge:
 		size = 36
 	}
-	size = theme.Scale(c, size)
+	size = theme.ScaleFor(c, size)
 	lo, hi := progressBounds(o.Min, o.Max)
-	label := o.Label
-	if label == "" {
-		if o.Indeterminate {
-			label = locale.M().Loading
-		} else {
-			label = percentText(o.Value, o.Min, o.Max)
+	val := func() float64 {
+		if o.ValueFunc != nil {
+			return o.ValueFunc()
 		}
+		return o.Value
+	}
+	label := func() string {
+		if o.Label != "" {
+			return o.Label
+		}
+		if o.Indeterminate {
+			return locale.M().Loading
+		}
+		return percentText(val(), o.Min, o.Max)
 	}
 	if o.Indeterminate {
-		return ui.Box(c).Size(size, size).Shrink(0).Children(func() {
-			loading.Ring(c, loading.Options{Size: size, Color: indicatorFill(c, o.Color)}).Label(label)
+		return ui.Box().Style(s.Width(size), s.Height(size), s.NoShrink(true)).Children(func() {
+			loading.Ring(loading.Options{Size: size, Color: indicatorFill(c, o.Color)}).Label(label())
 		})
 	}
-	progress := progressFraction(o.Value, lo, hi)
-	e := ui.Box(c).Size(size, size).Shrink(0).Role(ui.RoleProgress).
-		Range(lo, hi, o.Value).Label(label)
-	// A ring has no box that could carry the value, so the native channel
-	// eases the painted arc instead: frames are asked for only while it moves.
-	progress = e.AnimateTo(progressRingKey{}, progress, indicatorAnimation())
-	fill, track := motion.Color(e, progressFillKey{}, indicatorFill(c, o.Color)), t.Default
+	e := ui.Box().Style(s.Width(size), s.Height(size), s.NoShrink(true)).Role(ui.RoleProgress)
+	if o.ValueFunc != nil {
+		e.Range(lo, hi, val)
+	} else {
+		e.Range(lo, hi, o.Value)
+	}
+	if o.Label != "" {
+		e.Label(o.Label)
+	} else if o.ValueFunc != nil {
+		e.Label(label)
+	} else {
+		e.Label(label())
+	}
+
+	progress := ui.AnimateTo(func() float32 { return progressFraction(val(), lo, hi) }, indicatorAnimation())
+	anim := indicatorAnimation()
+	fill := ui.AnimateColorTo(func() s.Color { return indicatorFill(c, o.Color) }, anim)
+	track := ui.NewMemo(func() s.Color { return theme.ColorsFor(c).Default })
+	ui.Effect(func() {
+		_ = progress.Get()
+		_ = fill.Get()
+		_ = track.Get()
+		e.Repaint()
+	})
 	e.Draw(func(p *ui.Painter, r ui.Rect) {
-		drawRing(p, r, progress, fill, track)
+		drawRing(p, r, progress.Peek(), fill.Peek(), track.Peek())
 	})
 	if o.ShowOutput {
 		e.Children(func() {
-			ui.Box(c).Size(size, size).Center().Children(func() {
-				style.Text(ui.Text(c, percentText(o.Value, o.Min, o.Max)), c, theme.XS()).
-					TextColor(t.Muted).FontFeatures("tnum")
+			ui.Box().Style(s.Width(size), s.Height(size), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+				out := ui.Text(func() string { return percentText(val(), o.Min, o.Max) })
+				if o.ValueFunc == nil {
+					out = ui.Text(percentText(o.Value, o.Min, o.Max))
+				}
+				style.Text(out, theme.XS()).
+					Style(s.TextColor(func() s.Color { return theme.ColorsFor(c).Muted }), s.FontFeatures("tnum"))
 			})
 		})
 	}
 	return e
 }
-
-// progressRingKey is the animated channel of one determinate ring.
-type progressRingKey struct{}
 
 // ringDirections holds the unit-circle offsets of the progress ring's dots.
 // They depend only on the segment count, not on a frame or a context.
@@ -324,7 +408,7 @@ var ringDirections = func() (dirs [90][2]float32) {
 	return dirs
 }()
 
-func drawRing(p *ui.Painter, r ui.Rect, progress float32, fill, track ui.Color) {
+func drawRing(p *ui.Painter, r ui.Rect, progress float32, fill, track s.Color) {
 	const segments = 90
 	cx, cy := r.X+r.W/2, r.Y+r.H/2
 	radius := min(r.W, r.H)/2 - 1

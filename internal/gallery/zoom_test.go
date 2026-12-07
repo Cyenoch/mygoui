@@ -8,8 +8,8 @@ import (
 
 func TestZoomKeepsNativeChromeAndSearchUsable(t *testing.T) {
 	s := New()
-	s.Selected = "button"
-	tt := ui.NewTester(func(c *ui.Context) { View(c, s) }, 1180, 900)
+	s.Selected.Set("button")
+	tt := ui.NewTester(func() { View(s) }, 1180, 900)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80, Right: 138})
 	for range 5 {
@@ -34,11 +34,11 @@ func TestZoomKeepsNativeChromeAndSearchUsable(t *testing.T) {
 	}
 	tt.Type("composer")
 	tt.Key(0, ui.KeyEnter)
-	if s.Selected != "composer" {
-		t.Fatalf("zoomed input did not navigate: %s", s.Selected)
+	if s.Selected.Get() != "composer" {
+		t.Fatalf("zoomed input did not navigate: %s", s.Selected.Get())
 	}
 	tt.Key(ui.Cmd, ui.Key0)
-	if s.zoomStep != 0 {
+	if s.zoomStep.Get() != 0 {
 		t.Fatal("reset zoom did not restore the default")
 	}
 	if _, ok := tt.Find("Search components"); !ok {
@@ -49,9 +49,12 @@ func TestZoomKeepsNativeChromeAndSearchUsable(t *testing.T) {
 func TestZoomUsesWindowOwnedStateAndStopsAtSupportedLevels(t *testing.T) {
 	s := New()
 	var factor float32
-	tt := ui.NewTester(func(c *ui.Context) {
-		zoom(c, s)
-		factor = c.Zoom()
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		zoom(s)
+		ui.Effect(func() {
+			factor = c.Zoom()
+		})
 	}, 200, 100)
 	for range 20 {
 		tt.Key(ui.Cmd, ui.KeyEqual)
@@ -60,8 +63,8 @@ func TestZoomUsesWindowOwnedStateAndStopsAtSupportedLevels(t *testing.T) {
 		t.Fatalf("maximum zoom = %g", factor)
 	}
 	other := New()
-	ui.NewTester(func(c *ui.Context) { zoom(c, other) }, 200, 100)
-	if other.zoomStep != 0 {
+	ui.NewTester(func() { zoom(other) }, 200, 100)
+	if other.zoomStep.Get() != 0 {
 		t.Fatal("one window inherited another window's zoom")
 	}
 	for range 30 {

@@ -1,7 +1,6 @@
 package navigation
 
 import (
-	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -13,22 +12,32 @@ import (
 // carouselFixture owns a carousel's index and records the slides built in
 // the last frame.
 type carouselFixture struct {
-	index   int
+	index   *ui.Signal[int]
 	count   int
 	perView int
-	loop    bool
+	loop    *ui.Signal[bool]
 	built   []int
 	changes []int
 }
 
-func (f *carouselFixture) view(c *ui.Context) {
-	theme.Apply(c)
+func (f *carouselFixture) init() {
+	if f.index == nil {
+		f.index = ui.NewSignal(0)
+	}
+	if f.loop == nil {
+		f.loop = ui.NewSignal(false)
+	}
+}
+
+func (f *carouselFixture) view() {
+	f.init()
+	theme.Apply()
 	f.built = f.built[:0]
-	Carousel(c, CarouselOptions{
-		Label: "Photos", Index: &f.index, Count: f.count, PerView: f.perView, Loop: f.loop,
+	Carousel(CarouselOptions{
+		Label: "Photos", Index: f.index, Count: f.count, PerView: f.perView, LoopFunc: f.loop.Get,
 		Slide: func(i int) {
 			f.built = append(f.built, i)
-			ui.Text(c, fmt.Sprintf("Slide %d", i+1))
+			ui.Textf("Slide %d", i+1)
 		},
 		OnChange: func(i int) { f.changes = append(f.changes, i) },
 	})
@@ -44,19 +53,19 @@ func TestCarouselStepsWithButtonsAndArrowKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Key(0, ui.KeyRight)
-	if next, _ := tt.AccessByRole(ui.RoleButton, "Next"); f.index != 2 || !next.Disabled {
-		t.Fatalf("index %d, Next disabled %v", f.index, next.Disabled)
+	if next, _ := tt.AccessByRole(ui.RoleButton, "Next"); f.index.Get() != 2 || !next.Disabled {
+		t.Fatalf("index %d, Next disabled %v", f.index.Get(), next.Disabled)
 	}
 	tt.Key(0, ui.KeyRight) // no loop: stays on the last slide
 	if err := tt.Click("Previous"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Key(0, ui.KeyLeft)
-	if want := []int{1, 2, 1, 0}; !slices.Equal(f.changes, want) || f.index != 0 {
-		t.Fatalf("changes %v, want %v; index %d", f.changes, want, f.index)
+	if want := []int{1, 2, 1, 0}; !slices.Equal(f.changes, want) || f.index.Get() != 0 {
+		t.Fatalf("changes %v, want %v; index %d", f.changes, want, f.index.Get())
 	}
 
-	f.loop = true
+	f.loop.Set(true)
 	if err := tt.Click("Previous"); err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +78,7 @@ func TestCarouselStepsWithButtonsAndArrowKeys(t *testing.T) {
 }
 
 func TestCarouselBuildsOnlyTheSlidesInView(t *testing.T) {
-	f := &carouselFixture{count: 100, perView: 3, index: 40}
+	f := &carouselFixture{count: 100, perView: 3, index: ui.NewSignal(40)}
 	tt := ui.NewTester(f.view, 640, 200)
 	if !slices.Equal(f.built, []int{40, 41, 42}) {
 		t.Fatalf("built slides %v", f.built)
@@ -92,20 +101,20 @@ func TestCarouselBuildsOnlyTheSlidesInView(t *testing.T) {
 	if err := tt.Click("Page 43"); err != nil {
 		t.Fatal(err)
 	}
-	if f.index != 42 || !slices.Equal(f.changes, []int{42}) {
-		t.Fatalf("a pip chose index %d, changes %v", f.index, f.changes)
+	if f.index.Get() != 42 || !slices.Equal(f.changes, []int{42}) {
+		t.Fatalf("a pip chose index %d, changes %v", f.index.Get(), f.changes)
 	}
 	// In the pips the arrows move the focus; they do not step the slides.
 	tt.Key(0, ui.KeyRight)
-	if f.index != 42 || !tt.Focused("Page 44") {
-		t.Fatalf("Right on a pip: index %d, Page 44 focused %v", f.index, tt.Focused("Page 44"))
+	if f.index.Get() != 42 || !tt.Focused("Page 44") {
+		t.Fatalf("Right on a pip: index %d, Page 44 focused %v", f.index.Get(), tt.Focused("Page 44"))
 	}
 }
 
 func TestPipsPagerOwnsItsIndexWithoutACaller(t *testing.T) {
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		PipsPager(c, PipsPagerOptions{Label: "Onboarding", Count: 4})
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		PipsPager(PipsPagerOptions{Label: "Onboarding", Count: 4})
 	}, 240, 80)
 	if _, ok := tt.AccessByRole(ui.RoleGroup, "Onboarding"); !ok {
 		t.Fatal("no group named Onboarding")
@@ -115,7 +124,7 @@ func TestPipsPagerOwnsItsIndexWithoutACaller(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyRight)
 	tt.Key(0, ui.KeyEnter)
-	if page, _ := tt.Access("Page 4"); page.Current != ui.CurrentPage || !tt.Focused("Page 4") {
+	if page, _ := tt.AccessNamed("Page 4"); page.Current != ui.CurrentPage || !tt.Focused("Page 4") {
 		t.Fatalf("Page 4: current %v, focused %v", page.Current, tt.Focused("Page 4"))
 	}
 }
@@ -128,29 +137,32 @@ func TestCarouselDragTurnsOnePageOnlyPastTheThreshold(t *testing.T) {
 		t.Fatal("no slides")
 	}
 	x, y := center(view)
-	drag := func(by float32) {
-		tt.Press(x, y)
+	drag := func(by float32, pause bool) {
+		tt.Press(ui.Point{X: x, Y: y}, 0)
 		for i := 1; i <= 4; i++ {
-			tt.Move(x+by*float32(i)/4, y)
+			tt.MoveTo(ui.Point{X: x + by*float32(i)/4, Y: y})
 		}
-		tt.Release(x+by, y)
+		if pause {
+			tt.Advance(60 * time.Millisecond)
+		}
+		tt.Release(ui.Point{X: x + by, Y: y})
 		tt.Advance(time.Second)
 	}
-	drag(-view.W / 8)
-	if f.index != 0 || len(f.changes) != 0 {
-		t.Fatalf("a short drag turned the page: index %d, changes %v", f.index, f.changes)
+	drag(-view.W/8, true)
+	if f.index.Get() != 0 || len(f.changes) != 0 {
+		t.Fatalf("a short drag turned the page: index %d, changes %v", f.index.Get(), f.changes)
 	}
-	drag(-view.W / 2)
-	if f.index != 1 || !slices.Equal(f.changes, []int{1}) {
-		t.Fatalf("index %d, changes %v after dragging toward the next slide", f.index, f.changes)
+	drag(-view.W/2, true)
+	if f.index.Get() != 1 || !slices.Equal(f.changes, []int{1}) {
+		t.Fatalf("index %d, changes %v after dragging toward the next slide", f.index.Get(), f.changes)
 	}
-	drag(view.W / 2)
-	if f.index != 0 || !slices.Equal(f.changes, []int{1, 0}) {
-		t.Fatalf("index %d, changes %v after dragging back", f.index, f.changes)
+	drag(view.W/2, true)
+	if f.index.Get() != 0 || !slices.Equal(f.changes, []int{1, 0}) {
+		t.Fatalf("index %d, changes %v after dragging back", f.index.Get(), f.changes)
 	}
-	drag(view.W / 2) // pulled past the first slide: nowhere to go
-	if f.index != 0 || len(f.changes) != 2 || tt.FramePending() {
-		t.Fatalf("index %d, changes %v at the start, pending %v", f.index, f.changes, tt.FramePending())
+	drag(view.W/2, false) // pulled past the first slide: nowhere to go
+	if f.index.Get() != 0 || len(f.changes) != 2 || tt.Animating() || tt.FrameRequested() {
+		t.Fatalf("index %d, changes %v at the start, animating %v requested %v", f.index.Get(), f.changes, tt.Animating(), tt.FrameRequested())
 	}
 }
 
@@ -160,18 +172,18 @@ func TestCarouselSidewaysSwipeTurnsOnePage(t *testing.T) {
 	view, _ := tt.Find("Photos")
 	x, y := center(view)
 	for range 6 { // one swipe, with its momentum
-		tt.Scroll(x, y, 30, 2)
+		tt.Scroll(ui.Point{X: x, Y: y}, 30, 2)
 		tt.Advance(16 * time.Millisecond)
 	}
-	if f.index != 1 || len(f.changes) != 1 {
-		t.Fatalf("one swipe went to %d with changes %v", f.index, f.changes)
+	if f.index.Get() != 1 || len(f.changes) != 1 {
+		t.Fatalf("one swipe went to %d with changes %v", f.index.Get(), f.changes)
 	}
 	tt.Advance(time.Second)
-	tt.Scroll(x, y, -60, 0)
+	tt.Scroll(ui.Point{X: x, Y: y}, -60, 0)
 	tt.Advance(time.Second)
-	tt.Scroll(x, y, 0, 80) // vertical: the page's
-	if f.index != 0 || len(f.changes) != 2 {
-		t.Fatalf("index %d, changes %v", f.index, f.changes)
+	tt.Scroll(ui.Point{X: x, Y: y}, 0, 80) // vertical: the page's
+	if f.index.Get() != 0 || len(f.changes) != 2 {
+		t.Fatalf("index %d, changes %v", f.index.Get(), f.changes)
 	}
 }
 
@@ -198,12 +210,12 @@ func TestCarouselJumpsWithHomeAndEndAndSaysItsPlaceAmongManyPages(t *testing.T) 
 		t.Fatal(err)
 	}
 	tt.Key(0, ui.KeyEnd)
-	if f.index != 11 || !tt.HasText("12 / 12") {
-		t.Fatalf("End: index %d", f.index)
+	if f.index.Get() != 11 || !tt.HasText("12 / 12") {
+		t.Fatalf("End: index %d", f.index.Get())
 	}
 	tt.Key(0, ui.KeyHome)
-	if f.index != 0 {
-		t.Fatalf("Home: index %d", f.index)
+	if f.index.Get() != 0 {
+		t.Fatalf("Home: index %d", f.index.Get())
 	}
 	few := &carouselFixture{count: 3}
 	if few2 := ui.NewTester(few.view, 480, 200); few2.HasText("1 / 3") {
@@ -224,12 +236,12 @@ func TestCarouselKeepsTheFocusAndAnnouncesThePageAStepReaches(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	if a, _ := tt.AccessByRole(ui.RoleGroup, "Photos"); f.index != 2 || !a.Focused {
-		t.Fatalf("index %d, slides focused %v", f.index, a.Focused)
+	if a, _ := tt.AccessByRole(ui.RoleGroup, "Photos"); f.index.Get() != 2 || !a.Focused {
+		t.Fatalf("index %d, slides focused %v", f.index.Get(), a.Focused)
 	}
 	tt.Key(0, ui.KeyLeft)
-	if want := []string{"Page 2", "Page 3", "Page 2"}; !slices.Equal(tt.Announcements(), want) || f.index != 1 {
-		t.Fatalf("announced %q, want %q; index %d", tt.Announcements(), want, f.index)
+	if want := []string{"Page 2", "Page 3", "Page 2"}; !slices.Equal(tt.Announcements(), want) || f.index.Get() != 1 {
+		t.Fatalf("announced %q, want %q; index %d", tt.Announcements(), want, f.index.Get())
 	}
 }
 

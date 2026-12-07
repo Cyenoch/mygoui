@@ -2,14 +2,17 @@ package form
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/Cyenoch/mygoicons/lucide"
 	"github.com/Cyenoch/mygoui"
+	"github.com/Cyenoch/mygoui/internal/formstyle"
 	"github.com/Cyenoch/mygoui/internal/style"
 	"github.com/Cyenoch/mygoui/locale"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -41,6 +44,7 @@ type KeyValue struct {
 // The rows are not virtualized: the editor suits tens of rows.
 type KeyValueEditorOptions struct {
 	Pairs             []KeyValue
+	PairsFunc         func() []KeyValue
 	AriaLabel         string
 	KeyPlaceholder    string
 	ValuePlaceholder  string
@@ -55,22 +59,17 @@ type KeyValueEditorOptions struct {
 }
 
 type keyValueState struct {
-	// focusRow is the row count at which the row just asked for exists.
-	focusRow int
-	// valueRow is the row, counted from one, whose value takes the focus.
-	valueRow int
-	pasted   []KeyValue
-	// removed is the row, counted from one, whose remove button was pressed.
-	removed int
-	// rows and generation tell when rows without an ID shifted: a removal
-	// renews their identity, so a shifted row never inherits the reveal of
-	// the row that stood in its place.
-	rows, generation int
+	focusRow           int
+	removedIdx         int
+	focusRemovePending bool
+	focusRemoveKey     keyValueRowKey
+	generation         int
+	lastLen            int
+	removeEls          map[keyValueRowKey]ui.Element
 }
 
 type (
-	keyValueStateKey  struct{}
-	keyValueRevealKey struct{}
+	keyValueStateKey struct{}
 	// keyValueRowKey keeps a row's identity by its ID, else its position
 	// within a generation of rows.
 	keyValueRowKey struct {
@@ -79,10 +78,19 @@ type (
 	}
 )
 
+type keyValueRowData struct {
+	key       keyValueRowKey
+	index     int
+	total     int
+	pair      KeyValue
+	duplicate bool
+}
+
 // KeyValueEditor renders one row of two native editors per pair, a remove
 // button after each row and an add button below. The row added through the
 // add button takes the focus in its key.
-func KeyValueEditor(c *ui.Context, o KeyValueEditorOptions) ui.Element {
+func KeyValueEditor(o KeyValueEditorOptions) ui.Element {
+	c := ui.Current()
 	m := locale.M()
 	if o.KeyPlaceholder == "" {
 		o.KeyPlaceholder = m.Key
@@ -93,201 +101,285 @@ func KeyValueEditor(c *ui.Context, o KeyValueEditorOptions) ui.Element {
 	if o.AddLabel == "" {
 		o.AddLabel = m.Add
 	}
-	root := ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space(2)).
-		Role(ui.RoleGroup).Label(o.AriaLabel)
-	st := ui.Local(root, keyValueStateKey{}, func() keyValueState { return keyValueState{} })
-	focusLast := st.focusRow == len(o.Pairs)
-	// The focus goes from a removed row's button to the button now in its
-	// place, the last one, or the add button after the only row.
-	focusRemove, focusAdd := -1, false
-	if len(o.Pairs) < st.rows {
-		st.generation++
-		if st.removed > 0 {
-			focusRemove = min(st.removed-1, len(o.Pairs)-1)
-			focusAdd = len(o.Pairs) == 0
+	pairsOf := func() []KeyValue {
+		if o.PairsFunc != nil {
+			return o.PairsFunc()
 		}
+		return o.Pairs
 	}
-	st.removed = 0
-	st.rows = len(o.Pairs)
-	st.focusRow = 0
 
-	var duplicates map[string]int
-	if o.MarkDuplicateKeys {
-		duplicates = make(map[string]int, len(o.Pairs))
-		for _, p := range o.Pairs {
-			duplicates[p.Key]++
-		}
+	root := ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(theme.Space(2))).
+		Role(ui.RoleGroup).Label(o.AriaLabel)
+	st := &keyValueState{
+		removedIdx: -1,
+		lastLen:    len(pairsOf()),
+		removeEls:  make(map[keyValueRowKey]ui.Element),
 	}
-	edited, pair, add := -1, KeyValue{}, false
+	var addBtn ui.Element
+
+	rowsMemo := ui.NewMemoFunc(func() []keyValueRowData {
+		pairs := pairsOf()
+		if len(pairs) < st.lastLen {
+			st.generation++
+		}
+		st.lastLen = len(pairs)
+		var duplicates map[string]int
+		if o.MarkDuplicateKeys {
+			duplicates = make(map[string]int, len(pairs))
+			for _, p := range pairs {
+				duplicates[p.Key]++
+			}
+		}
+		out := make([]keyValueRowData, len(pairs))
+		for i, p := range pairs {
+			rk := keyValueRowKey{id: p.ID}
+			if rk.id == "" {
+				rk.index, rk.generation = i, st.generation
+			}
+			out[i] = keyValueRowData{
+				key:       rk,
+				index:     i,
+				total:     len(pairs),
+				pair:      p,
+				duplicate: p.Key != "" && duplicates[p.Key] > 1,
+			}
+		}
+		return out
+	}, func(a, b []keyValueRowData) bool { return slices.Equal(a, b) })
+
+	ui.WatchFunc(rowsMemo.Get, func(rows, _ []keyValueRowData) {
+		if st.removedIdx >= 0 {
+			idx := st.removedIdx
+			st.removedIdx = -1
+			if len(rows) == 0 {
+				if addBtn.Valid() {
+					addBtn.Focus()
+				}
+			} else {
+				target := rows[min(idx, len(rows)-1)].key
+				if el, ok := st.removeEls[target]; ok && el.Valid() {
+					el.Focus()
+				} else {
+					st.focusRemovePending = true
+					st.focusRemoveKey = target
+				}
+			}
+		}
+	}, func(a, b []keyValueRowData) bool { return slices.Equal(a, b) })
+
 	root.Children(func() {
 		if o.ShowHeaders {
 			keyValueHeaders(c, o)
 		}
-		for i, p := range o.Pairs {
-			row := keyValueRow{
-				index: i, pair: p,
-				duplicate:   p.Key != "" && duplicates[p.Key] > 1,
-				focus:       focusLast && i == len(o.Pairs)-1,
-				last:        i == len(o.Pairs)-1,
-				focusRemove: i == focusRemove,
-			}
-			next, submitted := row.build(c, o, st)
-			if next != p {
-				edited, pair = i, next
-			}
-			add = add || submitted
-		}
+		ui.ForStore(rowsMemo, func(r keyValueRowData) keyValueRowKey { return r.key }, func(r *ui.Store[keyValueRowData]) {
+			keyValueBuildRow(c, o, pairsOf, st, r)
+		})
 		if o.OnAdd != nil {
-			add := mygoui.Button(c, mygoui.ButtonOptions{
+			addBtn = mygoui.Button(mygoui.ButtonOptions{
 				Label: o.AddLabel, Icon: lucide.Plus(), Variant: mygoui.ButtonOutline,
 				Size: theme.ButtonSmall, Disabled: o.Disabled,
 				OnClick: func() {
-					st.focusRow = len(o.Pairs) + 1
+					st.focusRow = len(pairsOf()) + 1
 					o.OnAdd()
 				},
-			}).AlignSelf(ui.Start)
-			if focusAdd {
-				add.Focus()
-			}
+			}).Style(s.AlignSelf(s.Start))
 		}
 	})
-	// The caller edits its pairs here, after the rows were built from them.
-	switch {
-	case len(st.pasted) > 0:
-		pasted := st.pasted
-		st.pasted = nil
-		o.OnPaste(pasted)
-		c.Invalidate()
-	case edited >= 0 && o.OnChange != nil:
-		o.OnChange(edited, pair)
-		c.Invalidate()
-	case add && o.OnAdd != nil:
-		st.focusRow = len(o.Pairs) + 1
-		o.OnAdd()
-		c.Invalidate()
-	}
 	return style.Disabled(root, o.Disabled)
 }
 
 // keyValueColumns lays a row out as key, value and the remove button.
-func keyValueColumns(c *ui.Context, key any) ui.Element {
-	return ui.Grid(c.Key(key)).ColumnTracks(ui.Fr(1), ui.Fr(1), ui.FitContent()).
-		FillWidth().MinWidth(0).Gap(theme.Space(2)).AlignItems(ui.Start)
+func keyValueColumns(key any) ui.Element {
+	return ui.Box().Key(key).Style(
+		s.Columns(s.Tracks(s.Fr(1), s.Fr(1), s.FitContent())),
+		s.Width(s.Fill),
+		s.MinWidth(0),
+		s.Gap(theme.Space(2)),
+		s.Align(s.Start),
+	)
 }
 
 // keyValueActionSize is the width and height of the remove button.
-func keyValueActionSize(c *ui.Context) float32 {
-	return theme.Scale(c, theme.ButtonHeight(theme.ButtonSmall))
+func keyValueActionSize() float32 {
+	return theme.Scale(theme.ButtonHeight(theme.ButtonSmall))
 }
 
 // keyValueHeaders titles the key and value columns.
 func keyValueHeaders(c *ui.Context, o KeyValueEditorOptions) {
-	t := theme.Colors(c)
-	keyValueColumns(c, keyValueStateKey{}).Children(func() {
+	keyValueColumns(keyValueStateKey{}).Children(func() {
 		for _, title := range []string{o.KeyPlaceholder, o.ValuePlaceholder} {
-			style.Text(ui.Text(c, title), c, theme.XS()).FontWeight(theme.WeightMedium).
-				TextColor(t.MutedForeground).SingleLine().PaddingX(theme.Space(3))
+			style.Text(ui.Text(title), theme.XS()).Style(
+				s.FontWeight(s.Weight(theme.WeightMedium)),
+				s.TextColor(func() s.Color { return theme.ColorsFor(c).MutedForeground }),
+				s.SingleLine(true),
+				s.Padding(0, theme.Space(3), 0, theme.Space(3)),
+			)
 		}
 		if o.OnRemove != nil {
-			ui.Box(c).Width(keyValueActionSize(c))
+			ui.Box().Style(s.Width(keyValueActionSize()))
 		} else {
-			ui.Box(c)
+			ui.Box()
 		}
 	})
 }
 
-// keyValueRow is one pair being built.
-type keyValueRow struct {
-	index     int
-	pair      KeyValue
-	duplicate bool
-	focus     bool
-	last      bool
-	// focusRemove gives the remove button the focus.
-	focusRemove bool
-}
+func keyValueBuildRow(c *ui.Context, o KeyValueEditorOptions, pairsOf func() []KeyValue, st *keyValueState, r *ui.Store[keyValueRowData]) {
+	initRow := r.Peek()
+	number := strconv.Itoa(initRow.index + 1)
+	grid := keyValueColumns(initRow.key)
+	revealed := ui.NewSignal(false)
+	keySig := ui.NewSignal(initRow.pair.Key)
+	valSig := ui.NewSignal(initRow.pair.Value)
+	syncing := false
 
-// build renders the row and returns the pair as the editors now hold it, and
-// whether Enter in the value of the last row asked for another row.
-func (r keyValueRow) build(c *ui.Context, o KeyValueEditorOptions, st *keyValueState) (next KeyValue, add bool) {
-	next = r.pair
-	number := strconv.Itoa(r.index + 1)
-	rowKey := keyValueRowKey{id: r.pair.ID}
-	if rowKey.id == "" {
-		rowKey.index, rowKey.generation = r.index, st.generation
+	ui.Watch(func() KeyValue { return r.Select(func(d *keyValueRowData) KeyValue { return d.pair }).Get() }, func(next, _ KeyValue) {
+		if syncing {
+			return
+		}
+		if keySig.Peek() != next.Key {
+			keySig.Set(next.Key)
+		}
+		if valSig.Peek() != next.Value {
+			valSig.Set(next.Value)
+		}
+	})
+
+	emitChange := func() {
+		if o.OnChange == nil {
+			return
+		}
+		cur := r.Peek()
+		next := KeyValue{
+			ID:     cur.pair.ID,
+			Key:    keySig.Peek(),
+			Value:  valSig.Peek(),
+			Secret: cur.pair.Secret,
+		}
+		if next != cur.pair {
+			syncing = true
+			o.OnChange(cur.index, next)
+			syncing = false
+			after := pairsOf()
+			if cur.index < len(after) && after[cur.index] != next {
+				keySig.Set(after[cur.index].Key)
+				valSig.Set(after[cur.index].Value)
+			}
+		}
 	}
-	grid := keyValueColumns(c, rowKey)
-	revealed := ui.Local(grid, keyValueRevealKey{}, func() bool { return false })
+
+	var valEl ui.Element
 	grid.Children(func() {
-		editor := func(value *string, placeholder string, o2 inputCoreOptions) ui.Element {
-			o2.Placeholder, o2.Name = placeholder, placeholder+" "+number
-			o2.Disabled, o2.ReadOnly, o2.FullWidth = o.Disabled, o.OnChange == nil, true
-			e := inputEditor(c, value, o2).MinWidth(0)
+		makeEditor := func(sig *ui.Signal[string], placeholder string, isKey bool, inv func() bool, password func() bool) (*ui.TextInputElement, ui.Element) {
+			ed := ui.TextInputBase(sig).Placeholder(placeholder).ReadOnly(o.OnChange == nil)
+			if password != nil {
+				ed.Password(password)
+			}
+			if o.OnChange != nil {
+				ed.OnChange(emitChange)
+			}
 			if o.OnPaste != nil {
-				e.OnPaste(func(text string) bool {
-					pairs, ok := keyValueParse(text, value == &next.Key)
+				ed.OnPaste(func(text string) bool {
+					pairs, ok := keyValueParse(text, isKey)
 					if ok {
-						st.pasted = append(st.pasted, pairs...)
+						o.OnPaste(pairs)
 					}
 					return ok
 				})
 			}
-			return e
+			rowNum := r.Select(func(d *keyValueRowData) int { return d.index })
+			el := fieldText(ed.Element).Style(
+				s.Width(s.Fill),
+				s.MinWidth(0),
+				s.Padding(theme.Scale(5), theme.Space(3), theme.Scale(5), theme.Space(3)),
+				s.MinHeight(theme.Scale(32)),
+				s.Shrink(0),
+			).Label(func() string {
+				return placeholder + " " + strconv.Itoa(rowNum.Get()+1)
+			})
+			el = formstyle.SurfaceFocusedFunc(
+				el,
+				el.Focused,
+				func() bool { return inv != nil && inv() },
+				func() bool { return o.Disabled },
+			)
+			return ed, el
 		}
-		ui.Column(c).MinWidth(0).Gap(theme.Space(1)).Children(func() {
-			key := editor(&next.Key, o.KeyPlaceholder, inputCoreOptions{Invalid: r.duplicate}).Invalid(r.duplicate)
-			if r.focus {
-				key.AutoFocus()
+
+		ui.Column().Style(s.MinWidth(0), s.Gap(theme.Space(1))).Children(func() {
+			dupSel := r.Select(func(d *keyValueRowData) bool { return d.duplicate })
+			keyEd, keyEl := makeEditor(keySig, o.KeyPlaceholder, true, dupSel.Get, nil)
+			keyEd.OnSubmit(func() {
+				if valEl.Valid() {
+					valEl.Focus()
+				}
+			})
+			keyEl.Invalid(dupSel.Get)
+			if st.focusRow == initRow.total && initRow.index == initRow.total-1 {
+				keyEl.AutoFocus()
+				st.focusRow = 0
 			}
-			if key.Submitted() && o.OnChange != nil {
-				st.valueRow = r.index + 1
-			}
-			if r.duplicate {
+			ui.Show(dupSel.Get, func() {
 				msg := locale.M().DuplicateKey
-				key.Description(msg)
-				style.Text(ui.Text(c, msg), c, theme.HelpText()).
-					TextColor(theme.Colors(c).Destructive).PaddingX(theme.Space(0.5))
-			}
+				keyEl.Description(msg)
+				style.Text(ui.Text(msg), theme.HelpText()).Style(
+					s.TextColor(func() s.Color { return theme.ColorsFor(c).Destructive }),
+					s.Padding(0, theme.Space(0.5), 0, theme.Space(0.5)),
+				)
+			})
 		})
-		ui.Box(c).MinWidth(0).Children(func() {
-			conceal := r.pair.Secret && !*revealed
-			value := editor(&next.Value, o.ValuePlaceholder, inputCoreOptions{Password: conceal})
-			if st.valueRow == r.index+1 {
-				value.Focus()
-				st.valueRow = 0
+		ui.Box().Style(s.MinWidth(0)).Children(func() {
+			var pw func() bool
+			if initRow.pair.Secret {
+				pw = func() bool { return !revealed.Get() }
 			}
-			if value.Submitted() && r.last && o.OnChange != nil && next != (KeyValue{ID: next.ID, Secret: next.Secret}) {
-				add = true
-			}
-			if r.pair.Secret {
-				size := keyValueActionSize(c)
-				value.PaddingEnd(size + theme.Scale(c, theme.Space(0.5)))
-				passwordToggle(c, revealed, size, o.Disabled, r.pair.Key).Absolute().End(theme.Scale(c, theme.Space(0.5))).Top(0)
+			valEd, ve := makeEditor(valSig, o.ValuePlaceholder, false, nil, pw)
+			valEl = ve
+			valEd.OnSubmit(func() {
+				cur := r.Peek()
+				if cur.index == cur.total-1 && o.OnChange != nil && o.OnAdd != nil {
+					p := KeyValue{ID: cur.pair.ID, Key: keySig.Peek(), Value: valSig.Peek(), Secret: cur.pair.Secret}
+					if p != (KeyValue{ID: p.ID, Secret: p.Secret}) {
+						st.focusRow = cur.total + 1
+						o.OnAdd()
+					}
+				}
+			})
+			if initRow.pair.Secret {
+				size := keyValueActionSize()
+				valEl.Style(s.PaddingEnd(size + theme.Scale(theme.Space(0.5))))
+				passwordToggle(revealed, size, o.Disabled, initRow.pair.Key).Style(
+					s.Position(s.Absolute),
+					s.InsetEnd(theme.Scale(theme.Space(0.5))),
+					s.Top(0),
+				)
 			}
 		})
 		if o.OnRemove == nil {
-			ui.Box(c)
+			ui.Box()
 			return
 		}
-		name := r.pair.Key
+		name := initRow.pair.Key
 		if name == "" {
 			name = number
 		}
-		ui.Box(c).Height(theme.Scale(c, 32)).Center().Children(func() {
-			remove := mygoui.Button(c, mygoui.ButtonOptions{
+		ui.Box().Style(s.Height(theme.Scale(32)), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			remove := mygoui.Button(mygoui.ButtonOptions{
 				Label: fmt.Sprintf(locale.M().RemoveNamed, name), Icon: lucide.X(), IconOnly: true,
 				Variant: mygoui.ButtonGhost, Size: theme.ButtonSmall, Disabled: o.Disabled,
 				OnClick: func() {
-					st.removed = r.index + 1
-					o.OnRemove(r.index)
+					cur := r.Peek()
+					st.removedIdx = cur.index
+					o.OnRemove(cur.index)
 				},
 			})
-			if r.focusRemove {
-				remove.Focus()
+			st.removeEls[initRow.key] = remove
+			if st.focusRemovePending && initRow.key == st.focusRemoveKey {
+				st.focusRemovePending = false
+				remove.AutoFocus()
 			}
+			ui.OnCleanup(func() { delete(st.removeEls, initRow.key) })
 		})
 	})
-	return next, add
 }
 
 // keyValueParse reads KEY=VALUE lines. Blank lines, # comments and a leading

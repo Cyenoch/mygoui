@@ -17,14 +17,14 @@ func init() {
 			{Title: "Invalid", Description: "The form reports one message above its fields.", Demo: formsExampleDemo(formsFormExampleInvalid)},
 			{Title: "With actions", Description: "Submit and secondary actions sit under the fields.", Demo: formsExampleDemo(formsFormExampleActions)},
 		},
-		Code: `form.Form(c, form.FormOptions{Label: "Account", Invalid: invalid}, func() {
-    form.FieldGroup(c, func() {
-        form.TextField(c, form.TextFieldOptions{
-            Value: &email, Label: "Email", Required: true, FullWidth: true,
+		Code: `form.Form(form.FormOptions{Label: "Account", Invalid: invalid}, func() {
+    form.FieldGroup(func() {
+        form.TextField(form.TextFieldOptions{
+            Value: email, Label: "Email", Required: true, FullWidth: true,
         })
     })
-    form.FieldActions(c, func() {
-        mygoui.Button(c, mygoui.ButtonOptions{Label: "Submit form", OnClick: submit})
+    form.FieldActions(func() {
+        mygoui.Button(mygoui.ButtonOptions{Label: "Submit form", OnClick: submit})
     })
 })`,
 		Params: []ComponentParam{
@@ -42,11 +42,11 @@ func init() {
 			{Title: "Default", Description: "A legend and supporting copy group related check boxes.", Demo: formsExampleDemo(formsFieldsetExampleDefault)},
 			{Title: "Disabled", Description: "Disabling the fieldset disables every descendant.", Demo: formsExampleDemo(formsFieldsetExampleDisabled)},
 		},
-		Code: `form.Fieldset(c, form.FieldsetOptions{
+		Code: `form.Fieldset(form.FieldsetOptions{
     Legend: "Notifications", Description: "Choose what we send.", FullWidth: true,
 }, func() {
-    form.Checkbox(c, form.CheckboxOptions{
-        Checked: &updates, Label: "Product updates",
+    form.Checkbox(form.CheckboxOptions{
+        Checked: updates, Label: "Product updates",
     })
 })`,
 		Params: []ComponentParam{
@@ -67,17 +67,17 @@ func init() {
 			{Title: "Invalid", Description: "The label takes the danger color.", Demo: formsExampleDemo(formsLabelExampleInvalid)},
 			{Title: "Disabled", Description: "The label dims and drops its focus target.", Demo: formsExampleDemo(formsLabelExampleDisabled)},
 		},
-		Code: `form.Label(c, "Email address", form.LabelOptions{Required: true})
-form.Field(c, form.FieldOptions{
+		Code: `form.Label("Email address", form.LabelOptions{Required: true})
+form.Field(form.FieldOptions{
     Label: "Workspace", Description: "Lowercase letters and dashes.",
 }, func() {
-    form.Input(c, &name, form.InputOptions{FullWidth: true})
+    form.Input(name, form.InputOptions{FullWidth: true})
 })`,
 		Params: []ComponentParam{
 			{"Required", "bool", "false", "Appends the danger-colored required marker."},
 			{"Invalid", "bool", "false", "Paints the label with the danger color."},
 			{"Disabled", "bool", "false", "Dims the label and removes target focus."},
-			{"Target", "*ui.Handle", "nil", "Control that receives focus when the label is clicked."},
+			{"Target", "*ui.Element", "nil", "Control that receives focus when the label is clicked."},
 		},
 		Tokens: []string{"Foreground", "Danger"},
 	})
@@ -90,12 +90,12 @@ form.Field(c, form.FieldOptions{
 			{Title: "With field", Description: "The field supplies the label and supporting copy.", Demo: formsExampleDemo(formsDescriptionExampleField)},
 			{Title: "Hidden while invalid", Description: "The error replaces the description while the field is invalid.", Demo: formsExampleDemo(formsDescriptionExampleHidden)},
 		},
-		Code: `form.Label(c, "API key", form.LabelOptions{})
-form.Description(c, "Rotate keys every ninety days.")
+		Code: `form.Label("API key", form.LabelOptions{})
+form.Description("Rotate keys every ninety days.")
 
-form.Field(c, form.FieldOptions{
+form.Field(form.FieldOptions{
     Label: "Slug", Description: "Appears in the URL.",
-}, func() { form.Input(c, &slug, form.InputOptions{FullWidth: true}) })`,
+}, func() { form.Input(slug, form.InputOptions{FullWidth: true}) })`,
 		Params: []ComponentParam{
 			{"text", "string", "required", "Help copy rendered in the muted color."},
 			{"Field.Description", "string", "", "The same copy through a field option, hidden while invalid."},
@@ -111,11 +111,11 @@ form.Field(c, form.FieldOptions{
 			{Title: "Standalone", Description: "Validation copy sits under its label with status semantics.", Demo: formsExampleDemo(formsFieldErrorExampleStandalone)},
 			{Title: "Through a field", Description: "The field root supplies the invalid state and message.", Demo: formsExampleDemo(formsFieldErrorExampleField)},
 		},
-		Code: `form.FieldError(c, "Enter an address containing @.")
+		Code: `form.FieldError("Enter an address containing @.")
 
-form.Field(c, form.FieldOptions{
+form.Field(form.FieldOptions{
     Label: "Username", Invalid: true, Error: "This username is already taken.",
-}, func() { form.Input(c, &username, form.InputOptions{FullWidth: true}) })`,
+}, func() { form.Input(username, form.InputOptions{FullWidth: true}) })`,
 		Params: []ComponentParam{
 			{"text", "string", "required", "Validation copy; empty text renders nothing."},
 			{"Field.Error", "string", "", "Error text set through a field root."},
@@ -131,10 +131,10 @@ form.Field(c, form.FieldOptions{
 			{Title: "Custom layout", Description: "The low-level message follows a caller-built field.", Demo: formsExampleDemo(formsErrorMessageExampleCustom)},
 			{Title: "Form-level", Description: "One failure message reports the whole form.", Demo: formsExampleDemo(formsErrorMessageExampleForm)},
 		},
-		Code: `form.ErrorMessage(c, "Use at least twelve characters.")
+		Code: `form.ErrorMessage("Use at least twelve characters.")
 
-form.Form(c, form.FormOptions{Label: "Profile", Invalid: invalid}, func() {
-    form.Input(c, &name, form.InputOptions{FullWidth: true})
+form.Form(form.FormOptions{Label: "Profile", Invalid: invalid}, func() {
+    form.Input(name, form.InputOptions{FullWidth: true})
 })`,
 		Params: []ComponentParam{
 			{"text", "string", "required", "Low-level error copy; empty text renders nothing."},
@@ -155,12 +155,12 @@ form.Form(c, form.FormOptions{Label: "Profile", Invalid: invalid}, func() {
 			{Title: "Disabled", Description: "The surface dims and stops editing.", Demo: formsExampleDemo(formsInputExampleDisabled)},
 			{Title: "Loading", Description: "A spinner replaces the end of the field while results are on their way; the field stays editable.", Demo: inputLoadingDemo},
 		},
-		Code: `form.Input(c, &email, form.InputOptions{
+		Code: `form.Input(email, form.InputOptions{
     Label: "Email", Description: "We send account notices here.",
     Required: true, FullWidth: true,
 })
 
-form.Input(c, &query, form.InputOptions{
+form.Input(query, form.InputOptions{
     AriaLabel: "Search projects", Placeholder: "Search projects",
 })`,
 		Params: []ComponentParam{
@@ -183,7 +183,7 @@ form.Input(c, &query, form.InputOptions{
 			{Title: "Locked", Description: "Text stays selectable; typing cannot change it.", Demo: formsExampleDemo(formsTextAreaExampleReadOnly)},
 			{Title: "Invalid", Description: "The danger border pairs with the error message.", Demo: formsExampleDemo(formsTextAreaExampleInvalid)},
 		},
-		Code: `form.TextArea(c, &bio, form.TextAreaOptions{
+		Code: `form.TextArea(bio, form.TextAreaOptions{
     Label: "Bio", Description: "Grows to six lines, then scrolls.",
     MinLines: 3, MaxLines: 6, FullWidth: true,
 })`,
@@ -209,8 +209,8 @@ form.Input(c, &query, form.InputOptions{
 			{Title: "Disabled", Description: "The caller-owned value cannot change.", Demo: formsExampleDemo(formsTextFieldExampleDisabled)},
 			{Title: "Loading", Description: "A spinner replaces the end of the field while results are on their way; the field stays editable.", Demo: textFieldLoadingDemo},
 		},
-		Code: `form.TextField(c, form.TextFieldOptions{
-    Value: &email, Label: "Email", Description: "We only use this for account notices.",
+		Code: `form.TextField(form.TextFieldOptions{
+    Value: email, Label: "Email", Description: "We only use this for account notices.",
     Required: true, Invalid: invalid, Error: "Enter an address containing @.",
     FullWidth: true,
 })`,
@@ -234,7 +234,7 @@ form.Input(c, &query, form.InputOptions{
 			{Title: "Block addons", Description: "Full-width rows sit above and below the editor.", Demo: formsExampleDemo(formsInputGroupExampleBlock)},
 			{Title: "Invalid", Description: "The danger shell pairs with the error message.", Demo: formsExampleDemo(formsInputGroupExampleInvalid)},
 		},
-		Code: `form.InputGroup(c, &price, form.InputGroupOptions{
+		Code: `form.InputGroup(price, form.InputGroupOptions{
     Label: "Price", FullWidth: true,
     Prefix: func() { muted("$") },
     Suffix: func() { maxPriceButton() },
@@ -258,7 +258,7 @@ form.Input(c, &query, form.InputOptions{
 			{Title: "Invalid", Description: "Every slot takes the danger border and the error shows.", Demo: formsExampleDemo(formsOTPExampleInvalid)},
 			{Title: "Disabled", Description: "The slots dim and stop accepting input.", Demo: formsExampleDemo(formsOTPExampleDisabled)},
 		},
-		Code: `form.InputOTP(c, &otp, form.OTPOptions{
+		Code: `form.InputOTP(&otp, form.OTPOptions{
     Label: "Verification code", Length: 6,
     OnChange:   func(value string) { note(len(value)) },
     OnComplete: func(value string) { verify(value) },
@@ -283,7 +283,7 @@ form.Input(c, &query, form.InputOptions{
 			{Title: "Disabled", Description: "Editing stops and the clear action is disabled.", Demo: formsExampleDemo(formsSearchFieldExampleDisabled)},
 			{Title: "Loading", Description: "A spinner replaces the search icon while results are on their way; the field stays editable.", Demo: searchFieldLoadingDemo},
 		},
-		Code: `form.SearchField(c, &query, form.SearchFieldOptions{
+		Code: `form.SearchField(query, form.SearchFieldOptions{
     Label: "Search components", Placeholder: "Search by name",
     FullWidth: true, OnClear: func() { resetResults() },
 })`,
@@ -306,7 +306,7 @@ form.Input(c, &query, form.InputOptions{
 			{Title: "Bounded", Description: "Typed values and the steppers share one clamped number.", Demo: formsExampleDemo(formsNumberFieldExampleBounded)},
 			{Title: "Disabled", Description: "Stepping and typed changes stop.", Demo: formsExampleDemo(formsNumberFieldExampleDisabled)},
 		},
-		Code: `form.NumberField(c, &seats, form.NumberFieldOptions{
+		Code: `form.NumberField(&seats, form.NumberFieldOptions{
     Label: "Seats", Description: "Between one and twelve.",
     Min: new(float64(1)), Max: new(float64(12)), Step: 1,
 })`,
@@ -332,8 +332,8 @@ form.Input(c, &query, form.InputOptions{
 			{Title: "Invalid", Description: "The danger control pairs with the error message.", Demo: formsExampleDemo(formsCheckboxExampleInvalid)},
 			{Title: "Disabled", Description: "Activation is removed and the row dims.", Demo: formsExampleDemo(formsCheckboxExampleDisabled)},
 		},
-		Code: `form.Checkbox(c, form.CheckboxOptions{
-    Checked: &releaseNotes, Label: "Release notes",
+		Code: `form.Checkbox(form.CheckboxOptions{
+    Checked: releaseNotes, Label: "Release notes",
     Description: "Email me when a new version ships.",
 })`,
 		Params: []ComponentParam{
@@ -356,10 +356,10 @@ form.Input(c, &query, form.InputOptions{
 			{Title: "Select all", Description: "The select-all row derives its mixed state.", Demo: formsExampleDemo(formsCheckboxGroupExampleSelectAll)},
 			{Title: "Horizontal", Description: "The choices wrap into a row.", Demo: formsExampleDemo(formsCheckboxGroupExampleHorizontal)},
 		},
-		Code: `form.CheckboxGroup(c, form.CheckboxGroupOptions{
+		Code: `form.CheckboxGroup(form.CheckboxGroupOptions{
     Label: "Notifications", State: &checks, SelectAllLabel: "All notifications",
 }, func() {
-    form.Checkbox(c, form.CheckboxOptions{Checked: &updates, Label: "Product updates"})
+    form.Checkbox(form.CheckboxOptions{Checked: updates, Label: "Product updates"})
 })`,
 		Params: []ComponentParam{
 			{"Label", "string", "", "Group label above the check boxes."},
@@ -381,7 +381,7 @@ form.Input(c, &query, form.InputOptions{
 			{Title: "Invalid", Description: "The danger control pairs with the error message.", Demo: formsExampleDemo(formsRadioExampleInvalid)},
 			{Title: "Disabled", Description: "Selection is removed and the row dims.", Demo: formsExampleDemo(formsRadioExampleDisabled)},
 		},
-		Code: `form.Radio(c, form.RadioOptions[string]{
+		Code: `form.Radio(form.RadioOptions[string]{
     State: &plan, Value: "pro", Label: "Pro",
     Description: "Unlimited projects and priority support.",
 })`,
@@ -405,9 +405,9 @@ form.Input(c, &query, form.InputOptions{
 			{Title: "Invalid", Description: "The group and each radio take the danger outline.", Demo: formsExampleDemo(formsRadioGroupExampleInvalid)},
 			{Title: "Disabled", Description: "The group and its choices dim together.", Demo: formsExampleDemo(formsRadioGroupExampleDisabled)},
 		},
-		Code: `form.RadioGroup(c, form.RadioGroupOptions{Label: "Plan", FullWidth: true}, func() {
-    form.Radio(c, form.RadioOptions[string]{State: &plan, Value: "free", Label: "Free"})
-    form.Radio(c, form.RadioOptions[string]{State: &plan, Value: "pro", Label: "Pro"})
+		Code: `form.RadioGroup(form.RadioGroupOptions{Label: "Plan", FullWidth: true}, func() {
+    form.Radio(form.RadioOptions[string]{State: &plan, Value: "free", Label: "Free"})
+    form.Radio(form.RadioOptions[string]{State: &plan, Value: "pro", Label: "Pro"})
 })`,
 		Params: []ComponentParam{
 			{"Label", "string", "", "Group label and native group name."},
@@ -431,8 +431,8 @@ form.Input(c, &query, form.InputOptions{
 			{Title: "Loading", Description: "The thumb shows a spinner and the value holds until it clears.", Demo: formsExampleDemo(formsSwitchExampleLoading)},
 			{Title: "Disabled", Description: "Activation is removed and the row dims.", Demo: formsExampleDemo(formsSwitchExampleDisabled)},
 		},
-		Code: `form.Switch(c, form.SwitchOptions{
-    On: &wifi, Label: "Wi-Fi",
+		Code: `form.Switch(form.SwitchOptions{
+    On: wifi, Label: "Wi-Fi",
     Description: "Connect automatically on known networks.",
 })`,
 		Params: []ComponentParam{
@@ -455,10 +455,10 @@ form.Input(c, &query, form.InputOptions{
 			{Title: "Horizontal", Description: "The switches wrap into a row.", Demo: formsExampleDemo(formsSwitchGroupExampleHorizontal)},
 			{Title: "Disabled", Description: "Every switch dims and stops responding.", Demo: formsExampleDemo(formsSwitchGroupExampleDisabled)},
 		},
-		Code: `form.SwitchGroup(c, form.SwitchGroupOptions{
+		Code: `form.SwitchGroup(form.SwitchGroupOptions{
     Label: "Privacy", Description: "Applies to every workspace.", FullWidth: true,
 }, func() {
-    form.Switch(c, form.SwitchOptions{On: &analytics, Label: "Usage analytics"})
+    form.Switch(form.SwitchOptions{On: analytics, Label: "Usage analytics"})
 })`,
 		Params: []ComponentParam{
 			{"Label", "string", "", "Group label above the switches."},
@@ -479,8 +479,8 @@ form.Input(c, &query, form.InputOptions{
 			{Title: "Checkbox", Description: "The check box trails the whole activation row.", Demo: formsExampleDemo(formsControlFieldExampleCheckbox)},
 			{Title: "Invalid", Description: "The danger indicator pairs with the error.", Demo: formsExampleDemo(formsControlFieldExampleInvalid)},
 		},
-		Code: `form.ControlField(c, form.ControlFieldOptions{
-    Checked: &autoSave, Label: "Auto-save",
+		Code: `form.ControlField(form.ControlFieldOptions{
+    Checked: autoSave, Label: "Auto-save",
     Description: "Save drafts a moment after you stop typing.",
     Kind: form.ControlFieldSwitch,
 })`,
@@ -504,8 +504,8 @@ form.Input(c, &query, form.InputOptions{
 			{Title: "Vertical", Description: "A vertical single-thumb track.", Demo: formsExampleDemo(formsSliderExampleVertical)},
 			{Title: "Disabled", Description: "Dragging and keyboard changes stop.", Demo: formsExampleDemo(formsSliderExampleDisabled)},
 		},
-		Code: `form.Slider(c, form.SliderOptions{
-    State: form.SliderState{Value: &volume},
+		Code: `form.Slider(form.SliderOptions{
+    State: form.SliderState{Value: volume},
     Label: "Volume", Min: 0, Max: 100, Step: 5,
     Format: func(v float64) string { return fmt.Sprintf("%.0f%%", v) },
 })`,

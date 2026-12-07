@@ -9,11 +9,11 @@ import (
 )
 
 // benchmarkFrames measures whole frames of a chart, build and paint.
-func benchmarkFrames(b *testing.B, build func(*ui.Context) (ui.Element, error)) {
+func benchmarkFrames(b *testing.B, build func() (ui.Element, error)) {
 	b.Helper()
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		if _, err := build(c); err != nil {
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		if _, err := build(); err != nil {
 			b.Fatal(err)
 		}
 	}, 640, 480)
@@ -34,8 +34,8 @@ func BenchmarkLineFrame(b *testing.B) {
 		series[s] = Series{ID: string(rune('a' + s)), Label: string(rune('A' + s)), Points: points}
 	}
 	state := State{Selected: 250}
-	benchmarkFrames(b, func(c *ui.Context) (ui.Element, error) {
-		return Line(c, CartesianOptions{Options: Options{Label: "Line", State: &state}, Series: series})
+	benchmarkFrames(b, func() (ui.Element, error) {
+		return Line(CartesianOptions{Options: Options{Label: "Line", State: &state}, Series: series})
 	})
 }
 
@@ -50,8 +50,8 @@ func BenchmarkChoroplethFrame(b *testing.B) {
 		regions[i] = Region{ID: string(rune('a' + i)), Label: "Region", Value: float64(i), Polygons: []Polygon{{Rings: [][]GeoPoint{ring}}}}
 	}
 	state := State{Selected: -1}
-	benchmarkFrames(b, func(c *ui.Context) (ui.Element, error) {
-		return Choropleth(c, ChoroplethOptions{Options: Options{Label: "Map", State: &state}, Regions: regions, Viewport: &MapState{}})
+	benchmarkFrames(b, func() (ui.Element, error) {
+		return Choropleth(ChoroplethOptions{Options: Options{Label: "Map", State: &state}, Regions: regions, Viewport: &MapState{}})
 	})
 }
 
@@ -59,7 +59,7 @@ func BenchmarkSankeyFrame(b *testing.B) {
 	nodes := []FlowNode{{"a", "A"}, {"b", "B"}, {"c", "C"}, {"d", "D"}, {"e", "E"}, {"f", "F"}}
 	links := []FlowLink{{"a", "c", 5}, {"a", "d", 3}, {"b", "c", 2}, {"b", "d", 4}, {"c", "e", 6}, {"d", "e", 3}, {"d", "f", 4}, {"c", "f", 1}}
 	state := State{Selected: -1}
-	benchmarkFrames(b, func(c *ui.Context) (ui.Element, error) {
-		return Sankey(c, SankeyOptions{Options: Options{Label: "Flow", State: &state}, Nodes: nodes, Links: links})
+	benchmarkFrames(b, func() (ui.Element, error) {
+		return Sankey(SankeyOptions{Options: Options{Label: "Flow", State: &state}, Nodes: nodes, Links: links})
 	})
 }

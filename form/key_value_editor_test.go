@@ -14,21 +14,34 @@ type keyValueFixture struct {
 	o     KeyValueEditorOptions
 }
 
-func (f *keyValueFixture) tester(t *testing.T) *ui.Tester {
+func (f *keyValueFixture) tester(t *testing.T) (*ui.Tester, *ui.Signal[[]KeyValue]) {
 	t.Helper()
-	return formTextTester(t, func(c *ui.Context) {
+	sig := ui.NewSignalFunc(slices.Clone(f.pairs), slices.Equal)
+	sync := func(next []KeyValue) {
+		f.pairs = next
+		sig.Set(slices.Clone(next))
+	}
+	return formTextTester(t, func() {
 		o := f.o
-		o.Pairs = f.pairs
-		o.OnChange = func(i int, p KeyValue) { f.pairs[i] = p }
-		o.OnAdd = func() { f.pairs = append(f.pairs, KeyValue{}) }
-		o.OnRemove = func(i int) { f.pairs = slices.Delete(f.pairs, i, i+1) }
-		KeyValueEditor(c, o)
-	})
+		o.PairsFunc = sig.Get
+		o.OnChange = func(i int, p KeyValue) {
+			next := slices.Clone(f.pairs)
+			next[i] = p
+			sync(next)
+		}
+		o.OnAdd = func() {
+			sync(append(slices.Clone(f.pairs), KeyValue{}))
+		}
+		o.OnRemove = func(i int) {
+			sync(slices.Delete(slices.Clone(f.pairs), i, i+1))
+		}
+		KeyValueEditor(o)
+	}), sig
 }
 
 func TestKeyValueEditorReportsEditsByRow(t *testing.T) {
 	f := &keyValueFixture{pairs: []KeyValue{{Key: "HOME", Value: "/root"}, {Key: "SHELL", Value: ""}}}
-	tester := f.tester(t)
+	tester, _ := f.tester(t)
 	formTextClick(t, tester, "Value 2")
 	tester.Type("/bin/sh")
 	want := []KeyValue{{Key: "HOME", Value: "/root"}, {Key: "SHELL", Value: "/bin/sh"}}
@@ -40,8 +53,8 @@ func TestKeyValueEditorReportsEditsByRow(t *testing.T) {
 func TestKeyValueEditorNeverWritesCallerPairs(t *testing.T) {
 	pairs := []KeyValue{{Key: "HOME", Value: "/root"}}
 	var reported []KeyValue
-	tester := formTextTester(t, func(c *ui.Context) {
-		KeyValueEditor(c, KeyValueEditorOptions{
+	tester := formTextTester(t, func() {
+		KeyValueEditor(KeyValueEditorOptions{
 			Pairs:    pairs,
 			OnChange: func(_ int, p KeyValue) { reported = append(reported, p) },
 		})
@@ -64,7 +77,7 @@ func TestKeyValueEditorNeverWritesCallerPairs(t *testing.T) {
 
 func TestKeyValueEditorAddFocusesNewRowAndRemoveDropsItsRow(t *testing.T) {
 	f := &keyValueFixture{pairs: []KeyValue{{Key: "A", Value: "1"}, {Key: "B", Value: "2"}}}
-	tester := f.tester(t)
+	tester, _ := f.tester(t)
 	formTextClick(t, tester, locale.M().Add)
 	tester.Frame()
 	tester.Type("C")
@@ -86,7 +99,7 @@ func TestKeyValueEditorMarksDuplicateKeys(t *testing.T) {
 		pairs: []KeyValue{{Key: "PATH", Value: "/bin"}, {Key: "HOME", Value: "/root"}, {Key: "PATH", Value: "/usr/bin"}, {Key: "", Value: ""}, {Key: "", Value: ""}},
 		o:     KeyValueEditorOptions{MarkDuplicateKeys: true},
 	}
-	tester := f.tester(t)
+	tester, _ := f.tester(t)
 	for i, want := range []bool{true, false, true, false, false} {
 		name := locale.M().Key + " " + string(rune('1'+i))
 		info, ok := tester.AccessByRole(ui.RoleTextField, name)
@@ -101,11 +114,12 @@ func TestKeyValueEditorDuplicateKeyShowsMessage(t *testing.T) {
 		pairs: []KeyValue{{Key: "A"}, {Key: "A"}, {Key: "B"}},
 		o:     KeyValueEditorOptions{MarkDuplicateKeys: true},
 	}
-	tester := f.tester(t)
+	tester, sig := f.tester(t)
 	if !tester.HasText(locale.M().DuplicateKey) {
 		t.Fatal("a duplicate key shows no message")
 	}
 	f.pairs[1].Key = "C"
+	sig.Set(slices.Clone(f.pairs))
 	tester.Frame()
 	if tester.HasText(locale.M().DuplicateKey) {
 		t.Fatal("the message stays after the duplicate was resolved")
@@ -116,7 +130,7 @@ func TestKeyValueEditorPasteReportsEnvLines(t *testing.T) {
 	var got []KeyValue
 	f := &keyValueFixture{pairs: []KeyValue{{}}}
 	f.o.OnPaste = func(p []KeyValue) { got = p }
-	tester := f.tester(t)
+	tester, _ := f.tester(t)
 	formTextClick(t, tester, "Key 1")
 	tester.SetClipboard("# db\nexport HOST=localhost\n\nPASS=\"s=3\"\n")
 	tester.Key(ui.Cmd, ui.KeyV)
@@ -138,7 +152,7 @@ func TestKeyValueEditorPasteReportsEnvLines(t *testing.T) {
 
 func TestKeyValueEditorSecretConcealsUntilRevealed(t *testing.T) {
 	f := &keyValueFixture{pairs: []KeyValue{{Key: "TOKEN", Value: "hunter2", Secret: true}}}
-	tester := f.tester(t)
+	tester, _ := f.tester(t)
 	if tester.HasText("hunter2") {
 		t.Fatal("a secret value is readable")
 	}
@@ -150,7 +164,7 @@ func TestKeyValueEditorSecretConcealsUntilRevealed(t *testing.T) {
 
 func TestKeyValueEditorEnterMovesOnAndAddsRow(t *testing.T) {
 	f := &keyValueFixture{pairs: []KeyValue{{Key: "A"}}}
-	tester := f.tester(t)
+	tester, _ := f.tester(t)
 	formTextClick(t, tester, "Key 1")
 	tester.Key(0, ui.KeyEnter)
 	tester.Type("1")
@@ -167,9 +181,10 @@ func TestKeyValueEditorEnterMovesOnAndAddsRow(t *testing.T) {
 
 func TestKeyValueEditorRowIDKeepsEditingStateAcrossRemoval(t *testing.T) {
 	f := &keyValueFixture{pairs: []KeyValue{{ID: "a", Key: "A"}, {ID: "b", Key: "B", Value: "x"}}}
-	tester := f.tester(t)
+	tester, sig := f.tester(t)
 	formTextClick(t, tester, "Value 2")
 	f.pairs = f.pairs[1:]
+	sig.Set(slices.Clone(f.pairs))
 	tester.Frame()
 	tester.Type("y")
 	if f.pairs[0].Value != "xy" {
@@ -179,7 +194,7 @@ func TestKeyValueEditorRowIDKeepsEditingStateAcrossRemoval(t *testing.T) {
 
 func TestKeyValueEditorRemovingARowKeepsLaterSecretsConcealed(t *testing.T) {
 	f := &keyValueFixture{pairs: []KeyValue{{Key: "A", Value: "one", Secret: true}, {Key: "B", Value: "two", Secret: true}}}
-	tester := f.tester(t)
+	tester, _ := f.tester(t)
 	formTextClick(t, tester, locale.M().ShowPassword+" A")
 	formTextClick(t, tester, locale.M().Remove+" A")
 	tester.Frame()
@@ -190,7 +205,7 @@ func TestKeyValueEditorRemovingARowKeepsLaterSecretsConcealed(t *testing.T) {
 
 func TestKeyValueEditorRemoveMovesFocusToNeighbour(t *testing.T) {
 	f := &keyValueFixture{pairs: []KeyValue{{Key: "A"}, {Key: "B"}, {Key: "C"}}}
-	tt := f.tester(t)
+	tt, _ := f.tester(t)
 	remove := func(key string) string { return locale.M().Remove + " " + key }
 	for _, step := range []struct{ remove, focus string }{
 		{"A", remove("B")}, {"C", remove("B")}, {"B", locale.M().Add},

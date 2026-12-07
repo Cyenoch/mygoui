@@ -8,6 +8,7 @@ import (
 	"github.com/Cyenoch/mygoui/internal/style"
 	"github.com/Cyenoch/mygoui/theme"
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -35,7 +36,7 @@ type FlyoutOptions struct {
 // Header replaces the default title and description when provided.
 type FlyoutSurfaceOptions struct {
 	Title, Description, Label string
-	Header, Body, Footer      func(*ui.Context)
+	Header, Body, Footer      func()
 }
 
 // NewFlyout creates a native flyout at action time, after the app is ready.
@@ -73,22 +74,23 @@ func nativeFlyoutOptions(o FlyoutOptions) (mygo.FlyoutOptions, error) {
 		Parent: o.Parent, Tray: o.Tray, Anchor: o.Anchor, Placement: o.Placement,
 		Gap: o.Gap, Width: o.Width, Height: o.Height, Focusable: o.Focusable,
 		Hidden: o.Hidden, Shadow: true, CornerRadius: int(math.Ceil(float64(theme.RadiusScale().LG))),
-		Content: ui.View(func(c *ui.Context) {
+		Content: ui.View(func() {
 			if o.Dark == nil {
-				theme.Apply(c)
+				theme.Apply()
 			} else {
-				theme.ApplyMode(c, *o.Dark)
+				theme.ApplyMode(*o.Dark)
 			}
-			FlyoutSurface(c, surface)
+			FlyoutSurface(surface)
 		}),
 	}, nil
 }
 
-// FlyoutAnchor converts committed handle bounds from content DIPs to the
-// parent window's DIPs, including its current UI zoom. Call during a parent
-// build or input action; update the window with SetAnchor if the target moves.
-func FlyoutAnchor(c *ui.Context, anchor ui.Handle) mygo.Rectangle {
-	r := anchor.Bounds(c)
+// FlyoutAnchor converts committed element bounds from content DIPs to the
+// parent window's DIPs, including its current UI zoom. Call during a build or
+// input action; update the window with SetAnchor if the target moves.
+func FlyoutAnchor(anchor ui.Element) mygo.Rectangle {
+	c := ui.Current()
+	r := anchor.Bounds()
 	z := float64(c.Zoom())
 	x := math.Floor(float64(r.X) * z)
 	y := math.Floor(float64(r.Y) * z)
@@ -99,16 +101,24 @@ func FlyoutAnchor(c *ui.Context, anchor ui.Handle) mygo.Rectangle {
 
 // FlyoutSurface builds a scrollable coss popover surface that fills its
 // available bounds. Apply the theme at the window root before calling it.
-// Its returned element is valid only for the current build.
-func FlyoutSurface(c *ui.Context, o FlyoutSurfaceOptions) ui.Element {
-	t := theme.Colors(c)
+func FlyoutSurface(o FlyoutSurfaceOptions) ui.Element {
+	c := ui.Current()
 	label := o.Label
 	if label == "" {
 		label = o.Title
 	}
-	panel := ui.Box(c).Fill().MinWidth(0).MinHeight(0).
-		Radius(theme.RadiusScale().LG).Background(t.Popover).TextColor(t.PopoverForeground).
-		Border(theme.Hairline, t.Border)
+	panel := ui.Box().Style(
+		s.Width(s.Fill),
+		s.Height(s.Fill),
+		s.MinWidth(0),
+		s.MinHeight(0),
+		s.Radius(theme.RadiusScale().LG),
+		s.BorderWidth(theme.Hairline),
+		s.Dynamic(func() s.Attr {
+			t := theme.ColorsFor(c)
+			return s.Of(s.Background(t.Popover), s.TextColor(t.PopoverForeground), s.BorderColor(t.Border))
+		}),
+	)
 	if label != "" {
 		panel.Label(label)
 	}
@@ -116,28 +126,30 @@ func FlyoutSurface(c *ui.Context, o FlyoutSurfaceOptions) ui.Element {
 		panel.Description(o.Description)
 	}
 	panel.Children(func() {
-		ui.Scroll(c).Fill().MinWidth(0).MinHeight(0).Padding(theme.Space(4)).Children(func() {
-			ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space(3)).Children(func() {
+		ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0), s.Padding(theme.Space(4))).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(theme.Space(3))).Children(func() {
 				if o.Header != nil || o.Title != "" || o.Description != "" {
-					ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space(1)).Children(func() {
+					ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(theme.Space(1))).Children(func() {
 						if o.Header != nil {
-							o.Header(c)
+							o.Header()
 							return
 						}
 						if o.Title != "" {
-							style.Text(ui.Text(c, o.Title), c, theme.LG()).FontWeight(theme.WeightSemibold).
+							style.Text(ui.Text(o.Title), theme.LG()).Style(s.FontWeight(theme.WeightSemibold)).
 								Role(ui.RoleHeading).Level(3)
 						}
 						if o.Description != "" {
-							style.Text(ui.Text(c, o.Description), c, theme.SM()).TextColor(t.MutedForeground)
+							style.Text(ui.Text(o.Description), theme.SM()).Style(
+								s.TextColor(func() s.Color { return theme.ColorsFor(c).MutedForeground }),
+							)
 						}
 					})
 				}
 				if o.Body != nil {
-					ui.Column(c).FillWidth().MinWidth(0).Children(func() { o.Body(c) })
+					ui.Column().Style(s.Width(s.Fill), s.MinWidth(0)).Children(o.Body)
 				}
 				if o.Footer != nil {
-					ui.Row(c).FillWidth().Justify(ui.End).Gap(theme.Space(2)).Children(func() { o.Footer(c) })
+					ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Gap(theme.Space(2))).Children(o.Footer)
 				}
 			})
 		})

@@ -4,9 +4,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Cyenoch/mygoui/form"
 	"github.com/Cyenoch/mygoui/internal/formstyle"
+	"github.com/Cyenoch/mygoui/internal/style"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -26,7 +27,7 @@ type DateFieldOptions struct {
 	// Placeholder shows while the field is empty. Empty uses "YYYY-MM-DD".
 	Placeholder string
 
-	Handle   *ui.Handle
+	Ref      *ui.Element
 	OnChange func(time.Time)
 }
 
@@ -34,19 +35,21 @@ type DateFieldOptions struct {
 // group. A complete, in-bounds date commits as it is typed; partial text
 // stays quiet, and an impossible or out-of-bounds date shows the localized
 // invalid message.
-func DateField(c *ui.Context, o DateFieldOptions) ui.Element {
+func DateField(o DateFieldOptions) ui.Element {
 	// An error message implies the invalid state.
+	c := ui.Current()
 	o.Invalid = o.Invalid || o.Error != ""
 	if c == nil {
 		return ui.Element{}
 	}
-	root := ui.Box(c).MinWidth(0)
+	rootAttrs := []s.Attr{s.MinWidth(0)}
 	if o.FullWidth {
-		root.FillWidth()
+		rootAttrs = append(rootAttrs, s.Width(s.Fill))
 	}
+	root := ui.Box().Style(rootAttrs...)
 	value := o.Value
 	if value == nil {
-		value = ui.Local(root, dateValueKey{}, func() time.Time { return time.Time{} })
+		value = new(time.Time)
 	}
 	spec := dateFieldSpec{
 		field: fieldSpec{
@@ -63,23 +66,20 @@ func DateField(c *ui.Context, o DateFieldOptions) ui.Element {
 		max:           o.Max,
 		disabledDates: o.DisabledDates,
 		placeholder:   o.Placeholder,
-		loc:           locationOf(*value, c),
-		width:         dateFieldWidth(c, o.Width, o.FullWidth),
+		loc:           locationOf(*value),
+		width:         dateFieldWidth(o.Width, o.FullWidth),
 		onChange:      o.OnChange,
 	}
-	buf := newDateBuffer(root, spec)
+	buf := newDateBuffer(spec)
 	var field ui.Element
 	root.Children(func() {
-		field, _ = dateField(c, spec, buf)
+		field, _ = dateField(spec, buf)
 	})
-	if o.Handle != nil {
-		field.Bind(o.Handle)
+	if o.Ref != nil {
+		field.Ref(o.Ref)
 	}
 	return root
 }
-
-type dateValueKey struct{}
-type dateBufferKey struct{}
 
 type fieldSpec struct {
 	label, description, error string
@@ -87,31 +87,77 @@ type fieldSpec struct {
 	disabled, fullWidth       bool
 }
 
-// formField builds the labelled field around one native control, reusing the
-// form package's native association and error/description policy.
-func formField(c *ui.Context, spec fieldSpec, errorText string, body func()) ui.Element {
-	description := spec.description
-	if errorText != "" {
-		description = ""
+func buildFormField(spec fieldSpec, bufInvalid func() bool, makeGroup func(invalid func() bool) ui.Element) (ui.Element, ui.Element) {
+	c := ui.Current()
+	label := spec.label
+	if spec.required && label != "" {
+		label += " *"
 	}
-	return form.Field(c, form.FieldOptions{
-		Label: spec.label, Description: description, Error: errorText,
-		Required: spec.required, Disabled: spec.disabled,
-		Invalid: spec.invalid || errorText != "", FullWidth: spec.fullWidth,
-	}, body)
+	invalid := func() bool {
+		return spec.invalid || (bufInvalid != nil && bufInvalid())
+	}
+	errorMsg := func() string {
+		if !invalid() {
+			return ""
+		}
+		return formstyle.ErrorText(true, spec.error)
+	}
+	attrs := []s.Attr{
+		s.Gap(theme.Space(2)),
+		s.MinWidth(0),
+		s.FontSize(func() float32 { return theme.ScaleFor(c, theme.Label().Size) }),
+		s.FontWeight(s.Weight(theme.WeightNormal)),
+		s.TextColor(func() s.Color { return theme.ColorsFor(c).Foreground }),
+	}
+	if spec.fullWidth {
+		attrs = append(attrs, s.Width(s.Fill))
+	}
+	var group ui.Element
+	f := ui.Field(label, func() {
+		group = makeGroup(invalid)
+	})
+	f.Style(attrs...).Disabled(spec.disabled).Invalid(invalid)
+	f.Children(func() {
+		ui.Show(func() bool { return spec.description != "" && !invalid() }, func() {
+			f.DescribedBy(fieldHelpText(c, func() string { return spec.description }, func() s.Color { return theme.ColorsFor(c).Muted }))
+		})
+		ui.Show(invalid, func() {
+			f.ErrorMessage(fieldHelpText(c, errorMsg, func() s.Color { return theme.ColorsFor(c).Danger }).Role(ui.RoleStatus))
+		})
+	})
+	return f.Element, group
 }
 
-// fieldGroup uses the shared COSS input surface and focus-within treatment.
-func fieldGroup(c *ui.Context, invalid, disabled bool) ui.Element {
-	e := ui.Row(c).MinHeight(theme.Scale(c, 32)).AlignItems(ui.Center).PaddingX(theme.Space(3))
-	return formstyle.Surface(e, c, false, invalid, disabled)
+func fieldHelpText(c *ui.Context, text func() string, color func() s.Color) ui.Element {
+	return style.Text(ui.Text(text), theme.XS()).Style(s.TextColor(color))
+}
+
+// fieldGroupElement creates the input group row styled with the shared COSS
+// input surface and reactive focus/invalid border.
+func fieldGroupElement(spec fieldSpec, width float32, hasSuffix bool, invalid, focused func() bool) ui.Element {
+	padRight := theme.Space(3)
+	if hasSuffix {
+		padRight = theme.Space(1)
+	}
+	attrs := []s.Attr{
+		s.MinHeight(theme.Scale(32)),
+		s.Align(s.Center),
+		s.Padding(0, padRight, 0, theme.Space(3)),
+	}
+	if width > 0 && !spec.fullWidth {
+		attrs = append(attrs, s.Width(width))
+	}
+	if spec.fullWidth {
+		attrs = append(attrs, s.Width(s.Fill))
+	}
+	e := ui.Row().Style(attrs...)
+	return formstyle.SurfaceFocusedFunc(e, focused, invalid, func() bool { return spec.disabled })
 }
 
 // fieldInput styles a native text editor as one date-input-group input.
-func fieldInput(c *ui.Context, text *string, placeholder string) ui.Element {
-	e := ui.TextInputBase(c, text).Grow(1).MinWidth(0).Padding(0).FocusRing(false)
-	e = formstyle.Text(e, c)
-	return e.Placeholder(placeholder)
+func fieldInput(text *ui.Signal[string], placeholder string) ui.Element {
+	ed := ui.TextInputBase(text).Placeholder(placeholder).Style(s.Grow(1), s.MinWidth(0), s.Padding(0))
+	return formstyle.Text(ed).FocusRing(false)
 }
 
 type dateFieldSpec struct {
@@ -123,40 +169,29 @@ type dateFieldSpec struct {
 	loc           *time.Location
 	width         float32
 	suffix        func()
+	onCommit      func(time.Time)
 	onChange      func(time.Time)
 }
 
 // dateField builds the field and returns it with the input group, which
 // DatePicker anchors its popover to.
-func dateField(c *ui.Context, spec dateFieldSpec, buf *dateBuffer) (ui.Element, ui.Element) {
-	buf.refresh(*spec.value)
-	invalid := spec.field.invalid || buf.invalid
-	errorText := formstyle.ErrorText(invalid, spec.field.error)
-	var group ui.Element
-	field := formField(c, spec.field, errorText, func() {
-		group = dateGroup(c, spec, buf, invalid)
+func dateField(spec dateFieldSpec, buf *dateBuffer) (ui.Element, ui.Element) {
+	return buildFormField(spec.field, buf.invalid.Get, func(invalid func() bool) ui.Element {
+		return dateGroup(spec, buf, invalid)
 	})
-	return field, group
 }
 
-func dateGroup(c *ui.Context, spec dateFieldSpec, buf *dateBuffer, invalid bool) ui.Element {
+func dateGroup(spec dateFieldSpec, buf *dateBuffer, invalid func() bool) ui.Element {
 	placeholder := spec.placeholder
 	if placeholder == "" {
 		placeholder = "YYYY-MM-DD"
 	}
-	group := fieldGroup(c, invalid, spec.field.disabled)
-	if spec.width > 0 && !spec.field.fullWidth {
-		group = group.Width(spec.width)
-	}
-	if spec.suffix != nil {
-		// A trailing icon button sits close to the edge, as in coss input groups.
-		group = group.Padding(0, theme.Space(1), 0, theme.Space(3))
-	}
-	if spec.field.fullWidth {
-		group = group.FillWidth()
-	}
+	var input ui.Element
+	group := fieldGroupElement(spec.field, spec.width, spec.suffix != nil, invalid, func() bool {
+		return input.Valid() && input.Focused()
+	})
 	group.Children(func() {
-		input := fieldInput(c, &buf.text, placeholder)
+		input = fieldInput(buf.text, placeholder)
 		input.OnChange(func() { buf.commit(spec) })
 		if spec.suffix != nil {
 			spec.suffix()
@@ -168,18 +203,17 @@ func dateGroup(c *ui.Context, spec dateFieldSpec, buf *dateBuffer, invalid bool)
 // dateBuffer is the editable text and the value it was last synchronised with.
 // It lives in the component's build state, not in the caller's options.
 type dateBuffer struct {
-	text      string
+	text      *ui.Signal[string]
 	committed time.Time
-	invalid   bool
+	invalid   *ui.Signal[bool]
 }
 
-func newDateBuffer(root ui.Element, spec dateFieldSpec) *dateBuffer {
-	return ui.Local(root, dateBufferKey{}, func() dateBuffer {
-		return dateBuffer{
-			text:      formatISO(*spec.value),
-			committed: *spec.value,
-		}
-	})
+func newDateBuffer(spec dateFieldSpec) *dateBuffer {
+	return &dateBuffer{
+		text:      ui.NewSignal(formatISO(*spec.value)),
+		committed: *spec.value,
+		invalid:   ui.NewSignal(false),
+	}
 }
 
 // refresh follows a value changed outside the editor.
@@ -187,57 +221,65 @@ func (b *dateBuffer) refresh(value time.Time) {
 	if sameDay(value, b.committed) {
 		return
 	}
-	b.text = formatISO(value)
+	b.text.Set(formatISO(value))
 	b.committed = value
-	b.invalid = false
+	b.invalid.Set(false)
 }
 
 // commit parses the text after an edit and reports a complete valid date.
 func (b *dateBuffer) commit(spec dateFieldSpec) {
-	if b.text == "" {
-		b.invalid = false
+	txt := b.text.Peek()
+	if txt == "" {
+		b.invalid.Set(false)
 		if !b.committed.IsZero() {
 			b.committed = time.Time{}
 			*spec.value = time.Time{}
+			if spec.onCommit != nil {
+				spec.onCommit(time.Time{})
+			}
 			if spec.onChange != nil {
 				spec.onChange(time.Time{})
 			}
 		}
 		return
 	}
-	if len(b.text) < len("2006-01-02") {
+	if len(txt) < len("2006-01-02") {
 		// Still typing: partial text is not an error.
-		b.invalid = false
+		b.invalid.Set(false)
 		return
 	}
-	parsed, ok := parseISO(b.text, spec.loc)
+	parsed, ok := parseISO(txt, spec.loc)
 	if !ok || outOfBounds(parsed, spec.min, spec.max) ||
 		(spec.disabledDates != nil && spec.disabledDates(parsed)) {
-		b.invalid = true
+		b.invalid.Set(true)
 		return
 	}
-	b.invalid = false
+	b.invalid.Set(false)
 	if sameDay(parsed, b.committed) {
 		return
 	}
 	b.committed = parsed
 	*spec.value = parsed
+	if spec.onCommit != nil {
+		spec.onCommit(parsed)
+	}
 	if spec.onChange != nil {
 		spec.onChange(parsed)
 	}
 }
 
-func dateFieldWidth(c *ui.Context, width float32, full bool) float32 {
+func dateFieldWidth(width float32, full bool) float32 {
 	if full {
 		return 0
 	}
 	if width > 0 {
-		return theme.Scale(c, width)
+		return theme.Scale(width)
 	}
-	return theme.Scale(c, 160)
+	return theme.Scale(160)
 }
 
-func locationOf(value time.Time, c *ui.Context) *time.Location {
+func locationOf(value time.Time) *time.Location {
+	c := ui.Current()
 	if !value.IsZero() {
 		return value.Location()
 	}

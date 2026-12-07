@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -25,18 +26,18 @@ func TestDrawerInsetAndCustomSizes(t *testing.T) {
 		{"narrow inset", 360, DrawerRight, true, 0, 0, ui.Rect{X: 48, Y: 0, W: 312, H: 480}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			open := true
-			var panel ui.Rect
-			tt := ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c)
-				if p := Drawer(c, &open, DrawerOptions{
+			open := ui.NewSignal(true)
+			var panelEl ui.Element
+			tt := ui.NewTester(func() {
+				theme.Apply()
+				Drawer(open, DrawerOptions{
 					Side: tc.side, Inset: tc.inset, Width: tc.panelWidth, Height: tc.panelHeight,
-				}); p.Valid() {
-					panel = p.Bounds()
-				}
-			}, tc.width, 480)
+					Ref: &panelEl,
+				})
+			}, float32(tc.width), 480)
 			tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
 			tt.Frame()
+			panel := panelEl.Bounds()
 			if panel != tc.want {
 				t.Fatalf("drawer geometry=%+v, want %+v", panel, tc.want)
 			}
@@ -56,19 +57,19 @@ func TestDrawerRoundsCornersFacingWindow(t *testing.T) {
 		{"bottom", DrawerBottom, [4]bool{true, true, false, false}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			open := true
-			var panel ui.Rect
-			tt := ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c)
-				ui.Box(c).Fill().Background(ui.RGB(40, 70, 110))
-				if p := Drawer(c, &open, DrawerOptions{
+			open := ui.NewSignal(true)
+			var panelEl ui.Element
+			tt := ui.NewTester(func() {
+				theme.Apply()
+				ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.RGB(40, 70, 110)))
+				Drawer(open, DrawerOptions{
 					Side: tc.side, Height: 180, Backdrop: ModalBackdropTransparent,
-				}); p.Valid() {
-					panel = p.Bounds()
-				}
+					Ref: &panelEl,
+				})
 			}, 640, 480)
 			tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
 			tt.Frame()
+			panel := panelEl.Bounds()
 			img := tt.Image()
 			inside := img.RGBAAt(int(panel.X+panel.W/2), int(panel.Y+panel.H/2))
 			points := [4][2]int{
@@ -99,12 +100,12 @@ func TestDrawerCloseButtonOptions(t *testing.T) {
 		{"hidden override", true, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var open bool
+			open := ui.NewSignal(false)
 			dismissals := 0
-			tt := ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c)
-				ui.Button(c, "Open").OnClick(func() { open = true })
-				Drawer(c, &open, DrawerOptions{
+			tt := ui.NewTester(func() {
+				theme.Apply()
+				ui.Button("Open").OnClick(func() { open.Set(true) })
+				Drawer(open, DrawerOptions{
 					Title: "Panel", ShowClose: tc.show, HideClose: tc.hide,
 					OnDismiss: func() { dismissals++ },
 				})
@@ -124,40 +125,46 @@ func TestDrawerCloseButtonOptions(t *testing.T) {
 			} else {
 				tt.Key(0, ui.KeyEscape)
 			}
-			if open || dismissals != 1 || !tt.Focused("Open") {
-				t.Fatalf("dismissal: open=%v dismissals=%d focused=%v", open, dismissals, tt.Focused("Open"))
+			if open.Peek() || dismissals != 1 || !tt.Focused("Open") {
+				t.Fatalf("dismissal: open=%v dismissals=%d focused=%v", open.Peek(), dismissals, tt.Focused("Open"))
 			}
 		})
 	}
 }
 
 type drawerSwipeFixture struct {
-	open       bool
+	open       *ui.Signal[bool]
 	dismissals int
-	panel      ui.Rect
-	text       string
+	panelEl    ui.Element
+	text       *ui.Signal[string]
 	actions    int
+}
+
+func (f *drawerSwipeFixture) panel() ui.Rect {
+	return f.panelEl.Bounds()
 }
 
 func newDrawerSwipeFixture(t *testing.T, side DrawerSide, prevent, reduce bool) (*ui.Tester, *drawerSwipeFixture) {
 	t.Helper()
-	f := &drawerSwipeFixture{}
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Box(c).Fill().Background(ui.RGB(240, 240, 240)).Children(func() {
-			ui.Box(c).Absolute().Left(0).Bottom(0).Width(48).Height(100).Background(ui.RGB(0, 0, 0))
-			ui.Button(c, "Open").OnClick(func() { f.open = true })
-			if p := Drawer(c, &f.open, DrawerOptions{
+	f := &drawerSwipeFixture{
+		open: ui.NewSignal(false),
+		text: ui.NewSignal(""),
+	}
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.RGB(240, 240, 240))).Children(func() {
+			ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Bottom(0), s.Width(48), s.Height(100), s.Background(s.RGB(0, 0, 0)))
+			ui.Button("Open").OnClick(func() { f.open.Set(true) })
+			Drawer(f.open, DrawerOptions{
 				Side: side, Title: "Panel", Width: 260, Height: 240, PreventDismiss: prevent,
+				Ref:       &f.panelEl,
 				OnDismiss: func() { f.dismissals++ },
 				Body: func() {
-					ui.TextInput(c, &f.text).Label("Editor")
-					ui.Box(c).Size(24, 24).Background(ui.RGB(255, 0, 0))
-					ui.Button(c, "Inside").OnClick(func() { f.actions++ })
+					ui.TextInput(f.text).Label("Editor")
+					ui.Box().Style(s.Width(24), s.Height(24), s.Background(s.RGB(255, 0, 0)))
+					ui.Button("Inside").OnClick(func() { f.actions++ })
 				},
-			}); p.Valid() {
-				f.panel = p.Bounds()
-			}
+			})
 		})
 	}, 640, 480)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: reduce, TextScale: 1})
@@ -185,10 +192,9 @@ func drawerSwipeStart(side DrawerSide, r ui.Rect) (x, y, dx, dy float32) {
 }
 
 func drawerSwipe(tt *ui.Tester, x, y, dx, dy float32) {
-	tt.Move(x, y)
-	tt.Press(x, y)
+	tt.Press(ui.Point{X: x, Y: y}, 0)
 	tt.Advance(16 * time.Millisecond)
-	tt.Move(x+dx, y+dy)
+	tt.MoveTo(ui.Point{X: x + dx, Y: y + dy})
 	tt.Frame()
 }
 
@@ -202,46 +208,46 @@ func TestDrawerSwipeDirectionThresholdAndFocus(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tt, f := newDrawerSwipeFixture(t, tc.side, false, false)
-			rest := f.panel
+			rest := f.panel()
 			x, y, dx, dy := drawerSwipeStart(tc.side, rest)
 			distance := func(r ui.Rect) float32 { return (r.X-rest.X)*dx + (r.Y-rest.Y)*dy }
 
 			drawerSwipe(tt, x, y, -40*dx, -40*dy)
-			if d := distance(f.panel); d != 0 {
+			if d := distance(f.panel()); d != 0 {
 				t.Fatalf("inward swipe moved the drawer by %v", d)
 			}
 			tt.Advance(60 * time.Millisecond)
-			tt.Release(x-40*dx, y-40*dy)
+			tt.Release(ui.Point{X: x - 40*dx, Y: y - 40*dy})
 			motionSettle(tt, 2*drawerMotionDuration)
 
 			drawerSwipe(tt, x, y, 40*dx, 40*dy)
-			if d := distance(f.panel); d < 38 || d > 42 {
+			if d := distance(f.panel()); d < 38 || d > 42 {
 				t.Fatalf("short swipe moved the drawer by %v, want 40", d)
 			}
 			if !tt.Focused("Editor") {
 				t.Fatal("the grab moved focus away from the editor")
 			}
 			tt.Advance(60 * time.Millisecond)
-			tt.Release(x+40*dx, y+40*dy)
+			tt.Release(ui.Point{X: x + 40*dx, Y: y + 40*dy})
 			motionSettle(tt, 2*drawerMotionDuration)
-			if !f.open || f.dismissals != 0 || distance(f.panel) != 0 || !tt.Focused("Editor") {
+			if !f.open.Peek() || f.dismissals != 0 || distance(f.panel()) != 0 || !tt.Focused("Editor") {
 				t.Fatalf("short swipe: open=%v dismissals=%d panel=%+v editor focused=%v",
-					f.open, f.dismissals, f.panel, tt.Focused("Editor"))
+					f.open.Peek(), f.dismissals, f.panel(), tt.Focused("Editor"))
 			}
 
 			drawerSwipe(tt, x, y, 120*dx, 120*dy)
-			if d := distance(f.panel); d < 118 || d > 122 {
+			if d := distance(f.panel()); d < 118 || d > 122 {
 				t.Fatalf("long swipe moved the drawer by %v, want 120", d)
 			}
 			tt.Advance(60 * time.Millisecond)
-			tt.Release(x+120*dx, y+120*dy)
-			if f.open || f.dismissals != 1 || !tt.Focused("Open") {
+			tt.Release(ui.Point{X: x + 120*dx, Y: y + 120*dy})
+			if f.open.Peek() || f.dismissals != 1 || !tt.Focused("Open") {
 				t.Fatalf("long swipe: open=%v dismissals=%d opener focused=%v",
-					f.open, f.dismissals, tt.Focused("Open"))
+					f.open.Peek(), f.dismissals, tt.Focused("Open"))
 			}
 			motionSettle(tt, 2*drawerMotionDuration)
-			if f.dismissals != 1 || tt.FramePending() {
-				t.Fatalf("after exit: dismissals=%d pending=%v", f.dismissals, tt.FramePending())
+			if f.dismissals != 1 || tt.FrameRequested() {
+				t.Fatalf("after exit: dismissals=%d pending=%v", f.dismissals, tt.FrameRequested())
 			}
 		})
 	}
@@ -261,23 +267,23 @@ func TestDrawerSwipePreventionAndReducedMotion(t *testing.T) {
 			}
 			t.Run(name, func(t *testing.T) {
 				tt, f := newDrawerSwipeFixture(t, tc.side, prevent, true)
-				rest := f.panel
+				rest := f.panel()
 				x, y, dx, dy := drawerSwipeStart(tc.side, rest)
 				drawerSwipe(tt, x, y, 120*dx, 120*dy)
 				tt.Advance(60 * time.Millisecond)
-				tt.Release(x+120*dx, y+120*dy)
+				tt.Release(ui.Point{X: x + 120*dx, Y: y + 120*dy})
 				tt.Frame()
-				if tt.FramePending() {
+				if tt.FrameRequested() {
 					t.Fatal("reduced-motion swipe left an animation pending")
 				}
 				if prevent {
-					if !f.open || f.dismissals != 0 || f.panel != rest || !tt.Focused("Editor") {
+					if !f.open.Peek() || f.dismissals != 0 || f.panel() != rest || !tt.Focused("Editor") {
 						t.Fatalf("prevented swipe: open=%v dismissals=%d panel=%+v focused=%v",
-							f.open, f.dismissals, f.panel, tt.Focused("Editor"))
+							f.open.Peek(), f.dismissals, f.panel(), tt.Focused("Editor"))
 					}
-				} else if f.open || f.dismissals != 1 || !tt.Focused("Open") {
+				} else if f.open.Peek() || f.dismissals != 1 || !tt.Focused("Open") {
 					t.Fatalf("reduced-motion dismissal: open=%v dismissals=%d focused=%v",
-						f.open, f.dismissals, tt.Focused("Open"))
+						f.open.Peek(), f.dismissals, tt.Focused("Open"))
 				}
 			})
 		}
@@ -292,22 +298,22 @@ func TestDrawerHandleShowsAndSwipes(t *testing.T) {
 		{"left", DrawerLeft}, {"right", DrawerRight}, {"top", DrawerTop}, {"bottom", DrawerBottom},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var open bool
-			var panel ui.Rect
-			tt := ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c)
-				ui.Button(c, "Open").OnClick(func() { open = true })
-				if p := Drawer(c, &open, DrawerOptions{
+			open := ui.NewSignal(false)
+			var panelEl ui.Element
+			tt := ui.NewTester(func() {
+				theme.Apply()
+				ui.Button("Open").OnClick(func() { open.Set(true) })
+				Drawer(open, DrawerOptions{
 					Side: tc.side, Width: 260, Height: 240, Title: "Panel", Handle: true,
-				}); p.Valid() {
-					panel = p.Bounds()
-				}
+					Ref: &panelEl,
+				})
 			}, 640, 480)
 			tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
 			if err := tt.Click("Open"); err != nil {
 				t.Fatal(err)
 			}
 			tt.Frame()
+			panel := panelEl.Bounds()
 			x, y, dx, dy := drawerSwipeStart(tc.side, panel)
 			switch tc.side {
 			case DrawerLeft:
@@ -325,9 +331,9 @@ func TestDrawerHandleShowsAndSwipes(t *testing.T) {
 			}
 			drawerSwipe(tt, x, y, 120*dx, 120*dy)
 			tt.Advance(60 * time.Millisecond)
-			tt.Release(x+120*dx, y+120*dy)
-			if open || !tt.Focused("Open") {
-				t.Fatalf("handle swipe: open=%v opener focused=%v", open, tt.Focused("Open"))
+			tt.Release(ui.Point{X: x + 120*dx, Y: y + 120*dy})
+			if open.Peek() || !tt.Focused("Open") {
+				t.Fatalf("handle swipe: open=%v opener focused=%v", open.Peek(), tt.Focused("Open"))
 			}
 		})
 	}
@@ -341,28 +347,27 @@ func TestDrawerSwipeFromInset(t *testing.T) {
 		{"left", DrawerLeft}, {"right", DrawerRight}, {"top", DrawerTop}, {"bottom", DrawerBottom},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var open bool
-			var panel ui.Rect
-			tt := ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c)
-				ui.Button(c, "Open").OnClick(func() { open = true })
-				if p := Drawer(c, &open, DrawerOptions{
+			open := ui.NewSignal(false)
+			var panelEl ui.Element
+			tt := ui.NewTester(func() {
+				theme.Apply()
+				ui.Button("Open").OnClick(func() { open.Set(true) })
+				Drawer(open, DrawerOptions{
 					Side: tc.side, Width: 260, Height: 240, Inset: true, Title: "Panel",
-				}); p.Valid() {
-					panel = p.Bounds()
-				}
+					Ref: &panelEl,
+				})
 			}, 640, 480)
 			tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
 			if err := tt.Click("Open"); err != nil {
 				t.Fatal(err)
 			}
 			tt.Frame()
-			x, y, dx, dy := drawerSwipeStart(tc.side, panel)
+			x, y, dx, dy := drawerSwipeStart(tc.side, panelEl.Bounds())
 			drawerSwipe(tt, x, y, 120*dx, 120*dy)
 			tt.Advance(60 * time.Millisecond)
-			tt.Release(x+120*dx, y+120*dy)
-			if open || !tt.Focused("Open") {
-				t.Fatalf("inset swipe: open=%v opener focused=%v", open, tt.Focused("Open"))
+			tt.Release(ui.Point{X: x + 120*dx, Y: y + 120*dy})
+			if open.Peek() || !tt.Focused("Open") {
+				t.Fatalf("inset swipe: open=%v opener focused=%v", open.Peek(), tt.Focused("Open"))
 			}
 		})
 	}
@@ -371,7 +376,7 @@ func TestDrawerSwipeFromInset(t *testing.T) {
 func TestDrawerSwipeFadesDefaultBackdrop(t *testing.T) {
 	skipInShort(t)
 	tt, f := newDrawerSwipeFixture(t, DrawerRight, false, false)
-	rest := f.panel
+	rest := f.panel()
 	beforeImage := tt.Image()
 	before := beforeImage.RGBAAt(64, 440)
 	blurBefore := beforeImage.RGBAAt(46, 440).R
@@ -387,7 +392,7 @@ func TestDrawerSwipeFadesDefaultBackdrop(t *testing.T) {
 		t.Fatalf("default blur did not fade while swiping: before=%d during=%d", blurBefore, blurDuring)
 	}
 	tt.Advance(60 * time.Millisecond)
-	tt.Release(x+120*dx, y+120*dy)
+	tt.Release(ui.Point{X: x + 120*dx, Y: y + 120*dy})
 	motionSettle(tt, 2*drawerMotionDuration)
 	afterImage := tt.Image()
 	after := afterImage.RGBAAt(64, 440)
@@ -402,38 +407,38 @@ func TestDrawerSwipeFadesDefaultBackdrop(t *testing.T) {
 func TestDrawerSwipePreventionAnimatesBackAndCanBeCaught(t *testing.T) {
 	skipInShort(t)
 	tt, f := newDrawerSwipeFixture(t, DrawerRight, true, false)
-	rest := f.panel
+	rest := f.panel()
 	x, y, dx, dy := drawerSwipeStart(DrawerRight, rest)
 	drawerSwipe(tt, x, y, 120*dx, 120*dy)
-	if moved := f.panel.X - rest.X; moved < 118 {
+	if moved := f.panel().X - rest.X; moved < 118 {
 		t.Fatalf("prevented drag did not follow the pointer: %v", moved)
 	}
 	tt.Advance(60 * time.Millisecond)
-	tt.Release(x+120*dx, y+120*dy)
+	tt.Release(ui.Point{X: x + 120*dx, Y: y + 120*dy})
 	tt.Advance(30 * time.Millisecond)
 	tt.Frame()
-	moving := f.panel.X - rest.X
+	moving := f.panel().X - rest.X
 	if moving <= 0 || moving >= 120 {
 		t.Fatalf("prevented drag did not animate back: %v", moving)
 	}
-	x, y, _, _ = drawerSwipeStart(DrawerRight, f.panel)
+	x, y, _, _ = drawerSwipeStart(DrawerRight, f.panel())
 	drawerSwipe(tt, x, y, -20, 0)
-	if got := f.panel.X - rest.X; got < moving-22 || got > moving-18 {
+	if got := f.panel().X - rest.X; got < moving-22 || got > moving-18 {
 		t.Fatalf("second grab did not catch the moving drawer: before=%v after=%v", moving, got)
 	}
 	tt.Advance(60 * time.Millisecond)
-	tt.Release(x-20, y)
+	tt.Release(ui.Point{X: x - 20, Y: y})
 	motionSettle(tt, 2*drawerMotionDuration)
-	if !f.open || f.dismissals != 0 || f.panel != rest || !tt.Focused("Editor") {
+	if !f.open.Peek() || f.dismissals != 0 || f.panel() != rest || !tt.Focused("Editor") {
 		t.Fatalf("prevented swipe: open=%v dismissals=%d panel=%+v editor focused=%v",
-			f.open, f.dismissals, f.panel, tt.Focused("Editor"))
+			f.open.Peek(), f.dismissals, f.panel(), tt.Focused("Editor"))
 	}
 }
 
 func TestDrawerSwipeExitSnapshotIsInert(t *testing.T) {
 	skipInShort(t)
 	tt, f := newDrawerSwipeFixture(t, DrawerRight, false, false)
-	rest := f.panel
+	rest := f.panel()
 	x, y, dx, dy := drawerSwipeStart(DrawerRight, rest)
 	drawerSwipe(tt, x, y, 120*dx, 120*dy)
 	inside, ok := tt.Find("Inside")
@@ -445,16 +450,14 @@ func TestDrawerSwipeExitSnapshotIsInert(t *testing.T) {
 		t.Fatal("the dragged panel marker was not painted")
 	}
 	tt.Advance(60 * time.Millisecond)
-	tt.Release(x+120*dx, y+120*dy)
-	if f.open || !tt.Focused("Open") {
+	tt.Release(ui.Point{X: x + 120*dx, Y: y + 120*dy})
+	if f.open.Peek() || !tt.Focused("Open") {
 		t.Fatal("swipe did not dismiss and restore focus")
 	}
-	tt.ClickAt(inside.X+inside.W/4, inside.Y+inside.H/2)
+	tt.ClickAt(ui.Point{X: inside.X + inside.W/4, Y: inside.Y + inside.H/2})
 	if f.actions != 0 {
 		t.Fatal("the exiting snapshot accepted a click")
 	}
-	tt.Advance(20 * time.Millisecond)
-	tt.Frame()
 	if departing := redMarkerBounds(tt.Image()); departing.W == 0 || departing.X <= dragged.X {
 		t.Fatalf("exit did not continue toward the edge: dragged=%+v departing=%+v", dragged, departing)
 	}
@@ -467,21 +470,21 @@ func TestDrawerSwipeExitSnapshotIsInert(t *testing.T) {
 func TestDrawerReopensDuringSwipeExit(t *testing.T) {
 	skipInShort(t)
 	tt, f := newDrawerSwipeFixture(t, DrawerRight, false, false)
-	rest := f.panel
+	rest := f.panel()
 	x, y, dx, dy := drawerSwipeStart(DrawerRight, rest)
 	drawerSwipe(tt, x, y, 120*dx, 120*dy)
 	tt.Advance(60 * time.Millisecond)
-	tt.Release(x+120*dx, y+120*dy)
-	if f.open || f.dismissals != 1 {
-		t.Fatalf("swipe: open=%v dismissals=%d", f.open, f.dismissals)
+	tt.Release(ui.Point{X: x + 120*dx, Y: y + 120*dy})
+	if f.open.Peek() || f.dismissals != 1 {
+		t.Fatalf("swipe: open=%v dismissals=%d", f.open.Peek(), f.dismissals)
 	}
 	tt.Advance(50 * time.Millisecond)
 	if err := tt.Click("Open"); err != nil {
 		t.Fatal(err)
 	}
 	motionSettle(tt, 2*drawerMotionDuration)
-	if !f.open || f.panel != rest {
-		t.Fatalf("reopened drawer did not settle: open=%v panel=%+v rest=%+v", f.open, f.panel, rest)
+	if !f.open.Peek() || f.panel() != rest {
+		t.Fatalf("reopened drawer did not settle: open=%v panel=%+v rest=%+v", f.open.Peek(), f.panel(), rest)
 	}
 	if err := tt.Click("Inside"); err != nil {
 		t.Fatal(err)
@@ -490,62 +493,61 @@ func TestDrawerReopensDuringSwipeExit(t *testing.T) {
 		t.Fatalf("reopened drawer action count=%d", f.actions)
 	}
 	tt.Key(0, ui.KeyEscape)
-	if f.open || f.dismissals != 2 || !tt.Focused("Open") {
+	if f.open.Peek() || f.dismissals != 2 || !tt.Focused("Open") {
 		t.Fatalf("reopened drawer dismissal: open=%v dismissals=%d focused=%v",
-			f.open, f.dismissals, tt.Focused("Open"))
+			f.open.Peek(), f.dismissals, tt.Focused("Open"))
 	}
 }
 
 func TestDrawerBodyScrollAndControlsDoNotSwipe(t *testing.T) {
 	skipInShort(t)
-	var open bool
-	var panel ui.Rect
+	open := ui.NewSignal(false)
+	var panelEl ui.Element
 	actions := 0
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Button(c, "Open").OnClick(func() { open = true })
-		if p := Drawer(c, &open, DrawerOptions{
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Button("Open").OnClick(func() { open.Set(true) })
+		Drawer(open, DrawerOptions{
 			Side: DrawerRight, Width: 300, Title: "Panel",
+			Ref: &panelEl,
 			Body: func() {
 				for range 25 {
-					ui.Text(c, "Scrollable row")
+					ui.Text("Scrollable row")
 				}
-				ui.Button(c, "Last action").OnClick(func() { actions++ })
+				ui.Button("Last action").OnClick(func() { actions++ })
 			},
-		}); p.Valid() {
-			panel = p.Bounds()
-		}
+		})
 	}, 640, 480)
 	if err := tt.Click("Open"); err != nil {
 		t.Fatal(err)
 	}
 	motionSettle(tt, 2*drawerMotionDuration)
-	rest := panel
+	rest := panelEl.Bounds()
 	x, y := rest.X+100, rest.Y+200
 	drawerSwipe(tt, x, y, 120, 0)
 	tt.Advance(60 * time.Millisecond)
-	tt.Release(x+120, y)
+	tt.Release(ui.Point{X: x + 120, Y: y})
 	motionSettle(tt, 2*drawerMotionDuration)
-	if !open || panel != rest {
-		t.Fatalf("dragging the body moved or dismissed it: open=%v panel=%+v rest=%+v", open, panel, rest)
+	if !open.Peek() || panelEl.Bounds() != rest {
+		t.Fatalf("dragging the body moved or dismissed it: open=%v panel=%+v rest=%+v", open.Peek(), panelEl.Bounds(), rest)
 	}
-	tt.Scroll(x, y, 0, 1000)
+	tt.Scroll(ui.Point{X: x, Y: y}, 0, 1000)
 	tt.Frame()
 	if err := tt.Click("Last action"); err != nil {
 		t.Fatal(err)
 	}
-	if !open || actions != 1 {
-		t.Fatalf("scroll/action: open=%v actions=%d", open, actions)
+	if !open.Peek() || actions != 1 {
+		t.Fatalf("scroll/action: open=%v actions=%d", open.Peek(), actions)
 	}
 }
 
 func TestDrawerGrabDoesNotCoverCloseButtonInNarrowWindow(t *testing.T) {
-	var open bool
+	open := ui.NewSignal(false)
 	dismissals := 0
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Button(c, "Open").OnClick(func() { open = true })
-		Drawer(c, &open, DrawerOptions{
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Button("Open").OnClick(func() { open.Set(true) })
+		Drawer(open, DrawerOptions{
 			Side: DrawerBottom, Height: 160, Title: "Panel", ShowClose: true,
 			OnDismiss: func() { dismissals++ },
 		})
@@ -557,9 +559,9 @@ func TestDrawerGrabDoesNotCoverCloseButtonInNarrowWindow(t *testing.T) {
 	if err := tt.Click("Close"); err != nil {
 		t.Fatal(err)
 	}
-	if open || dismissals != 1 || !tt.Focused("Open") {
+	if open.Peek() || dismissals != 1 || !tt.Focused("Open") {
 		t.Fatalf("close in narrow window: open=%v dismissals=%d focused=%v",
-			open, dismissals, tt.Focused("Open"))
+			open.Peek(), dismissals, tt.Focused("Open"))
 	}
 }
 
@@ -567,21 +569,22 @@ func TestDrawerGrabDoesNotCoverCloseButtonInNarrowWindow(t *testing.T) {
 // right-to-left window: it sits on the right edge, rounds the corners that
 // face the window and is dismissed by a swipe towards the right.
 func TestDrawerFacesTheWindowInRightToLeft(t *testing.T) {
-	open, dismissals := true, 0
-	var panel ui.Rect
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Box(c).Fill().Background(ui.RGB(40, 70, 110))
-		if p := Drawer(c, &open, DrawerOptions{
+	open := ui.NewSignal(true)
+	dismissals := 0
+	var panelEl ui.Element
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.RGB(40, 70, 110)))
+		Drawer(open, DrawerOptions{
 			Side: DrawerLeft, Width: 260, Backdrop: ModalBackdropTransparent,
+			Ref:       &panelEl,
 			OnDismiss: func() { dismissals++ },
-		}); p.Valid() {
-			panel = p.Bounds()
-		}
+		})
 	}, 640, 480)
 	tt.SetDirection(ui.RightToLeft)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
 	tt.Frame()
+	panel := panelEl.Bounds()
 	if panel.X+panel.W != 640 {
 		t.Fatalf("drawer at %+v, want it on the right edge", panel)
 	}
@@ -593,16 +596,31 @@ func TestDrawerFacesTheWindowInRightToLeft(t *testing.T) {
 	}
 	x, y := panel.X+12, panel.Y+panel.H/2
 	drawerSwipe(tt, x, y, -120, 0)
-	tt.Release(x-120, y)
+	tt.Release(ui.Point{X: x - 120, Y: y})
 	tt.Frame()
-	if !open {
+	if !open.Peek() {
 		t.Fatal("an inward swipe dismissed the drawer")
 	}
 	drawerSwipe(tt, x, y, 120, 0)
 	tt.Advance(60 * time.Millisecond)
-	tt.Release(x+120, y)
+	tt.Release(ui.Point{X: x + 120, Y: y})
 	tt.Frame()
-	if open || dismissals != 1 {
-		t.Fatalf("outward swipe: open=%v dismissals=%d", open, dismissals)
+	if open.Peek() || dismissals != 1 {
+		t.Fatalf("outward swipe: open=%v dismissals=%d", open.Peek(), dismissals)
 	}
+}
+
+func TestHorizontalDrawerHandleSurvivesThemeUpdate(t *testing.T) {
+	theme.Configure(theme.Preferences{})
+	defer theme.Configure(theme.Preferences{})
+
+	open := ui.NewSignal(true)
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		Drawer(open, DrawerOptions{Side: DrawerLeft, Handle: true, Title: "Filters"})
+	}, 480, 320)
+	tt.Frame()
+
+	theme.Configure(theme.Preferences{Radius: 6})
+	tt.Frame()
 }

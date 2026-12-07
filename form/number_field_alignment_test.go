@@ -5,15 +5,17 @@ import (
 	"testing"
 
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestNumberFieldCentersRenderedValueAfterEditing(t *testing.T) {
-	state := NumberFieldState{Value: 2}
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		ui.Column(c).Fill().Padding(20).Children(func() {
-			NumberField(c, &state, NumberFieldOptions{AriaLabel: "Quantity editor", FullWidth: true})
+	var state NumberFieldState
+	state.SetValue(2)
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20)).Children(func() {
+			NumberField(&state, NumberFieldOptions{AriaLabel: "Quantity editor", FullWidth: true})
 		})
 	}, 420, 120)
 
@@ -58,8 +60,8 @@ func TestNumberFieldCentersRenderedValueAfterEditing(t *testing.T) {
 	}
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("128")
-	if state.Value != 128 || state.Text != "128" {
-		t.Fatalf("editing gave value %v and text %q", state.Value, state.Text)
+	if state.Value() != 128 || state.Text() != "128" {
+		t.Fatalf("editing gave value %v and text %q", state.Value(), state.Text())
 	}
 	tt.Key(0, ui.KeyTab)
 	assertCentered()

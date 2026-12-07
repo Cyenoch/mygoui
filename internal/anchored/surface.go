@@ -4,53 +4,74 @@ import (
 	"github.com/Cyenoch/mygoui"
 	"github.com/Cyenoch/mygoui/internal/style"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
+// SurfaceAttr builds the coss popup face style attributes: popover fill and
+// text, hairline border, radius and overlay elevation.
+func SurfaceAttr(radius float32) s.Attr {
+	c := ui.Current()
+	return s.Of(
+		s.Radius(radius),
+		s.Background(func() s.Color { return theme.ColorsFor(c).Popover }),
+		s.TextColor(func() s.Color { return theme.ColorsFor(c).PopoverForeground }),
+		s.BorderWidth(theme.Hairline),
+		s.BorderColor(func() s.Color { return theme.ColorsFor(c).Border }),
+		s.Shadow(func() []s.BoxShadow {
+			return style.BoxShadows(theme.OverlayShadows(c.Theme().Dark))
+		}),
+	)
+}
+
 // Surface paints the coss popup face: popover fill and text, hairline
 // border, radius and overlay elevation.
-func Surface(c *ui.Context, panel ui.Element, radius float32) ui.Element {
-	t := theme.Colors(c)
-	panel.Radius(radius).Background(t.Popover).TextColor(t.PopoverForeground).Border(theme.Hairline, t.Border)
-	return style.Shadow(panel, c, theme.OverlayShadows(c.Theme().Dark))
+func Surface(panel ui.Element, radius float32) ui.Element {
+	return panel.Style(SurfaceAttr(radius))
 }
 
-// Warm builds the overlay layer now. An element's Enter applies only in a
-// parent the frame before had, and the layer is rebuilt each frame: a
-// component with an animated popup asks for it every frame, open or not, or
-// its first popup after a frame without overlays arrives without motion.
-func Warm(c *ui.Context) {
-	ui.Overlay(c, func() {})
+// Still gives e a transition that shows every change at once.
+func Still(e ui.Element) ui.Element {
+	return e.Style(ui.Animate(&ui.Transition{
+		Animation:    ui.Animation{Duration: -1},
+		ExitDuration: -1,
+	}))
 }
 
-// Still gives e a transition that shows every change at once, for reduced
-// motion, where e would otherwise move: the toolkit takes an element that
-// drops its transition while shown, as the preference turns on, for one that
-// went, and leaves an inert copy of it over the live one that takes its
-// focus. A negative Duration also keeps a theme change from fading its
-// colours and shadows over the toolkit's default 200 ms.
-func Still(e ui.Element) ui.Element { return e.Transition(stillTransition) }
+var stillTransition = ui.Transition{
+	Animation:    ui.Animation{Duration: -1},
+	ExitDuration: -1,
+}
 
-var stillTransition = ui.ElementTransition{Duration: -1}
-
-// Motion fades a popup in from the popup scale around the edge facing its anchor and
-// fades it out, as coss popovers do; zoomOut also shrinks it on exit, as coss
-// tooltips and preview cards do. The caller keys the panel before building its content and
-// calls Warm every frame. Reduced motion shows and hides it at once.
-func Motion(c *ui.Context, panel ui.Element, side mygoui.Side, zoomOut bool) ui.Element {
-	if theme.ReduceMotion(c) {
-		return Still(panel)
+// MotionAttr returns enter/exit animation attributes for a popup placed on
+// side. Under reduced motion overlays appear and leave at once (Still Overlay Rule).
+func MotionAttr(side mygoui.Side, zoomOut bool) s.Attr {
+	c := ui.Current()
+	if theme.ReduceMotionFor(c) {
+		return ui.Animate(&stillTransition)
 	}
-	panel.TransformOrigin(origin(side))
 	m, scale := theme.Motion(), theme.Effects().PopupScale
-	enter := ui.Motion{Opacity: 0, Scale: scale}
-	exit := ui.Motion{Opacity: 0}
+	x, y := origin(side)
+	exit := s.Exit(s.Opacity(0))
 	if zoomOut {
-		exit.Scale = scale
+		exit = s.Exit(s.Opacity(0), s.Scale(scale))
 	}
-	return panel.Transition(ui.ElementTransition{
-		Duration: m.Popup, Ease: m.Ease, Enter: &enter, Exit: &exit,
-	})
+	return s.Of(
+		s.Origin(x, y),
+		s.Enter(s.Opacity(0), s.Scale(scale)),
+		exit,
+		ui.Animate(&ui.Transition{
+			Animation: ui.Animation{Duration: m.Popup, Ease: m.Ease},
+			Opacity:   true,
+			Pose:      true,
+			Flip:      true,
+		}),
+	)
+}
+
+// Motion applies enter/exit popup motion to panel.
+func Motion(panel ui.Element, side mygoui.Side, zoomOut bool) ui.Element {
+	return panel.Style(MotionAttr(side, zoomOut))
 }
 
 // origin is the point of a panel on side that faces its anchor.

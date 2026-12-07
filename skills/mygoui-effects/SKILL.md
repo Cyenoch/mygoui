@@ -28,34 +28,34 @@ An effect makes one state legible and is never the only signal: say the state in
 Build the element with its children and styling, then pass it to the effect, which returns it:
 
 ```go
-func results(c *ui.Context, loading bool, rows []string) {
+func results(loading bool, rows []string) {
 	if loading {
-		placeholder := ui.Column(c).Gap(8).Label("Loading results")
+		placeholder := ui.Column().Style(s.Gap(8)).Label("Loading results")
 		placeholder.Children(func() {
 			for i := range 3 {
-				mygoui.Skeleton(c.Key(i), mygoui.SkeletonOptions{Height: 12, Animation: mygoui.SkeletonNone})
+				mygoui.Skeleton(mygoui.SkeletonOptions{Height: 12, Animation: mygoui.SkeletonNone}).Key(i)
 			}
 		})
-		effect.Shimmer(c, placeholder, effect.ShimmerOptions{})
+		effect.Shimmer(placeholder, effect.ShimmerOptions{})
 		return
 	}
-	arriving := ui.Column(c)
+	arriving := ui.Column()
 	arriving.Children(func() {
-		list := ui.Column(c).Gap(8).Height(120).Clip()
+		list := ui.Column().Style(s.Gap(8), s.Height(120), s.Overflow(s.Clip))
 		list.Children(func() {
 			for i, row := range rows {
-				ui.Text(c.Key(i), row)
+				ui.Text(row).Key(i)
 			}
 		})
-		effect.Mask(c, list, effect.MaskOptions{Edges: effect.EdgeBottom})
+		effect.Mask(list, effect.MaskOptions{Edges: effect.EdgeBottom})
 	})
-	effect.Reveal(c, arriving, effect.RevealOptions{})
+	effect.Reveal(arriving, effect.RevealOptions{})
 }
 ```
 
 - **Zero options are the designed default.** Mask depth comes from `theme.Effects()` unless `Size` is set. Shimmer's period and strength and Reveal's duration, curve and front come only from the theme; change the theme to change them.
 - **Fallback.** The shader runs only on a GPU and below the layer limit. Otherwise Mask shades its edges (or blends them into `Surface`), Shimmer rests and Reveal fades uniformly. `Fallback: true` on Mask and Reveal draws that everywhere; wire it to your own "reduce effects" setting, and skip the `Shimmer` call under the same setting.
-- **Mask** cuts overflowing content at the element's box on the shader path only: give the element `Clip()` so the fallback cuts it too. Pass the element's corner radius as `Radius`. It uses the element's `DrawOver`.
+- **Mask** cuts overflowing content at the element's box on the shader path only: give the element `style.Overflow(style.Clip)` so the fallback cuts it too. Pass the element's corner radius as `Radius`. It uses the element's `DrawOver`.
 - **Shimmer** lightens everything the element paints: apply it to the element holding the placeholders, not the card around them. It tells assistive technology nothing: mark the region busy (`Element.Busy`) and name it. Stop applying it when the content arrives. It rests under reduced motion and high contrast.
 - **Reveal** plays once, when the element is first built. Do not put it on what a window opens with, or on virtualized rows, which are rebuilt as they scroll into view.
 

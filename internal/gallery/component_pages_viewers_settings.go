@@ -2,12 +2,14 @@ package gallery
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/Cyenoch/mygoicons/lucide"
 	"github.com/Cyenoch/mygoui"
 	uicontent "github.com/Cyenoch/mygoui/content"
 	"github.com/Cyenoch/mygoui/form"
 	"github.com/Cyenoch/mygoui/theme"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -17,35 +19,42 @@ type viewersState struct {
 	ready bool
 
 	json        uicontent.JSONViewerState
-	jsonSource  string
+	jsonSource  *ui.Signal[string]
 	jsonRefresh int
 
-	logLines []string
+	logLines *ui.Signal[[]string]
 	log      uicontent.LogViewerState
 
-	loadingGroup           bool
-	wifi, bluetooth, proxy bool
-	wifiSwitch, btSwitch   ui.Handle
-	proxySwitch            ui.Handle
-	advanced               bool
-	opened                 string
+	loadingGroup           *ui.Signal[bool]
+	wifi, bluetooth, proxy *ui.Signal[bool]
+	wifiSwitch, btSwitch   ui.Element
+	proxySwitch            ui.Element
+	advanced               *ui.Signal[bool]
+	opened                 *ui.Signal[string]
 }
 
 func viewersStateOf(s *State) *viewersState {
 	st := StateOf[viewersState](s, "viewers-settings")
 	if !st.ready {
 		st.ready = true
-		st.wifi = true
-		st.jsonSource = viewersJSONSource(0)
+		st.jsonSource = ui.NewSignal(viewersJSONSource(0))
+		lines := make([]string, 0, 300)
 		for range 300 {
-			st.logLines = append(st.logLines, viewersLogLine(len(st.logLines)))
+			lines = append(lines, viewersLogLine(len(lines)))
 		}
+		st.logLines = ui.NewSignalFunc(lines, slices.Equal)
+		st.loadingGroup = ui.NewSignal(false)
+		st.wifi = ui.NewSignal(true)
+		st.bluetooth = ui.NewSignal(false)
+		st.proxy = ui.NewSignal(false)
+		st.advanced = ui.NewSignal(false)
+		st.opened = ui.NewSignal("")
 	}
 	return st
 }
 
-func viewersDemo(body func(c *ui.Context, st *viewersState)) func(*ui.Context, *State) {
-	return func(c *ui.Context, s *State) { body(c, viewersStateOf(s)) }
+func viewersDemo(body func(st *viewersState)) func(*State) {
+	return func(s *State) { body(viewersStateOf(s)) }
 }
 
 const viewersDiffOld = `package greet
@@ -154,9 +163,9 @@ func init() {
 			{Title: "Side by side", Description: "A fixed height scrolls both sides together.",
 				Demo: viewersDemo(diffViewerSplitBody)},
 		},
-		Code: `content.DiffViewer(c, content.DiffViewerOptions{
-    Old:    sent,
-    New:    draft,
+		Code: `content.DiffViewer(content.DiffViewerOptions{
+    Old:    sent.Get(),
+    New:    draft.Get(),
     Title:  "greet.go",
     Layout: content.DiffSplit,
     Height: 320,
@@ -185,11 +194,11 @@ func init() {
 			{Title: "Invalid", Description: "The error is returned and shown in place of the tree.",
 				Demo: viewersDemo(jsonViewerInvalidBody)},
 		},
-		Code: `if _, err := content.JSONViewer(c, content.JSONViewerOptions{
-    Source: draft,
+		Code: `if _, err := content.JSONViewer(content.JSONViewerOptions{
+    Source: draft.Get(),
     Title:  "response.json",
 }); err != nil {
-    last = err.Error()
+    last.Set(err.Error())
 }`,
 		Params: []ComponentParam{
 			{"Source", "string", "required", "The document; invalid JSON returns an error."},
@@ -213,7 +222,7 @@ func init() {
 				Demo: viewersDemo(logViewerPlainBody)},
 		},
 		Code: `var lines []string // caller-owned, appended as the process writes
-content.LogViewer(c, content.LogViewerOptions{
+content.LogViewer(content.LogViewerOptions{
     Lines:       lines,
     LineNumbers: true,
     Follow:      true,
@@ -257,15 +266,15 @@ content.LogViewer(c, content.LogViewerOptions{
 			{Title: "Loading", Description: "Without rows they are skeletons; with rows the card dims under a line.",
 				Demo: viewersDemo(settingsLoadingBody)},
 		},
-		Code: `var wifiSwitch ui.Handle // kept in application state
-mygoui.SettingsGroup(c, mygoui.SettingsGroupOptions{
+		Code: `var wifiSwitch ui.Element // kept in application state
+mygoui.SettingsGroup(mygoui.SettingsGroupOptions{
     Title: "Network",
     Rows: []mygoui.SettingsRow{
         {
             Icon: lucide.Wifi(), Title: "Wi-Fi", Subtitle: "Join known networks",
             Control: &wifiSwitch,
             Trailing: func() {
-                form.Switch(c, form.SwitchOptions{On: &wifi, Handle: &wifiSwitch})
+                form.Switch(form.SwitchOptions{On: wifi, Control: &wifiSwitch})
             },
         },
         {Icon: lucide.BookOpen(), Title: "Documentation", OnClick: openDocs},
@@ -282,7 +291,7 @@ mygoui.SettingsGroup(c, mygoui.SettingsGroupOptions{
 			{"SettingsRow.Title", "string", "required", "Row title; names the trailing control."},
 			{"SettingsRow.Subtitle", "string", "\"\"", "Muted text under the title."},
 			{"SettingsRow.Trailing", "func()", "nil", "Builds the control or value at the row's end."},
-			{"SettingsRow.Control", "*ui.Handle", "nil", "Handle bound to the trailing control, which the title then names."},
+			{"SettingsRow.Control", "*ui.Element", "nil", "Element captured with .Ref in Trailing, which the title then names."},
 			{"SettingsRow.OnClick", "func()", "nil", "Makes the whole row a button with a chevron."},
 			{"SettingsRow.Rows", "[]mygoui.SettingsRow", "nil", "Nested rows; makes the row an expander."},
 			{"SettingsRow.Expanded", "*bool", "per window", "Caller-owned expander state."},
@@ -293,74 +302,78 @@ mygoui.SettingsGroup(c, mygoui.SettingsGroupOptions{
 	})
 }
 
-func diffViewerUnifiedBody(c *ui.Context, st *viewersState) {
-	uicontent.DiffViewer(c, uicontent.DiffViewerOptions{
+func diffViewerUnifiedBody(st *viewersState) {
+	uicontent.DiffViewer(uicontent.DiffViewerOptions{
 		Old: viewersDiffOld, New: viewersDiffNew, Title: "greet.go", Height: 320,
 	})
 }
 
-func diffViewerSplitBody(c *ui.Context, st *viewersState) {
-	uicontent.DiffViewer(c, uicontent.DiffViewerOptions{
+func diffViewerSplitBody(st *viewersState) {
+	uicontent.DiffViewer(uicontent.DiffViewerOptions{
 		Old: viewersDiffOld, New: viewersDiffNew, Title: "greet.go",
 		Layout: uicontent.DiffSplit, ExpandUnchanged: true, Height: 280,
 	})
 }
 
-func jsonViewerDocumentBody(c *ui.Context, st *viewersState) {
-	ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space12).Children(func() {
-		if _, err := uicontent.JSONViewer(c, uicontent.JSONViewerOptions{
-			Source: st.jsonSource, Title: "repository.json", State: &st.json,
+func jsonViewerDocumentBody(st *viewersState) {
+	ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(theme.Space12)).Children(func() {
+		if _, err := uicontent.JSONViewer(uicontent.JSONViewerOptions{
+			SourceFunc: st.jsonSource.Get, Title: "repository.json", State: &st.json,
 			Toolbar: true, Height: 300,
 		}); err != nil {
-			form.FieldError(c, err.Error())
+			form.FieldError(err.Error())
 		}
-		mygoui.Button(c, mygoui.ButtonOptions{
+		mygoui.Button(mygoui.ButtonOptions{
 			Label: "Refresh", Icon: lucide.RefreshCw(), Variant: mygoui.ButtonOutline,
 			Size: theme.ButtonSmall, OnClick: func() {
 				st.jsonRefresh++
-				st.jsonSource = viewersJSONSource(st.jsonRefresh)
+				st.jsonSource.Set(viewersJSONSource(st.jsonRefresh))
 			},
 		})
 	})
 }
 
-func jsonViewerInvalidBody(c *ui.Context, st *viewersState) {
+func jsonViewerInvalidBody(st *viewersState) {
 	// The viewer shows the returned error itself.
-	_, _ = uicontent.JSONViewer(c, uicontent.JSONViewerOptions{
+	_, _ = uicontent.JSONViewer(uicontent.JSONViewerOptions{
 		Source: `{"name": "mygoui", "topics": ["native", "go",]}`, Title: "broken.json",
 	})
 }
 
-func logViewerFollowBody(c *ui.Context, st *viewersState) {
-	ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space12).Children(func() {
-		uicontent.LogViewer(c, uicontent.LogViewerOptions{
-			Lines: st.logLines, LineNumbers: true, Follow: true, Toolbar: true, Height: 260,
+func logViewerFollowBody(st *viewersState) {
+	ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(theme.Space12)).Children(func() {
+		uicontent.LogViewer(uicontent.LogViewerOptions{
+			LinesFunc: st.logLines.Get, LineNumbers: true, Follow: true, Toolbar: true, Height: 260,
 			Label: "Server log", State: &st.log,
-			Level: func(i int) uicontent.LogLevel { return viewersLogLevel(st.logLines[i]) },
+			Level: func(i int) uicontent.LogLevel { return viewersLogLevel(st.logLines.Peek()[i]) },
 		})
-		mygoui.Button(c, mygoui.ButtonOptions{
+		mygoui.Button(mygoui.ButtonOptions{
 			Label: "Add 5 lines", Icon: lucide.Plus(), Variant: mygoui.ButtonOutline,
 			Size: theme.ButtonSmall,
 			OnClick: func() {
-				for range 5 {
-					st.logLines = append(st.logLines, viewersLogLine(len(st.logLines)))
-				}
+				st.logLines.Update(func(lines []string) []string {
+					next := slices.Clone(lines)
+					for range 5 {
+						next = append(next, viewersLogLine(len(next)))
+					}
+					return next
+				})
 			},
 		})
 	})
 }
 
-func logViewerPlainBody(c *ui.Context, st *viewersState) {
-	uicontent.LogViewer(c, uicontent.LogViewerOptions{
+func logViewerPlainBody(st *viewersState) {
+	uicontent.LogViewer(uicontent.LogViewerOptions{
 		Lines: viewersLogMessages[:], Label: "Recent messages",
 	})
 }
 
-func settingsLoadingBody(c *ui.Context, st *viewersState) {
-	formsFieldStack(c, func() {
-		form.Switch(c, form.SwitchOptions{On: &st.loadingGroup, Label: "Loading"})
-		mygoui.SettingsGroup(c, mygoui.SettingsGroupOptions{
-			Title: "Connections", Loading: st.loadingGroup,
+func settingsLoadingBody(st *viewersState) {
+	formsFieldStack(func() {
+		form.Switch(form.SwitchOptions{On: st.loadingGroup, Label: "Loading"})
+		mygoui.SettingsGroup(mygoui.SettingsGroupOptions{
+			Title: "Connections", LoadingFunc: st.loadingGroup.Get,
 			Rows: []mygoui.SettingsRow{
 				{Icon: lucide.Wifi(), Title: "Wi-Fi", Subtitle: "Join known networks automatically"},
 				{Icon: lucide.Bluetooth(), Title: "Bluetooth"},
@@ -369,14 +382,17 @@ func settingsLoadingBody(c *ui.Context, st *viewersState) {
 	})
 }
 
-func settingsControlsBody(c *ui.Context, st *viewersState) {
-	formsFieldStack(c, func() {
-		mygoui.SettingsGroup(c, mygoui.SettingsGroupOptions{
+func settingsControlsBody(st *viewersState) {
+	formsFieldStack(func() {
+		mygoui.SettingsGroup(mygoui.SettingsGroupOptions{
 			Title: "Connections", Description: "Radios this device may use.",
 			Action: func() {
-				mygoui.Button(c, mygoui.ButtonOptions{
+				mygoui.Button(mygoui.ButtonOptions{
 					Label: "Reset", Variant: mygoui.ButtonGhost, Size: theme.ButtonSmall,
-					OnClick: func() { st.wifi, st.bluetooth = true, false },
+					OnClick: func() {
+						st.wifi.Set(true)
+						st.bluetooth.Set(false)
+					},
 				})
 			},
 			Rows: []mygoui.SettingsRow{
@@ -384,58 +400,60 @@ func settingsControlsBody(c *ui.Context, st *viewersState) {
 					Icon: lucide.Wifi(), Title: "Wi-Fi", Subtitle: "Join known networks automatically",
 					Control: &st.wifiSwitch,
 					Trailing: func() {
-						form.Switch(c, form.SwitchOptions{On: &st.wifi, Handle: &st.wifiSwitch})
+						form.Switch(form.SwitchOptions{On: st.wifi, Control: &st.wifiSwitch})
 					},
 				},
 				{
 					Icon: lucide.Bluetooth(), Title: "Bluetooth", Control: &st.btSwitch,
 					Trailing: func() {
-						form.Switch(c, form.SwitchOptions{On: &st.bluetooth, Handle: &st.btSwitch})
+						form.Switch(form.SwitchOptions{On: st.bluetooth, Control: &st.btSwitch})
 					},
 				},
 				{
 					Icon: lucide.Plane(), Title: "Airplane mode", Subtitle: "Managed by your organization",
 					Disabled: true,
-					Trailing: func() { form.Switch(c, form.SwitchOptions{Disabled: true}) },
+					Trailing: func() { form.Switch(form.SwitchOptions{Disabled: true}) },
 				},
 			},
 		})
 	})
 }
 
-func settingsNavigationBody(c *ui.Context, st *viewersState) {
-	formsFieldStack(c, func() {
-		mygoui.SettingsGroup(c, mygoui.SettingsGroupOptions{
+func settingsNavigationBody(st *viewersState) {
+	formsFieldStack(func() {
+		mygoui.SettingsGroup(mygoui.SettingsGroupOptions{
 			Title: "System",
 			Rows: []mygoui.SettingsRow{
 				{
 					Icon: lucide.User(), Title: "Account", Subtitle: "ada@example.com",
-					OnClick: func() { st.opened = "Account" },
+					OnClick: func() { st.opened.Set("Account") },
 				},
 				{
 					Icon: lucide.Languages(), Title: "Language",
-					Trailing: func() { formsMutedText(c, "English") },
-					OnClick:  func() { st.opened = "Language" },
+					Trailing: func() { formsMutedText("English") },
+					OnClick:  func() { st.opened.Set("Language") },
 				},
 				{
 					Icon: lucide.Network(), Title: "Proxy", Subtitle: "Route traffic through a server",
-					Expanded: &st.advanced, Control: &st.proxySwitch,
+					Expanded: st.advanced, Control: &st.proxySwitch,
 					Trailing: func() {
-						form.Switch(c, form.SwitchOptions{On: &st.proxy, Handle: &st.proxySwitch})
+						form.Switch(form.SwitchOptions{On: st.proxy, Control: &st.proxySwitch})
 					},
 					Rows: []mygoui.SettingsRow{
-						{Title: "Server", Trailing: func() { formsMutedText(c, "proxy.internal") }},
-						{Title: "Port", Trailing: func() { formsMutedText(c, "8080") }},
+						{Title: "Server", Trailing: func() { formsMutedText("proxy.internal") }},
+						{Title: "Port", Trailing: func() { formsMutedText("8080") }},
 					},
 				},
 				{
 					Icon: lucide.Trash2(), Title: "Erase all data", Subtitle: "This cannot be undone",
-					Destructive: true, OnClick: func() { st.opened = "Erase" },
+					Destructive: true, OnClick: func() { st.opened.Set("Erase") },
 				},
 			},
 		})
-		if st.opened != "" {
-			formsMutedText(c, "Opened "+st.opened)
-		}
+		ui.Show(func() bool { return st.opened.Get() != "" }, func() {
+			ui.Dynamic(func() {
+				formsMutedText("Opened " + st.opened.Get())
+			})
+		})
 	})
 }

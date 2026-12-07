@@ -1,9 +1,5 @@
 package gallery
 
-import (
-	"github.com/egoist/mygo/ui"
-)
-
 // buttonsStateOf keeps the shared specimen state for the action demos.
 func buttonsStateOf(s *State) *buttonsState {
 	st := StateOf[buttonsState](s, "buttons")
@@ -19,45 +15,45 @@ func init() {
 			{
 				Title:       "Variants",
 				Description: "Default, secondary, outline, ghost, link and destructive treatments.",
-				Demo: func(c *ui.Context, s *State) {
-					buttonVariantsBody(c, buttonsStateOf(s))
+				Demo: func(s *State) {
+					buttonVariantsBody(buttonsStateOf(s))
 				},
 			},
 			{
 				Title:       "Sizes",
 				Description: "Small, medium and large heights with matching padding.",
-				Demo: func(c *ui.Context, s *State) {
-					buttonSizesBody(c, buttonsStateOf(s))
+				Demo: func(s *State) {
+					buttonSizesBody(buttonsStateOf(s))
 				},
 			},
 			{
 				Title:       "With icons",
 				Description: "Leading and trailing icons plus icon-only layouts.",
-				Demo: func(c *ui.Context, s *State) {
-					buttonIconsBody(c, buttonsStateOf(s))
+				Demo: func(s *State) {
+					buttonIconsBody(buttonsStateOf(s))
 				},
 			},
 			{
 				Title:       "Loading",
 				Description: "The label crossfades to a spinner; the size holds and activation is blocked.",
-				Demo: func(c *ui.Context, s *State) {
-					buttonLoadingBody(c, buttonsStateOf(s))
+				Demo: func(s *State) {
+					buttonLoadingBody(buttonsStateOf(s))
 				},
 			},
 			{
 				Title:       "Disabled",
 				Description: "Dimmed surfaces that no longer accept activation.",
-				Demo: func(c *ui.Context, s *State) {
-					buttonDisabledBody(c)
+				Demo: func(s *State) {
+					buttonDisabledBody()
 				},
 			},
 		},
 		Code: `package main
 
 import "github.com/Cyenoch/mygoui"
-import "github.com/egoist/mygo/ui"
-func save(c *ui.Context) {
-    mygoui.Button(c, mygoui.ButtonOptions{
+
+func save() {
+    mygoui.Button(mygoui.ButtonOptions{
         Label: "Save", Variant: mygoui.ButtonPrimary,
         OnClick: func() {},
     })
@@ -85,26 +81,26 @@ func save(c *ui.Context) {
 			{
 				Title:       "Horizontal",
 				Description: "A joined row with the native library's half-height shared-edge separators.",
-				Demo: func(c *ui.Context, s *State) {
-					buttonGroupBody(c, buttonsStateOf(s))
+				Demo: func(s *State) {
+					buttonGroupBody(buttonsStateOf(s))
 				},
 			},
 			{
 				Title:       "Vertical",
 				Description: "A content-width vertical stack that rounds only its ends.",
-				Demo: func(c *ui.Context, s *State) {
-					buttonGroupVerticalBody(c, buttonsStateOf(s))
+				Demo: func(s *State) {
+					buttonGroupVerticalBody(buttonsStateOf(s))
 				},
 			},
 			{
 				Title:       "Outline",
 				Description: "Outline segments collapse their shared borders to one hairline.",
-				Demo: func(c *ui.Context, s *State) {
-					buttonGroupOutlineBody(c, buttonsStateOf(s))
+				Demo: func(s *State) {
+					buttonGroupOutlineBody(buttonsStateOf(s))
 				},
 			},
 		},
-		Code: `mygoui.ButtonGroup(c, mygoui.ButtonGroupOptions{Separators: true},
+		Code: `mygoui.ButtonGroup(mygoui.ButtonGroupOptions{Separators: true},
     mygoui.ButtonOptions{Label: "Day", Variant: mygoui.ButtonSecondary},
     mygoui.ButtonOptions{Label: "Week", Variant: mygoui.ButtonSecondary},
 )`,
@@ -123,19 +119,19 @@ func save(c *ui.Context) {
 			{
 				Title:       "In context",
 				Description: "A dismiss action beside the notice it closes, reporting each press.",
-				Demo: func(c *ui.Context, s *State) {
-					closeButtonBody(c, buttonsStateOf(s))
+				Demo: func(s *State) {
+					closeButtonBody(buttonsStateOf(s))
 				},
 			},
 			{
 				Title:       "Disabled",
 				Description: "The control dims and stops accepting activation.",
-				Demo: func(c *ui.Context, s *State) {
-					closeButtonDisabledBody(c)
+				Demo: func(s *State) {
+					closeButtonDisabledBody()
 				},
 			},
 		},
-		Code: `mygoui.CloseButton(c, mygoui.CloseButtonOptions{
+		Code: `mygoui.CloseButton(mygoui.CloseButtonOptions{
     Label: "Dismiss", OnClick: dismiss,
 })`,
 		Params: []ComponentParam{
@@ -153,43 +149,43 @@ func save(c *ui.Context) {
 			{
 				Title:       "Default",
 				Description: "The default surface in its unselected and selected states.",
-				Demo: func(c *ui.Context, s *State) {
-					toggleDefaultBody(c, buttonsStateOf(s))
+				Demo: func(s *State) {
+					toggleDefaultBody(buttonsStateOf(s))
 				},
 			},
 			{
 				Title:       "Ghost",
 				Description: "A transparent surface that gains the soft accent when pressed.",
-				Demo: func(c *ui.Context, s *State) {
-					toggleGhostBody(c, buttonsStateOf(s))
+				Demo: func(s *State) {
+					toggleGhostBody(buttonsStateOf(s))
 				},
 			},
 			{
 				Title:       "With icons",
 				Description: "Icon and icon-only toggles keep the same pressed paint.",
-				Demo: func(c *ui.Context, s *State) {
-					toggleIconsBody(c, buttonsStateOf(s))
+				Demo: func(s *State) {
+					toggleIconsBody(buttonsStateOf(s))
 				},
 			},
 			{
 				Title:       "Loading",
 				Description: "A pending toggle keeps its state and takes no press.",
-				Demo: func(c *ui.Context, s *State) {
-					toggleLoadingBody(c, buttonsStateOf(s))
+				Demo: func(s *State) {
+					toggleLoadingBody(buttonsStateOf(s))
 				},
 			},
 			{
 				Title:       "Disabled",
 				Description: "Disabled toggles keep their caller state but cannot flip it.",
-				Demo: func(c *ui.Context, s *State) {
-					toggleDisabledBody(c)
+				Demo: func(s *State) {
+					toggleDisabledBody()
 				},
 			},
 		},
-		Code: `selected := true
-mygoui.ToggleButton(c, mygoui.ToggleButtonOptions{
-    Label: "Bold", Variant: mygoui.ToggleGhost, Selected: &selected,
-    OnChange: func(on bool) { bold = on },
+		Code: `selected := ui.NewSignal(true)
+mygoui.ToggleButton(mygoui.ToggleButtonOptions{
+    Label: "Bold", Variant: mygoui.ToggleGhost, Selected: selected,
+    OnChange: func(on bool) { bold.Set(on) },
 })`,
 		Params: []ComponentParam{
 			{"Label", "string", "required", "Visible and accessible text."},
@@ -213,28 +209,28 @@ mygoui.ToggleButton(c, mygoui.ToggleButtonOptions{
 			{
 				Title:       "Horizontal",
 				Description: "One joined control with single-selection behavior driven by caller state.",
-				Demo: func(c *ui.Context, s *State) {
-					toggleGroupBody(c, buttonsStateOf(s))
+				Demo: func(s *State) {
+					toggleGroupBody(buttonsStateOf(s))
 				},
 			},
 			{
 				Title:       "Vertical",
 				Description: "A full-width vertical group for narrow rails.",
-				Demo: func(c *ui.Context, s *State) {
-					toggleGroupVerticalBody(c, buttonsStateOf(s))
+				Demo: func(s *State) {
+					toggleGroupVerticalBody(buttonsStateOf(s))
 				},
 			},
 			{
 				Title:       "Detached",
 				Description: "Separated toggles that keep their own corners.",
-				Demo: func(c *ui.Context, s *State) {
-					toggleGroupDetachedBody(c, buttonsStateOf(s))
+				Demo: func(s *State) {
+					toggleGroupDetachedBody(buttonsStateOf(s))
 				},
 			},
 		},
-		Code: `mygoui.ToggleButtonGroup(c, mygoui.ToggleButtonGroupOptions{Separators: true},
-    mygoui.ToggleButtonOptions{Label: "Day", Selected: &day},
-    mygoui.ToggleButtonOptions{Label: "Week", Selected: &week},
+		Code: `mygoui.ToggleButtonGroup(mygoui.ToggleButtonGroupOptions{Separators: true},
+    mygoui.ToggleButtonOptions{Label: "Day", Selected: day},
+    mygoui.ToggleButtonOptions{Label: "Week", Selected: week},
 )`,
 		Params: []ComponentParam{
 			{"Orientation", "mygoui.Orientation", "Horizontal", "Horizontal or vertical group."},
@@ -252,29 +248,29 @@ mygoui.ToggleButton(c, mygoui.ToggleButtonOptions{
 			{
 				Title:       "Press feedback",
 				Description: "A pressable surface with the native control's 0.985 press scale.",
-				Demo: func(c *ui.Context, s *State) {
-					pressableBody(c, buttonsStateOf(s))
+				Demo: func(s *State) {
+					pressableBody(buttonsStateOf(s))
 				},
 			},
 			{
 				Title:       "Full width",
 				Description: "The highlight stretches across its row while the content stays inline.",
-				Demo: func(c *ui.Context, s *State) {
-					pressableFullWidthBody(c, buttonsStateOf(s))
+				Demo: func(s *State) {
+					pressableFullWidthBody(buttonsStateOf(s))
 				},
 			},
 			{
 				Title:       "Disabled",
 				Description: "Disabled content keeps its layout and drops the feedback.",
-				Demo: func(c *ui.Context, s *State) {
-					pressableDisabledBody(c)
+				Demo: func(s *State) {
+					pressableDisabledBody()
 				},
 			},
 		},
-		Code: `mygoui.PressableFeedback(c, mygoui.PressableFeedbackOptions{
+		Code: `mygoui.PressableFeedback(mygoui.PressableFeedbackOptions{
     Label: "Copy link", OnClick: copyLink, FullWidth: true,
 }, func() {
-    mygoui.Typography(c, "Copy link", mygoui.TypographyOptions{
+    mygoui.Typography("Copy link", mygoui.TypographyOptions{
         Type: theme.TypeBodySM,
     })
 })`,

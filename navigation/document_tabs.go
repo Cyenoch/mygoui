@@ -9,11 +9,11 @@ import (
 	"github.com/Cyenoch/mygoicons/lucide"
 	"github.com/Cyenoch/mygoui"
 	"github.com/Cyenoch/mygoui/form"
-	"github.com/Cyenoch/mygoui/internal/motion"
 	"github.com/Cyenoch/mygoui/internal/style"
 	"github.com/Cyenoch/mygoui/internal/touchhint"
 	"github.com/Cyenoch/mygoui/locale"
 	"github.com/Cyenoch/mygoui/theme"
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -43,20 +43,22 @@ const (
 	DocumentTabsShrink
 )
 
-// DocumentTabsOptions configures a document tab strip. Tabs and Active are
-// caller-owned and never modified: the strip reports what the user asked for
-// and the caller applies it. OnMove reports that the tab at from goes to
-// index to, counted after its removal. A nil OnClose, OnMove or OnAdd leaves
-// that ability out. OnCloseMany receives the keys of the tabs the context
-// menu's Close others and Close to the right ask for, which never include a
-// pinned tab, in one call; without it each key goes to OnClose. Ctrl+Tab,
-// Ctrl+Shift+Tab, Ctrl+PageDown and Ctrl+PageUp choose the next and previous
-// tab and Cmd/Ctrl+W closes the active one while the focus is in the strip;
-// WindowShortcuts has them work wherever the focus is in the window, for a
-// window with one strip.
+// DocumentTabsOptions configures a document tab strip. Tabs (or TabsFunc) and
+// Active (or ActiveFunc) are caller-owned and never modified: the strip reports
+// what the user asked for and the caller applies it. OnMove reports that the tab
+// at from goes to index to, counted after its removal. A nil OnClose, OnMove or
+// OnAdd leaves that ability out. OnCloseMany receives the keys of the tabs the
+// context menu's Close others and Close to the right ask for, which never
+// include a pinned tab, in one call; without it each key goes to OnClose.
+// Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+PageDown and Ctrl+PageUp choose the next and
+// previous tab and Cmd/Ctrl+W closes the active one while the focus is in the
+// strip; WindowShortcuts has them work wherever the focus is in the window, for
+// a window with one strip.
 type DocumentTabsOptions struct {
 	Tabs            []DocumentTab
+	TabsFunc        func() []DocumentTab
 	Active          string
+	ActiveFunc      func() string
 	Label           string
 	Sizing          DocumentTabSizing
 	WindowShortcuts bool
@@ -67,94 +69,40 @@ type DocumentTabsOptions struct {
 	OnAdd           func()
 }
 
-type (
-	docTabsStateKey struct{}
-	docTabShiftKey  struct{}
-)
-
-// docTabsState is the drag in progress, as SortableList keeps it, and what
-// the strip remembers between builds.
-type docTabsState struct {
-	held    int
-	heldKey string
-	dx      float32
-	bounds  []ui.Rect
-	// settle places the tabs at once in the build after a drop, where the
-	// caller's new order already holds them.
-	settle bool
-	// shown is the active tab the last build showed.
-	shown string
-	// middle is the tab the middle button is pressing while middleDown.
-	middle     string
-	middleDown bool
-	// refocus is the place of a focused tab that asked to close, and
-	// refocusKey its key: once the caller removed it, the tab that took its
-	// place takes the focus.
-	refocus    int
-	refocusKey string
-
-	// scroll is the viewport's scrolling; maxX is the extent the last build
-	// saw, so a change of it builds again.
-	scroll ui.ScrollState
-	maxX   float32
-	// crowded is whether the last build offered the all-tabs menu.
-	crowded bool
-	// listOpen is the all-tabs menu; reveal is the tab to bring into view
-	// until it shows, within revealTries builds; focusKey is the tab a key
-	// chose, which takes the focus.
-	listOpen    bool
-	reveal      string
-	revealTries int
-	focusKey    string
-	// addW is the width the add button laid out with.
-	addW float32
-	// closeMany is the keys a context menu asked to close, applied after the
-	// build.
-	closeMany []string
-	// menuTab is the tab whose context menu asked for the closes: the menu held
-	// the focus, which its tab takes back.
-	menuTab string
+type docDragState struct {
+	held      int
+	heldKey   string
+	startWinX float32
+	dx        float32
+	moved     bool
+	lo, hi    int
+	bounds    []ui.Rect
 }
 
-// docTabInput is what one tab's build read from the pointer and the keys.
-type docTabInput struct {
-	dx       float32
-	held     bool
-	step     int
-	selected bool
-	closed   bool
-	middle   bool
-}
-
-// A tab opened or closed grows from nothing along the strip and fades. The
-// copy of a closed tab takes no room, so the tabs beside it slide into its
-// place on a transition of their own: Position follows the layout, except in
-// the build after a drop, where the caller's new order already holds them.
-var (
-	docTabGone = ui.Motion{Collapse: true}
-	docTabFade = ui.Motion{}
-)
-
-func docTabLayout() ui.ElementTransition {
-	m := theme.Motion()
-	return ui.ElementTransition{
-		// Colors and shadows are left out: they fade on the tab's own
-		// channel and would be eased twice.
-		Position: true, Duration: m.Reveal, Ease: m.Ease,
-		Enter: &docTabGone, Exit: &docTabGone,
+func docTabEnterExit() []mygostyle.Attr {
+	return []mygostyle.Attr{
+		mygostyle.Enter(mygostyle.Collapse(true), mygostyle.Opacity(0)),
+		mygostyle.Exit(mygostyle.Collapse(true), mygostyle.Opacity(0)),
 	}
 }
 
-// docTabStrip makes the viewport and the add button follow the tabs, so the
-// viewport does not clip the ones sliding in or out.
-func docTabStrip() ui.ElementTransition {
+func docTabLayoutTransition(position, width bool) *ui.Transition {
 	m := theme.Motion()
-	return ui.ElementTransition{Position: true, Width: true, Duration: m.Reveal, Ease: m.Ease}
+	return &ui.Transition{
+		Animation: ui.Animation{Duration: m.Reveal, Ease: m.Ease},
+		Position:  position,
+		Width:     width,
+		Opacity:   true,
+	}
 }
 
-func docTabFadeOnly() ui.ElementTransition {
+func docTabStripTransition() mygostyle.Attr {
 	m := theme.Motion()
-	return ui.ElementTransition{Duration: m.State, Ease: m.Ease, Enter: &docTabFade, Exit: &docTabFade}
+	return ui.Animate(&ui.Transition{
+		Animation: ui.Animation{Duration: m.Reveal, Ease: m.Ease},
+		Position:  true,
+		Width:     true,
+	})
 }
 
 // DocumentTabs builds a strip of document tabs. A click, Enter or Space
@@ -169,273 +117,558 @@ func docTabFadeOnly() ui.ElementTransition {
 // The strip scrolls when the tabs overflow: its edges fade where more tabs
 // lie beyond, the wheel scrolls it sideways, a menu lists every tab, and a
 // newly active tab is brought into view.
-func DocumentTabs(c *ui.Context, o DocumentTabsOptions) ui.Element {
-	t := theme.Colors(c)
-	gap := scale(c, theme.Space(0.5))
-	root := ui.Row(c).FillWidth().MinWidth(0).Shrink(0).AlignItems(ui.Center).Gap(gap).
-		Padding(gap).Radius(theme.RadiusScale().LG).Background(t.MutedBackground)
-	st := ui.Local(root, docTabsStateKey{}, func() docTabsState { return docTabsState{held: -1, refocus: -1} })
-	n := len(o.Tabs)
-	// Pinned tabs lead: a tab is dragged within its own group.
-	split := 0
-	for split < n && o.Tabs[split].Pinned {
-		split++
+func DocumentTabs(o DocumentTabsOptions) ui.Element {
+	c := ui.Current()
+	gap := theme.ScaleFor(c, theme.Space(0.5))
+	tabsMemo := ui.NewMemoFunc(func() []DocumentTab {
+		if o.TabsFunc != nil {
+			return o.TabsFunc()
+		}
+		return o.Tabs
+	}, slices.Equal[[]DocumentTab])
+	activeMemo := ui.NewMemo(func() string {
+		if o.ActiveFunc != nil {
+			return o.ActiveFunc()
+		}
+		return o.Active
+	})
+
+	root := ui.Row().Style(
+		mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.NoShrink(true),
+		mygostyle.Align(mygostyle.Center), mygostyle.Gap(gap), mygostyle.Padding(gap),
+		mygostyle.Radius(func() float32 { return theme.RadiusScale().LG }),
+		mygostyle.Background(func() mygostyle.Color { return theme.ColorsFor(c).MutedBackground }),
+	)
+
+	rootSize := root.Size()
+	scroll := ui.NewScrollState()
+	drag := ui.NewSignalFunc(docDragState{held: -1}, nil)
+	listOpen := ui.NewSignal(false)
+	tabEls := map[string]ui.Element{}
+
+	var (
+		refocusIdx = -1
+		refocusKey string
+		afterDrop  bool
+		middleDown bool
+		middleKey  string
+		addSize    ui.Reader[ui.Size]
+		viewSize   ui.Reader[ui.Size]
+	)
+	stillMove := ui.NewSignal(false)
+
+	forward := func() int {
+		if c.Direction() == ui.RightToLeft {
+			return -1
+		}
+		return 1
 	}
-	group := func(i int) (lo, hi int) {
+
+	groupOf := func(tabs []DocumentTab, i int) (lo, hi int) {
+		split := 0
+		for split < len(tabs) && tabs[split].Pinned {
+			split++
+		}
 		if i < split {
 			return 0, split - 1
 		}
-		return split, n - 1
+		return split, len(tabs) - 1
 	}
-	if st.held >= n || len(st.bounds) != n || o.OnMove == nil ||
-		(st.held >= 0 && o.Tabs[st.held].Key != st.heldKey) {
-		st.held = -1
-	}
-	over := st.held
-	if st.held >= 0 {
-		lo, hi := group(st.held)
-		st.dx = docTabClamp(st.bounds, st.held, st.dx, lo, hi)
-		over = docTabOver(st.bounds, st.held, st.dx, lo, hi)
-	}
-	settle := st.settle || theme.ReduceMotion(c)
-	st.settle = false
-	if len(st.bounds) != n {
-		st.bounds = make([]ui.Rect, n)
-	}
-	if st.shown != o.Active {
-		st.reveal, st.revealTries = o.Active, 0
-	}
-	st.shown = o.Active
-	focusKey := st.focusKey
-	st.focusKey = ""
-	// focusAt is the tab that takes the focus of one the caller just closed.
-	focusAt := -1
-	if st.refocus >= 0 && n > 0 && (st.refocus >= n || o.Tabs[st.refocus].Key != st.refocusKey) {
-		focusAt = min(st.refocus, n-1)
-	}
-	st.refocus = -1
-	// The theme's muted ink is short of 4.5:1 on the strip in the dark
-	// appearance.
-	rest := legibleInk(t.MutedForeground, t.Foreground, t.MutedBackground.Over(t.Background))
-	// forward is the screen direction of the next tab.
-	forward := 1
-	if c.Direction() == ui.RightToLeft {
-		forward = -1
-	}
-	// Under DocumentTabsShrink the tabs share what the layout of the last
-	// frame left them.
-	width, crowded := float32(0), false
-	if o.Sizing == DocumentTabsShrink {
-		laidOut := root.LayoutBounds().W
-		width, crowded = docTabSharedWidth(c, st, laidOut, split, n-split, gap, o.OnAdd != nil)
-		root.DrawOver(func(_ *ui.Painter, r ui.Rect) { invalidateOnResize(c, laidOut, r.W) })
-	}
-	overflowing := st.scroll.MaxX > 0.5
-	if o.Sizing == DocumentTabsShrink {
-		overflowing = crowded
-	}
-	if d := st.scroll.MaxX - st.maxX; d > 0.5 || d < -0.5 {
-		st.maxX = st.scroll.MaxX
-		c.Invalidate()
-	}
-	// The strip narrows as its menu button comes, which can push the active
-	// tab out of view.
-	if overflowing != st.crowded {
-		st.crowded = overflowing
-		st.reveal, st.revealTries = o.Active, 0
-	}
-	var pick func(i int)
-	if o.OnSelect != nil && n > 1 {
-		// A window shortcut chooses a tab without taking the focus from the
-		// editor: the focus follows only where the strip already had it.
-		focusIn := root.FocusWithin()
-		pick = func(i int) {
-			key := o.Tabs[i].Key
-			if focusIn {
-				st.focusKey = key
-			}
-			o.OnSelect(key)
-		}
-	}
-	active := -1
-	for i := range o.Tabs {
-		if o.Tabs[i].Key == o.Active {
-			active = i
-		}
-	}
-	docTabShortcuts(c, root, o, active, pick, st)
 
-	selected, closed, from, to := -1, -1, -1, -1
-	// focused is the tab holding the focus.
-	focused, focusedAt := "", -1
-	pressing := false
-	root.Children(func() {
-		viewport := ui.ScrollHorizontal(c.Key("strip")).MinWidth(0).Shrink(1).Scrollbars(false).TrackScroll(&st.scroll)
-		view := viewport.LayoutBounds()
-		viewport.HandleInput(func(ev ui.InputEvent) bool { return docTabWheel(&st.scroll, ev) })
-		docTabEdges(c, viewport, &st.scroll)
-		if !settle {
-			// The viewport follows its tabs, so it does not clip the ones
-			// sliding in or out before they get there.
-			viewport.Transition(docTabStrip())
+	sharedMemo := ui.NewMemoFunc(func() (res struct {
+		width   float32
+		crowded bool
+	}) {
+		if o.Sizing != DocumentTabsShrink {
+			return res
 		}
+		tabs := tabsMemo.Get()
+		split := 0
+		for split < len(tabs) && tabs[split].Pinned {
+			split++
+		}
+		var addW float32
+		if addSize != nil {
+			addW = addSize.Get().Width
+		}
+		res.width, res.crowded = docTabSharedWidth(rootSize.Get().Width, addW, split, len(tabs)-split, gap, o.OnAdd != nil)
+		return res
+	}, func(a, b struct {
+		width   float32
+		crowded bool
+	}) bool {
+		return a == b
+	})
+
+	overflowing := ui.NewMemo(func() bool {
+		if o.Sizing == DocumentTabsShrink {
+			return sharedMemo.Get().crowded
+		}
+		return scroll.MaxX() > 0.5
+	})
+
+	revealTab := func(key string) {
+		el, ok := tabEls[key]
+		if !ok {
+			return
+		}
+		var laidOut bool
+		if viewSize != nil {
+			laidOut = viewSize.Peek().Width > 0
+		}
+		still := theme.ReduceMotion() || !laidOut
+		el.ScrollIntoView(docTabScrollTo(still, laidOut))
+	}
+
+	closeTabs := func(keys []string, origin string, focusWasWithin bool) {
+		tabs := tabsMemo.Peek()
+		if origin != "" {
+			if idx := slices.IndexFunc(tabs, func(tab DocumentTab) bool { return tab.Key == origin }); idx >= 0 && slices.Contains(keys, origin) {
+				refocusIdx, refocusKey = idx, origin
+			}
+		} else if focusWasWithin {
+			for idx, tab := range tabs {
+				if el, ok := tabEls[tab.Key]; ok && el.FocusWithin() && slices.Contains(keys, tab.Key) {
+					refocusIdx, refocusKey = idx, tab.Key
+					break
+				}
+			}
+		}
+		docTabCloseKeys(o, keys)
+	}
+
+	var viewport ui.Element
+	root.Children(func() {
+		viewport = ui.ScrollView().
+			Style(
+				mygostyle.Direction(mygostyle.Horizontal), mygostyle.Overflow(mygostyle.ScrollX),
+				mygostyle.MinWidth(0), mygostyle.Grow(1), mygostyle.Shrink(1), mygostyle.Basis(0),
+				docTabStripTransition(),
+			).
+			Key("strip").Scrollbars(false).TrackScroll(scroll)
+		viewSize = viewport.Size()
+		viewport.OnScroll(func(ev ui.ScrollEvent) bool { return docTabWheel(scroll, ev) })
+		docTabEdges(viewport, scroll, viewSize)
+
 		viewport.Children(func() {
-			list := ui.Row(c).Shrink(0).Gap(gap).Role(ui.RoleTabList).FocusGroup(ui.Horizontal)
+			list := ui.Row().Style(mygostyle.NoShrink(true), mygostyle.Gap(gap)).Role(ui.RoleTabList).FocusGroup(ui.Horizontal)
 			if o.Label != "" {
 				list.Label(o.Label)
 			}
 			list.Children(func() {
-				for i := range o.Tabs {
-					tab := &o.Tabs[i]
-					isActive := tab.Key == o.Active
-					el, in := docTab(c.Key(tab.Key), tab, docTabView{
-						rest: rest, active: isActive, lifted: i == st.held, settle: settle, forward: forward,
-						width: width, index: i, count: n, many: &st.closeMany, origin: &st.menuTab,
-					}, o)
-					if tab.Key == st.reveal {
-						if docTabShows(view, st.bounds[i], scale(c, theme.Effects().FadeEdge), &st.scroll, forward < 0) || st.revealTries >= 6 {
-							st.reveal = ""
+				ui.ForStore(tabsMemo, func(tab DocumentTab) string { return tab.Key }, func(tabStore *ui.Store[DocumentTab]) {
+					initTab := tabStore.Peek()
+					key := initTab.Key
+					closable := o.OnClose != nil && !initTab.Pinned
+					height := theme.ScaleFor(c, theme.HeightButtonSM)
+
+					tabHovered := ui.NewSignal(false)
+					closeHovered := ui.NewSignal(false)
+					isActive := ui.NewMemo(func() bool { return activeMemo.Get() == key })
+
+					m := theme.Motion()
+					faceAnim := ui.NewAnimated(boolFloat(isActive.Peek()), ui.Animation{Duration: m.State, Ease: m.Ease, NonMotion: true})
+					ui.Watch(isActive.Get, func(on, _ bool) {
+						faceAnim.Set(boolFloat(on))
+					})
+
+					type shiftTarget struct {
+						x    float32
+						snap bool
+					}
+					shiftAnim := ui.NewAnimated(float32(0), ui.Animation{Duration: m.Shift, Ease: m.Ease})
+					ui.WatchFunc(func() shiftTarget {
+						d := drag.Get()
+						if d.held < 0 {
+							return shiftTarget{0, true}
+						}
+						if d.heldKey == key {
+							return shiftTarget{d.dx, true}
+						}
+						tabs := tabsMemo.Peek()
+						idx := slices.IndexFunc(tabs, func(t DocumentTab) bool { return t.Key == key })
+						if idx < 0 || d.held >= len(d.bounds) || idx >= len(d.bounds) {
+							return shiftTarget{0, false}
+						}
+						over := docTabOver(d.bounds, d.held, d.dx, d.lo, d.hi)
+						return shiftTarget{docTabShiftOf(d.bounds, d.held, over, idx, gap) * float32(forward()), false}
+					}, func(v, _ shiftTarget) {
+						if v.snap {
+							shiftAnim.Jump(v.x)
 						} else {
-							st.revealTries++
-							el.ScrollIntoView(docTabScrollTo(settle, view.W > 0))
-							c.Invalidate()
+							shiftAnim.Set(v.x)
 						}
+					}, nil)
+
+					baseAttrs := []mygostyle.Attr{
+						mygostyle.Direction(mygostyle.Horizontal),
+						mygostyle.Align(mygostyle.Center),
+						mygostyle.Gap(theme.ScaleFor(c, theme.Space(1.5))),
+						mygostyle.NoShrink(true),
+						mygostyle.Height(height),
+						mygostyle.MaxWidth(theme.ScaleFor(c, 200)),
+						mygostyle.PaddingStart(theme.ScaleFor(c, theme.Space(2.5))),
+						mygostyle.PaddingEnd(theme.ScaleFor(c, theme.Space(2.5))),
+						mygostyle.Radius(func() float32 { return theme.RadiusScale().MD }),
+						mygostyle.X(shiftAnim.Get),
+						mygostyle.ZIndex(func() int {
+							if drag.Get().heldKey == key {
+								return 1
+							}
+							return 0
+						}),
+						mygostyle.TextColor(selectionInk(
+							isActive.Get,
+							func() bool { return tabHovered.Get() || drag.Get().heldKey == key },
+							func() mygostyle.Color {
+								tc := theme.ColorsFor(c)
+								return legibleInk(tc.MutedForeground, tc.Foreground, tc.MutedBackground.Over(tc.Background))
+							},
+							func() mygostyle.Color { return theme.ColorsFor(c).Foreground },
+							func() mygostyle.Color { return theme.ColorsFor(c).Foreground },
+						)),
+						mygostyle.Background(func() mygostyle.Color {
+							raised := faceAnim.Get()
+							if drag.Get().heldKey == key {
+								raised = 1
+							}
+							if raised <= 0 {
+								return mygostyle.Transparent
+							}
+							return segmentBackground(c, theme.ColorsFor(c)).Alpha(raised)
+						}),
+						mygostyle.Shadow(func() []mygostyle.BoxShadow {
+							raised := faceAnim.Get()
+							if drag.Get().heldKey == key {
+								raised = 1
+							}
+							if raised <= 0 {
+								return nil
+							}
+							return fadedShadows(theme.SurfaceShadows(c.Theme().Dark), raised)
+						}),
+						mygostyle.Dynamic(func() mygostyle.Attr {
+							var a []mygostyle.Attr
+							t := tabStore.Get()
+							switch {
+							case t.Pinned:
+								a = append(a, mygostyle.Width(height), mygostyle.Padding(0), mygostyle.Justify(mygostyle.Center))
+							case sharedMemo.Get().width > 0:
+								a = append(a, mygostyle.Width(sharedMemo.Get().width))
+							}
+							if !t.Pinned && (closable || t.Dirty) {
+								a = append(a, mygostyle.PaddingEnd(theme.ScaleFor(c, theme.Space(1))))
+							}
+							if stillMove.Get() {
+								a = append(a, ui.Animate(docTabLayoutTransition(false, true)))
+							} else {
+								a = append(a, ui.Animate(docTabLayoutTransition(true, true)))
+							}
+							return mygostyle.Of(a...)
+						}),
 					}
-					if i == focusAt || tab.Key == focusKey {
-						el.Focus()
-					}
-					if i == st.held {
-						st.dx += in.dx
-					}
-					switch shift := docTabShiftOf(st.bounds, st.held, over, i, gap) * float32(forward); {
-					case i == st.held:
-						el.Translate(st.dx, 0).ZIndex(1)
-					case settle:
-						el.Translate(el.Jump(docTabShiftKey{}, shift), 0)
-					default:
-						m := theme.Motion()
-						el.Translate(el.AnimateTo(docTabShiftKey{}, shift, ui.Animation{Duration: m.Shift, Ease: m.Ease}), 0)
-					}
-					switch {
-					case in.held && st.held < 0:
-						st.held, st.heldKey, st.dx = i, tab.Key, 0
-					case !in.held && st.held == i:
-						from, to = i, over
-						st.held, st.dx, st.settle = -1, 0, true
-					case in.step != 0 && st.held < 0:
-						lo, hi := group(i)
-						if j := i + in.step; j >= lo && j <= hi {
-							from, to = i, j
+					baseAttrs = append(baseAttrs, docTabEnterExit()...)
+
+					el := ui.ButtonBase().Key(key).Role(ui.RoleTab).AccessSelected(isActive.Get).
+						Label(tabStore.Select(func(t *DocumentTab) string { return t.Title })).
+						Description(tabStore.Select(func(t *DocumentTab) string {
+							if t.Dirty {
+								return locale.M().Modified
+							}
+							return ""
+						})).
+						Tooltip(tabStore.Select(func(t *DocumentTab) string {
+							switch {
+							case t.Tooltip != "":
+								return t.Tooltip
+							case t.Pinned:
+								return t.Title
+							}
+							return ""
+						})).
+						FocusRing(true).
+						Style(baseAttrs...).
+						OnHover(tabHovered.Set)
+
+					tabEls[key] = el
+					ui.OnCleanup(func() {
+						if tabEls[key] == el {
+							delete(tabEls, key)
 						}
-					}
-					switch {
-					case in.middle:
-						st.middle, pressing = tab.Key, true
-					case st.middleDown && st.middle == tab.Key && el.Hovered():
-						// The middle button let go over the tab it pressed.
-						in.closed = !tab.Pinned
-					}
-					if el.FocusWithin() {
-						focused, focusedAt = tab.Key, i
-					}
-					if in.closed {
-						closed = i
-						if el.FocusWithin() {
-							st.refocus, st.refocusKey = i, tab.Key
+					})
+
+					var closeBtnClicked bool
+					el.Children(func() {
+						ui.Dynamic(func() {
+							t := tabStore.Get()
+							switch {
+							case t.Icon != nil:
+								glyph := theme.ScaleFor(c, theme.IconSM)
+								ui.Icon(t.Icon).Style(mygostyle.Width(glyph), mygostyle.Height(glyph), mygostyle.NoShrink(true))
+							case t.Pinned:
+								style.Text(ui.Text(docTabInitial(t.Title)), theme.SM()).Style(mygostyle.FontWeight(theme.WeightMedium))
+							}
+						})
+						if initTab.Pinned {
+							ui.Show(tabStore.Select(func(t *DocumentTab) bool { return t.Dirty }), func() {
+								dot := theme.ScaleFor(c, theme.Space(1.5))
+								ui.Box().Style(
+									mygostyle.Position(mygostyle.Absolute),
+									mygostyle.Top(theme.ScaleFor(c, theme.Space(1))),
+									mygostyle.Right(theme.ScaleFor(c, theme.Space(1))),
+									mygostyle.Width(dot), mygostyle.Height(dot),
+									mygostyle.Radius(dot/2),
+									mygostyle.Background(func() mygostyle.Color {
+										tc := theme.ColorsFor(c)
+										if isActive.Get() || tabHovered.Get() || drag.Get().heldKey == key {
+											return tc.Foreground
+										}
+										return legibleInk(tc.MutedForeground, tc.Foreground, tc.MutedBackground.Over(tc.Background))
+									}),
+								)
+							})
+							return
 						}
-					} else if in.selected {
-						selected = i
+						style.Text(ui.Text(tabStore.Select(func(t *DocumentTab) string { return t.Title })), theme.SM()).
+							Style(mygostyle.FontWeight(theme.WeightMedium), mygostyle.SingleLine(true), mygostyle.MinWidth(0), mygostyle.Shrink(1))
+						if closable || initTab.Dirty {
+							docTabClose(
+								tabStore, closable,
+								func() bool { return isActive.Get() || tabHovered.Get() },
+								closeHovered,
+								func() mygostyle.Color {
+									tc := theme.ColorsFor(c)
+									if isActive.Get() || tabHovered.Get() || drag.Get().heldKey == key {
+										return tc.Foreground
+									}
+									return legibleInk(tc.MutedForeground, tc.Foreground, tc.MutedBackground.Over(tc.Background))
+								},
+								func() {
+									closeBtnClicked = true
+									if o.OnClose != nil {
+										closeTabs([]string{key}, "", el.FocusWithin())
+									}
+								},
+							)
+						}
+					})
+
+					if o.OnClose != nil && !initTab.Pinned {
+						el.OnShortcut(0, ui.KeyDelete, func() {
+							closeTabs([]string{key}, "", el.FocusWithin())
+						})
 					}
-					st.bounds[i] = el.LayoutBounds()
+					el.OnClick(func() {
+						if closeBtnClicked {
+							closeBtnClicked = false
+							return
+						}
+						if o.OnSelect != nil && !isActive.Peek() {
+							o.OnSelect(key)
+						}
+					})
+					el.OnPointer(func(ev ui.PointerEvent) {
+						if closable && ev.Button == 2 {
+							switch ev.Kind {
+							case ui.PointerPress:
+								middleKey, middleDown = key, true
+							case ui.PointerRelease:
+								was := middleDown && middleKey == key
+								middleDown, middleKey = false, ""
+								if was && el.Bounds().Contains(ev.Window) && o.OnClose != nil {
+									closeTabs([]string{key}, "", el.FocusWithin())
+								}
+							}
+							return
+						}
+						if o.OnMove == nil || ev.Button != 0 || closeHovered.Peek() {
+							return
+						}
+						switch ev.Kind {
+						case ui.PointerPress:
+							tabs := tabsMemo.Peek()
+							heldIdx := slices.IndexFunc(tabs, func(t DocumentTab) bool { return t.Key == key })
+							if heldIdx < 0 {
+								return
+							}
+							bounds := make([]ui.Rect, len(tabs))
+							for i, tb := range tabs {
+								if tel, ok := tabEls[tb.Key]; ok {
+									bounds[i] = tel.LayoutBounds()
+								}
+							}
+							lo, hi := groupOf(tabs, heldIdx)
+							drag.Set(docDragState{
+								held: heldIdx, heldKey: key, startWinX: ev.Window.X,
+								lo: lo, hi: hi, bounds: bounds,
+							})
+							touchhint.Held(true)
+						case ui.PointerMove:
+							d := drag.Peek()
+							if d.held < 0 || d.heldKey != key {
+								return
+							}
+							d.dx = docTabClamp(d.bounds, d.held, ev.Window.X-d.startWinX, d.lo, d.hi)
+							if d.dx != 0 {
+								d.moved = true
+							}
+							drag.Set(d)
+						case ui.PointerRelease:
+							d := drag.Peek()
+							if d.held < 0 || d.heldKey != key {
+								return
+							}
+							touchhint.Held(false)
+							from := d.held
+							over := docTabOver(d.bounds, d.held, d.dx, d.lo, d.hi)
+							drag.Set(docDragState{held: -1})
+							if from != over && o.OnMove != nil {
+								afterDrop = true
+								o.OnMove(from, over)
+							}
+							if d.moved && o.OnSelect != nil && !isActive.Peek() {
+								o.OnSelect(key)
+							}
+						}
+					})
+					if o.OnMove != nil {
+						stepMove := func(delta int) {
+							tabs := tabsMemo.Peek()
+							idx := slices.IndexFunc(tabs, func(t DocumentTab) bool { return t.Key == key })
+							if idx < 0 {
+								return
+							}
+							lo, hi := groupOf(tabs, idx)
+							if j := idx + delta; j >= lo && j <= hi {
+								o.OnMove(idx, j)
+							}
+						}
+						el.OnShortcut(ui.Alt, ui.KeyLeft, func() { stepMove(-forward()) })
+						el.OnShortcut(ui.Alt, ui.KeyRight, func() { stepMove(forward()) })
+					}
+					if o.OnClose != nil {
+						el.PopoverMenu(func(m *ui.Menu) {
+							tabs := tabsMemo.Peek()
+							idx := slices.IndexFunc(tabs, func(t DocumentTab) bool { return t.Key == key })
+							if idx < 0 {
+								return
+							}
+							menuOpts := docTabMenu(o, tabs, idx, func(keys []string) {
+								closeTabs(keys, key, true)
+							})
+							contextMenuBuilder(menuOpts, true)(m)
+						})
+					}
+				})
+			})
+		})
+
+		ui.Show(overflowing.Get, func() {
+			docTabAllTabs(listOpen, tabsMemo, activeMemo, o, func(key string) {
+				revealTab(key)
+				if o.OnSelect != nil {
+					o.OnSelect(key)
 				}
 			})
 		})
-		if overflowing {
-			docTabAllTabs(c, st, o, pick)
-		}
 		if o.OnAdd != nil {
-			add := mygoui.Button(c.Key("add"), mygoui.ButtonOptions{
+			add := mygoui.Button(mygoui.ButtonOptions{
 				Label: locale.M().Add, Icon: lucide.Plus(), IconOnly: true,
 				Variant: mygoui.ButtonGhost, Size: theme.ButtonSmall, OnClick: o.OnAdd,
-			})
-			st.addW = add.LayoutBounds().W
-			if !settle {
-				add.Transition(docTabStrip())
+			}).Key("add").Style(docTabStripTransition())
+			addSize = add.Size()
+		}
+	})
+
+	ui.WatchFunc(tabsMemo.Get, func(tabs, _ []DocumentTab) {
+		if afterDrop {
+			afterDrop = false
+			stillMove.Set(true)
+		} else if stillMove.Peek() {
+			stillMove.Set(false)
+		}
+		if refocusIdx >= 0 && len(tabs) > 0 && (refocusIdx >= len(tabs) || tabs[refocusIdx].Key != refocusKey) {
+			nextIdx := min(refocusIdx, len(tabs)-1)
+			refocusIdx, refocusKey = -1, ""
+			if el, ok := tabEls[tabs[nextIdx].Key]; ok {
+				el.Focus()
+			}
+		} else {
+			refocusIdx, refocusKey = -1, ""
+		}
+		if active := activeMemo.Peek(); active != "" {
+			revealTab(active)
+		}
+	}, slices.Equal[[]DocumentTab])
+
+	ui.Watch(activeMemo.Get, func(active, _ string) {
+		if active != "" {
+			revealTab(active)
+		}
+	})
+
+	ui.Watch(overflowing.Get, func(isOver, _ bool) {
+		if isOver {
+			if active := activeMemo.Peek(); active != "" {
+				revealTab(active)
 			}
 		}
 	})
-	st.middleDown = pressing
-	// The caller changes its tabs here, after they were built.
-	switch many := st.closeMany; {
-	case closed >= 0:
-		st.closeMany, st.menuTab = nil, ""
-		o.OnClose(o.Tabs[closed].Key)
-	case len(many) > 0:
-		st.closeMany = nil
-		if st.menuTab != "" {
-			focused, focusedAt = st.menuTab, slices.IndexFunc(o.Tabs, func(tab DocumentTab) bool { return tab.Key == st.menuTab })
-			st.menuTab = ""
-		}
-		if slices.Contains(many, focused) {
-			st.refocus, st.refocusKey = focusedAt, focused
-		}
-		docTabCloseKeys(o, many)
-	case selected >= 0 && o.OnSelect != nil:
-		o.OnSelect(o.Tabs[selected].Key)
-	}
-	if closed < 0 && from != to {
-		o.OnMove(from, to)
-	}
-	if closed >= 0 || selected >= 0 || from != to {
-		c.Invalidate()
-	}
-	return root
-}
 
-// docTabView is how one tab is built: its place in the strip and the strip's
-// state around it.
-type docTabView struct {
-	index, count   int
-	rest           ui.Color
-	active, lifted bool
-	settle         bool
-	forward        int
-	// width is the tab's width under DocumentTabsShrink, 0 for its own.
-	width float32
-	// many collects the keys a context menu asks to close.
-	many   *[]string
-	origin *string
+	docTabShortcuts(root, o, tabsMemo, activeMemo, func(i int) {
+		tabs := tabsMemo.Peek()
+		if i < 0 || i >= len(tabs) || o.OnSelect == nil || len(tabs) <= 1 {
+			return
+		}
+		k := tabs[i].Key
+		if root.FocusWithin() {
+			if el, ok := tabEls[k]; ok {
+				el.Focus()
+			}
+		}
+		o.OnSelect(k)
+	}, func(key string) {
+		closeTabs([]string{key}, "", root.FocusWithin())
+	})
+
+	return root
 }
 
 // docTabSharedWidth returns the width each unpinned tab takes to share the
 // strip, and whether the tabs are crowded: at their minimum, with more than
 // the strip holds.
-func docTabSharedWidth(c *ui.Context, st *docTabsState, rootW float32, pinned, tabs int, gap float32, add bool) (width float32, crowded bool) {
+func docTabSharedWidth(rootW, addW float32, pinned, tabs int, gap float32, add bool) (width float32, crowded bool) {
 	if rootW <= 0 || tabs == 0 {
 		return 0, false
 	}
-	room := rootW - 2*gap - float32(pinned)*(scale(c, theme.HeightButtonSM)+gap)
+	room := rootW - 2*gap - float32(pinned)*(scale(theme.HeightButtonSM)+gap)
 	if add {
-		room -= st.addW + gap
+		room -= addW + gap
 	}
 	fit := (room - float32(tabs-1)*gap) / float32(tabs)
-	least := scale(c, 96)
-	return min(max(fit, least), scale(c, 200)), fit < least-0.5
+	least := scale(96)
+	return min(max(fit, least), scale(200)), fit < least-0.5
 }
 
 // docTabShortcuts binds the keys that choose and close tabs.
-func docTabShortcuts(c *ui.Context, root ui.Element, o DocumentTabsOptions, active int, pick func(int), st *docTabsState) {
+func docTabShortcuts(root ui.Element, o DocumentTabsOptions, tabsMemo *ui.Memo[[]DocumentTab], activeMemo *ui.Memo[string], pick func(int), closeKey func(string)) {
 	bind := func(mods ui.Modifiers, key ui.Key, fn func()) {
 		if o.WindowShortcuts {
-			c.OnWindowShortcut(mods, key, fn)
+			ui.Shortcut(mods, key, fn)
 		} else {
 			root.OnShortcut(mods, key, fn)
 		}
 	}
-	if pick != nil {
-		n := len(o.Tabs)
+	if o.OnSelect != nil {
 		step := func(by int) func() {
 			return func() {
+				tabs := tabsMemo.Peek()
+				n := len(tabs)
+				if n <= 1 {
+					return
+				}
+				activeKey := activeMemo.Peek()
+				active := slices.IndexFunc(tabs, func(t DocumentTab) bool { return t.Key == activeKey })
 				switch {
 				case active >= 0:
 					pick(((active+by)%n + n) % n)
@@ -451,9 +684,15 @@ func docTabShortcuts(c *ui.Context, root ui.Element, o DocumentTabsOptions, acti
 		bind(ui.Ctrl, ui.KeyPageDown, step(1))
 		bind(ui.Ctrl, ui.KeyPageUp, step(-1))
 	}
-	if o.OnClose != nil && active >= 0 && !o.Tabs[active].Pinned {
-		key := o.Tabs[active].Key
-		bind(ui.Cmd, ui.KeyW, func() { st.closeMany = append(st.closeMany, key) })
+	if o.OnClose != nil {
+		bind(ui.Cmd, ui.KeyW, func() {
+			tabs := tabsMemo.Peek()
+			activeKey := activeMemo.Peek()
+			idx := slices.IndexFunc(tabs, func(t DocumentTab) bool { return t.Key == activeKey })
+			if idx >= 0 && !tabs[idx].Pinned {
+				closeKey(tabs[idx].Key)
+			}
+		})
 	}
 }
 
@@ -471,14 +710,15 @@ func docTabCloseKeys(o DocumentTabsOptions, keys []string) {
 
 // docTabWheel scrolls the strip sideways by the wheel's vertical turn, as a
 // browser's tab strip does. Sideways scrolling is the scroll container's own.
-func docTabWheel(s *ui.ScrollState, ev ui.InputEvent) bool {
-	if ev.Kind != ui.InputScroll || ev.Mods != 0 || s.MaxX <= 0 ||
+func docTabWheel(s *ui.ScrollState, ev ui.ScrollEvent) bool {
+	maxX := s.MaxX()
+	if ev.Mods != 0 || maxX <= 0 ||
 		math.Abs(float64(ev.DY)) <= math.Abs(float64(ev.DX)) {
 		return false
 	}
-	to := min(max(s.X+ev.DY, 0), s.MaxX)
+	to := min(max(s.X()+ev.DY, 0), maxX)
 	if ev.Precise {
-		s.X = to
+		s.ScrollTo(to, 0)
 	} else {
 		m := theme.Motion()
 		s.ScrollTo(to, 0, ui.Animation{Duration: m.State, Ease: m.Ease})
@@ -488,48 +728,46 @@ func docTabWheel(s *ui.ScrollState, ev ui.InputEvent) bool {
 
 // docTabEdges fades the strip's edges where tabs lie beyond them, by how far
 // they lie.
-func docTabEdges(c *ui.Context, viewport ui.Element, s *ui.ScrollState) {
-	w := viewport.LayoutBounds().W
-	reach := scale(c, theme.Effects().FadeEdge)
-	if s.MaxX <= 0.5 || w <= 2*reach {
-		return
-	}
-	before := min(s.X/reach, 1)
-	after := min((s.MaxX-s.X)/reach, 1)
-	if c.Direction() == ui.RightToLeft {
-		before, after = after, before
-	}
-	if before <= 0 && after <= 0 {
-		return
-	}
-	ink, edge := ui.RGB(0, 0, 0), reach/w
-	viewport.Masks(ui.Mask{Image: ui.LinearGradient{Angle: 90, Stops: []ui.GradientStop{
-		{Color: ink.Alpha(1 - before), At: 0}, {Color: ink, At: edge},
-		{Color: ink, At: 1 - edge}, {Color: ink.Alpha(1 - after), At: 1},
-	}}})
-}
-
-// docTabShows reports whether a tab lies in the strip clear of its faded
-// edges, as the last layout had it: an edge fades only where the strip can
-// scroll on.
-func docTabShows(view, tab ui.Rect, edge float32, s *ui.ScrollState, rtl bool) bool {
-	before, after := edge, edge
-	if s.X <= 0.5 {
-		before = 0
-	}
-	if s.X >= s.MaxX-0.5 {
-		after = 0
-	}
-	if rtl {
-		before, after = after, before
-	}
-	return tab.W > 0 && tab.X >= view.X+before && tab.X+tab.W <= view.X+view.W-after
+func docTabEdges(viewport ui.Element, s *ui.ScrollState, viewSize ui.Reader[ui.Size]) {
+	c := ui.Current()
+	masked := false
+	ui.Effect(func() {
+		w := viewSize.Get().Width
+		maxX := s.MaxX()
+		x := s.X()
+		reach := theme.ScaleFor(c, theme.Effects().FadeEdge)
+		if maxX <= 0.5 || w <= 2*reach {
+			if masked {
+				masked = false
+				viewport.Mask()
+			}
+			return
+		}
+		before := min(x/reach, 1)
+		after := min((maxX-x)/reach, 1)
+		if c.Direction() == ui.RightToLeft {
+			before, after = after, before
+		}
+		if before <= 0 && after <= 0 {
+			if masked {
+				masked = false
+				viewport.Mask()
+			}
+			return
+		}
+		masked = true
+		ink, edge := mygostyle.RGB(0, 0, 0), reach/w
+		viewport.Mask(ui.Mask{Image: ui.LinearGradient{Angle: 90, Stops: []ui.GradientStop{
+			{Color: ink.Alpha(1 - before), At: 0}, {Color: ink, At: edge},
+			{Color: ink, At: 1 - edge}, {Color: ink.Alpha(1 - after), At: 1},
+		}}})
+	})
 }
 
 // docTabScrollTo centers a tab in the strip, gliding unless it is the first
 // layout or motion is reduced.
 func docTabScrollTo(still, laidOut bool) ui.ScrollIntoViewOptions {
-	o := ui.ScrollIntoViewOptions{Inline: ui.ScrollCenter}
+	o := ui.ScrollIntoViewOptions{Align: mygostyle.Center}
 	if !still && laidOut {
 		m := theme.Motion()
 		o.Animation = &ui.Animation{Duration: m.Reveal, Ease: m.Ease}
@@ -539,133 +777,28 @@ func docTabScrollTo(still, laidOut bool) ui.ScrollIntoViewOptions {
 
 // docTabAllTabs builds the button of the menu that lists every tab and
 // chooses one, and scrolls it into view.
-func docTabAllTabs(c *ui.Context, st *docTabsState, o DocumentTabsOptions, pick func(int)) {
-	button := mygoui.Button(c.Key("all-tabs"), mygoui.ButtonOptions{
+func docTabAllTabs(open *ui.Signal[bool], tabsMemo *ui.Memo[[]DocumentTab], activeMemo *ui.Memo[string], o DocumentTabsOptions, onPick func(string)) {
+	button := mygoui.Button(mygoui.ButtonOptions{
 		Label: locale.M().AllTabs, Icon: lucide.ChevronDown(), IconOnly: true,
 		Variant: mygoui.ButtonGhost, Size: theme.ButtonSmall,
-		OnClick: func() { st.listOpen = !st.listOpen },
-	}).Role(ui.RoleMenuButton).Expanded(st.listOpen)
-	var menu MenuOptions
-	if st.listOpen {
-		items := make([]MenuItemOptions, len(o.Tabs))
-		for i, tab := range o.Tabs {
+		OnClick: func() { open.Set(!open.Get()) },
+	}).Key("all-tabs").Role(ui.RoleMenuButton).Expanded(open)
+	selectedSig := ui.NewSignalFunc([]string{activeMemo.Peek()}, slices.Equal[[]string])
+	ui.Watch(activeMemo.Get, func(a, _ string) {
+		selectedSig.Set([]string{a})
+	})
+	menuPopoverFunc(button, open, func() MenuOptions {
+		tabs := tabsMemo.Peek()
+		items := make([]MenuItemOptions, len(tabs))
+		for i, tab := range tabs {
 			items[i] = MenuItemOptions{Key: tab.Key, Label: tab.Title, Icon: tab.Icon}
 		}
-		menu = MenuOptions{
-			Label: locale.M().AllTabs, Selection: MenuSelectSingle, Selected: &[]string{o.Active},
+		return MenuOptions{
+			Label: locale.M().AllTabs, Selection: MenuSelectSingle, Selected: selectedSig,
 			Sections: []MenuSectionOptions{{Items: items}},
-			OnSelect: func(key string) {
-				st.reveal, st.revealTries = key, 0
-				if o.OnSelect != nil {
-					o.OnSelect(key)
-				}
-			},
+			OnSelect: onPick,
 		}
-	}
-	menuPopover(c, button, &st.listOpen, menu, mygoui.Placement{Align: mygoui.AlignEnd}, true)
-}
-
-// docTab builds one tab and reads its input.
-func docTab(c *ui.Context, tab *DocumentTab, v docTabView, o DocumentTabsOptions) (ui.Element, docTabInput) {
-	t := theme.Colors(c)
-	closable := o.OnClose != nil && !tab.Pinned
-	height := scale(c, theme.HeightButtonSM)
-	el := ui.ButtonBase(c).Role(ui.RoleTab).AccessSelected(v.active).Label(tab.Title).
-		Row().AlignItems(ui.Center).Gap(scale(c, theme.Space(1.5))).Shrink(0).
-		Height(height).MaxWidth(scale(c, 200)).
-		PaddingStart(scale(c, theme.Space(2.5))).PaddingEnd(scale(c, theme.Space(2.5))).
-		Radius(theme.RadiusScale().MD).FocusRing(true)
-	switch {
-	case tab.Pinned:
-		el.Width(height).Padding(0).Center()
-	case v.width > 0:
-		el.Width(v.width)
-	}
-	// The Exit stays declared in every build, or the tab would count as gone.
-	switch {
-	case theme.ReduceMotion(c):
-		el.Transition(docTabFadeOnly())
-	case v.settle:
-		still := docTabLayout()
-		still.Position = false
-		el.Transition(still)
-	default:
-		layout := docTabLayout()
-		layout.Width = v.width > 0
-		el.Transition(layout)
-	}
-	if !tab.Pinned && (closable || tab.Dirty) {
-		el.PaddingEnd(scale(c, theme.Space(1)))
-	}
-	if tab.Dirty {
-		el.Description(locale.M().Modified)
-	}
-	switch {
-	case tab.Tooltip != "":
-		el.Tooltip(tab.Tooltip)
-	case tab.Pinned:
-		el.Tooltip(tab.Title)
-	}
-	// Snapshot hover: transitions can retain paint after the element expires.
-	hovered := el.Hovered()
-	fg := selectionInk(el, "tab-ink", v.active, hovered || v.lifted,
-		v.rest, t.Foreground, t.Foreground)
-	el.TextColor(fg)
-	// The active tab's face fades in and out with its shadow; a tab picked
-	// up takes it at once.
-	raised := motion.Progress(el, "face", v.active)
-	if v.lifted {
-		raised = 1
-	}
-	if raised > 0 {
-		el.Background(segmentBackground(c, t).Alpha(raised))
-		el = fadeShadows(el, theme.SurfaceShadows(c.Theme().Dark), raised)
-	}
-	var in docTabInput
-	el.Children(func() {
-		switch {
-		case tab.Icon != nil:
-			glyph := scale(c, theme.IconSM)
-			ui.Icon(c, tab.Icon).Size(glyph, glyph).Shrink(0)
-		case tab.Pinned:
-			style.Text(ui.Text(c, docTabInitial(tab.Title)), c, theme.SM()).FontWeight(theme.WeightMedium)
-		}
-		if tab.Pinned {
-			if tab.Dirty {
-				dot := scale(c, theme.Space(1.5))
-				ui.Box(c).Absolute().Top(scale(c, theme.Space(1))).Right(scale(c, theme.Space(1))).
-					Size(dot, dot).Radius(dot / 2).Background(fg)
-			}
-			return
-		}
-		style.Text(ui.Text(c, tab.Title), c, theme.SM()).FontWeight(theme.WeightMedium).
-			SingleLine().MinWidth(0).Shrink(1)
-		if closable || tab.Dirty {
-			in.closed = docTabClose(c, tab, closable, v.active || hovered, fg)
-		}
-	})
-	if o.OnClose != nil {
-		in.closed = in.closed || (!tab.Pinned && el.Shortcut(0, ui.KeyDelete))
-	}
-	if closable {
-		button, pressed := el.PressedButton()
-		in.middle = pressed && button == 2
-	}
-	in.selected = !v.active && !in.closed && el.Clicked()
-	if o.OnMove != nil {
-		in.dx, _, in.held = el.Dragged()
-		touchhint.Held(in.held)
-		switch {
-		case el.Shortcut(ui.Alt, ui.KeyLeft):
-			in.step = -v.forward
-		case el.Shortcut(ui.Alt, ui.KeyRight):
-			in.step = v.forward
-		}
-	}
-	if o.OnClose != nil {
-		PopoverMenu(el, docTabMenu(o, tab, v))
-	}
-	return el, in
+	}, mygoui.Placement{Align: mygoui.AlignEnd}, true, nil, nil, nil)
 }
 
 // docTabInitial is what a pinned tab without an icon shows.
@@ -676,29 +809,30 @@ func docTabInitial(title string) string {
 	return ""
 }
 
-// docTabMenu is the secondary-click menu of one tab. Its choices are kept
-// for the end of the build, as the other closes are.
-func docTabMenu(o DocumentTabsOptions, tab *DocumentTab, v docTabView) MenuOptions {
+// docTabMenu is the secondary-click menu of one tab.
+func docTabMenu(o DocumentTabsOptions, tabs []DocumentTab, idx int, onCloseKeys func([]string)) MenuOptions {
+	tab := tabs[idx]
 	ask := func(from, to int, skipThis bool) func() {
 		return func() {
-			*v.origin = tab.Key
 			var keys []string
 			for i := from; i < to; i++ {
-				if other := &o.Tabs[i]; !other.Pinned && (!skipThis || i != v.index) {
+				if other := &tabs[i]; !other.Pinned && (!skipThis || i != idx) {
 					keys = append(keys, other.Key)
 				}
 			}
-			*v.many = append(*v.many, keys...)
+			if len(keys) > 0 {
+				onCloseKeys(keys)
+			}
 		}
 	}
 	m := locale.M()
 	return MenuOptions{Sections: []MenuSectionOptions{{Items: []MenuItemOptions{
 		{Key: "close", Label: m.Close, Accelerator: form.Hotkey{Mods: ui.Cmd, Key: ui.KeyW},
-			OnSelect: func() { *v.origin, *v.many = tab.Key, append(*v.many, tab.Key) }},
-		{Key: "others", Label: m.CloseOthers, Disabled: !docTabHasOthers(o.Tabs, v.index),
-			OnSelect: ask(0, v.count, true)},
-		{Key: "right", Label: m.CloseToRight, Disabled: !docTabHasOthers(o.Tabs[v.index+1:], -1),
-			OnSelect: ask(v.index+1, v.count, false)},
+			OnSelect: func() { onCloseKeys([]string{tab.Key}) }},
+		{Key: "others", Label: m.CloseOthers, Disabled: !docTabHasOthers(tabs, idx),
+			OnSelect: ask(0, len(tabs), true)},
+		{Key: "right", Label: m.CloseToRight, Disabled: !docTabHasOthers(tabs[idx+1:], -1),
+			OnSelect: ask(idx+1, len(tabs), false)},
 	}}}}
 }
 
@@ -715,35 +849,70 @@ func docTabHasOthers(tabs []DocumentTab, skip int) bool {
 
 // docTabClose builds the slot at a tab's end: the close button while the
 // tab is active or hovered, and the dot of unsaved changes until the pointer
-// is on it. It reports a press of the close button.
-func docTabClose(c *ui.Context, tab *DocumentTab, closable, offered bool, ink ui.Color) (closed bool) {
-	t := theme.Colors(c)
-	side := scale(c, theme.Space(5))
-	slot := ui.Box(c).Size(side, side).Center().Shrink(0)
+// is on it.
+func docTabClose(tabStore *ui.Store[DocumentTab], closable bool, offered func() bool, hovered *ui.Signal[bool], ink func() mygostyle.Color, onClose func()) {
+	c := ui.Current()
+	side := theme.ScaleFor(c, theme.Space(5))
+	slot := ui.Box().Style(
+		mygostyle.Width(side), mygostyle.Height(side),
+		mygostyle.Align(mygostyle.Center),
+		mygostyle.Justify(mygostyle.Center),
+		mygostyle.NoShrink(true),
+	).OnHover(hovered.Set)
+
 	if closable {
-		// The slot stays out of the focus order, so the arrows go from tab
-		// to tab; the keys close the focused tab.
-		slot.Role(ui.RoleButton).Label(fmt.Sprintf(locale.M().CloseNamed, tab.Title)).IgnoreInput(!offered)
-		slot = style.Background(slot, theme.RadiusScale().SM, ui.Transparent, t.Accent, t.Accent)
-		closed = slot.Clicked()
+		slot.Role(ui.RoleButton).
+			Label(tabStore.Select(func(t *DocumentTab) string { return fmt.Sprintf(locale.M().CloseNamed, t.Title) })).
+			IgnoreInput(func() bool { return !offered() }).
+			OnClick(onClose).
+			Style(
+				mygostyle.Radius(theme.RadiusScale().SM),
+				mygostyle.Overflow(mygostyle.Clip),
+				style.DynamicBackgroundAttr(func() (mygostyle.Color, mygostyle.Color, mygostyle.Color) {
+					ac := theme.ColorsFor(c).Accent
+					return mygostyle.Transparent, ac, ac
+				}),
+			)
 	} else {
 		slot.Role(ui.RoleNone)
 	}
-	cross := closable && offered && (!tab.Dirty || slot.Hovered())
-	// The dot of unsaved changes fades in and out with the state; the
-	// swap with the cross follows the pointer and happens at once.
-	dirty := motion.Progress(slot, "dirty", tab.Dirty)
-	slot.Children(func() {
-		switch {
-		case cross:
-			glyph := scale(c, theme.IconSM)
-			ui.Icon(c, lucide.X()).Size(glyph, glyph).Shrink(0)
-		case dirty > 0:
-			dot := scale(c, theme.Space(2))
-			ui.Box(c).Size(dot, dot).Radius(dot / 2).Background(ink.Alpha(dirty))
-		}
+
+	dirtyFlag := tabStore.Select(func(t *DocumentTab) bool { return t.Dirty })
+	m := theme.Motion()
+	dirtyAnim := ui.NewAnimated(boolFloat(dirtyFlag.Peek()), ui.Animation{Duration: m.State, Ease: m.Ease, NonMotion: true})
+	ui.Watch(dirtyFlag.Get, func(on, _ bool) {
+		dirtyAnim.Set(boolFloat(on))
 	})
-	return closed
+
+	cross := ui.NewMemo(func() bool {
+		return closable && offered() && (!dirtyFlag.Get() || hovered.Get())
+	})
+
+	slot.Children(func() {
+		ui.Dynamic(func() {
+			switch {
+			case cross.Get():
+				glyph := theme.ScaleFor(c, theme.IconSM)
+				ui.Icon(lucide.X()).Style(mygostyle.Width(glyph), mygostyle.Height(glyph), mygostyle.NoShrink(true))
+			default:
+				ui.Show(func() bool { return dirtyAnim.Get() > 0 }, func() {
+					dot := theme.ScaleFor(c, theme.Space(2))
+					ui.Box().Style(
+						mygostyle.Width(dot), mygostyle.Height(dot),
+						mygostyle.Radius(dot/2),
+						mygostyle.Background(func() mygostyle.Color { return ink().Alpha(dirtyAnim.Get()) }),
+					)
+				})
+			}
+		})
+	})
+}
+
+func boolFloat(b bool) float32 {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 // docTabClamp keeps the held tab between the first and the last tab of its

@@ -59,13 +59,17 @@ func TestTableHomeStopsOnTheNearestEnabledRow(t *testing.T) {
 // while loading, and a whole-table Disabled that takes no focus or click.
 func TestTableReportsBusyAndCanBeDisabled(t *testing.T) {
 	st := &data.TableState{Selection: data.TableSelection{Mode: data.TableSelectionSingle, Row: -1}}
+	loading := ui.NewSignal(true)
+	disabled := ui.NewSignal(false)
 	o := fileTable(fileRows(), st, nil)
-	o.Loading = true
+	o.LoadingFunc = loading.Get
+	o.DisabledFunc = disabled.Get
 	tt := ui.NewTester(tableView(&o), 520, 320)
 	if table, _ := tt.AccessByRole(ui.RoleTable, "Files"); !table.Busy {
 		t.Fatal("a loading table is not busy")
 	}
-	o.Loading, o.Disabled = false, true
+	loading.Set(false)
+	disabled.Set(true)
 	tt.Frame()
 	if table, _ := tt.AccessByRole(ui.RoleTable, "Files"); !table.Disabled {
 		t.Fatal("a disabled table is not disabled")

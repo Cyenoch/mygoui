@@ -3,6 +3,7 @@ package mygoui
 import (
 	"github.com/Cyenoch/mygoui/internal/style"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -11,7 +12,7 @@ type TypographyOptions struct {
 	Type       theme.SemanticType
 	Muted      bool
 	Truncate   bool
-	Align      ui.Align
+	Align      s.Alignment
 	Weight     int
 	Selectable bool
 	Level      int
@@ -19,69 +20,79 @@ type TypographyOptions struct {
 
 // Typography renders a semantic theme type role. Headings expose a heading
 // role and level to assistive technology; body and code remain ordinary text.
-func Typography(c *ui.Context, text string, o TypographyOptions) ui.Element {
+func Typography(text string, o TypographyOptions) ui.Element {
+	c := ui.Current()
 	ts := o.Type.Style()
 	if o.Weight != 0 {
 		ts.Weight = o.Weight
 	}
-	e := ui.Text(c, text)
-	e = style.Text(e, c, ts)
+	attrs := []s.Attr{s.TextAlign(o.Align)}
 	if o.Muted {
-		e.TextColor(theme.Colors(c).Muted)
+		attrs = append(attrs, s.TextColor(func() s.Color { return theme.ColorsFor(c).Muted }))
 	} else {
-		e.TextColor(theme.Colors(c).Foreground)
+		attrs = append(attrs, s.TextColor(func() s.Color { return theme.ColorsFor(c).Foreground }))
+	}
+	if o.Type == theme.TypeCode {
+		// The code role uses an inline chip on the default fill.
+		attrs = append(attrs,
+			s.Background(func() s.Color { return theme.ColorsFor(c).Default }),
+			s.Radius(theme.RadiusScale().MD),
+			s.Padding(theme.Space(0.5), theme.Space(1.5)),
+			s.AlignSelf(s.Start),
+		)
 	}
 	if o.Truncate {
-		e.SingleLine()
+		attrs = append(attrs, s.SingleLine(true))
 	}
+	e := style.Text(ui.Text(text), ts).Style(attrs...)
 	if o.Selectable {
 		e.Selectable()
 	}
-	e.TextAlign(o.Align)
 	if o.Type >= theme.TypeH1 && o.Type <= theme.TypeH6 {
 		level := o.Level
 		if level == 0 {
 			level = int(o.Type-theme.TypeH1) + 1
 		}
 		e.Role(ui.RoleHeading).Level(level)
-	} else if o.Type == theme.TypeCode {
-		// The code role uses an inline chip on the default fill.
-		e.Background(theme.Colors(c).Default).Radius(theme.RadiusScale().MD).
-			PaddingX(theme.Space(1.5)).PaddingY(theme.Space(0.5)).AlignSelf(ui.Start)
 	}
 	return e
 }
 
 // Heading renders a heading level 1–6.
-func Heading(c *ui.Context, level int, text string) ui.Element {
+func Heading(level int, text string) ui.Element {
 	if level < 1 {
 		level = 1
 	}
 	if level > 6 {
 		level = 6
 	}
-	return Typography(c, text, TypographyOptions{
+	return Typography(text, TypographyOptions{
 		Type:  theme.SemanticType(int(theme.TypeH1) + level - 1),
 		Level: level,
 	})
 }
 
 // Paragraph renders selectable body copy at base or small size.
-func Paragraph(c *ui.Context, text string, small bool) ui.Element {
+func Paragraph(text string, small bool) ui.Element {
 	t := theme.TypeBody
 	if small {
 		t = theme.TypeBodySM
 	}
-	return Typography(c, text, TypographyOptions{Type: t, Selectable: true})
+	return Typography(text, TypographyOptions{Type: t, Selectable: true})
 }
 
 // Code renders selectable inline code.
-func Code(c *ui.Context, text string) ui.Element {
-	return Typography(c, text, TypographyOptions{Type: theme.TypeCode, Selectable: true})
+func Code(text string) ui.Element {
+	return Typography(text, TypographyOptions{Type: theme.TypeCode, Selectable: true})
 }
 
 // Prose arranges caller-composed typography with an 8 DIP gap.
-func Prose(c *ui.Context, body func()) ui.Element {
-	return ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space(2)).
-		TextColor(theme.Colors(c).Foreground).Children(body)
+func Prose(body func()) ui.Element {
+	c := ui.Current()
+	return ui.Column().Style(
+		s.Width(s.Fill),
+		s.MinWidth(0),
+		s.Gap(theme.Space(2)),
+		s.TextColor(func() s.Color { return theme.ColorsFor(c).Foreground }),
+	).Children(body)
 }

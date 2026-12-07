@@ -6,6 +6,7 @@ import (
 	"github.com/Cyenoch/mygoui/internal/motion"
 	"github.com/Cyenoch/mygoui/internal/style"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -37,11 +38,13 @@ type StepItem struct {
 
 // StepsOptions configures a step indicator. Current is the caller-owned
 // index of the step in progress: the steps before it are completed and those
-// after it upcoming; len(Items) or more completes them all. OnSelect makes
-// each step a button that reports its index.
+// after it upcoming; len(Items) or more completes them all. CurrentFunc supplies
+// a reactive current index when set. OnSelect makes each step a button that
+// reports its index.
 type StepsOptions struct {
 	Items       []StepItem
 	Current     int
+	CurrentFunc func() int
 	Orientation StepsOrientation
 	Label       string
 	OnSelect    func(index int)
@@ -72,180 +75,258 @@ func stepStateOf(i, current int, status StepStatus) stepState {
 // completed step shows a check in place of its number, and the current step
 // is exposed as such to assistive technology. Pressable steps are each a Tab
 // stop; the arrows along them move the focus, Home and End to the ends.
-func Steps(c *ui.Context, o StepsOptions) ui.Element {
+func Steps(o StepsOptions) ui.Element {
+	c := ui.Current()
 	vertical := o.Orientation == StepsVertical
 	var root ui.Element
 	if vertical {
-		root = ui.Column(c).AlignItems(ui.Stretch)
+		root = ui.Column().Style(s.Align(s.Stretch), s.Width(s.Fill), s.MinWidth(0))
 	} else {
-		root = ui.Row(c).AlignItems(ui.Start).Gap(scale(c, theme.Space(2)))
+		root = ui.Row().Style(s.Align(s.Start), s.Gap(scale(theme.Space(2))), s.Width(s.Fill), s.MinWidth(0))
 	}
-	root.FillWidth().MinWidth(0).Role(ui.RoleList)
+	root.Role(ui.RoleList)
 	if o.Label != "" {
 		root.Label(o.Label)
 	}
-	// keys moves the focus among pressable steps: the arrows along the
-	// steps, Home and End to the ends.
-	keys := stepKeys{focus: ui.Local(root, "steps-focus", func() int { return -1 }), back: ui.KeyUp, forth: ui.KeyDown}
-	if !vertical {
-		keys.back, keys.forth = ui.KeyLeft, ui.KeyRight
-		if c.Direction() == ui.RightToLeft {
-			keys.back, keys.forth = keys.forth, keys.back
+	currentOf := func() int {
+		if o.CurrentFunc != nil {
+			return o.CurrentFunc()
 		}
+		return o.Current
 	}
+	heads := make([]ui.Element, len(o.Items))
 	root.Children(func() {
 		for i, it := range o.Items {
-			buildStep(c, o, i, it, vertical, keys)
+			heads[i] = buildStep(c, o, i, it, vertical, currentOf, heads)
 		}
 	})
 	return root
 }
 
-// stepKeys are the keys that move the focus among pressable steps and the
-// step to focus as it is built.
-type stepKeys struct {
-	focus       *int
-	back, forth ui.Key
-}
-
-func anyStep(int) bool { return true }
-
-func buildStep(c *ui.Context, o StepsOptions, i int, it StepItem, vertical bool, keys stepKeys) {
-	t := theme.Colors(c)
-	state := stepStateOf(i, o.Current, it.Status)
+func buildStep(c *ui.Context, o StepsOptions, i int, it StepItem, vertical bool, currentOf func() int, heads []ui.Element) ui.Element {
+	stateOf := func() stepState { return stepStateOf(i, currentOf(), it.Status) }
 	last := i == len(o.Items)-1
-	line := t.Border
-	if state == stepCompleted {
-		line = t.Primary
-	}
+	line := motion.Color(func() s.Color {
+		t := theme.ColorsFor(c)
+		if stateOf() == stepCompleted {
+			return t.Primary
+		}
+		return t.Border
+	})
 	connector := func(e ui.Element) ui.Element {
-		return e.Radius(1).Background(motion.Color(e, "line", line))
+		return e.Style(s.Radius(1), s.Background(line.Get))
 	}
-	gap := scale(c, theme.Space(2))
-	side := scale(c, theme.Space(6))
+	gap := scale(theme.Space(2))
+	side := scale(theme.Space(6))
 
-	item := ui.Row(c.Key(i)).Gap(gap).MinWidth(0).Role(ui.RoleListItem)
+	itemAttrs := []s.Attr{s.Gap(gap), s.MinWidth(0)}
+	if vertical {
+		itemAttrs = append(itemAttrs, s.Align(s.Stretch))
+	} else {
+		itemAttrs = append(itemAttrs, s.Align(s.Start))
+		if !last {
+			itemAttrs = append(itemAttrs, s.Grow(1), s.Basis(0))
+		}
+	}
+	item := ui.Row().Key(i).Style(itemAttrs...).Role(ui.RoleListItem)
 	// A pressable step names its button; the item is only its container.
 	describe := func(e ui.Element) {
 		e.Label(it.Title)
 		if it.Description != "" {
 			e.Description(it.Description)
 		}
-		if state == stepCurrent {
-			e.Current(ui.CurrentStep)
-		}
+		ui.Watch(stateOf, func(st, _ stepState) {
+			if st == stepCurrent {
+				e.Current(ui.CurrentStep)
+			} else {
+				e.Current(ui.CurrentNone)
+			}
+		})
 	}
 	if o.OnSelect == nil {
 		describe(item)
 	}
-	if vertical {
-		item.AlignItems(ui.Stretch)
-	} else {
-		item.AlignItems(ui.Start)
-		if !last {
-			item.Grow(1).Basis(0)
-		}
-	}
+	var head ui.Element
 	item.Children(func() {
-		var head ui.Element
 		// pad is the room a pressable step keeps for its hover face.
 		var pad float32
-		if o.OnSelect != nil {
-			pad = scale(c, theme.Space(1))
-			head = ui.ButtonBase(c).FocusRing(true).Padding(pad)
-			describe(head)
-			head = style.Background(head, theme.RadiusScale().LG, ui.Transparent, t.Accent, t.Accent)
-			head.OnClick(func() { o.OnSelect(i) })
-			rove(head, keys.focus, i, len(o.Items), anyStep, keys.back, keys.forth)
-		} else {
-			head = ui.Box(c)
-		}
-		head.Row().Justify(ui.Start).Gap(gap).MinWidth(0).Shrink(1)
+		headAttrs := []s.Attr{s.Direction(s.Horizontal), s.Justify(s.Start), s.Gap(gap), s.MinWidth(0), s.Shrink(1)}
 		if vertical {
-			head.AlignItems(ui.Stretch).Grow(1)
+			headAttrs = append(headAttrs, s.Align(s.Stretch), s.Grow(1))
 		} else {
-			head.AlignItems(ui.Start)
+			headAttrs = append(headAttrs, s.Align(s.Start))
+		}
+		if o.OnSelect != nil {
+			pad = scale(theme.Space(1))
+			headAttrs = append(headAttrs, s.Padding(pad))
+			head = ui.ButtonBase().FocusRing(true).Style(
+				s.Radius(theme.RadiusScale().LG),
+				s.Overflow(s.Clip),
+				style.DynamicBackgroundAttr(func() (s.Color, s.Color, s.Color) {
+					ac := theme.ColorsFor(c).Accent
+					return s.Transparent, ac, ac
+				}),
+			).Style(headAttrs...)
+			describe(head)
+			idx := i
+			head.OnClick(func() { o.OnSelect(idx) })
+			bindStepKeys(c, head, heads, idx, vertical)
+		} else {
+			head = ui.Box().Style(headAttrs...)
 		}
 		head.Children(func() {
 			if vertical {
-				rail := ui.Column(c).AlignItems(ui.Center).Gap(scale(c, theme.Space(1))).Shrink(0)
+				rail := ui.Column().Style(s.Align(s.Center), s.Gap(scale(theme.Space(1))), s.NoShrink(true))
 				rail.Children(func() {
-					stepIndicator(c, t, i, state, side)
+					stepIndicator(c, i, stateOf, side)
 					if !last {
-						connector(ui.Box(c).Width(2).Grow(1).MinHeight(scale(c, theme.Space(4))).
-							Margin(0, 0, scale(c, theme.Space(1))-pad, 0))
+						connector(ui.Box().Style(s.Width(2), s.Grow(1), s.MinHeight(scale(theme.Space(4))), s.Margin(0, 0, scale(theme.Space(1))-pad, 0)))
 					}
 				})
 			} else {
-				stepIndicator(c, t, i, state, side)
+				stepIndicator(c, i, stateOf, side)
 			}
-			stepText(c, t, it, state, side, vertical && !last)
+			stepText(c, it, stateOf, side, vertical && !last)
 		})
 		if !vertical && !last {
 			// The connector sits on the indicator's center line.
-			connector(ui.Box(c).Height(2).Grow(1).MinWidth(scale(c, theme.Space(4))).
-				Margin(pad+side/2-1, 0, 0, 0))
+			connector(ui.Box().Style(s.Height(2), s.Grow(1), s.MinWidth(scale(theme.Space(4))), s.Margin(pad+side/2-1, 0, 0, 0)))
+		}
+	})
+	return head
+}
+
+func bindStepKeys(c *ui.Context, el ui.Element, heads []ui.Element, i int, vertical bool) {
+	n := len(heads)
+	move := func(step int) {
+		j := ((i+step)%n + n) % n
+		if heads[j].Valid() {
+			heads[j].Focus()
+		}
+	}
+	if vertical {
+		el.OnShortcut(0, ui.KeyDown, func() { move(1) })
+		el.OnShortcut(0, ui.KeyUp, func() { move(-1) })
+	} else {
+		el.OnShortcut(0, ui.KeyRight, func() {
+			if c.Direction() == ui.RightToLeft {
+				move(-1)
+			} else {
+				move(1)
+			}
+		})
+		el.OnShortcut(0, ui.KeyLeft, func() {
+			if c.Direction() == ui.RightToLeft {
+				move(1)
+			} else {
+				move(-1)
+			}
+		})
+	}
+	el.OnShortcut(0, ui.KeyHome, func() {
+		if n > 0 && heads[0].Valid() {
+			heads[0].Focus()
+		}
+	})
+	el.OnShortcut(0, ui.KeyEnd, func() {
+		if n > 0 && heads[n-1].Valid() {
+			heads[n-1].Focus()
 		}
 	})
 }
 
-func stepIndicator(c *ui.Context, t theme.Palette, i int, state stepState, side float32) {
-	bg, fg := t.MutedBackground, t.MutedForeground
-	switch state {
-	case stepCurrent, stepCompleted:
-		bg, fg = t.Primary, t.PrimaryForeground
-	case stepFailed:
-		bg, fg = t.Destructive, ui.RGB(255, 255, 255)
-	}
-	dot := ui.Box(c).Size(side, side).Radius(side / 2).Center().Shrink(0)
-	// The face and the number's ink change with the state; the tick or the
-	// cross draws in as the step completes or fails and fades out as it
-	// stops being so, while the number fades the other way.
-	dot.Background(motion.Color(dot, "face", bg)).TextColor(motion.Color(dot, "ink", fg))
-	tick := motion.Progress(dot, "tick", state == stepCompleted)
-	cross := motion.Progress(dot, "cross", state == stepFailed)
-	if tick > 0 || cross > 0 {
-		glyph := scale(c, theme.IconSM)
-		completed, errored := state == stepCompleted, state == stepFailed
-		path := &ui.Path{}
-		dot.Draw(func(p *ui.Painter, r ui.Rect) {
-			box := ui.Rect{X: r.X + (r.W-glyph)/2, Y: r.Y + (r.H-glyph)/2, W: glyph, H: glyph}
-			drawCheck(p, path, box, tick, completed, 2, t.PrimaryForeground)
-			drawCross(p, path, box, cross, errored, 2, ui.RGB(255, 255, 255))
+func stepIndicator(c *ui.Context, i int, stateOf func() stepState, side float32) {
+	dot := ui.Box().Style(
+		s.Width(side), s.Height(side),
+		s.Radius(side/2), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+	)
+	bg := motion.Color(func() s.Color {
+		t := theme.ColorsFor(c)
+		switch stateOf() {
+		case stepCurrent, stepCompleted:
+			return t.Primary
+		case stepFailed:
+			return t.Destructive
+		}
+		return t.MutedBackground
+	})
+	fg := motion.Color(func() s.Color {
+		t := theme.ColorsFor(c)
+		switch stateOf() {
+		case stepCurrent, stepCompleted:
+			return t.PrimaryForeground
+		case stepFailed:
+			return s.RGB(255, 255, 255)
+		}
+		return t.MutedForeground
+	})
+	dot.Style(s.Background(bg.Get), s.TextColor(fg.Get))
+	tick := motion.Progress(func() bool { return stateOf() == stepCompleted })
+	cross := motion.Progress(func() bool { return stateOf() == stepFailed })
+	glyph := scale(theme.IconSM)
+	path := &ui.Path{}
+	ui.Effect(func() {
+		_ = tick.Get()
+		_ = cross.Get()
+		_ = stateOf()
+		_ = theme.ColorsFor(c)
+		dot.Repaint()
+	})
+	dot.Draw(func(p *ui.Painter, r ui.Rect) {
+		tk, cr := tick.Peek(), cross.Peek()
+		if tk <= 0 && cr <= 0 {
+			return
+		}
+		st := stateOf()
+		t := theme.ColorsFor(c)
+		box := ui.Rect{X: r.X + (r.W-glyph)/2, Y: r.Y + (r.H-glyph)/2, W: glyph, H: glyph}
+		drawCheck(p, path, box, tk, st == stepCompleted, 2, t.PrimaryForeground)
+		drawCross(p, path, box, cr, st == stepFailed, 2, s.RGB(255, 255, 255))
+	})
+	dot.Children(func() {
+		numOpacity := func() float32 { return max(0, 1-max(tick.Get(), cross.Get())) }
+		ui.Show(func() bool { return numOpacity() > 0 }, func() {
+			style.Text(ui.Text(strconv.Itoa(i+1)), theme.XS()).Style(
+				s.FontWeight(theme.WeightMedium),
+				s.FontFeatures("tnum"),
+				ui.LiveOpacity(numOpacity),
+			)
 		})
-	}
-	if number := 1 - max(tick, cross); number > 0 {
-		dot.Children(func() {
-			style.Text(ui.Text(c, strconv.Itoa(i+1)), c, theme.XS()).
-				FontWeight(theme.WeightMedium).FontFeatures("tnum").Opacity(number)
-		})
-	}
+	})
 }
 
-func stepText(c *ui.Context, t theme.Palette, it StepItem, state stepState, side float32, spaced bool) {
+func stepText(c *ui.Context, it StepItem, stateOf func() stepState, side float32, spaced bool) {
 	if it.Title == "" && it.Description == "" {
 		return
 	}
 	title := theme.SM()
 	// Center a one-line title on the indicator.
-	top := max(0, (side-theme.Scale(c, title.LineHeight))/2)
-	body := ui.Column(c).MinWidth(0).Shrink(1).Gap(scale(c, theme.Space(0.5))).Padding(top, 0, 0, 0)
+	top := max(0, (side-theme.Scale(title.LineHeight))/2)
+	pad := s.Padding(top, 0, 0, 0)
 	if spaced {
-		body.Padding(top, 0, scale(c, theme.Space(4)), 0)
+		pad = s.Padding(top, 0, scale(theme.Space(4)), 0)
 	}
+	body := ui.Column().Style(s.MinWidth(0), s.Shrink(1), s.Gap(scale(theme.Space(0.5))), pad)
 	body.Children(func() {
 		if it.Title != "" {
-			fg := t.Foreground
-			switch state {
-			case stepUpcoming:
-				fg = t.MutedForeground
-			case stepFailed:
-				fg = t.Destructive
-			}
-			style.Text(ui.Text(c, it.Title), c, title).FontWeight(theme.WeightMedium).TextColor(fg)
+			style.Text(ui.Text(it.Title), title).Style(
+				s.FontWeight(theme.WeightMedium),
+				s.TextColor(func() s.Color {
+					t := theme.ColorsFor(c)
+					switch stateOf() {
+					case stepUpcoming:
+						return t.MutedForeground
+					case stepFailed:
+						return t.Destructive
+					}
+					return t.Foreground
+				}),
+			)
 		}
 		if it.Description != "" {
-			style.Text(ui.Text(c, it.Description), c, theme.XS()).TextColor(t.MutedForeground)
+			style.Text(ui.Text(it.Description), theme.XS()).Style(
+				s.TextColor(func() s.Color { return theme.ColorsFor(c).MutedForeground }),
+			)
 		}
 	})
 }

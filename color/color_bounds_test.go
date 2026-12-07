@@ -5,13 +5,14 @@ import (
 	"time"
 
 	"github.com/Cyenoch/mygoui/theme"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // TestColorStateClampsChannels covers the channel boundaries a caller can hit
 // through a slider, a field or a direct setter.
 func TestColorStateClampsChannels(t *testing.T) {
-	s := NewColorState(ui.RGBA(0x33, 0x66, 0x99, 0.5))
+	s := NewColorState(style.RGBA(0x33, 0x66, 0x99, 0.5))
 	s.SetSaturation(2)
 	if s.Saturation() != 1 {
 		t.Fatalf("saturation = %v, want 1", s.Saturation())
@@ -46,7 +47,7 @@ func TestColorStateClampsChannels(t *testing.T) {
 	if s.Alpha() != 1 || s.Value.A != 255 {
 		t.Fatalf("alpha = %v/%d, want 1/255", s.Alpha(), s.Value.A)
 	}
-	alpha := NewColorState(ui.Hex("#0066ff"))
+	alpha := NewColorState(style.Hex("#0066ff"))
 	alpha.SetAlpha(-1)
 	if alpha.Alpha() != 0 || FormatHex(alpha.Value) != "#0066ff00" {
 		t.Fatalf("alpha = %v hex %q, want 0 and #0066ff00", alpha.Alpha(), FormatHex(alpha.Value))
@@ -56,17 +57,17 @@ func TestColorStateClampsChannels(t *testing.T) {
 // TestColorSliderPointerClampsToEnds checks that a press outside the cap
 // centers still reaches the channel's bounds.
 func TestColorSliderPointerClampsToEnds(t *testing.T) {
-	s := NewColorState(ui.RGB(128, 80, 40))
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		ColorSlider(c, ColorSliderOptions{Label: "Red", State: s, Channel: ChannelRed})
+	s := NewColorState(style.RGB(128, 80, 40))
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		ColorSlider(ColorSliderOptions{Label: "Red", State: s, Channel: ChannelRed})
 	}, 320, 100)
 
-	tt.ClickAt(1, 34)
+	tt.ClickAt(ui.Point{X: 1, Y: 34})
 	if s.Value.R != 0 {
 		t.Fatalf("left edge picked red %d, want 0", s.Value.R)
 	}
-	tt.ClickAt(319, 34)
+	tt.ClickAt(ui.Point{X: 319, Y: 34})
 	if s.Value.R != 255 {
 		t.Fatalf("right edge picked red %d, want 255", s.Value.R)
 	}
@@ -75,19 +76,19 @@ func TestColorSliderPointerClampsToEnds(t *testing.T) {
 // TestColorSliderCapsPaintChannelEnds checks the solid end caps the control draws
 // outside the gradient: the unselected red channel's extremes.
 func TestColorSliderCapsPaintChannelEnds(t *testing.T) {
-	s := NewColorState(ui.RGB(128, 80, 40))
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		pal := theme.Colors(c)
-		ui.Column(c).FillWidth().FillHeight().Background(pal.Background).Children(func() {
-			ColorSlider(c, ColorSliderOptions{Label: "Red", State: s, Channel: ChannelRed})
+	s := NewColorState(style.RGB(128, 80, 40))
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		pal := theme.Colors()
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(pal.Background)).Children(func() {
+			ColorSlider(ColorSliderOptions{Label: "Red", State: s, Channel: ChannelRed})
 		})
 	}, 320, 100)
 
 	img := tt.Image()
 	low := img.RGBAAt(2, 34)
 	high := img.RGBAAt(318, 34)
-	wantLow, wantHigh := ui.RGB(0, 80, 40), ui.RGB(255, 80, 40)
+	wantLow, wantHigh := style.RGB(0, 80, 40), style.RGB(255, 80, 40)
 	if !colorHoverNear(low.R, wantLow.R) || !colorHoverNear(low.G, wantLow.G) ||
 		!colorHoverNear(low.B, wantLow.B) {
 		t.Fatalf("low cap = %d,%d,%d, want %d,%d,%d", low.R, low.G, low.B,
@@ -114,16 +115,16 @@ func pickerCheckInk(tt *ui.Tester, item ui.Rect) bool {
 // newly chosen swatch shows no ink on the selection frame and its tick once
 // the pose settles.
 func TestSwatchPickerCheckmarkAnimatesIn(t *testing.T) {
-	red, green := ui.Hex("#e0010f"), ui.Hex("#0a64b5")
-	value := red
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		pal := theme.Colors(c)
-		ui.Column(c).FillWidth().FillHeight().Padding(16).Background(pal.Background).
+	red, green := style.Hex("#e0010f"), style.Hex("#0a64b5")
+	value := ui.NewSignal(red)
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		pal := theme.Colors()
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(16), style.Background(pal.Background)).
 			Children(func() {
-				ColorSwatchPicker(c, ColorSwatchPickerOptions{
-					Label: "Palette", Colors: []ui.Color{red, green},
-					Names: []string{"Red", "Green"}, Value: &value,
+				ColorSwatchPicker(ColorSwatchPickerOptions{
+					Label: "Palette", Colors: []style.Color{red, green},
+					Names: []string{"Red", "Green"}, Value: value,
 				})
 			})
 	}, 240, 160)
@@ -135,8 +136,8 @@ func TestSwatchPickerCheckmarkAnimatesIn(t *testing.T) {
 	if err := tt.Click("Green"); err != nil {
 		t.Fatal(err)
 	}
-	if value != green {
-		t.Fatalf("the picker chose %v, want green", value)
+	if value.Peek() != green {
+		t.Fatalf("the picker chose %v, want green", value.Peek())
 	}
 	if pickerCheckInk(tt, greenItem) {
 		t.Fatal("the tick is already drawn on the selection frame")
@@ -152,16 +153,16 @@ func TestSwatchPickerCheckmarkAnimatesIn(t *testing.T) {
 // padding is transparent on the opening frame and the overlay surface once the
 // transition settles.
 func TestColorPickerPopoverFadesIn(t *testing.T) {
-	s := NewColorState(ui.Hex("#6366f1"))
-	open := false
+	s := NewColorState(style.Hex("#6366f1"))
+	open := ui.NewSignal(false)
 	var pal theme.Palette
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		pal = theme.Colors(c)
-		ui.Column(c).FillWidth().FillHeight().Padding(16).Background(pal.Background).
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		pal = theme.Colors()
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(16), style.Background(pal.Background)).
 			Children(func() {
-				ColorPicker(c, ColorPickerOptions{
-					Label: "Fill", State: s, Open: &open,
+				ColorPicker(ColorPickerOptions{
+					Label: "Fill", State: s, Open: open,
 					HideSwatches: true,
 				})
 			})

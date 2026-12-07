@@ -6,192 +6,220 @@ import (
 	"github.com/Cyenoch/mygoui/layout"
 	"github.com/Cyenoch/mygoui/navigation"
 	"github.com/Cyenoch/mygoui/theme"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // layoutState is the caller-owned state behind the layout demos: each
 // view's pane sizes and flags.
 type layoutState struct {
-	view int
+	ready bool
+	view  *ui.Signal[int]
 
-	files, details                   float32
-	filesCollapsed, detailsCollapsed bool
+	files, details                   *ui.Signal[float32]
+	filesCollapsed, detailsCollapsed *ui.Signal[bool]
 
-	fixedCollapsed bool
-	sheetOpen      bool
+	fixedCollapsed *ui.Signal[bool]
+	sheetOpen      *ui.Signal[bool]
 
-	shellSidebar, shellInspector                   float32
-	shellSidebarCollapsed, shellInspectorCollapsed bool
-	shellSidebarOpen, shellInspectorOpen           bool
+	shellSidebar, shellInspector                   *ui.Signal[float32]
+	shellSidebarCollapsed, shellInspectorCollapsed *ui.Signal[bool]
+	shellSidebarOpen, shellInspectorOpen           *ui.Signal[bool]
 }
 
-func layoutDemo(body func(c *ui.Context, st *layoutState)) func(*ui.Context, *State) {
-	return func(c *ui.Context, s *State) { body(c, StateOf[layoutState](s, "layout")) }
+func layoutDemo(body func(st *layoutState)) func(*State) {
+	return func(s *State) {
+		st := StateOf[layoutState](s, "layout")
+		if !st.ready {
+			st.ready = true
+			st.view = ui.NewSignal(0)
+			st.files = ui.NewSignal[float32](0)
+			st.details = ui.NewSignal[float32](0)
+			st.filesCollapsed = ui.NewSignal(false)
+			st.detailsCollapsed = ui.NewSignal(false)
+			st.fixedCollapsed = ui.NewSignal(false)
+			st.sheetOpen = ui.NewSignal(false)
+			st.shellSidebar = ui.NewSignal[float32](0)
+			st.shellInspector = ui.NewSignal[float32](0)
+			st.shellSidebarCollapsed = ui.NewSignal(false)
+			st.shellInspectorCollapsed = ui.NewSignal(false)
+			st.shellSidebarOpen = ui.NewSignal(false)
+			st.shellInspectorOpen = ui.NewSignal(false)
+		}
+		body(st)
+	}
 }
 
 // layoutFrame is the window a layout demo stands in.
-func layoutFrame(c *ui.Context, height float32, body func()) {
-	t := theme.Colors(c)
-	frame := ui.Column(c).FillWidth().MinWidth(0).Clip().Radius(theme.RadiusScale().LG).
-		BorderWidth(theme.Hairline).BorderColor(t.Border).Background(t.Background)
-	if height > 0 {
-		frame.Height(theme.Scale(c, height))
+func layoutFrame(height float32, body func()) {
+	c := ui.Current()
+	attrs := []style.Attr{
+		style.Width(style.Fill),
+		style.MinWidth(0),
+		style.Overflow(style.Clip),
+		style.Radius(func() float32 { return theme.RadiusScale().LG }),
+		style.BorderWidth(theme.Hairline),
+		style.BorderColor(func() style.Color { return theme.ColorsFor(c).Border }),
+		style.Background(func() style.Color { return theme.ColorsFor(c).Background }),
 	}
-	frame.Children(body)
+	if height > 0 {
+		attrs = append(attrs, style.Height(theme.Scale(height)))
+	}
+	ui.Column().Style(attrs...).Children(body)
 }
 
-func layoutPane(c *ui.Context, title string, lines ...string) {
-	ui.Column(c).Fill().MinWidth(0).Padding(theme.Space12).Gap(theme.Space8).Children(func() {
-		mygoui.Typography(c, title, mygoui.TypographyOptions{Type: theme.TypeH6})
+func layoutPane(title string, lines ...string) {
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.Padding(theme.Space12), style.Gap(theme.Space8)).Children(func() {
+		mygoui.Typography(title, mygoui.TypographyOptions{Type: theme.TypeH6})
 		for _, line := range lines {
-			mygoui.Paragraph(c.Key(line), line, true)
+			mygoui.Paragraph(line, true).Key(line)
 		}
 	})
 }
 
-func layoutIconButton(c *ui.Context, label string, icon *ui.SVG) {
-	mygoui.Button(c, mygoui.ButtonOptions{
+func layoutIconButton(label string, icon *ui.SVG) {
+	mygoui.Button(mygoui.ButtonOptions{
 		Label: label, Icon: icon, IconOnly: true,
 		Variant: mygoui.ButtonGhost, Size: theme.ButtonSmall,
 	})
 }
 
-func titleBarWindowBody(c *ui.Context, _ *layoutState) {
-	layoutFrame(c, 0, func() {
-		layout.TitleBar(c, layout.TitleBarOptions{
+func titleBarWindowBody(_ *layoutState) {
+	layoutFrame(0, func() {
+		layout.TitleBar(layout.TitleBarOptions{
 			Title: "Quarterly report", Borderless: true,
-			Leading: func() { layoutIconButton(c, "Back", lucide.ChevronLeft()) },
+			Leading: func() { layoutIconButton("Back", lucide.ChevronLeft()) },
 			Trailing: func() {
-				layoutIconButton(c, "Share", lucide.Share())
-				layoutIconButton(c, "More", lucide.Ellipsis())
+				layoutIconButton("Share", lucide.Share())
+				layoutIconButton("More", lucide.Ellipsis())
 			},
 		})
 	})
 }
 
-func titleBarCenterBody(c *ui.Context, st *layoutState) {
-	layoutFrame(c, 0, func() {
-		layout.TitleBar(c, layout.TitleBarOptions{
+func titleBarCenterBody(st *layoutState) {
+	layoutFrame(0, func() {
+		layout.TitleBar(layout.TitleBarOptions{
 			Label: "Document views", Borderless: true,
-			Leading: func() { layoutIconButton(c, "Back", lucide.ChevronLeft()) },
+			Leading: func() { layoutIconButton("Back", lucide.ChevronLeft()) },
 			Center: func() {
-				ui.Row(c).FillWidth().Justify(ui.Center).Children(func() {
-					navigation.SegmentedControl(c, navigation.SegmentedControlOptions{
-						Label: "View", Selected: &st.view,
+				ui.Row().Style(style.Width(style.Fill), style.Justify(style.Center)).Children(func() {
+					navigation.SegmentedControl(navigation.SegmentedControlOptions{
+						Label: "View", Selected: st.view,
 						Items: []navigation.TabOptions{{Label: "Outline"}, {Label: "Pages"}, {Label: "Notes"}},
 					})
 				})
 			},
-			Trailing: func() { layoutIconButton(c, "Share", lucide.Share()) },
+			Trailing: func() { layoutIconButton("Share", lucide.Share()) },
 		})
 	})
 }
 
-func splitViewResizableBody(c *ui.Context, st *layoutState) {
-	layoutFrame(c, 320, func() {
-		layout.TitleBar(c, layout.TitleBarOptions{
+func splitViewResizableBody(st *layoutState) {
+	layoutFrame(320, func() {
+		layout.TitleBar(layout.TitleBarOptions{
 			Title: "Project", Span: layout.SpanEnd,
 			Leading: func() {
-				layout.PaneToggle(c, layout.PaneToggleOptions{
-					Collapsed: &st.filesCollapsed, Compact: layout.CompactNever,
+				layout.PaneToggle(layout.PaneToggleOptions{
+					Collapsed: st.filesCollapsed, Compact: layout.CompactNever,
 				})
 			},
 			Trailing: func() {
-				layout.PaneToggle(c, layout.PaneToggleOptions{
-					Collapsed: &st.detailsCollapsed, Compact: layout.CompactNever, End: true,
+				layout.PaneToggle(layout.PaneToggleOptions{
+					Collapsed: st.detailsCollapsed, Compact: layout.CompactNever, End: true,
 				})
 			},
 		})
-		layout.SplitView(c, layout.SplitViewOptions{
+		layout.SplitView(layout.SplitViewOptions{
 			Compact: layout.CompactNever, ContentMin: 160,
 			Start: &layout.PaneOptions{
-				Label: "Files", Size: &st.files, Width: 180, Min: 120, Collapsed: &st.filesCollapsed,
-				Body: func() { layoutPane(c, "Files", "main.go", "go.mod", "README.md") },
+				Label: "Files", Size: st.files, Width: 180, Min: 120, Collapsed: st.filesCollapsed,
+				Body: func() { layoutPane("Files", "main.go", "go.mod", "README.md") },
 			},
-			Content: func() { layoutPane(c, "main.go", "Drag a divider, or focus it and press the arrow keys.") },
+			Content: func() { layoutPane("main.go", "Drag a divider, or focus it and press the arrow keys.") },
 			End: &layout.PaneOptions{
-				Label: "Details", Size: &st.details, Width: 180, Min: 120, Collapsed: &st.detailsCollapsed,
-				Body: func() { layoutPane(c, "Details", "Go source", "1.2 KB") },
+				Label: "Details", Size: st.details, Width: 180, Min: 120, Collapsed: st.detailsCollapsed,
+				Body: func() { layoutPane("Details", "Go source", "1.2 KB") },
 			},
 		})
 	})
 }
 
-func splitViewFixedBody(c *ui.Context, st *layoutState) {
-	layoutFrame(c, 260, func() {
-		layout.TitleBar(c, layout.TitleBarOptions{
+func splitViewFixedBody(st *layoutState) {
+	layoutFrame(260, func() {
+		layout.TitleBar(layout.TitleBarOptions{
 			Title: "Settings", Span: layout.SpanEnd,
 			Leading: func() {
-				layout.PaneToggle(c, layout.PaneToggleOptions{
-					Collapsed: &st.fixedCollapsed, Compact: layout.CompactNever,
+				layout.PaneToggle(layout.PaneToggleOptions{
+					Collapsed: st.fixedCollapsed, Compact: layout.CompactNever,
 				})
 			},
 		})
-		layout.SplitView(c, layout.SplitViewOptions{
+		layout.SplitView(layout.SplitViewOptions{
 			Compact: layout.CompactNever, ContentMin: 160,
 			Start: &layout.PaneOptions{
-				Label: "Sections", Width: 180, Fixed: true, Collapsed: &st.fixedCollapsed,
-				Body: func() { layoutPane(c, "Sections", "General", "Appearance", "Shortcuts") },
+				Label: "Sections", Width: 180, Fixed: true, Collapsed: st.fixedCollapsed,
+				Body: func() { layoutPane("Sections", "General", "Appearance", "Shortcuts") },
 			},
-			Content: func() { layoutPane(c, "General", "The pane keeps its width behind a hairline.") },
+			Content: func() { layoutPane("General", "The pane keeps its width behind a hairline.") },
 		})
 	})
 }
 
-func splitViewCompactBody(c *ui.Context, st *layoutState) {
-	layoutFrame(c, 220, func() {
-		layout.TitleBar(c, layout.TitleBarOptions{
+func splitViewCompactBody(st *layoutState) {
+	layoutFrame(220, func() {
+		layout.TitleBar(layout.TitleBarOptions{
 			Title: "Inbox", Span: layout.SpanEnd,
 			Leading: func() {
-				layout.PaneToggle(c, layout.PaneToggleOptions{
-					Open: &st.sheetOpen, Compact: layout.CompactAlways, Label: "Show mailboxes",
+				layout.PaneToggle(layout.PaneToggleOptions{
+					Open: st.sheetOpen, Compact: layout.CompactAlways, Label: "Show mailboxes",
 				})
 			},
 		})
-		layout.SplitView(c, layout.SplitViewOptions{
+		layout.SplitView(layout.SplitViewOptions{
 			Compact: layout.CompactAlways,
 			Start: &layout.PaneOptions{
-				Label: "Mailboxes", Width: 240, Open: &st.sheetOpen,
-				Body: func() { layoutPane(c, "Mailboxes", "Inbox", "Drafts", "Sent") },
+				Label: "Mailboxes", Width: 240, Open: st.sheetOpen,
+				Body: func() { layoutPane("Mailboxes", "Inbox", "Drafts", "Sent") },
 			},
-			Content: func() { layoutPane(c, "Inbox", "The pane opens over the window from its edge.") },
+			Content: func() { layoutPane("Inbox", "The pane opens over the window from its edge.") },
 		})
 	})
 }
 
-func scaffoldBody(c *ui.Context, st *layoutState) {
-	layoutFrame(c, 400, func() {
-		layout.Scaffold(c, layout.ScaffoldOptions{
+func scaffoldBody(st *layoutState) {
+	layoutFrame(400, func() {
+		layout.Scaffold(layout.ScaffoldOptions{
 			Compact: layout.CompactNever, ContentMin: 160,
 			StartBar: layout.TitleBarOptions{Title: "Mail"},
 			Start: &layout.PaneOptions{
-				Label: "Mailboxes", Size: &st.shellSidebar, Width: 170, Min: 120,
-				Collapsed: &st.shellSidebarCollapsed, Open: &st.shellSidebarOpen,
-				Body: func() { layoutPane(c, "Mailboxes", "Inbox", "Drafts", "Sent") },
+				Label: "Mailboxes", Size: st.shellSidebar, Width: 170, Min: 120,
+				Collapsed: st.shellSidebarCollapsed, Open: st.shellSidebarOpen,
+				Body: func() { layoutPane("Mailboxes", "Inbox", "Drafts", "Sent") },
 			},
 			TitleBar: layout.TitleBarOptions{
 				Title: "Inbox",
 				Leading: func() {
-					layout.PaneToggle(c, layout.PaneToggleOptions{
-						Collapsed: &st.shellSidebarCollapsed, Open: &st.shellSidebarOpen,
+					layout.PaneToggle(layout.PaneToggleOptions{
+						Collapsed: st.shellSidebarCollapsed, Open: st.shellSidebarOpen,
 						Compact: layout.CompactNever,
 					})
 				},
 				Trailing: func() {
-					layout.PaneToggle(c, layout.PaneToggleOptions{
-						Collapsed: &st.shellInspectorCollapsed, Open: &st.shellInspectorOpen,
+					layout.PaneToggle(layout.PaneToggleOptions{
+						Collapsed: st.shellInspectorCollapsed, Open: st.shellInspectorOpen,
 						Compact: layout.CompactNever, End: true,
 					})
 				},
 			},
-			Content: func() { layoutPane(c, "Release notes", "The sidebar shares the title band with the bar.") },
+			Content: func() { layoutPane("Release notes", "The sidebar shares the title band with the bar.") },
 			End: &layout.PaneOptions{
-				Label: "Details", Size: &st.shellInspector, Width: 170, Min: 120,
-				Collapsed: &st.shellInspectorCollapsed, Open: &st.shellInspectorOpen,
-				Body: func() { layoutPane(c, "Details", "3 messages") },
+				Label: "Details", Size: st.shellInspector, Width: 170, Min: 120,
+				Collapsed: st.shellInspectorCollapsed, Open: st.shellInspectorOpen,
+				Body: func() { layoutPane("Details", "3 messages") },
 			},
 			StatusBar: func() {
-				navigation.StatusBar(c, navigation.StatusBarOptions{Message: "Up to date"})
+				navigation.StatusBar(navigation.StatusBarOptions{Message: "Up to date"})
 			},
 		})
 	})
@@ -208,11 +236,11 @@ func init() {
 		},
 		Code: `// The window draws its own title bar:
 // mygo.WindowOptions{TitleBarStyle: mygo.TitleBarHiddenInset, TitleBarHeight: 44}
-layout.TitleBar(c, layout.TitleBarOptions{
+layout.TitleBar(layout.TitleBarOptions{
     Title:     "Quarterly report",
     MinHeight: 44,
     Leading: func() {
-        mygoui.Button(c, mygoui.ButtonOptions{
+        mygoui.Button(mygoui.ButtonOptions{
             Label: "Back", Icon: lucide.ChevronLeft(), IconOnly: true,
             Variant: mygoui.ButtonGhost, Size: theme.ButtonSmall,
         })
@@ -240,20 +268,21 @@ layout.TitleBar(c, layout.TitleBarOptions{
 			{Title: "Fixed pane", Demo: layoutDemo(splitViewFixedBody)},
 			{Title: "Compact", Demo: layoutDemo(splitViewCompactBody)},
 		},
-		Code: `var width float32
-var collapsed, open bool
+		Code: `width := ui.NewSignal[float32](0)
+collapsed := ui.NewSignal(false)
+open := ui.NewSignal(false)
 
-layout.SplitView(c, layout.SplitViewOptions{
+layout.SplitView(layout.SplitViewOptions{
     Start: &layout.PaneOptions{
-        Label: "Files", Size: &width, Width: 240, Max: 400,
-        Collapsed: &collapsed, Open: &open,
+        Label: "Files", Size: width, Width: 240, Max: 400,
+        Collapsed: collapsed, Open: open,
         Body: func() { /* the pane */ },
     },
     Content: func() { /* the content */ },
 })
 
 // In the title bar: flips collapsed, or open in a compact window.
-layout.PaneToggle(c, layout.PaneToggleOptions{Collapsed: &collapsed, Open: &open})`,
+layout.PaneToggle(layout.PaneToggleOptions{Collapsed: collapsed, Open: open})`,
 		Params: []ComponentParam{
 			{"Start / End", "*layout.PaneOptions", "nil", "Side panes in layout direction."},
 			{"Content", "func()", "nil", "What the panes sit beside."},
@@ -274,25 +303,26 @@ layout.PaneToggle(c, layout.PaneToggleOptions{Collapsed: &collapsed, Open: &open
 		Examples: []ComponentExample{
 			{Title: "Window shell", Demo: layoutDemo(scaffoldBody)},
 		},
-		Code: `var sidebar float32
-var collapsed, open bool
+		Code: `sidebar := ui.NewSignal[float32](0)
+collapsed := ui.NewSignal(false)
+open := ui.NewSignal(false)
 
-layout.Scaffold(c, layout.ScaffoldOptions{
+layout.Scaffold(layout.ScaffoldOptions{
     StartBar: layout.TitleBarOptions{Title: "Mail"},
     Start: &layout.PaneOptions{
-        Label: "Mailboxes", Size: &sidebar,
-        Collapsed: &collapsed, Open: &open,
+        Label: "Mailboxes", Size: sidebar,
+        Collapsed: collapsed, Open: open,
         Body: func() { /* navigation */ },
     },
     TitleBar: layout.TitleBarOptions{
         Title: "Inbox", MinHeight: 44,
         Leading: func() {
-            layout.PaneToggle(c, layout.PaneToggleOptions{Collapsed: &collapsed, Open: &open})
+            layout.PaneToggle(layout.PaneToggleOptions{Collapsed: collapsed, Open: open})
         },
     },
     Content: func() { /* the page */ },
     StatusBar: func() {
-        navigation.StatusBar(c, navigation.StatusBarOptions{Message: "Ready"})
+        navigation.StatusBar(navigation.StatusBarOptions{Message: "Ready"})
     },
 })`,
 		Params: []ComponentParam{

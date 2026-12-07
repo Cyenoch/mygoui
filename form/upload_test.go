@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/Cyenoch/mygoui/locale"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -16,16 +17,16 @@ func TestUploadReportsAcceptedDroppedPaths(t *testing.T) {
 		Multiple: true,
 		OnFiles:  func(paths []string) { got = append(got, paths) },
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Padding(16).Children(func() { Upload(c, o) })
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Padding(16)).Children(func() { Upload(o) })
 	}, 360, 240)
 	zone, ok := tt.Find("Drop files")
 	if !ok {
 		t.Fatal("the drop zone is not rendered")
 	}
-	x, y := zone.X+zone.W/2, zone.Y+zone.H/2
+	pt := ui.Point{X: zone.X + zone.W/2, Y: zone.Y + zone.H/2}
 
-	if !tt.DropFiles(x, y, "/tmp/a.PNG", "/tmp/notes.txt", "/tmp/b.jpg") {
+	if !tt.DropFiles(pt, "/tmp/a.PNG", "/tmp/notes.txt", "/tmp/b.jpg") {
 		t.Fatal("the zone did not take the drop")
 	}
 	if len(got) != 1 || !slices.Equal(got[0], []string{"/tmp/a.PNG", "/tmp/b.jpg"}) {
@@ -34,16 +35,24 @@ func TestUploadReportsAcceptedDroppedPaths(t *testing.T) {
 
 	// Without Multiple only the first accepted file is reported.
 	got, o.Multiple = nil, false
-	tt.Frame()
-	tt.DropFiles(x, y, "/tmp/notes.txt", "/tmp/a.png", "/tmp/b.jpg")
+	tt = ui.NewTester(func() {
+		ui.Column().Style(s.Padding(16)).Children(func() { Upload(o) })
+	}, 360, 240)
+	zone, _ = tt.Find("Drop files")
+	pt = ui.Point{X: zone.X + zone.W/2, Y: zone.Y + zone.H/2}
+	tt.DropFiles(pt, "/tmp/notes.txt", "/tmp/a.png", "/tmp/b.jpg")
 	if len(got) != 1 || !slices.Equal(got[0], []string{"/tmp/a.png"}) {
 		t.Fatalf("a single upload got %v, want only /tmp/a.png", got)
 	}
 
 	// A disabled zone reports nothing.
 	got, o.Disabled = nil, true
-	tt.Frame()
-	tt.DropFiles(x, y, "/tmp/a.png")
+	tt = ui.NewTester(func() {
+		ui.Column().Style(s.Padding(16)).Children(func() { Upload(o) })
+	}, 360, 240)
+	zone, _ = tt.Find("Drop files")
+	pt = ui.Point{X: zone.X + zone.W/2, Y: zone.Y + zone.H/2}
+	tt.DropFiles(pt, "/tmp/a.png")
 	if len(got) != 0 {
 		t.Fatalf("a disabled zone reported %v", got)
 	}
@@ -51,9 +60,9 @@ func TestUploadReportsAcceptedDroppedPaths(t *testing.T) {
 
 func TestUploadListRemovesAndChooses(t *testing.T) {
 	removed, chosen := -1, 0
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Padding(16).Children(func() {
-			Upload(c, UploadOptions{
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Padding(16)).Children(func() {
+			Upload(UploadOptions{
 				Title:       "Drop files",
 				ChooseLabel: "Choose files",
 				OnChoose:    func() { chosen++ },
@@ -80,8 +89,8 @@ func TestUploadListRemovesAndChooses(t *testing.T) {
 }
 
 func TestUploadFilesAreAListWithStatus(t *testing.T) {
-	tt := formTextTester(t, func(c *ui.Context) {
-		Upload(c, UploadOptions{Title: "Files", Files: []UploadFile{
+	tt := formTextTester(t, func() {
+		Upload(UploadOptions{Title: "Files", Files: []UploadFile{
 			{Name: "a.txt", Status: UploadDone},
 			{Name: "b.txt", Status: UploadFailed},
 		}})

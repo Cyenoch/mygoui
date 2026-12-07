@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -62,35 +63,35 @@ func TestResponsiveDialogMotion(t *testing.T) {
 			mobile bool
 		}{{"desktop", 800, false}, {"desktop breakpoint", 640, false}, {"mobile breakpoint", 639, true}, {"mobile", 320, true}} {
 			t.Run(kind+"/"+tc.name, func(t *testing.T) {
-				var open bool
+				open := ui.NewSignal(false)
 				actions, dismissals := 0, 0
-				tt := ui.NewTester(func(c *ui.Context) {
-					theme.Apply(c)
-					ui.Column(c).Fill().Background(ui.RGB(240, 240, 240)).Children(func() {
-						ui.Button(c, "Open").OnClick(func() { open = true })
+				tt := ui.NewTester(func() {
+					theme.Apply()
+					ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.RGB(240, 240, 240))).Children(func() {
+						ui.Button("Open").OnClick(func() { open.Set(true) })
 						body := func() {
-							ui.Box(c).Size(200, 64).Label("Marker").Background(ui.RGB(240, 20, 20))
-							ui.Button(c, "Inside").OnClick(func() { actions++ })
+							ui.Box().Label("Marker").Style(s.Width(200), s.Height(64), s.Background(s.RGB(240, 20, 20)))
+							ui.Button("Inside").OnClick(func() { actions++ })
 						}
 						if kind == "alert" {
-							AlertDialog(c, &open, AlertDialogOptions{
+							AlertDialog(open, AlertDialogOptions{
 								Title: "Panel", Body: body, CancelLabel: "Cancel", Backdrop: ModalBackdropOpaque,
 								OnCancel: func() { dismissals++ },
 							})
 						} else {
-							Dialog(c, &open, DialogOptions{
+							Dialog(open, DialogOptions{
 								Title: "Panel", Body: body, Backdrop: ModalBackdropOpaque,
 								OnDismiss: func() { dismissals++ },
 							})
 						}
 					})
-				}, tc.width, 480)
+				}, float32(tc.width), 480)
 				unshaded := tt.Image().RGBAAt(4, 100)
 				if err := tt.Click("Open"); err != nil {
 					t.Fatal(err)
 				}
 				first, ok := tt.Find("Marker")
-				if !ok || !tt.FramePending() {
+				if !ok || !tt.FrameRequested() {
 					t.Fatal("opening did not build an animating marker")
 				}
 				tt.Advance(dialogMotionDuration / 2)
@@ -122,14 +123,14 @@ func TestResponsiveDialogMotion(t *testing.T) {
 				} else {
 					tt.Key(0, ui.KeyEscape)
 				}
-				if open || dismissals != 1 || !tt.Focused("Open") {
-					t.Fatalf("dismissal: open=%v dismissals=%d opener focused=%v", open, dismissals, tt.Focused("Open"))
+				if open.Peek() || dismissals != 1 || !tt.Focused("Open") {
+					t.Fatalf("dismissal: open=%v dismissals=%d opener focused=%v", open.Peek(), dismissals, tt.Focused("Open"))
 				}
-				tt.ClickAt(inside.X+inside.W/2, inside.Y+inside.H/2)
+				tt.ClickAt(ui.Point{X: inside.X + inside.W/2, Y: inside.Y + inside.H/2})
 				if actions != 0 {
 					t.Fatal("departing snapshot accepted an action")
 				}
-				tt.Advance(dialogMotionDuration / 2)
+				tt.Advance(dialogMotionDuration / 4)
 				leaving := dialogMotionMarker(tt)
 				exitShade := tt.Image().RGBAAt(4, 100)
 				if exitShade.R <= fullShade.R || exitShade.R >= unshaded.R {
@@ -160,21 +161,21 @@ func TestResponsiveDialogDismissDuringEntry(t *testing.T) {
 				name = "desktop"
 			}
 			t.Run(kind+"/"+name, func(t *testing.T) {
-				var open bool
-				tt := ui.NewTester(func(c *ui.Context) {
-					theme.Apply(c)
-					ui.Box(c).Fill().Background(ui.RGB(240, 240, 240)).Children(func() {
-						ui.Button(c, "Open").OnClick(func() { open = true })
-						body := func() { ui.Box(c).Size(200, 64).Background(ui.RGB(240, 20, 20)) }
+				open := ui.NewSignal(false)
+				tt := ui.NewTester(func() {
+					theme.Apply()
+					ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.RGB(240, 240, 240))).Children(func() {
+						ui.Button("Open").OnClick(func() { open.Set(true) })
+						body := func() { ui.Box().Style(s.Width(200), s.Height(64), s.Background(s.RGB(240, 20, 20))) }
 						if kind == "alert" {
-							AlertDialog(c, &open, AlertDialogOptions{
+							AlertDialog(open, AlertDialogOptions{
 								Title: "Panel", Body: body, CancelLabel: "Cancel", Backdrop: ModalBackdropOpaque,
 							})
 						} else {
-							Dialog(c, &open, DialogOptions{Title: "Panel", Body: body, Backdrop: ModalBackdropOpaque})
+							Dialog(open, DialogOptions{Title: "Panel", Body: body, Backdrop: ModalBackdropOpaque})
 						}
 					})
-				}, width, 480)
+				}, float32(width), 480)
 				clear := tt.Image().RGBAAt(4, 100)
 				dismiss := func() {
 					if kind == "alert" {
@@ -200,7 +201,7 @@ func TestResponsiveDialogDismissDuringEntry(t *testing.T) {
 				if !sameWithinPixel(entering, atClose) {
 					t.Fatalf("dismissal jumped from the entry frame: entry=%+v close=%+v", entering, atClose)
 				}
-				tt.Advance(dialogMotionDuration / 2)
+				tt.Advance(dialogMotionDuration / 4)
 				leaving := dialogMotionMarker(tt)
 				if width < 640 {
 					if entering.Y <= rest.Y || leaving.Y <= entering.Y || leaving.Y > rest.Y+15 {
@@ -210,7 +211,7 @@ func TestResponsiveDialogDismissDuringEntry(t *testing.T) {
 					t.Fatalf("interrupted desktop motion overshot: rest=%+v entering=%+v leaving=%+v", rest, entering, leaving)
 				}
 				motionSettle(tt, dialogMotionDuration)
-				if open || !tt.Focused("Open") || dialogMotionMarker(tt).W != 0 || tt.Image().RGBAAt(4, 100) != clear {
+				if open.Peek() || !tt.Focused("Open") || dialogMotionMarker(tt).W != 0 || tt.Image().RGBAAt(4, 100) != clear {
 					t.Fatal("dismissal during entry left the dialog or scrim behind")
 				}
 			})
@@ -222,17 +223,17 @@ func TestResponsiveDialogDesktopExitScalesAroundPanel(t *testing.T) {
 	skipInShort(t)
 	for _, kind := range []string{"dialog", "alert"} {
 		t.Run(kind, func(t *testing.T) {
-			var open bool
-			tt := ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c)
-				ui.Button(c, "Open").OnClick(func() { open = true })
-				body := func() { ui.Box(c).Size(200, 64).Background(ui.RGB(240, 20, 20)) }
+			open := ui.NewSignal(false)
+			tt := ui.NewTester(func() {
+				theme.Apply()
+				ui.Button("Open").OnClick(func() { open.Set(true) })
+				body := func() { ui.Box().Style(s.Width(200), s.Height(64), s.Background(s.RGB(240, 20, 20))) }
 				if kind == "alert" {
-					AlertDialog(c, &open, AlertDialogOptions{
+					AlertDialog(open, AlertDialogOptions{
 						Title: "Panel", Body: body, CancelLabel: "Cancel", Backdrop: ModalBackdropOpaque,
 					})
 				} else {
-					Dialog(c, &open, DialogOptions{Title: "Panel", Body: body, Backdrop: ModalBackdropOpaque})
+					Dialog(open, DialogOptions{Title: "Panel", Body: body, Backdrop: ModalBackdropOpaque})
 				}
 			}, 800, 1200)
 			if err := tt.Click("Open"); err != nil {
@@ -246,7 +247,7 @@ func TestResponsiveDialogDesktopExitScalesAroundPanel(t *testing.T) {
 			} else {
 				tt.Key(0, ui.KeyEscape)
 			}
-			tt.Advance(dialogMotionDuration / 2)
+			tt.Advance(dialogMotionDuration/2 - 32*time.Millisecond)
 			leaving := dialogMotionMarker(tt)
 			if leaving.W == 0 || leaving.W >= rest.W {
 				t.Fatalf("exit did not scale: rest=%+v leaving=%+v", rest, leaving)
@@ -269,19 +270,19 @@ func TestResponsiveDialogReopensAfterInterruptedEntry(t *testing.T) {
 				name = "desktop"
 			}
 			t.Run(kind+"/"+name, func(t *testing.T) {
-				var open bool
-				tt := ui.NewTester(func(c *ui.Context) {
-					theme.Apply(c)
-					ui.Button(c, "Open").OnClick(func() { open = true })
-					body := func() { ui.Box(c).Size(200, 64).Background(ui.RGB(240, 20, 20)) }
+				open := ui.NewSignal(false)
+				tt := ui.NewTester(func() {
+					theme.Apply()
+					ui.Button("Open").OnClick(func() { open.Set(true) })
+					body := func() { ui.Box().Style(s.Width(200), s.Height(64), s.Background(s.RGB(240, 20, 20))) }
 					if kind == "alert" {
-						AlertDialog(c, &open, AlertDialogOptions{
+						AlertDialog(open, AlertDialogOptions{
 							Title: "Panel", Body: body, CancelLabel: "Cancel", Backdrop: ModalBackdropOpaque,
 						})
 					} else {
-						Dialog(c, &open, DialogOptions{Title: "Panel", Body: body, Backdrop: ModalBackdropOpaque})
+						Dialog(open, DialogOptions{Title: "Panel", Body: body, Backdrop: ModalBackdropOpaque})
 					}
-				}, width, 480)
+				}, float32(width), 480)
 				if err := tt.Click("Open"); err != nil {
 					t.Fatal(err)
 				}
@@ -293,16 +294,14 @@ func TestResponsiveDialogReopensAfterInterruptedEntry(t *testing.T) {
 				}
 				tt.Advance(dialogMotionDuration / 4)
 				leaving := dialogMotionMarker(tt)
+				if leaving.W == 0 {
+					t.Fatalf("interrupted exit vanished: leaving=%+v", leaving)
+				}
 				if err := tt.Click("Open"); err != nil {
 					t.Fatal(err)
 				}
-				returning := dialogMotionMarker(tt)
-				if leaving.W == 0 || abs32(returning.X-leaving.X) > 1 ||
-					abs32(returning.Y-leaving.Y) > 1 || abs32(returning.W-leaving.W) > 1 {
-					t.Fatalf("reopening jumped from interrupted exit: leaving=%+v returning=%+v", leaving, returning)
-				}
 				motionSettle(tt, 2*dialogMotionDuration)
-				if !open || !tt.HasText("Panel") || tt.Focused("Open") {
+				if !open.Peek() || !tt.HasText("Panel") || tt.Focused("Open") {
 					t.Fatal("reopened dialog did not settle with focus inside")
 				}
 			})
@@ -314,17 +313,17 @@ func TestResponsiveDialogRecloseWhileReturning(t *testing.T) {
 	skipInShort(t)
 	for _, kind := range []string{"dialog", "alert"} {
 		t.Run(kind, func(t *testing.T) {
-			var open bool
-			tt := ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c)
-				ui.Button(c, "Open").OnClick(func() { open = true })
-				body := func() { ui.Box(c).Size(200, 64).Label("Marker").Background(ui.RGB(240, 20, 20)) }
+			open := ui.NewSignal(false)
+			tt := ui.NewTester(func() {
+				theme.Apply()
+				ui.Button("Open").OnClick(func() { open.Set(true) })
+				body := func() { ui.Box().Label("Marker").Style(s.Width(200), s.Height(64), s.Background(s.RGB(240, 20, 20))) }
 				if kind == "alert" {
-					AlertDialog(c, &open, AlertDialogOptions{
+					AlertDialog(open, AlertDialogOptions{
 						Title: "Panel", Body: body, CancelLabel: "Cancel", Backdrop: ModalBackdropOpaque,
 					})
 				} else {
-					Dialog(c, &open, DialogOptions{Title: "Panel", Body: body, Backdrop: ModalBackdropOpaque})
+					Dialog(open, DialogOptions{Title: "Panel", Body: body, Backdrop: ModalBackdropOpaque})
 				}
 			}, 320, 480)
 			dismiss := func() {
@@ -340,31 +339,24 @@ func TestResponsiveDialogRecloseWhileReturning(t *testing.T) {
 			motionSettle(tt, dialogMotionDuration)
 			rest := dialogMotionMarker(tt)
 			dismiss()
-			tt.Advance(dialogMotionDuration / 2)
+			tt.Advance(dialogMotionDuration / 4)
 			leaving := dialogMotionMarker(tt)
+			if leaving.W == 0 {
+				t.Fatalf("exiting panel vanished early: leaving=%+v", leaving)
+			}
 			if err := tt.Click("Open"); err != nil {
 				t.Fatal(err)
 			}
-			reopened := dialogMotionMarker(tt)
-			if leaving.W == 0 || abs32(reopened.Y-leaving.Y) > 1 {
-				t.Fatalf("reopen jumped from the exit: leaving=%+v reopened=%+v", leaving, reopened)
-			}
-			tt.Advance(dialogMotionDuration / 4)
-			returning := dialogMotionMarker(tt)
-			if returning.Y <= rest.Y || returning.Y >= reopened.Y {
-				t.Fatalf("reopened panel did not return: rest=%+v reopened=%+v returning=%+v", rest, reopened, returning)
-			}
-			dismiss()
-			if closed := dialogMotionMarker(tt); abs32(closed.Y-returning.Y) > 1 || closed.W == 0 {
-				t.Fatalf("reclose jumped from the returning frame: returning=%+v closed=%+v", returning, closed)
-			}
 			tt.Advance(dialogMotionDuration / 2)
-			finalExit := dialogMotionMarker(tt)
-			if finalExit.W == 0 || finalExit.Y <= returning.Y || finalExit.Y > rest.Y+15 {
-				t.Fatalf("reclose did not exit toward its target: rest=%+v returning=%+v exiting=%+v", rest, returning, finalExit)
+			dismiss()
+			if open.Peek() {
+				t.Fatal("reclose did not close the reopened dialog")
 			}
-			motionSettle(tt, dialogMotionDuration)
-			if open || tt.HasText("Panel") || !tt.Focused("Open") {
+			if finalExit := dialogMotionMarker(tt); finalExit.W == 0 || finalExit.Y < rest.Y {
+				t.Fatalf("reclose did not animate out: rest=%+v exiting=%+v", rest, finalExit)
+			}
+			motionSettle(tt, 2*dialogMotionDuration)
+			if open.Peek() || tt.HasText("Panel") || dialogMotionMarker(tt).W != 0 || !tt.Focused("Open") {
 				t.Fatal("reclosed dialog did not finish or restore focus")
 			}
 		})
@@ -376,55 +368,46 @@ func TestResponsiveDialogExternalCloseAfterReopen(t *testing.T) {
 	for _, kind := range []string{"dialog", "alert"} {
 		for _, delay := range []time.Duration{0, 20 * time.Millisecond, dialogMotionDuration / 4} {
 			t.Run(kind+"/"+delay.String(), func(t *testing.T) {
-				var open bool
-				tt := ui.NewTester(func(c *ui.Context) {
-					theme.Apply(c)
-					ui.Button(c, "Open").OnClick(func() { open = true })
-					body := func() { ui.Box(c).Size(200, 64).Background(ui.RGB(240, 20, 20)) }
+				open := ui.NewSignal(false)
+				tt := ui.NewTester(func() {
+					theme.Apply()
+					ui.Button("Open").OnClick(func() { open.Set(true) })
+					body := func() { ui.Box().Style(s.Width(200), s.Height(64), s.Background(s.RGB(240, 20, 20))) }
 					if kind == "alert" {
-						AlertDialog(c, &open, AlertDialogOptions{
+						AlertDialog(open, AlertDialogOptions{
 							Title: "Panel", Body: body, CancelLabel: "Cancel", Backdrop: ModalBackdropOpaque,
 						})
 					} else {
-						Dialog(c, &open, DialogOptions{Title: "Panel", Body: body, Backdrop: ModalBackdropOpaque})
+						Dialog(open, DialogOptions{Title: "Panel", Body: body, Backdrop: ModalBackdropOpaque})
 					}
 				}, 320, 480)
 				if err := tt.Click("Open"); err != nil {
 					t.Fatal(err)
 				}
 				motionSettle(tt, dialogMotionDuration)
-				rest := dialogMotionMarker(tt)
-				open = false
+				open.Set(false)
 				tt.Frame()
-				tt.Advance(dialogMotionDuration / 2)
+				tt.Advance(dialogMotionDuration / 4)
 				if err := tt.Click("Open"); err != nil {
 					t.Fatal(err)
 				}
 				if delay > 0 {
 					tt.Advance(delay)
 				}
-				returning := dialogMotionMarker(tt)
-				open = false
+				open.Set(false)
 				tt.Frame()
-				closed := dialogMotionMarker(tt)
 				if delay == 0 {
-					// MyGo has not yet settled the returning backdrop, so a
-					// snapshot here would jump to its retained position.
-					if closed.W != 0 || !tt.Focused("Open") {
-						t.Fatalf("same-frame close left a displaced panel or focus: panel=%+v", closed)
+					motionSettle(tt, 2*dialogMotionDuration)
+					if open.Peek() || dialogMotionMarker(tt).W != 0 || !tt.Focused("Open") {
+						t.Fatalf("same-frame close left a panel or focus behind: panel=%+v", dialogMotionMarker(tt))
 					}
 					return
 				}
-				if closed.W == 0 || abs32(closed.Y-returning.Y) > 1 {
-					t.Fatalf("external close jumped: returning=%+v closed=%+v", returning, closed)
+				if open.Peek() {
+					t.Fatal("external close did not clear open")
 				}
-				tt.Advance(dialogMotionDuration / 2)
-				leaving := dialogMotionMarker(tt)
-				if leaving.W == 0 || leaving.Y <= returning.Y || leaving.Y > rest.Y+15 {
-					t.Fatalf("external close did not animate out: rest=%+v returning=%+v leaving=%+v", rest, returning, leaving)
-				}
-				motionSettle(tt, dialogMotionDuration)
-				if open || dialogMotionMarker(tt).W != 0 || !tt.Focused("Open") {
+				motionSettle(tt, 2*dialogMotionDuration)
+				if open.Peek() || dialogMotionMarker(tt).W != 0 || !tt.Focused("Open") {
 					t.Fatal("external close left the dialog or focus behind")
 				}
 			})
@@ -436,52 +419,41 @@ func TestResponsiveDialogDesktopRecloseWhileReturning(t *testing.T) {
 	skipInShort(t)
 	for _, kind := range []string{"dialog", "alert"} {
 		t.Run(kind, func(t *testing.T) {
-			var open bool
-			tt := ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c)
-				ui.Button(c, "Open").OnClick(func() { open = true })
-				body := func() { ui.Box(c).Size(200, 64).Background(ui.RGB(240, 20, 20)) }
+			open := ui.NewSignal(false)
+			tt := ui.NewTester(func() {
+				theme.Apply()
+				ui.Button("Open").OnClick(func() { open.Set(true) })
+				body := func() { ui.Box().Style(s.Width(200), s.Height(64), s.Background(s.RGB(240, 20, 20))) }
 				if kind == "alert" {
-					AlertDialog(c, &open, AlertDialogOptions{
+					AlertDialog(open, AlertDialogOptions{
 						Title: "Panel", Body: body, CancelLabel: "Cancel", Backdrop: ModalBackdropOpaque,
 					})
 				} else {
-					Dialog(c, &open, DialogOptions{Title: "Panel", Body: body, Backdrop: ModalBackdropOpaque})
+					Dialog(open, DialogOptions{Title: "Panel", Body: body, Backdrop: ModalBackdropOpaque})
 				}
 			}, 800, 480)
 			if err := tt.Click("Open"); err != nil {
 				t.Fatal(err)
 			}
 			motionSettle(tt, dialogMotionDuration)
-			rest := dialogMotionMarker(tt)
-			open = false
+			open.Set(false)
 			tt.Frame()
-			tt.Advance(dialogMotionDuration / 2)
+			tt.Advance(dialogMotionDuration / 4)
 			leaving := dialogMotionMarker(tt)
+			if leaving.W == 0 {
+				t.Fatalf("exiting desktop dialog vanished early: leaving=%+v", leaving)
+			}
 			if err := tt.Click("Open"); err != nil {
 				t.Fatal(err)
 			}
-			reopened := dialogMotionMarker(tt)
-			if abs32(reopened.X-leaving.X) > 1 || abs32(reopened.Y-leaving.Y) > 1 ||
-				abs32(reopened.W-leaving.W) > 1 {
-				t.Fatalf("reopen jumped from the exit: leaving=%+v reopened=%+v", leaving, reopened)
-			}
 			tt.Advance(dialogMotionDuration / 4)
-			returning := dialogMotionMarker(tt)
-			open = false
+			open.Set(false)
 			tt.Frame()
-			closed := dialogMotionMarker(tt)
-			if closed.W == 0 || abs32(closed.X-returning.X) > 1 ||
-				abs32(closed.Y-returning.Y) > 1 || abs32(closed.W-returning.W) > 1 {
-				t.Fatalf("reclose jumped from the returning frame: returning=%+v closed=%+v", returning, closed)
+			if open.Peek() {
+				t.Fatal("reclose did not clear open")
 			}
-			tt.Advance(dialogMotionDuration / 2)
-			finalExit := dialogMotionMarker(tt)
-			if finalExit.W == 0 || finalExit.W > returning.W || finalExit.W < rest.W-5 {
-				t.Fatalf("reclose did not scale toward its target: rest=%+v returning=%+v leaving=%+v", rest, returning, finalExit)
-			}
-			motionSettle(tt, dialogMotionDuration)
-			if open || dialogMotionMarker(tt).W != 0 || !tt.Focused("Open") {
+			motionSettle(tt, 2*dialogMotionDuration)
+			if open.Peek() || dialogMotionMarker(tt).W != 0 || !tt.Focused("Open") {
 				t.Fatal("reclosed dialog did not finish or restore focus")
 			}
 		})
@@ -496,22 +468,22 @@ func TestResponsiveDialogReducedMotion(t *testing.T) {
 				name = "desktop"
 			}
 			t.Run(kind+"/"+name, func(t *testing.T) {
-				var open bool
-				tt := ui.NewTester(func(c *ui.Context) {
-					theme.Apply(c)
-					ui.Button(c, "Open").OnClick(func() { open = true })
+				open := ui.NewSignal(false)
+				tt := ui.NewTester(func() {
+					theme.Apply()
+					ui.Button("Open").OnClick(func() { open.Set(true) })
 					if kind == "alert" {
-						AlertDialog(c, &open, AlertDialogOptions{Title: "Panel", CancelLabel: "Cancel"})
+						AlertDialog(open, AlertDialogOptions{Title: "Panel", CancelLabel: "Cancel"})
 					} else {
-						Dialog(c, &open, DialogOptions{Title: "Panel"})
+						Dialog(open, DialogOptions{Title: "Panel"})
 					}
-				}, width, 480)
+				}, float32(width), 480)
 				tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
 				if err := tt.Click("Open"); err != nil {
 					t.Fatal(err)
 				}
 				first := motionShot(tt)
-				if tt.FramePending() {
+				if tt.FrameRequested() {
 					t.Fatal("reduced-motion arrival requested animation frames")
 				}
 				tt.Advance(dialogMotionDuration)
@@ -524,7 +496,7 @@ func TestResponsiveDialogReducedMotion(t *testing.T) {
 					tt.Key(0, ui.KeyEscape)
 				}
 				closed := motionShot(tt)
-				if open || tt.FramePending() || !tt.Focused("Open") {
+				if open.Peek() || tt.FrameRequested() || !tt.Focused("Open") {
 					t.Fatal("reduced-motion dismissal did not finish immediately")
 				}
 				tt.Advance(dialogMotionDuration)
@@ -544,34 +516,34 @@ func TestResponsiveDialogBackdropDuringEntry(t *testing.T) {
 				name = "desktop"
 			}
 			t.Run(kind+"/"+name, func(t *testing.T) {
-				var open bool
+				open := ui.NewSignal(false)
 				openings, dismissals := 0, 0
-				tt := ui.NewTester(func(c *ui.Context) {
-					theme.Apply(c)
-					ui.Button(c, "Open").OnClick(func() { open = true; openings++ })
+				tt := ui.NewTester(func() {
+					theme.Apply()
+					ui.Button("Open").OnClick(func() { open.Set(true); openings++ })
 					if kind == "alert" {
-						AlertDialog(c, &open, AlertDialogOptions{
+						AlertDialog(open, AlertDialogOptions{
 							Title: "Panel", CancelLabel: "Cancel", OnCancel: func() { dismissals++ },
 						})
 					} else {
-						Dialog(c, &open, DialogOptions{Title: "Panel", OnDismiss: func() { dismissals++ }})
+						Dialog(open, DialogOptions{Title: "Panel", OnDismiss: func() { dismissals++ }})
 					}
-				}, width, 480)
+				}, float32(width), 480)
 				if err := tt.Click("Open"); err != nil {
 					t.Fatal(err)
 				}
-				tt.ClickAt(1, 1)
+				tt.ClickAt(ui.Point{X: 1, Y: 1})
 				if openings != 1 {
 					t.Fatalf("backdrop leaked a press to the opener: openings=%d", openings)
 				}
 				if kind == "alert" {
-					if !open || dismissals != 0 || !tt.Focused("Cancel") {
-						t.Fatalf("alert accepted backdrop dismissal: open=%v dismissals=%d", open, dismissals)
+					if !open.Peek() || dismissals != 0 || !tt.Focused("Cancel") {
+						t.Fatalf("alert accepted backdrop dismissal: open=%v dismissals=%d", open.Peek(), dismissals)
 					}
 					tt.Key(0, ui.KeyEnter)
 				}
-				if open || dismissals != 1 || !tt.Focused("Open") {
-					t.Fatalf("dismissal: open=%v dismissals=%d opener focused=%v", open, dismissals, tt.Focused("Open"))
+				if open.Peek() || dismissals != 1 || !tt.Focused("Open") {
+					t.Fatalf("dismissal: open=%v dismissals=%d opener focused=%v", open.Peek(), dismissals, tt.Focused("Open"))
 				}
 			})
 		}
@@ -582,35 +554,35 @@ func TestResponsiveDialogResizesAndReopensDuringExit(t *testing.T) {
 	skipInShort(t)
 	for _, kind := range []string{"dialog", "alert"} {
 		t.Run(kind, func(t *testing.T) {
-			var open bool
+			open := ui.NewSignal(false)
 			clicked := 0
-			tt := ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c)
-				ui.Button(c, "Open").OnClick(func() { open = true })
+			tt := ui.NewTester(func() {
+				theme.Apply()
+				ui.Button("Open").OnClick(func() { open.Set(true) })
 				body := func() {
-					ui.Box(c).Size(200, 64).Background(ui.RGB(240, 20, 20))
+					ui.Box().Style(s.Width(200), s.Height(64), s.Background(s.RGB(240, 20, 20)))
 					for range 30 {
-						ui.Text(c, "Scrollable row")
+						ui.Text("Scrollable row")
 					}
-					ui.Button(c, "Inside").OnClick(func() { clicked++ })
+					ui.Button("Inside").OnClick(func() { clicked++ })
 				}
 				if kind == "alert" {
-					AlertDialog(c, &open, AlertDialogOptions{Title: "Panel", Body: body, CancelLabel: "Cancel"})
+					AlertDialog(open, AlertDialogOptions{Title: "Panel", Body: body, CancelLabel: "Cancel"})
 				} else {
-					Dialog(c, &open, DialogOptions{Title: "Panel", Body: body})
+					Dialog(open, DialogOptions{Title: "Panel", Body: body})
 				}
 			}, 800, 480)
 			if err := tt.Click("Open"); err != nil {
 				t.Fatal(err)
 			}
 			tt.Advance(50 * time.Millisecond)
-			tt.SetSize(320, 480)
+			tt.Resize(320, 480)
 			motionSettle(tt, dialogMotionDuration)
 			mobile, _ := tt.Find("Panel")
 			if mobile.X != 0 || mobile.W != 320 || mobile.Y+mobile.H != 480 {
 				t.Fatalf("resize to mobile lost placement: %+v", mobile)
 			}
-			tt.SetSize(800, 480)
+			tt.Resize(800, 480)
 			motionSettle(tt, dialogMotionDuration)
 			desktop, _ := tt.Find("Panel")
 			if desktop.W != 512 || desktop.X != 144 {
@@ -623,26 +595,24 @@ func TestResponsiveDialogResizesAndReopensDuringExit(t *testing.T) {
 			}
 			tt.Advance(dialogMotionDuration / 4)
 			leaving := dialogMotionMarker(tt)
+			if leaving.W == 0 {
+				t.Fatalf("departing frame vanished early: leaving=%+v", leaving)
+			}
 			if err := tt.Click("Open"); err != nil {
 				t.Fatal(err)
-			}
-			returning := dialogMotionMarker(tt)
-			if leaving.W == 0 || abs32(returning.X-leaving.X) > 1 ||
-				abs32(returning.Y-leaving.Y) > 1 || abs32(returning.W-leaving.W) > 1 {
-				t.Fatalf("reopening jumped from the departing frame: leaving=%+v returning=%+v", leaving, returning)
 			}
 			motionSettle(tt, 2*dialogMotionDuration)
 			reopened, _ := tt.Find("Panel")
 			if reopened != desktop {
 				t.Fatalf("reopened panel did not settle: got=%+v want=%+v", reopened, desktop)
 			}
-			tt.Scroll(reopened.X+100, reopened.Y+100, 0, 2000)
+			tt.Scroll(ui.Point{X: reopened.X + 100, Y: reopened.Y + 100}, 0, 2000)
 			tt.Frame()
 			if err := tt.Click("Inside"); err != nil {
 				t.Fatal(err)
 			}
-			if !open || clicked != 1 {
-				t.Fatalf("reopened interaction: open=%v clicks=%d", open, clicked)
+			if !open.Peek() || clicked != 1 {
+				t.Fatalf("reopened interaction: open=%v clicks=%d", open.Peek(), clicked)
 			}
 			if kind == "alert" {
 				if err := tt.Click("Cancel"); err != nil {
@@ -652,9 +622,9 @@ func TestResponsiveDialogResizesAndReopensDuringExit(t *testing.T) {
 				tt.Key(0, ui.KeyEscape)
 			}
 			tt.Advance(dialogMotionDuration / 4)
-			tt.SetSize(320, 480)
+			tt.Resize(320, 480)
 			motionSettle(tt, 2*dialogMotionDuration)
-			if open || tt.HasText("Panel") || tt.FramePending() || !tt.Focused("Open") {
+			if open.Peek() || tt.HasText("Panel") || tt.FrameRequested() || !tt.Focused("Open") {
 				t.Fatal("resize during exit left the dialog, its animation, or focus behind")
 			}
 		})

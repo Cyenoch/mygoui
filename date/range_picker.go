@@ -5,10 +5,10 @@ import (
 
 	"github.com/Cyenoch/mygoui"
 	"github.com/Cyenoch/mygoui/internal/anchored"
-	"github.com/Cyenoch/mygoui/internal/formstyle"
 	"github.com/Cyenoch/mygoui/internal/style"
 	"github.com/Cyenoch/mygoui/locale"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -48,13 +48,13 @@ type DateRangePickerOptions struct {
 	// State.Value from Value while no endpoint is pending.
 	State *RangeCalendarState
 	// Open is the popup state. Nil keeps it in the component.
-	Open      *bool
+	Open      *ui.Signal[bool]
 	OpenLabel string
 	Placement mygoui.Placement
 	// Flyout opens the calendar as a native flyout of the host's window.
 	Flyout *mygoui.FlyoutHost
 
-	Handle       *ui.Handle
+	Ref          *ui.Element
 	OnChange     func(DateRange)
 	OnOpenChange func(bool)
 }
@@ -63,30 +63,31 @@ type DateRangePickerOptions struct {
 // Completing the range commits it to Value, reports OnChange and closes the
 // popup. Editing the text commits an ordered range once both endpoints are
 // valid.
-func DateRangePicker(c *ui.Context, o DateRangePickerOptions) ui.Element {
+func DateRangePicker(o DateRangePickerOptions) ui.Element {
 	// An error message implies the invalid state.
+	c := ui.Current()
 	o.Invalid = o.Invalid || o.Error != ""
 	if c == nil {
 		return ui.Element{}
 	}
-	root := ui.Box(c).MinWidth(0)
+	rootAttrs := []s.Attr{s.MinWidth(0)}
 	if o.FullWidth {
-		root.FillWidth()
+		rootAttrs = append(rootAttrs, s.Width(s.Fill))
 	}
-	anchored.Warm(c)
+	root := ui.Box().Style(rootAttrs...)
 	value := o.Value
 	if value == nil {
-		value = ui.Local(root, rangePickerValueKey{}, func() DateRange { return DateRange{} })
+		value = new(DateRange)
 	}
 	open := o.Open
 	if open == nil {
-		open = ui.Local(root, rangePickerOpenKey{}, func() bool { return false })
+		open = ui.NewSignal(false)
 	}
 	state := o.State
 	if state == nil {
-		state = ui.Local(root, rangePickerStateKey{}, func() RangeCalendarState { return RangeCalendarState{} })
+		state = &RangeCalendarState{}
 	}
-	refocus := ui.Local(root, rangePickerFocusKey{}, func() bool { return false })
+	state.ensure()
 	if state.Anchor.IsZero() {
 		syncRangeCalendar(state, *value)
 	}
@@ -95,7 +96,7 @@ func DateRangePicker(c *ui.Context, o DateRangePickerOptions) ui.Element {
 	if width == 0 {
 		width = 264
 	}
-	width = theme.Scale(c, width)
+	width = theme.Scale(width)
 	spec := rangeFieldSpec{
 		field: fieldSpec{
 			label:       o.Label,
@@ -114,21 +115,37 @@ func DateRangePicker(c *ui.Context, o DateRangePickerOptions) ui.Element {
 		endPlaceholder:   o.EndPlaceholder,
 		startLabel:       o.StartLabel,
 		endLabel:         o.EndLabel,
-		loc:              locationOf(value.Start, c),
+		loc:              locationOf(value.Start),
 		width:            width,
+		onCommit:         func(r DateRange) { syncRangeCalendar(state, r) },
 		onChange:         o.OnChange,
 	}
-	buf := newRangeBuffer(root, spec)
+	buf := newRangeBuffer(spec)
 
 	var field, group, trigger ui.Element
-	closePopup := func(notify bool) {
-		if *open {
-			*open = false
-			if notify && o.OnOpenChange != nil {
-				o.OnOpenChange(false)
+	var inPanel bool
+	mounted := false
+	ui.Watch(open.Get, func(isOpen, wasOpen bool) {
+		if !mounted {
+			mounted = true
+			return
+		}
+		if !isOpen && wasOpen && inPanel {
+			inPanel = false
+			if trigger.Valid() {
+				trigger.Focus()
+				c.Post(func() {
+					if trigger.Valid() && !open.Peek() {
+						trigger.Focus()
+					}
+				})
 			}
 		}
-	}
+		if o.OnOpenChange != nil && isOpen != wasOpen {
+			o.OnOpenChange(isOpen)
+		}
+	})
+
 	openLabel := o.OpenLabel
 	if openLabel == "" {
 		openLabel = locale.M().OpenCalendar
@@ -136,27 +153,19 @@ func DateRangePicker(c *ui.Context, o DateRangePickerOptions) ui.Element {
 
 	root.Children(func() {
 		spec.suffix = func() {
-			trigger = triggerButton(c, openLabel, *open, func() {
-				if *open {
+			trigger = triggerButton(openLabel, open.Get, func() {
+				if open.Peek() {
 					return
 				}
-				*open = true
-				if o.OnOpenChange != nil {
-					o.OnOpenChange(true)
-				}
+				open.Set(true)
 			})
 		}
-		field, group = rangeField(c, spec, buf)
-		if *refocus && trigger.Valid() {
-			trigger.Focus()
-			*refocus = false
-		}
-
+		field, group = rangeField(spec, buf)
 		if !group.Valid() {
 			return
 		}
-		calendar := func(c *ui.Context) {
-			RangeCalendar(c, RangeCalendarOptions{
+		calendar := func() {
+			RangeCalendar(RangeCalendarOptions{
 				Label:           o.Label,
 				Today:           o.Today,
 				Min:             o.Min,
@@ -174,41 +183,33 @@ func DateRangePicker(c *ui.Context, o DateRangePickerOptions) ui.Element {
 				autofocus:       true,
 				OnChange: func(r DateRange) {
 					*value = r
+					buf.refresh(r)
 					if o.OnChange != nil {
 						o.OnChange(r)
 					}
-					closePopup(true)
-					*refocus = true
+					open.Set(false)
 				},
 			}, state)
 		}
-		dismissed := func() {
-			*refocus = true
-			if o.OnOpenChange != nil {
-				o.OnOpenChange(false)
-			}
-		}
-		if anchored.Flyout(c, o.Flyout, group, open, flyoutCalendar(o.Label, o.Placement, calendar, dismissed)) {
+		if anchored.Flyout(o.Flyout, group, open, flyoutCalendar(o.Label, o.Placement, calendar)) {
 			return
 		}
-		panel := ui.PopoverBase(c, group, open, func(panel ui.Element) {
-			popoverPanel(c, panel, group, o.Placement).Children(func() { calendar(c) })
-		})
-		if panel.Valid() && panel.Dismissed() {
-			dismissed()
-		}
+		anchoredPlacement := anchored.Placement(o.Placement, mygoui.SideBottom)
+		ui.PopoverBase(group, open, func(panel ui.Element) {
+			popoverPanel(panel, o.Placement).Children(func() { calendar() })
+			ui.Effect(func() {
+				if panel.FocusWithin() {
+					inPanel = true
+				}
+			})
+		}, anchoredPlacement)
 	})
 
-	if o.Handle != nil {
-		field.Bind(o.Handle)
+	if o.Ref != nil {
+		field.Ref(o.Ref)
 	}
 	return root
 }
-
-type rangePickerValueKey struct{}
-type rangePickerOpenKey struct{}
-type rangePickerStateKey struct{}
-type rangePickerFocusKey struct{}
 
 func syncRangeCalendar(state *RangeCalendarState, value DateRange) {
 	next := value.Ordered()
@@ -220,6 +221,7 @@ func syncRangeCalendar(state *RangeCalendarState, value DateRange) {
 		state.Cursor = dayStart(next.Start)
 		state.Month = monthStart(next.Start)
 	}
+	state.Bump()
 }
 
 type rangeFieldSpec struct {
@@ -234,22 +236,18 @@ type rangeFieldSpec struct {
 	loc              *time.Location
 	width            float32
 	suffix           func()
+	onCommit         func(DateRange)
 	onChange         func(DateRange)
 }
 
-func rangeField(c *ui.Context, spec rangeFieldSpec, buf *rangeBuffer) (ui.Element, ui.Element) {
-	buf.refresh(*spec.value)
-	invalid := spec.field.invalid || buf.invalid()
-	errorText := formstyle.ErrorText(invalid, spec.field.error)
-	var group ui.Element
-	field := formField(c, spec.field, errorText, func() {
-		group = rangeGroup(c, spec, buf, invalid)
+func rangeField(spec rangeFieldSpec, buf *rangeBuffer) (ui.Element, ui.Element) {
+	return buildFormField(spec.field, buf.invalid, func(invalid func() bool) ui.Element {
+		return rangeGroup(spec, buf, invalid)
 	})
-	return field, group
 }
 
-func rangeGroup(c *ui.Context, spec rangeFieldSpec, buf *rangeBuffer, invalid bool) ui.Element {
-	t := theme.Colors(c)
+func rangeGroup(spec rangeFieldSpec, buf *rangeBuffer, invalid func() bool) ui.Element {
+	c := ui.Current()
 	startPlaceholder, endPlaceholder := spec.startPlaceholder, spec.endPlaceholder
 	if startPlaceholder == "" {
 		startPlaceholder = "YYYY-MM-DD"
@@ -264,26 +262,22 @@ func rangeGroup(c *ui.Context, spec rangeFieldSpec, buf *rangeBuffer, invalid bo
 	if endLabel == "" {
 		endLabel = locale.M().EndDate
 	}
-	group := fieldGroup(c, invalid, spec.field.disabled)
-	if spec.width > 0 && !spec.field.fullWidth {
-		group = group.Width(spec.width)
-	}
-	if spec.suffix != nil {
-		// A trailing icon button sits close to the edge, as in coss input groups.
-		group = group.Padding(0, theme.Space(1), 0, theme.Space(3))
-	}
-	if spec.field.fullWidth {
-		group = group.FillWidth()
-	}
+	var start, end ui.Element
+	group := fieldGroupElement(spec.field, spec.width, spec.suffix != nil, invalid, func() bool {
+		return (start.Valid() && start.Focused()) || (end.Valid() && end.Focused())
+	})
 	group.Children(func() {
-		start := fieldInput(c, &buf.startText, startPlaceholder)
+		start = fieldInput(buf.startText, startPlaceholder)
 		start.Label(startLabel)
 		start.OnChange(func() { buf.commit(spec) })
 
-		style.Text(ui.Text(c, "–"), c, theme.SM()).
-			TextColor(t.FieldPlaceholder).PaddingX(theme.Space(1)).Shrink(0)
+		style.Text(ui.Text("–"), theme.SM()).Style(
+			s.TextColor(func() s.Color { return theme.ColorsFor(c).FieldPlaceholder }),
+			s.Padding(0, theme.Space(1), 0, theme.Space(1)),
+			s.NoShrink(true),
+		)
 
-		end := fieldInput(c, &buf.endText, endPlaceholder)
+		end = fieldInput(buf.endText, endPlaceholder)
 		end.Label(endLabel)
 		end.OnChange(func() { buf.commit(spec) })
 
@@ -297,22 +291,24 @@ func rangeGroup(c *ui.Context, spec rangeFieldSpec, buf *rangeBuffer, invalid bo
 // rangeBuffer is the editable text of both endpoints and the range it was
 // last synchronised with.
 type rangeBuffer struct {
-	startText, endText       string
+	startText, endText       *ui.Signal[string]
 	committed                DateRange
-	invalidStart, invalidEnd bool
+	invalidStart, invalidEnd *ui.Signal[bool]
 }
 
-func (b *rangeBuffer) invalid() bool { return b.invalidStart || b.invalidEnd }
+func (b *rangeBuffer) invalid() bool {
+	return b.invalidStart.Get() || b.invalidEnd.Get()
+}
 
-func newRangeBuffer(root ui.Element, spec rangeFieldSpec) *rangeBuffer {
-	return ui.Local(root, rangeBufferKey{}, func() rangeBuffer {
-		v := spec.value.Ordered()
-		return rangeBuffer{
-			startText: formatISO(v.Start),
-			endText:   formatISO(v.End),
-			committed: v,
-		}
-	})
+func newRangeBuffer(spec rangeFieldSpec) *rangeBuffer {
+	v := spec.value.Ordered()
+	return &rangeBuffer{
+		startText:    ui.NewSignal(formatISO(v.Start)),
+		endText:      ui.NewSignal(formatISO(v.End)),
+		committed:    v,
+		invalidStart: ui.NewSignal(false),
+		invalidEnd:   ui.NewSignal(false),
+	}
 }
 
 func (b *rangeBuffer) refresh(value DateRange) {
@@ -320,55 +316,62 @@ func (b *rangeBuffer) refresh(value DateRange) {
 	if sameRange(next, b.committed) {
 		return
 	}
-	b.startText = formatISO(next.Start)
-	b.endText = formatISO(next.End)
+	b.startText.Set(formatISO(next.Start))
+	b.endText.Set(formatISO(next.End))
 	b.committed = next
-	b.invalidStart, b.invalidEnd = false, false
+	b.invalidStart.Set(false)
+	b.invalidEnd.Set(false)
 }
 
 // commit parses both endpoints after an edit. An incomplete range stays quiet;
 // a complete one is ordered, stored and reported.
 func (b *rangeBuffer) commit(spec rangeFieldSpec) {
-	b.invalidStart, b.invalidEnd = false, false
-	start, startOK := parseEndpoint(b.startText, spec.loc, spec.min, spec.max, spec.disabledDates)
-	end, endOK := parseEndpoint(b.endText, spec.loc, spec.min, spec.max, spec.disabledDates)
-	startPartial := b.startText != "" && len(b.startText) < len("2006-01-02")
-	endPartial := b.endText != "" && len(b.endText) < len("2006-01-02")
-	b.invalidStart = !startOK && !startPartial
-	b.invalidEnd = !endOK && !endPartial
+	startStr := b.startText.Peek()
+	endStr := b.endText.Peek()
+	start, startOK := parseEndpoint(startStr, spec.loc, spec.min, spec.max, spec.disabledDates)
+	end, endOK := parseEndpoint(endStr, spec.loc, spec.min, spec.max, spec.disabledDates)
+	startPartial := startStr != "" && len(startStr) < len("2006-01-02")
+	endPartial := endStr != "" && len(endStr) < len("2006-01-02")
+	b.invalidStart.Set(!startOK && !startPartial)
+	b.invalidEnd.Set(!endOK && !endPartial)
 	if startPartial || endPartial {
 		return
 	}
 
 	switch {
-	case b.startText == "" && b.endText == "":
+	case startStr == "" && endStr == "":
 		if !b.committed.Empty() {
 			b.committed = DateRange{}
 			*spec.value = DateRange{}
+			if spec.onCommit != nil {
+				spec.onCommit(DateRange{})
+			}
 			if spec.onChange != nil {
 				spec.onChange(DateRange{})
 			}
 		}
 		return
-	case b.startText == "" || b.endText == "":
+	case startStr == "" || endStr == "":
 		// One endpoint is still empty: wait for the other.
 		return
 	case !startOK || !endOK:
 		return
 	}
 	next := DateRange{Start: start, End: end}.Ordered()
-	b.startText, b.endText = formatISO(next.Start), formatISO(next.End)
+	b.startText.Set(formatISO(next.Start))
+	b.endText.Set(formatISO(next.End))
 	if sameRange(next, b.committed) {
 		return
 	}
 	b.committed = next
 	*spec.value = next
+	if spec.onCommit != nil {
+		spec.onCommit(next)
+	}
 	if spec.onChange != nil {
 		spec.onChange(next)
 	}
 }
-
-type rangeBufferKey struct{}
 
 // parseEndpoint parses one ISO endpoint. Empty text is not an error; an
 // impossible, out-of-bounds or disabled date is.

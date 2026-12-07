@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -12,23 +13,22 @@ import (
 // its mask, so the shadow has to stand in there as it does without a GPU.
 // The forced flag makes the headless frame behave as a GPU frame.
 func TestScrollMaskFadeShadesAboveTheLayerLimit(t *testing.T) {
-	content, background := ui.RGB(30, 70, 230), ui.RGB(230, 40, 70)
+	content, background := s.RGB(30, 70, 230), s.RGB(230, 40, 70)
 	for _, tc := range []struct {
 		name   string
 		width  float32
 		shaded bool
 	}{{"fits", 120, false}, {"oversized", 9000, true}} {
 		t.Run(tc.name, func(t *testing.T) {
-			var state ui.ScrollState
-			tt := ui.NewTester(func(c *ui.Context) {
-				theme.ApplyMode(c, false)
-				ui.Box(c).Fill().Background(background).Children(func() {
-					viewport := ui.ScrollBoth(c).Absolute().Left(0).Top(0).Size(tc.width, 100).TrackScroll(&state)
+			state := ui.NewScrollState()
+			tt := ui.NewTester(func() {
+				theme.ApplyMode(false)
+				ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(background)).Children(func() {
+					viewport := ui.ScrollView().Style(s.Overflow(s.ScrollBoth), s.Position(s.Absolute), s.Left(0), s.Top(0), s.Width(tc.width), s.Height(100)).TrackScroll(state)
 					viewport.Children(func() {
-						ui.Box(c).Size(tc.width, 300).Shrink(0).Background(content)
+						ui.Box().Style(s.Width(tc.width), s.Height(300), s.NoShrink(true), s.Background(content))
 					})
-					ScrollFade(c, viewport, &state, ScrollFadeOptions{Mode: MaskFade, Edges: FadeBottom})
-					ui.Local(viewport, scrollMaskKey{}, newScrollMask).forced = true
+					scrollFadeWithMask(viewport, state, ScrollFadeOptions{Mode: MaskFade, Edges: FadeBottom}, true)
 				})
 			}, 120, 100)
 			tt.Frame()

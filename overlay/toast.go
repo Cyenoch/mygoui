@@ -11,6 +11,7 @@ import (
 	"github.com/Cyenoch/mygoui/internal/style"
 	"github.com/Cyenoch/mygoui/locale"
 	"github.com/Cyenoch/mygoui/theme"
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -61,28 +62,122 @@ type ToastItem struct {
 	Variant     ToastVariant
 }
 
+const (
+	defaultToastTimeout = 4 * time.Second
+	maxVisibleToasts    = 3
+)
+
+type toastRecord struct {
+	id      string
+	data    *ui.Signal[ui.Toast]
+	timeout time.Duration
+	left    time.Duration
+	since   time.Time
+	cancel  func()
+}
+
 // ToastState is the caller-owned toast manager for one window. Its zero
-// value is ready to use. It retains identities and payloads and mirrors the
-// native toast collection's updates and closures; timers, the pause on hover
-// or focus, and the three-visible cap belong to MyGo.
+// value is ready to use. It retains card identities and payloads across
+// updates, caps visible cards at three, and pauses expiry while hovered or
+// focused.
 type ToastState struct {
-	placement ToastPlacement
-	ids       []string
-	items     map[string]ToastItem
-	seq       int
+	c           *ui.Context
+	placement   ToastPlacement
+	placeSig    *ui.Signal[ToastPlacement]
+	ids         []string
+	items       map[string]ToastItem
+	records     map[string]*toastRecord
+	shownSig    *ui.Signal[[]ui.Toast]
+	shownIDs    *ui.Signal[[]string]
+	seq         int
+	hovered     *ui.Signal[bool]
+	focusedID   *ui.Signal[string]
+	hoverHeight float32
+	closeEls    map[string]ui.Element
+}
+
+func (s *ToastState) ensure() {
+	if s.items == nil {
+		s.items = make(map[string]ToastItem, 4)
+	}
+	if s.records == nil {
+		s.records = make(map[string]*toastRecord, 4)
+	}
+	if s.placeSig == nil {
+		s.placeSig = ui.NewSignal(s.placement)
+	}
+	if s.shownSig == nil {
+		s.shownSig = ui.NewSignalFunc[[]ui.Toast](nil, nil)
+	}
+	if s.shownIDs == nil {
+		s.shownIDs = ui.NewSignalFunc[[]string](nil, slices.Equal)
+	}
+	if s.hovered == nil {
+		s.hovered = ui.NewSignal(false)
+	}
+	if s.focusedID == nil {
+		s.focusedID = ui.NewSignal("")
+	}
+	if s.closeEls == nil {
+		s.closeEls = make(map[string]ui.Element, 4)
+	}
+}
+
+func (s *ToastState) syncShown() {
+	start := max(len(s.ids)-maxVisibleToasts, 0)
+	visible := make([]ui.Toast, 0, len(s.ids)-start)
+	visIDs := make([]string, 0, len(s.ids)-start)
+	for _, id := range s.ids[start:] {
+		if rec, ok := s.records[id]; ok {
+			visible = append(visible, rec.data.Peek())
+			visIDs = append(visIDs, id)
+		}
+	}
+	s.shownSig.Set(visible)
+	s.shownIDs.Set(visIDs)
+}
+
+func (s *ToastState) syncTimers() {
+	if s.c == nil {
+		return
+	}
+	now := s.c.Now()
+	paused := s.hovered.Peek() || s.focusedID.Peek() != ""
+	for _, id := range s.ids {
+		rec := s.records[id]
+		if rec == nil || rec.left < 0 {
+			continue
+		}
+		switch {
+		case paused && rec.cancel != nil:
+			rec.cancel()
+			rec.cancel = nil
+			rec.left = max(rec.left-now.Sub(rec.since), 0)
+		case !paused && rec.cancel == nil:
+			rec.since = now
+			toastID := rec.id
+			rec.cancel = s.c.After(rec.left, func() {
+				if cur := s.records[toastID]; cur != nil {
+					cur.cancel = nil
+				}
+				s.Dismiss(toastID)
+			})
+		}
+	}
 }
 
 // Toast shows or updates a toast. Call it from an event handler, not
 // in the view body; install the region once with ToastState.View. It returns
 // the toast's ID for Dismiss.
-func Toast(c *ui.Context, s *ToastState, o ToastOptions) string {
+func Toast(s *ToastState, o ToastOptions) string {
+	c := ui.Current()
 	if c == nil || s == nil {
 		return ""
 	}
+	s.ensure()
+	s.c = c
 	s.placement = o.Placement
-	if s.items == nil {
-		s.items = make(map[string]ToastItem, 4)
-	}
+	s.placeSig.Set(o.Placement)
 	if o.OnAction == nil {
 		o.Action = ""
 	}
@@ -95,12 +190,11 @@ func Toast(c *ui.Context, s *ToastState, o ToastOptions) string {
 		ID: id, Title: o.Title, Description: o.Description,
 		Action: o.Action, Variant: o.Variant,
 	}
-	if _, exists := s.items[id]; !exists {
-		s.ids = append(s.ids, id)
+	timeout := o.Timeout
+	if timeout == 0 {
+		timeout = defaultToastTimeout
 	}
-	s.items[id] = item
-	onClose := o.OnClose
-	return c.AddToast(ui.Toast{
+	nt := ui.Toast{
 		ID:          id,
 		Title:       o.Title,
 		Description: o.Description,
@@ -108,21 +202,70 @@ func Toast(c *ui.Context, s *ToastState, o ToastOptions) string {
 		Timeout:     o.Timeout,
 		Action:      o.Action,
 		OnAction:    o.OnAction,
-		OnClose: func() {
-			s.remove(id)
-			if onClose != nil {
-				onClose()
-			}
-		},
-	})
+		OnClose:     o.OnClose,
+	}
+	s.items[id] = item
+	if rec, exists := s.records[id]; exists {
+		if rec.cancel != nil {
+			rec.cancel()
+			rec.cancel = nil
+		}
+		rec.timeout = timeout
+		rec.left = timeout
+		rec.data.Set(nt)
+	} else {
+		s.ids = append(s.ids, id)
+		s.records[id] = &toastRecord{
+			id:      id,
+			data:    ui.NewSignalFunc(nt, nil),
+			timeout: timeout,
+			left:    timeout,
+		}
+	}
+	s.syncShown()
+	s.syncTimers()
+	say := o.Title
+	if o.Description != "" {
+		if say != "" {
+			say += ". "
+		}
+		say += o.Description
+	}
+	if say != "" {
+		c.Announce(say)
+	}
+	return id
 }
 
 // Dismiss closes one toast by ID, running its OnClose.
-func (s *ToastState) Dismiss(c *ui.Context, id string) {
-	if c == nil || s == nil || id == "" {
+func (s *ToastState) Dismiss(id string) {
+	if s == nil || id == "" {
 		return
 	}
-	c.CloseToast(id)
+	rec := s.records[id]
+	if rec == nil {
+		return
+	}
+	if rec.cancel != nil {
+		rec.cancel()
+		rec.cancel = nil
+	}
+	onClose := rec.data.Peek().OnClose
+	wasFocused := s.focusedID.Peek() == id
+	s.remove(id)
+	if wasFocused {
+		if len(s.ids) > 0 {
+			newest := s.ids[len(s.ids)-1]
+			if el := s.closeEls[newest]; el.Valid() {
+				el.Focus()
+			}
+		}
+		s.focusedID.Set("")
+	}
+	if onClose != nil {
+		onClose()
+	}
+	s.syncTimers()
 }
 
 // Items returns the retained toasts, oldest first.
@@ -144,137 +287,171 @@ func (s *ToastState) remove(id string) {
 		return
 	}
 	delete(s.items, id)
+	delete(s.records, id)
+	delete(s.closeEls, id)
 	for i, v := range s.ids {
 		if v == id {
 			s.ids = append(s.ids[:i], s.ids[i+1:]...)
-			return
+			break
 		}
 	}
+	s.syncShown()
 }
 
-// View installs the toast region once per view, before modal views
-// when a dialog should cover notifications. The newest three form a deck
-// that expands on hover or keyboard focus; MyGo owns their lifetime. F6
-// moves the focus to the newest toast, and a toast that closes with the
-// focus inside hands it to the newest toast left.
-func (s *ToastState) View(c *ui.Context) ui.Element {
+type toastDeckSlot struct {
+	full, width, height, top float32
+	metrics                  toastCardMetrics
+	reveal                   bool
+}
+
+type toastDeckState struct {
+	deckWidth float32
+	hull      float32
+	slots     map[string]toastDeckSlot
+}
+
+// View installs the toast region once per view, before modal views when a
+// dialog should cover notifications. The newest three form a deck that expands
+// on hover or keyboard focus; MyGo owns their lifetime. F6 moves focus to the
+// newest toast, and a toast that closes with focus inside hands it to the
+// newest toast left.
+func (s *ToastState) View() ui.Element {
 	if s == nil {
 		return ui.Element{}
 	}
-	w, h := c.Size()
-	width := min(float32(360), max(float32(0), w-theme.Space(8)))
-	room := max(float32(1), h-theme.Space(8))
-	quiet := theme.ReduceMotion(c)
-	place := s.placement
-	return ui.ToastViewportBase(c, func(viewport ui.Element, toasts []ui.Toast) {
-		if width <= 0 {
-			return
+	s.ensure()
+	c := ui.Current()
+	s.c = c
+	winSize := c.Size()
+	hovered := s.hovered
+
+	deck := ui.NewMemo(func() *toastDeckState {
+		sz := winSize.Get()
+		width := min(float32(360), max(float32(0), sz.Width-theme.Space(8)))
+		toasts := s.shownSig.Get()
+		if width <= 0 || len(toasts) == 0 {
+			s.hoverHeight = 0
+			return &toastDeckState{deckWidth: width}
 		}
-		deck := ui.Box(c.Key("toast-deck")).Absolute().Left((w - width) / 2).
-			Top(theme.Space(4)).Width(width).Height(room).PassThrough()
-		geometry := ui.Local(deck, "geometry", func() toastDeckGeometry { return toastDeckGeometry{} })
-		expanded := viewport.Hovered() || viewport.FocusWithin()
-		var sizes [3]toastCardMetrics
+		expanded := hovered.Get() || s.focusedID.Get() != ""
+		lineSpan := mygostyle.Of(mygostyle.Font(theme.FontFamily()), mygostyle.FontSize(theme.ScaleFor(c, theme.SM().Size)))
+		line := ui.ShapeText("M", lineSpan, 0).Height
+
+		sizes := make([]toastCardMetrics, len(toasts))
 		var expandedHeight, collapsedHeight float32
-		// One line height for the deck, measured once: it depends on the
-		// theme, not on a card's text.
-		span := ui.Span{Font: theme.FontFamily(c), Size: theme.Scale(c, theme.SM().Size), Text: "M"}
-		_, line := c.MeasureText(0, span)
 		for i, t := range toasts {
-			// A collapsed card behind the front one takes the front's
-			// height, so only the front card and an expanded deck need theirs.
 			own := expanded || i == len(toasts)-1
 			sizes[i] = measureToast(c, t, width, line, own)
 			if own {
 				expandedHeight += sizes[i].height
 			}
 		}
-		if len(toasts) > 0 {
-			expandedHeight += float32(len(toasts)-1) * theme.Space(3)
-			collapsedHeight = sizes[len(toasts)-1].height + float32(len(toasts)-1)*theme.Space(3)
-		}
+		expandedHeight += float32(len(toasts)-1) * theme.Space(3)
+		collapsedHeight = sizes[len(toasts)-1].height + float32(len(toasts)-1)*theme.Space(3)
 		hull := collapsedHeight
 		if expanded {
-			// Keep gaps hovered even if a shorter card arrives under a stationary pointer.
-			geometry.hoverHeight = max(geometry.hoverHeight, expandedHeight)
-			hull = geometry.hoverHeight
+			s.hoverHeight = max(s.hoverHeight, expandedHeight)
+			hull = s.hoverHeight
 		} else {
-			geometry.hoverHeight = 0
+			s.hoverHeight = 0
 		}
+
+		place := s.placeSig.Get()
+		slots := make(map[string]toastDeckSlot, len(toasts))
+		offset := expandedHeight
+		for i, t := range toasts {
+			offset -= sizes[i].height
+			depth := len(toasts) - 1 - i
+			distance := float32(depth) * theme.Space(3)
+			cardH := sizes[len(toasts)-1].height
+			scale := 1 - float32(depth)*0.04
+			if expanded {
+				distance, cardH, scale = offset, sizes[i].height, 1
+			}
+			cardW := width * scale
+			scaledH := cardH * scale
+			top := distance
+			if place != ToastTop {
+				top = hull - distance - scaledH
+			}
+			slots[t.ID] = toastDeckSlot{
+				full: width, width: cardW, height: scaledH, top: top,
+				metrics: sizes[i],
+				reveal:  cardW >= width-0.5,
+			}
+			offset -= theme.Space(3)
+		}
+		return &toastDeckState{deckWidth: width, hull: hull, slots: slots}
+	})
+
+	hullAnim := ui.NewAnimated(0, toastSpring)
+	ui.Watch(func() float32 { return deck.Get().hull }, func(h, _ float32) {
+		if theme.ReduceMotionFor(c) {
+			hullAnim.Jump(h)
+			return
+		}
+		hullAnim.Set(h)
+	})
+	ui.Watch(func() bool { return hovered.Get() || s.focusedID.Get() != "" }, func(_, _ bool) {
+		s.syncTimers()
+	})
+
+	var viewport ui.Element
+	ui.Shortcut(0, ui.KeyF6, func() {
+		if viewport.Valid() && viewport.FocusWithin() {
+			return
+		}
+		toasts := s.shownIDs.Peek()
 		if len(toasts) == 0 {
-			hull, geometry.hoverHeight = 0, 0
+			return
 		}
-		focus := ui.Local(deck, toastFocusKey{}, func() string { return "" })
-		var newest ui.Element
-		held := ""
-		deck.Children(func() {
-			envelope := ui.Box(c.Key("toast-envelope")).Absolute().Left(0).Width(width)
-			envelope.Hovered()
-			if len(toasts) == 0 || quiet {
-				hull = envelope.Jump("height", hull)
-			} else {
-				hull = envelope.AnimateTo("height", hull, toastSpring)
+		newest := toasts[len(toasts)-1]
+		if el := s.closeEls[newest]; el.Valid() {
+			el.Focus()
+		}
+	})
+
+	ui.Overlay(func() {
+		viewport = ui.Column().OnHover(func(in bool) { hovered.Set(in) }).Style(
+			mygostyle.Position(mygostyle.Absolute),
+			mygostyle.Dynamic(func() mygostyle.Attr {
+				sz := winSize.Get()
+				w := deck.Get().deckWidth
+				place := s.placeSig.Get()
+				attrs := []mygostyle.Attr{
+					mygostyle.Left((sz.Width - w) / 2),
+					mygostyle.Width(w),
+					mygostyle.Height(hullAnim.Get()),
+				}
+				if place == ToastTop {
+					attrs = append(attrs, mygostyle.Top(theme.Space(4)))
+				} else {
+					attrs = append(attrs, mygostyle.Bottom(theme.Space(4)))
+				}
+				return mygostyle.Of(attrs...)
+			}),
+		)
+		ui.Watch(func() bool { return len(s.shownIDs.Get()) == 0 }, func(empty, _ bool) {
+			if viewport.Valid() {
+				viewport.IgnoreInput(empty)
 			}
-			envelope.Height(hull)
-			if place == ToastTop {
-				envelope.Top(0)
-			} else {
-				envelope.Bottom(0)
-			}
-			offset := expandedHeight
-			for i, t := range toasts {
-				offset -= sizes[i].height
-				depth := len(toasts) - 1 - i
-				distance := float32(depth) * theme.Space(3)
-				height := sizes[len(toasts)-1].height
-				scale := 1 - float32(depth)*0.04
-				if expanded {
-					distance, height, scale = offset, sizes[i].height, 1
-				}
-				cardW, cardH, top := width*scale, height*scale, distance
-				if place != ToastTop {
-					// The bottom edge stays put, as a transform around the
-					// bottom center keeps it.
-					top = room - distance - cardH
-				}
-				close, focused := toastCard(c, t, toastCardLayout{
-					full: width, width: cardW, height: cardH, top: top,
-					metrics: sizes[i], placement: place, quiet: quiet,
-				})
-				newest = close
-				if focused {
-					held = t.ID
-				}
-				offset -= theme.Space(3)
+			if empty {
+				hovered.Set(false)
 			}
 		})
-		// The toast holding the focus closed, or F6 asks for the region:
-		// the newest toast takes the focus. With none left, MyGo tells no
-		// element to give it back to.
-		gone := *focus != "" && !slices.ContainsFunc(toasts, func(t ui.Toast) bool { return t.ID == *focus })
-		if (c.Shortcut(0, ui.KeyF6) && !viewport.FocusWithin() || gone) && newest.Valid() {
-			newest.Focus()
-		}
-		*focus = held
+		viewport.Children(func() {
+			ui.For(s.shownIDs.Get, func(id string) string { return id }, func(id string) {
+				s.buildToastCard(c, id, deck)
+			})
+		})
 	})
+	return viewport
 }
 
-type toastFocusKey struct{}
-
-// Only geometry survives builds; native transitions retain inert exit paint.
-type toastDeckGeometry struct{ hoverHeight float32 }
-
-type toastDragGeometry struct {
-	offset    ui.Point
-	dismissed bool
-}
-
-// toastSpring moves and resizes the deck. Only toasts use a spring, so it
-// is set here.
+// toastSpring moves and resizes the deck.
 var toastSpring = ui.Animation{Spring: ui.SpringOptions{Duration: 320 * time.Millisecond}}
 
-// toastContentFade fades a card's content as the deck expands and
-// collapses. Only the toast deck fades this way, so it is timed here.
+// toastContentFade fades a card's content as the deck expands and collapses.
 func toastContentFade() ui.Animation {
 	return ui.Animation{Duration: 200 * time.Millisecond, Ease: theme.Motion().Ease}
 }
@@ -283,31 +460,17 @@ type toastCardMetrics struct {
 	height, bodyWidth, actionWidth, line float32
 }
 
-// toastCardLayout is one card's slot. full is the deck's width, which a card
-// behind the front one is drawn narrower than; the deck shrinks that card by
-// animating its own box rather than a transform, because a scaled shadow makes
-// the software rasterizer integrate every pixel of its blur on each frame.
-type toastCardLayout struct {
-	full, width, height, top float32
-	metrics                  toastCardMetrics
-	placement                ToastPlacement
-	quiet                    bool
-}
-
-// measureToast measures one toast card at width. line is the deck's line
-// height, and withHeight tells whether the card's own body height is needed:
-// a collapsed card behind the front one is drawn with the front's height.
+// measureToast measures one toast card at width.
 func measureToast(c *ui.Context, t ui.Toast, width, line float32, withHeight bool) toastCardMetrics {
-	span := ui.Span{Font: theme.FontFamily(c), Size: theme.Scale(c, theme.SM().Size)}
+	st := mygostyle.Of(mygostyle.Font(theme.FontFamily()), mygostyle.FontSize(theme.ScaleFor(c, theme.SM().Size)))
 	m := toastCardMetrics{line: line}
 	m.bodyWidth = width - theme.Space(8) - theme.Space(6) - theme.Space(1.5)
 	row := float32(theme.Space(6))
 	if t.Action != "" {
-		span.Text, span.Weight = t.Action, theme.WeightMedium
-		m.actionWidth, _ = c.MeasureText(0, span)
-		m.actionWidth += theme.Space(8)
+		actionSt := mygostyle.Of(st, mygostyle.FontWeight(theme.WeightMedium))
+		m.actionWidth = ui.ShapeText(t.Action, actionSt, 0).Width + theme.Space(8)
 		m.bodyWidth -= m.actionWidth + theme.Space(1.5)
-		row = max(row, theme.Scale(c, 24))
+		row = max(row, theme.ScaleFor(c, 24))
 	}
 	m.bodyWidth = max(float32(1), m.bodyWidth)
 	var body float32
@@ -316,12 +479,11 @@ func measureToast(c *ui.Context, t ui.Toast, width, line float32, withHeight boo
 			if text == "" {
 				continue
 			}
-			span.Text, span.Weight = text, theme.WeightNormal
+			lineSt := st
 			if i == 0 {
-				span.Weight = theme.WeightMedium
+				lineSt = mygostyle.Of(st, mygostyle.FontWeight(theme.WeightMedium))
 			}
-			_, height := c.MeasureText(m.bodyWidth, span)
-			body += height
+			body += ui.ShapeText(text, lineSt, m.bodyWidth).Height
 		}
 	}
 	m.height = max(body, row) + theme.Space(6)
@@ -356,140 +518,286 @@ func variantOf(kind string) ToastVariant {
 	return ToastDefault
 }
 
-// toastCard builds one card and returns its close button, absent while a
-// swipe dismisses it, and whether the focus is in the card.
-func toastCard(c *ui.Context, t ui.Toast, layout toastCardLayout) (ui.Element, bool) {
-	pal := theme.Colors(c)
-	variant := variantOf(t.Type)
-	titleInk, iconInk := toastInk(pal, variant)
-	label := t.Title
-	if label == "" {
-		label = t.Description
+func (s *ToastState) buildToastCard(c *ui.Context, id string, deck *ui.Memo[*toastDeckState]) {
+	rec := s.records[id]
+	if rec == nil {
+		return
 	}
-	parts := ui.ToastBase(c, t)
-	root := parts.Root.Absolute().Label(label).
-		Radius(theme.RadiusScale().LG).
-		Background(pal.Popover).TextColor(pal.PopoverForeground).Border(theme.Hairline, pal.Border)
-	root = panelElevation(c, root)
-	top, height := layout.top, layout.height
-	left := (layout.full - layout.width) / 2
-	width := layout.width
-	// The deck enters and leaves by the card's own height, from the
-	// window edge: translateY(100%) below and -100% above. The deck keeps a
-	// 16 DIP gutter, so include it or the first frame leaves a sliver of the
-	// card visible at the edge. The entrance is declared geometry, which MyGo
-	// re-lays after transitions, and the exit is the transition's own
-	// translation, which the rasterizer folds: a scale here would put the
-	// card's shadow on the per-pixel transformed path every animated frame.
-	dir := height + theme.Space(4)
-	if layout.placement == ToastTop {
-		dir = -height - theme.Space(4)
-	}
-	entry := ui.Local(root, "entry", func() bool { return false })
-	if !layout.quiet {
-		if !*entry {
-			// Only the arrival translation and fade animate. A new card is
-			// already at its measured size: animating height/width as well
-			// made it unfold from a sliver before settling.
-			root.Jump("top", top+dir)
-			root.Jump("left", left)
-			root.Jump("width", width)
-			root.Jump("height", height)
-			*entry = true
+	data := rec.data
+	labelOf := func() string {
+		t := data.Get()
+		if t.Title != "" {
+			return t.Title
 		}
-		top = root.AnimateTo("top", top, toastSpring)
-		left = root.AnimateTo("left", left, toastSpring)
-		width = root.AnimateTo("width", width, toastSpring)
-		height = root.AnimateTo("height", height, toastSpring)
-		root.Transition(ui.ElementTransition{
-			Colors: true, Animation: &toastSpring,
-			Enter: &ui.Motion{Opacity: 0},
-			Exit:  &ui.Motion{Y: dir, Opacity: 0},
-		})
-	} else {
-		root.Jump("top", top)
-		root.Jump("left", left)
-		root.Jump("width", width)
-		root.Jump("height", height)
-		*entry = true
+		return t.Description
 	}
-	root.Left(left).Top(top).Width(width).Height(height)
-	drag := ui.Local(root, "drag", func() toastDragGeometry { return toastDragGeometry{} })
-	root.Draggable(&drag.offset, ui.DraggableOptions{
-		Axis: ui.Horizontal, Animation: toastSpring,
+	variantOfToast := func() ToastVariant {
+		return variantOf(data.Get().Type)
+	}
+	root := ui.Column().Role(ui.RoleStatus).Label(labelOf)
+	root.OnKey(func(k ui.KeyEvent) bool {
+		if k.Key == ui.KeyEscape && k.Mods == 0 {
+			s.Dismiss(id)
+			return true
+		}
+		return false
+	})
+	panelElevation(root)
+
+	var lastSlot toastDeckSlot
+	slotFor := func() toastDeckSlot {
+		d := deck.Get()
+		if sl, ok := d.slots[id]; ok {
+			lastSlot = sl
+			return sl
+		}
+		if lastSlot.width > 0 {
+			return lastSlot
+		}
+		w := d.deckWidth
+		return toastDeckSlot{full: w, width: w, height: theme.Space(12)}
+	}
+
+	initSlot := slotFor()
+	dir := func() float32 {
+		h := slotFor().height + theme.Space(4)
+		if s.placeSig.Peek() == ToastTop {
+			return -h
+		}
+		return h
+	}
+
+	topAnim := ui.NewAnimated(initSlot.top, toastSpring)
+	leftAnim := ui.NewAnimated((initSlot.full-initSlot.width)/2, toastSpring)
+	wAnim := ui.NewAnimated(initSlot.width, toastSpring)
+	hAnim := ui.NewAnimated(initSlot.height, toastSpring)
+
+	dragOff := ui.NewSignal(ui.Point{})
+	dragShown := ui.NewSignal(ui.Point{})
+	var dragDismissed bool
+	root.Draggable(dragOff, ui.DraggableOptions{
+		Axis:      mygostyle.Horizontal,
+		Animation: toastSpring,
+		Shown:     dragShown,
 		Snap: func(projected ui.Point) ui.Point {
-			if float32(math.Abs(float64(projected.X))) >= max(float32(56), layout.width*0.28) {
-				drag.dismissed = true
-				return ui.Point{X: float32(math.Copysign(float64(layout.width+32), float64(projected.X)))}
+			sl := slotFor()
+			if float32(math.Abs(float64(projected.X))) >= max(float32(56), sl.width*0.28) {
+				dragDismissed = true
+				return ui.Point{X: float32(math.Copysign(float64(sl.width+32), float64(projected.X)))}
 			}
-			drag.dismissed = false
+			dragDismissed = false
 			return ui.Point{}
 		},
+		OnSettle: func(_ ui.Point) {
+			if dragDismissed {
+				dragDismissed = false
+				s.Dismiss(id)
+			}
+		},
 	})
-	shown := root.DragOffset()
-	if !root.Dragging() && drag.dismissed && math.Abs(float64(shown.X-drag.offset.X)) < 0.5 {
-		c.CloseToast(t.ID)
-		return ui.Element{}, false
-	}
-	var close ui.Element
-	root.Children(func() {
-		row := ui.Row(c.Key("toast-content")).Fill().AlignItems(ui.Start).
-			Gap(theme.Space(1.5)).Padding(theme.Space(3), theme.Space(4)).Clip()
-		// A covered card's content fades out, leaving only the top
-		// sliver of its face; the deck's expansion reveals it again.
-		reveal := float32(1)
-		if layout.width < layout.full {
-			reveal = 0
+
+	ui.Watch(func() [4]float32 {
+		sl := slotFor()
+		return [4]float32{sl.top, (sl.full - sl.width) / 2, sl.width, sl.height}
+	}, func(v, _ [4]float32) {
+		if theme.ReduceMotionFor(c) {
+			topAnim.Jump(v[0])
+			leftAnim.Jump(v[1])
+			wAnim.Jump(v[2])
+			hAnim.Jump(v[3])
+			return
 		}
-		row.Opacity(row.AnimateTo("reveal", reveal, toastContentFade())).Children(func() {
-			// Indicator: 16 DIP glyph in a 4 DIP gutter (p-1).
-			box := ui.Box(c).Size(theme.Space(6), theme.Space(6)).Shrink(0).
-				Center().Padding(theme.Space(1)).TextColor(iconInk)
-			box.Children(func() {
-				ui.Icon(c, toastGlyph(variant)).
-					Size(theme.Scale(c, theme.IconMD), theme.Scale(c, theme.IconMD)).Shrink(0)
-			})
-			content := ui.Column(c).Width(layout.metrics.bodyWidth).MinWidth(0).AlignSelf(ui.Center).Gap(0)
-			content.Children(func() {
-				if t.Title != "" {
-					title := style.Text(ui.Text(c, t.Title), c, theme.SM())
-					title.FontWeight(theme.WeightMedium).FixedLineHeight(layout.metrics.line).TextColor(titleInk).Wrap()
-				}
-				if t.Description != "" {
-					style.Text(ui.Text(c, t.Description), c, theme.SM()).
-						FixedLineHeight(layout.metrics.line).TextColor(pal.Muted).Wrap()
-				}
-			})
-			if t.Action != "" {
-				action := parts.ActionButton().Label(t.Action).Width(layout.metrics.actionWidth).
-					MinHeight(theme.Scale(c, 24)).PaddingX(theme.Space(4)).
-					Center().Shrink(0).Radius(theme.RadiusScale().MD).FocusRing(true)
-				bg, hover, fg := toastActionColors(pal, variant)
-				action = style.Background(action, theme.RadiusScale().MD, bg, hover, hover).TextColor(fg)
-				action.Draggable(nil, ui.DraggableOptions{Axis: ui.Horizontal, Bounds: &ui.Rect{}, Rigid: true})
-				action.Children(func() {
-					style.Text(ui.Text(c, t.Action), c, theme.SM()).
-						FontWeight(theme.WeightMedium).SingleLine()
+		topAnim.Set(v[0])
+		leftAnim.Set(v[1])
+		wAnim.Set(v[2])
+		hAnim.Set(v[3])
+	})
+
+	motionAttr := ui.Animate(&stillOverlayTransition)
+	if !theme.ReduceMotionFor(c) {
+		motionAttr = mygostyle.Of(
+			ui.Animate(&ui.Transition{
+				Opacity:   true,
+				Pose:      true,
+				Animation: toastSpring,
+			}),
+			mygostyle.Enter(mygostyle.Of(mygostyle.Opacity(0), mygostyle.Y(dir()))),
+			mygostyle.Exit(mygostyle.Of(mygostyle.Opacity(0), mygostyle.Y(dir()))),
+		)
+	}
+	root.Style(
+		mygostyle.Position(mygostyle.Absolute),
+		mygostyle.Radius(theme.RadiusScale().LG),
+		mygostyle.BorderWidth(theme.Hairline),
+		mygostyle.Left(leftAnim.Get),
+		mygostyle.Top(topAnim.Get),
+		mygostyle.Width(wAnim.Get),
+		mygostyle.Height(hAnim.Get),
+		mygostyle.Dynamic(func() mygostyle.Attr {
+			pal := theme.ColorsFor(c)
+			return mygostyle.Of(
+				mygostyle.Background(pal.Popover),
+				mygostyle.TextColor(pal.PopoverForeground),
+				mygostyle.BorderColor(pal.Border),
+			)
+		}),
+		motionAttr,
+	)
+
+	cardHover := ui.NewSignal(false)
+	root.OnHover(func(in bool) { cardHover.Set(in) })
+	root.OnFocusLeave(func() {
+		if s.focusedID.Peek() == id {
+			s.focusedID.Set("")
+		}
+	})
+
+	revealAnim := ui.NewAnimated(1, toastContentFade())
+	ui.Watch(func() bool { return slotFor().reveal }, func(on, _ bool) {
+		to := float32(0)
+		if on {
+			to = 1
+		}
+		if theme.ReduceMotionFor(c) {
+			revealAnim.Jump(to)
+			return
+		}
+		revealAnim.Set(to)
+	})
+
+	root.Children(func() {
+		row := ui.Row().Style(
+			mygostyle.Width(mygostyle.Fill),
+			mygostyle.Height(mygostyle.Fill),
+			mygostyle.Align(mygostyle.Start),
+			mygostyle.Gap(theme.Space(1.5)),
+			mygostyle.Padding(theme.Space(3), theme.Space(4)),
+			mygostyle.Overflow(mygostyle.Clip),
+			ui.LiveOpacity(revealAnim.Get),
+		)
+		row.Children(func() {
+			ui.Box().Style(
+				mygostyle.Width(theme.Space(6)),
+				mygostyle.Height(theme.Space(6)),
+				mygostyle.NoShrink(true),
+				mygostyle.Align(mygostyle.Center),
+				mygostyle.Justify(mygostyle.Center),
+				mygostyle.Padding(theme.Space(1)),
+				mygostyle.TextColor(func() mygostyle.Color {
+					_, iconInk := toastInk(theme.ColorsFor(c), variantOfToast())
+					return iconInk
+				}),
+			).Children(func() {
+				iconSz := theme.ScaleFor(c, theme.IconMD)
+				ui.For(func() []ToastVariant { return []ToastVariant{variantOfToast()} }, func(v ToastVariant) ToastVariant { return v }, func(v ToastVariant) {
+					ui.Icon(toastGlyph(v)).Style(mygostyle.Width(iconSz), mygostyle.Height(iconSz), mygostyle.NoShrink(true))
 				})
+			})
+
+			ui.Column().Style(
+				mygostyle.Width(func() float32 { return slotFor().metrics.bodyWidth }),
+				mygostyle.MinWidth(0),
+				mygostyle.AlignSelf(mygostyle.Center),
+				mygostyle.Gap(0),
+			).Children(func() {
+				ui.Show(func() bool { return data.Get().Title != "" }, func() {
+					style.Text(ui.Text(func() string { return data.Get().Title }), theme.SM()).Style(
+						mygostyle.FontWeight(theme.WeightMedium),
+						mygostyle.FixedLineHeight(func() float32 { return slotFor().metrics.line }),
+						mygostyle.TextColor(func() mygostyle.Color {
+							titleInk, _ := toastInk(theme.ColorsFor(c), variantOfToast())
+							return titleInk
+						}),
+						mygostyle.SingleLine(false),
+					)
+				})
+				ui.Show(func() bool { return data.Get().Description != "" }, func() {
+					style.Text(ui.Text(func() string { return data.Get().Description }), theme.SM()).Style(
+						mygostyle.FixedLineHeight(func() float32 { return slotFor().metrics.line }),
+						mygostyle.TextColor(func() mygostyle.Color { return theme.ColorsFor(c).Muted }),
+						mygostyle.SingleLine(false),
+					)
+				})
+			})
+
+			ui.Show(func() bool { return data.Get().Action != "" }, func() {
+				action := ui.ButtonBase()
+				action.OnClick(func() {
+					fn := data.Peek().OnAction
+					s.Dismiss(id)
+					if fn != nil {
+						fn()
+					}
+				})
+				action.Style(
+					mygostyle.Width(func() float32 { return slotFor().metrics.actionWidth }),
+					mygostyle.MinHeight(theme.ScaleFor(c, 24)),
+					mygostyle.Padding(0, theme.Space(4)),
+					mygostyle.Align(mygostyle.Center),
+					mygostyle.Justify(mygostyle.Center),
+					mygostyle.NoShrink(true),
+					mygostyle.Radius(theme.RadiusScale().MD),
+					style.DynamicBackgroundAttr(func() (mygostyle.Color, mygostyle.Color, mygostyle.Color) {
+						bg, hover, _ := toastActionColors(theme.ColorsFor(c), variantOfToast())
+						return bg, hover, hover
+					}),
+					mygostyle.TextColor(func() mygostyle.Color {
+						_, _, fg := toastActionColors(theme.ColorsFor(c), variantOfToast())
+						return fg
+					}),
+				).Label(func() string { return data.Get().Action }).FocusRing(true)
+				action.OnFocus(func(in bool) {
+					if in {
+						s.focusedID.Set(id)
+					}
+				})
+				action.Draggable(nil, ui.DraggableOptions{Axis: mygostyle.Horizontal, Bounds: &ui.Rect{}, Rigid: true})
+				action.Children(func() {
+					style.Text(ui.Text(func() string { return data.Get().Action }), theme.SM()).Style(
+						mygostyle.FontWeight(theme.WeightMedium),
+						mygostyle.SingleLine(true),
+					)
+				})
+			})
+		})
+
+		btnSize := theme.ScaleFor(c, theme.Space(5))
+		glyphSz := theme.ScaleFor(c, theme.IconXS)
+		revealed := func() bool {
+			return cardHover.Get() || s.focusedID.Get() == id
+		}
+		closeBtn := ui.ButtonBase().Label(locale.M().Close).FocusRing(true).OnClick(func() { s.Dismiss(id) })
+		s.closeEls[id] = closeBtn
+		closeBtn.Style(
+			mygostyle.Position(mygostyle.Absolute),
+			mygostyle.Top(-theme.Space(1)),
+			mygostyle.Right(-theme.Space(1)),
+			mygostyle.Width(btnSize),
+			mygostyle.Height(btnSize),
+			mygostyle.Padding(0),
+			mygostyle.Align(mygostyle.Center),
+			mygostyle.Justify(mygostyle.Center),
+			mygostyle.Radius(theme.RadiusScale().XL),
+			mygostyle.TextColor(func() mygostyle.Color { return theme.ColorsFor(c).Muted }),
+			mygostyle.Dynamic(func() mygostyle.Attr {
+				if revealed() {
+					return mygostyle.Background(theme.ColorsFor(c).Default)
+				}
+				return mygostyle.Background(mygostyle.Transparent)
+			}),
+		)
+		closeBtn.OnFocus(func(in bool) {
+			if in {
+				s.focusedID.Set(id)
 			}
 		})
-		// The close affordance floats outside the content row, without stealing
-		// width from the message or action. Keep the root unclipped for its ring.
-		size := theme.Scale(c, theme.Space(5))
-		glyph := theme.Scale(c, theme.IconXS)
-		close = parts.CloseButton().Label(locale.M().Close).Absolute().
-			Top(-theme.Space(1)).Right(-theme.Space(1)).
-			Size(size, size).Padding(0).Center().
-			Radius(theme.RadiusScale().XL).FocusRing(true).TextColor(pal.Muted)
-		close.Draggable(nil, ui.DraggableOptions{Axis: ui.Horizontal, Bounds: &ui.Rect{}, Rigid: true})
-		if root.Hovered() || root.FocusWithin() {
-			close = close.Background(pal.Default)
-			close.Children(func() {
-				ui.Icon(c, lucide.X()).Size(glyph, glyph).Shrink(0)
+		closeBtn.Draggable(nil, ui.DraggableOptions{Axis: mygostyle.Horizontal, Bounds: &ui.Rect{}, Rigid: true})
+		closeBtn.Children(func() {
+			ui.Show(revealed, func() {
+				ui.Icon(lucide.X()).Style(mygostyle.Width(glyphSz), mygostyle.Height(glyphSz), mygostyle.NoShrink(true))
 			})
-		}
+		})
 	})
-	return close, root.FocusWithin()
 }
 
 func toastGlyph(v ToastVariant) *ui.SVG {
@@ -504,7 +812,7 @@ func toastGlyph(v ToastVariant) *ui.SVG {
 	return mygoui.StatusIcon(mygoui.ColorInfo)
 }
 
-func toastInk(p theme.Palette, v ToastVariant) (title, icon ui.Color) {
+func toastInk(p theme.Palette, v ToastVariant) (title, icon mygostyle.Color) {
 	icon = p.PopoverForeground
 	switch v {
 	case ToastAccent:
@@ -519,6 +827,6 @@ func toastInk(p theme.Palette, v ToastVariant) (title, icon ui.Color) {
 	return p.PopoverForeground, icon
 }
 
-func toastActionColors(p theme.Palette, _ ToastVariant) (bg, hover, fg ui.Color) {
+func toastActionColors(p theme.Palette, _ ToastVariant) (bg, hover, fg mygostyle.Color) {
 	return p.Primary, p.Primary.Alpha(theme.Effects().HoverOpacity), p.PrimaryForeground
 }

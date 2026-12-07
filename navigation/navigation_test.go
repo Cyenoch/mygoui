@@ -8,18 +8,19 @@ import (
 
 	"github.com/Cyenoch/mygoui/navigation"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestAccordionSingleExpansionAndKeyboardFocus(t *testing.T) {
-	expanded := []string{}
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		navigation.Accordion(c, navigation.AccordionOptions{
-			Expanded: &expanded,
+	expanded := ui.NewSignalFunc([]string{}, nil)
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		navigation.Accordion(navigation.AccordionOptions{
+			Expanded: expanded,
 			Items: []navigation.AccordionItemOptions{
-				{Key: "general", Title: "General", Body: func() { ui.Text(c, "General body") }},
-				{Key: "privacy", Title: "Privacy", Body: func() { ui.Text(c, "Privacy body") }},
+				{Key: "general", Title: "General", Body: func() { ui.Text("General body") }},
+				{Key: "privacy", Title: "Privacy", Body: func() { ui.Text("Privacy body") }},
 			},
 		})
 	}, 480, 420)
@@ -27,8 +28,8 @@ func TestAccordionSingleExpansionAndKeyboardFocus(t *testing.T) {
 	if err := tt.Click("General"); err != nil {
 		t.Fatal(err)
 	}
-	if len(expanded) != 1 || expanded[0] != "general" {
-		t.Fatalf("after opening General: %v", expanded)
+	if got := expanded.Get(); len(got) != 1 || got[0] != "general" {
+		t.Fatalf("after opening General: %v", got)
 	}
 	if !tt.HasText("General body") {
 		t.Fatal("General panel is not shown")
@@ -42,8 +43,8 @@ func TestAccordionSingleExpansionAndKeyboardFocus(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyEnter)
 	tt.Advance(400 * time.Millisecond)
-	if len(expanded) != 1 || expanded[0] != "privacy" {
-		t.Fatalf("single expansion keeps one open: %v", expanded)
+	if got := expanded.Get(); len(got) != 1 || got[0] != "privacy" {
+		t.Fatalf("single expansion keeps one open: %v", got)
 	}
 	if tt.HasText("General body") {
 		t.Fatal("single expansion left the previous panel open")
@@ -54,18 +55,18 @@ func TestAccordionSingleExpansionAndKeyboardFocus(t *testing.T) {
 }
 
 func TestAccordionMultipleExpansion(t *testing.T) {
-	expanded := []string{}
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		navigation.Accordion(c, navigation.AccordionOptions{
-			Expanded: &expanded,
+	expanded := ui.NewSignalFunc([]string{}, nil)
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		navigation.Accordion(navigation.AccordionOptions{
+			Expanded: expanded,
 			Multiple: true,
 			Items: []navigation.AccordionItemOptions{
 				{
-					Key: "one", Title: "One", Body: func() { ui.Text(c, "One body") },
+					Key: "one", Title: "One", Body: func() { ui.Text("One body") },
 				},
 				{
-					Key: "two", Title: "Two", Body: func() { ui.Text(c, "Two body") },
+					Key: "two", Title: "Two", Body: func() { ui.Text("Two body") },
 				},
 			},
 		})
@@ -78,8 +79,8 @@ func TestAccordionMultipleExpansion(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Advance(400 * time.Millisecond)
-	if len(expanded) != 2 || expanded[0] != "one" || expanded[1] != "two" {
-		t.Fatalf("multiple expansion: %v", expanded)
+	if got := expanded.Get(); len(got) != 2 || got[0] != "one" || got[1] != "two" {
+		t.Fatalf("multiple expansion: %v", got)
 	}
 	if !tt.HasText("One body") || !tt.HasText("Two body") {
 		t.Fatal("multiple expansion did not keep both panels")
@@ -87,16 +88,16 @@ func TestAccordionMultipleExpansion(t *testing.T) {
 }
 
 func TestTabsSelectionAndPanelSwitch(t *testing.T) {
-	selected := 0
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		navigation.Tabs(c, navigation.TabsOptions{
-			Selected: &selected,
+	selected := ui.NewSignal(0)
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		navigation.Tabs(navigation.TabsOptions{
+			Selected: selected,
 			Label:    "Sections",
 			Items: []navigation.TabOptions{
-				{Label: "Overview", Content: func() { ui.Text(c, "Overview panel") }},
-				{Label: "Settings", Content: func() { ui.Text(c, "Settings panel") }},
-				{Label: "Advanced", Content: func() { ui.Text(c, "Advanced panel") }},
+				{Label: "Overview", Content: func() { ui.Text("Overview panel") }},
+				{Label: "Settings", Content: func() { ui.Text("Settings panel") }},
+				{Label: "Advanced", Content: func() { ui.Text("Advanced panel") }},
 			},
 		})
 	}, 640, 320)
@@ -107,8 +108,8 @@ func TestTabsSelectionAndPanelSwitch(t *testing.T) {
 	if err := tt.Click("Settings"); err != nil {
 		t.Fatal(err)
 	}
-	if selected != 1 {
-		t.Fatalf("selection=%d, want 1", selected)
+	if selected.Get() != 1 {
+		t.Fatalf("selection=%d, want 1", selected.Get())
 	}
 	if !tt.HasText("Settings panel") || tt.HasText("Overview panel") {
 		t.Fatal("panel did not switch with the tab")
@@ -117,75 +118,75 @@ func TestTabsSelectionAndPanelSwitch(t *testing.T) {
 		t.Fatal("clicked tab did not take the focus")
 	}
 	tt.Key(0, ui.KeyRight)
-	if selected != 2 {
-		t.Fatalf("Right arrow selection=%d, want 2", selected)
+	if selected.Get() != 2 {
+		t.Fatalf("Right arrow selection=%d, want 2", selected.Get())
 	}
 	if !tt.HasText("Advanced panel") || tt.HasText("Settings panel") {
 		t.Fatal("Right arrow did not switch the panel")
 	}
 	tt.Key(0, ui.KeyHome)
-	if selected != 0 {
-		t.Fatalf("Home selection=%d, want 0", selected)
+	if selected.Get() != 0 {
+		t.Fatalf("Home selection=%d, want 0", selected.Get())
 	}
 }
 
 func TestPaginationBoundariesAndEllipsis(t *testing.T) {
-	page := 1
+	page := ui.NewSignal(1)
 	changes := 0
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		navigation.Pagination(c, navigation.PaginationOptions{
-			Page: &page, Pages: 5, Siblings: 2, OnChange: func(int) { changes++ },
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		navigation.Pagination(navigation.PaginationOptions{
+			Page: page, Pages: 5, Siblings: 2, OnChange: func(int) { changes++ },
 		})
 	}, 640, 200)
 
 	if err := tt.Click("Next"); err != nil {
 		t.Fatal(err)
 	}
-	if page != 2 || changes != 1 {
-		t.Fatalf("Next page=%d changes=%d", page, changes)
+	if page.Get() != 2 || changes != 1 {
+		t.Fatalf("Next page=%d changes=%d", page.Get(), changes)
 	}
 	if err := tt.Click("4"); err != nil {
 		t.Fatal(err)
 	}
-	if page != 4 {
-		t.Fatalf("page link set page=%d, want 4", page)
+	if page.Get() != 4 {
+		t.Fatalf("page link set page=%d, want 4", page.Get())
 	}
 	if err := tt.Click("Next"); err != nil {
 		t.Fatal(err)
 	}
-	if page != 5 {
-		t.Fatalf("Next to last page=%d, want 5", page)
+	if page.Get() != 5 {
+		t.Fatalf("Next to last page=%d, want 5", page.Get())
 	}
 	if err := tt.Click("Next"); err != nil {
 		t.Fatal(err)
 	}
-	if page != 5 {
-		t.Fatalf("disabled Next moved to %d", page)
+	if page.Get() != 5 {
+		t.Fatalf("disabled Next moved to %d", page.Get())
 	}
 	if err := tt.Click("Previous"); err != nil {
 		t.Fatal(err)
 	}
-	if page != 4 {
-		t.Fatalf("Previous page=%d, want 4", page)
+	if page.Get() != 4 {
+		t.Fatalf("Previous page=%d, want 4", page.Get())
 	}
 	if err := tt.Click("1"); err != nil {
 		t.Fatal(err)
 	}
-	if page != 1 {
-		t.Fatalf("page 1 link set page=%d", page)
+	if page.Get() != 1 {
+		t.Fatalf("page 1 link set page=%d", page.Get())
 	}
 	if err := tt.Click("Previous"); err != nil {
 		t.Fatal(err)
 	}
-	if page != 1 {
-		t.Fatalf("disabled Previous moved to %d", page)
+	if page.Get() != 1 {
+		t.Fatalf("disabled Previous moved to %d", page.Get())
 	}
 
-	wide := 1
-	tw := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		navigation.Pagination(c, navigation.PaginationOptions{Page: &wide, Pages: 10})
+	wide := ui.NewSignal(1)
+	tw := ui.NewTester(func() {
+		theme.Apply()
+		navigation.Pagination(navigation.PaginationOptions{Page: wide, Pages: 10})
 	}, 640, 200)
 	if !tw.HasText("More pages") {
 		t.Fatal("expected an ellipsis between page groups")
@@ -193,16 +194,16 @@ func TestPaginationBoundariesAndEllipsis(t *testing.T) {
 	if err := tw.Click("10"); err != nil {
 		t.Fatal(err)
 	}
-	if wide != 10 {
-		t.Fatalf("page link set page=%d, want 10", wide)
+	if wide.Get() != 10 {
+		t.Fatalf("page link set page=%d, want 10", wide.Get())
 	}
 }
 
 func TestPaginationNarrowControlsKeepAccessibleLabels(t *testing.T) {
-	page := 1
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		navigation.Pagination(c, navigation.PaginationOptions{Page: &page, Pages: 4})
+	page := ui.NewSignal(1)
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		navigation.Pagination(navigation.PaginationOptions{Page: page, Pages: 4})
 	}, 380, 120)
 	next, ok := tt.Find("Next")
 	if !ok || next.W != 32 || next.H != 32 {
@@ -211,17 +212,17 @@ func TestPaginationNarrowControlsKeepAccessibleLabels(t *testing.T) {
 	if err := tt.Click("Next"); err != nil {
 		t.Fatal(err)
 	}
-	if page != 2 {
-		t.Fatalf("narrow Next selected page %d", page)
+	if page.Get() != 2 {
+		t.Fatalf("narrow Next selected page %d", page.Get())
 	}
 }
 
 func TestPaginationSelectedPageHasVisibleDarkSurface(t *testing.T) {
-	page := 2
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, true)
-		ui.Column(c).Fill().Background(theme.Colors(c).Background).Center().Children(func() {
-			navigation.Pagination(c, navigation.PaginationOptions{Page: &page, Pages: 5})
+	page := ui.NewSignal(2)
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(true)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(theme.Colors().Background), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			navigation.Pagination(navigation.PaginationOptions{Page: page, Pages: 5})
 		})
 	}, 640, 160)
 
@@ -240,17 +241,17 @@ func TestPaginationSelectedPageHasVisibleDarkSurface(t *testing.T) {
 }
 
 func TestDropdownActivationAndSubmenu(t *testing.T) {
-	open := false
-	selected := []string{}
+	open := ui.NewSignal(false)
+	selected := ui.NewSignalFunc([]string{}, nil)
 	var calls []string
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		navigation.Dropdown(c, navigation.DropdownOptions{
-			Open:  &open,
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		navigation.Dropdown(navigation.DropdownOptions{
+			Open:  open,
 			Label: "Actions",
 			Menu: navigation.MenuOptions{
 				Selection: navigation.MenuSelectMultiple,
-				Selected:  &selected,
+				Selected:  selected,
 				OnSelect:  func(key string) { calls = append(calls, key) },
 				Sections: []navigation.MenuSectionOptions{{
 					Items: []navigation.MenuItemOptions{
@@ -268,7 +269,7 @@ func TestDropdownActivationAndSubmenu(t *testing.T) {
 	if err := tt.Click("Actions"); err != nil {
 		t.Fatal(err)
 	}
-	if !open {
+	if !open.Get() {
 		t.Fatal("trigger did not open the menu")
 	}
 	if !tt.HasText("Edit") {
@@ -277,14 +278,14 @@ func TestDropdownActivationAndSubmenu(t *testing.T) {
 	if err := tt.Click("Edit"); err != nil {
 		t.Fatal(err)
 	}
-	if open {
+	if open.Get() {
 		t.Fatal("choosing an item did not close the menu")
 	}
 	if len(calls) != 2 || calls[0] != "edit:cb" || calls[1] != "edit" {
 		t.Fatalf("item activation calls=%v", calls)
 	}
-	if len(selected) != 1 || selected[0] != "edit" {
-		t.Fatalf("selection=%v", selected)
+	if cur := selected.Get(); len(cur) != 1 || cur[0] != "edit" {
+		t.Fatalf("selection=%v", cur)
 	}
 
 	if err := tt.Click("Actions"); err != nil {
@@ -299,7 +300,7 @@ func TestDropdownActivationAndSubmenu(t *testing.T) {
 	if err := tt.Click("Email"); err != nil {
 		t.Fatal(err)
 	}
-	if open {
+	if open.Get() {
 		t.Fatal("choosing a submenu item did not close the menu")
 	}
 	if len(calls) != 4 || calls[3] != "email" {
@@ -308,12 +309,12 @@ func TestDropdownActivationAndSubmenu(t *testing.T) {
 }
 
 func TestDropdownKeyboardSubmenu(t *testing.T) {
-	open := false
+	open := ui.NewSignal(false)
 	var calls []string
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		navigation.Dropdown(c, navigation.DropdownOptions{
-			Open:  &open,
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		navigation.Dropdown(navigation.DropdownOptions{
+			Open:  open,
 			Label: "More",
 			Menu: navigation.MenuOptions{
 				Sections: []navigation.MenuSectionOptions{{
@@ -331,7 +332,7 @@ func TestDropdownKeyboardSubmenu(t *testing.T) {
 	if err := tt.Click("More"); err != nil {
 		t.Fatal(err)
 	}
-	if !open {
+	if !open.Get() {
 		t.Fatal("menu did not open")
 	}
 	if !tt.Focused("Rename") {
@@ -352,19 +353,19 @@ func TestDropdownKeyboardSubmenu(t *testing.T) {
 	if len(calls) != 1 || calls[0] != "pdf" {
 		t.Fatalf("submenu keyboard activation=%v", calls)
 	}
-	if open {
+	if open.Get() {
 		t.Fatal("keyboard activation did not close the menu")
 	}
 }
 
 func TestDisclosureGroupSingleExpansion(t *testing.T) {
-	first, second := false, false
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		navigation.DisclosureGroup(c, navigation.DisclosureGroupOptions{
+	first, second := ui.NewSignal(false), ui.NewSignal(false)
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		navigation.DisclosureGroup(navigation.DisclosureGroupOptions{
 			Items: []navigation.DisclosureOptions{
-				{Title: "First", Open: &first, Body: func() { ui.Text(c, "First body") }},
-				{Title: "Second", Open: &second, Body: func() { ui.Text(c, "Second body") }},
+				{Title: "First", Open: first, Body: func() { ui.Text("First body") }},
+				{Title: "Second", Open: second, Body: func() { ui.Text("Second body") }},
 			},
 		})
 	}, 480, 360)
@@ -372,14 +373,14 @@ func TestDisclosureGroupSingleExpansion(t *testing.T) {
 	if err := tt.Click("First"); err != nil {
 		t.Fatal(err)
 	}
-	if !first {
+	if !first.Get() {
 		t.Fatal("First did not open")
 	}
 	if err := tt.Click("Second"); err != nil {
 		t.Fatal(err)
 	}
-	if !second || first {
-		t.Fatalf("single disclosure group first=%v second=%v", first, second)
+	if !second.Get() || first.Get() {
+		t.Fatalf("single disclosure group first=%v second=%v", first.Get(), second.Get())
 	}
 }
 
@@ -392,17 +393,17 @@ func TestTabsAlignVariantsPlaceLabels(t *testing.T) {
 		{navigation.TabsAlignStart, "start"},
 		{navigation.TabsAlignEnd, "end"},
 	} {
-		selected := 0
+		selected := ui.NewSignal(0)
 		align := tc.align
-		tt := ui.NewTester(func(c *ui.Context) {
-			theme.Apply(c)
-			ui.Column(c).Fill().Padding(16).Children(func() {
-				navigation.Tabs(c, navigation.TabsOptions{
-					Selected: &selected,
+		tt := ui.NewTester(func() {
+			theme.Apply()
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16)).Children(func() {
+				navigation.Tabs(navigation.TabsOptions{
+					Selected: selected,
 					Align:    align,
 					Items: []navigation.TabOptions{
-						{Label: "One", Content: func() { ui.Text(c, "One panel") }},
-						{Label: "Two", Content: func() { ui.Text(c, "Two panel") }},
+						{Label: "One", Content: func() { ui.Text("One panel") }},
+						{Label: "Two", Content: func() { ui.Text("Two panel") }},
 					},
 				})
 			})
@@ -474,17 +475,17 @@ func longMenu(n int) []navigation.MenuItemOptions {
 }
 
 func TestDropdownLongMenuKeyboardReachesEveryItem(t *testing.T) {
-	open := false
+	open := ui.NewSignal(false)
 	var chosen []string
-	var ring ui.Color
+	var ring s.Color
 	items := longMenu(1000)
 	items[3].Disabled = true
 	items[998].Separator = true
 	items[10].Submenu = []navigation.MenuItemOptions{{Key: "a", Label: "Sub A"}, {Key: "b", Label: "Sub B"}}
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ring = c.Theme().Focus
-		navigation.Dropdown(c, navigation.DropdownOptions{Open: &open, Label: "Long",
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ring = theme.Colors().Focus
+		navigation.Dropdown(navigation.DropdownOptions{Open: open, Label: "Long",
 			Menu: navigation.MenuOptions{OnSelect: func(key string) { chosen = append(chosen, key) },
 				Sections: []navigation.MenuSectionOptions{{Title: "All", Items: items}}}})
 	}, 640, 600)
@@ -526,8 +527,8 @@ func TestDropdownLongMenuKeyboardReachesEveryItem(t *testing.T) {
 		t.Fatal("Up from the first item did not wrap to the last")
 	}
 	tt.Key(0, ui.KeyEnter)
-	if open || len(chosen) != 1 || chosen[0] != "k999" {
-		t.Fatalf("Enter on the last item: open %v, chosen %v", open, chosen)
+	if open.Get() || len(chosen) != 1 || chosen[0] != "k999" {
+		t.Fatalf("Enter on the last item: open %v, chosen %v", open.Get(), chosen)
 	}
 
 	if err := tt.Click("Long"); err != nil {
@@ -545,14 +546,14 @@ func TestDropdownLongMenuKeyboardReachesEveryItem(t *testing.T) {
 		t.Fatal("Down did not move within the submenu")
 	}
 	tt.Key(0, ui.KeyEnter)
-	if open || chosen[len(chosen)-1] != "b" {
-		t.Fatalf("submenu activation: open %v, chosen %v", open, chosen)
+	if open.Get() || chosen[len(chosen)-1] != "b" {
+		t.Fatalf("submenu activation: open %v, chosen %v", open.Get(), chosen)
 	}
 }
 
 // focusRingLeftOf reports whether a pixel of the ring color crosses the
 // row of label between the window's edge and the label.
-func focusRingLeftOf(tt *ui.Tester, ring ui.Color, label string) bool {
+func focusRingLeftOf(tt *ui.Tester, ring s.Color, label string) bool {
 	r, ok := tt.Find(label)
 	if !ok {
 		return false
@@ -576,11 +577,11 @@ func absDiff(a, b uint8) int {
 }
 
 func TestDropdownLongMenuScrollsToLastItem(t *testing.T) {
-	open := true
+	open := ui.NewSignal(true)
 	var chosen string
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		navigation.Dropdown(c, navigation.DropdownOptions{Open: &open, Label: "Long",
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		navigation.Dropdown(navigation.DropdownOptions{Open: open, Label: "Long",
 			Menu: navigation.MenuOptions{OnSelect: func(key string) { chosen = key },
 				Sections: []navigation.MenuSectionOptions{{Items: longMenu(1000)}}}})
 	}, 640, 600)
@@ -593,25 +594,27 @@ func TestDropdownLongMenuScrollsToLastItem(t *testing.T) {
 		if tt.HasText("Item 999") {
 			break
 		}
-		tt.Scroll(first.X+first.W/2, first.Y+first.H/2, 0, 2000)
+		tt.Scroll(ui.Point{X: first.X + first.W/2, Y: first.Y + first.H/2}, 0, 2000)
 	}
 	if err := tt.Click("Item 999"); err != nil {
 		t.Fatal(err)
 	}
-	if chosen != "k999" || open {
-		t.Fatalf("click on the last item: chosen %q, open %v", chosen, open)
+	if chosen != "k999" || open.Get() {
+		t.Fatalf("click on the last item: chosen %q, open %v", chosen, open.Get())
 	}
 }
 
 // A menu that grows past the long-menu size while open keeps its rows, and
 // so the focus on them.
 func TestDropdownKeepsFocusWhenItGrowsLongWhileOpen(t *testing.T) {
-	open := false
-	items := longMenu(20)
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		navigation.Dropdown(c, navigation.DropdownOptions{Open: &open, Label: "Grow",
-			Menu: navigation.MenuOptions{Sections: []navigation.MenuSectionOptions{{Items: items}}}})
+	open := ui.NewSignal(false)
+	items := ui.NewSignalFunc(longMenu(20), nil)
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		navigation.Dropdown(navigation.DropdownOptions{Open: open, Label: "Grow",
+			Menu: navigation.MenuOptions{SectionsFunc: func() []navigation.MenuSectionOptions {
+				return []navigation.MenuSectionOptions{{Items: items.Get()}}
+			}}})
 	}, 640, 600)
 	if err := tt.Click("Grow"); err != nil {
 		t.Fatal(err)
@@ -620,7 +623,7 @@ func TestDropdownKeepsFocusWhenItGrowsLongWhileOpen(t *testing.T) {
 	if !tt.Focused("Item 1") {
 		t.Fatal("Down did not focus Item 1")
 	}
-	items = longMenu(60)
+	items.Set(longMenu(60))
 	tt.Frame()
 	tt.Frame()
 	if !tt.Focused("Item 1") {
@@ -632,12 +635,12 @@ func TestDropdownKeepsFocusWhenItGrowsLongWhileOpen(t *testing.T) {
 // assistive technology: the panel shown is a tab panel, named and controlled
 // by the selected tab, and follows the selection.
 func TestTabsPanelIsATabPanelOfTheSelectedTab(t *testing.T) {
-	selected := 0
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		navigation.Tabs(c, navigation.TabsOptions{Selected: &selected, Label: "Sections", Items: []navigation.TabOptions{
-			{Label: "Overview", Content: func() { ui.Text(c, "Overview panel") }},
-			{Label: "Settings", Content: func() { ui.Text(c, "Settings panel") }},
+	selected := ui.NewSignal(0)
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		navigation.Tabs(navigation.TabsOptions{Selected: selected, Label: "Sections", Items: []navigation.TabOptions{
+			{Label: "Overview", Content: func() { ui.Text("Overview panel") }},
+			{Label: "Settings", Content: func() { ui.Text("Settings panel") }},
 		}})
 	}, 640, 320)
 	for _, name := range []string{"Overview", "Settings"} {

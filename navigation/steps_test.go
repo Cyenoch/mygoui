@@ -12,18 +12,18 @@ func stepItems() []StepItem {
 }
 
 func TestStepsShowCompletedCurrentAndUpcoming(t *testing.T) {
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		Steps(c, StepsOptions{Label: "Signup", Items: stepItems(), Current: 1})
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		Steps(StepsOptions{Label: "Signup", Items: stepItems(), Current: 1})
 	}, 480, 120)
 	// A completed step replaces its number with a check.
 	if tt.HasText("1") || !tt.HasText("2") || !tt.HasText("3") {
 		t.Fatalf("step numbers shown: %q", tt.Texts())
 	}
-	for title, want := range map[string]ui.Current{
+	for title, want := range map[string]ui.AccessCurrent{
 		"Account": ui.CurrentNone, "Profile": ui.CurrentStep, "Review": ui.CurrentNone,
 	} {
-		info, ok := tt.Access(title)
+		info, ok := tt.AccessNamed(title)
 		if !ok || info.Current != want {
 			t.Errorf("%s: found %v, current %v, want %v", title, ok, info.Current, want)
 		}
@@ -32,9 +32,9 @@ func TestStepsShowCompletedCurrentAndUpcoming(t *testing.T) {
 
 func TestStepsSelectReportsThePressedStep(t *testing.T) {
 	var selected []int
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		Steps(c, StepsOptions{
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		Steps(StepsOptions{
 			Items: stepItems(), Current: 0, Orientation: StepsVertical,
 			OnSelect: func(i int) { selected = append(selected, i) },
 		})
@@ -65,9 +65,9 @@ func TestStepsArrowsMoveAlongPressableSteps(t *testing.T) {
 		{"right to left", ui.RightToLeft, StepsHorizontal, ui.KeyLeft, ui.KeyRight},
 		{"vertical", ui.LeftToRight, StepsVertical, ui.KeyDown, ui.KeyUp},
 	} {
-		tt := ui.NewTester(func(c *ui.Context) {
-			theme.Apply(c)
-			Steps(c, StepsOptions{Items: stepItems(), Orientation: tc.orientation, OnSelect: func(int) {}})
+		tt := ui.NewTester(func() {
+			theme.Apply()
+			Steps(StepsOptions{Items: stepItems(), Orientation: tc.orientation, OnSelect: func(int) {}})
 		}, 480, 240)
 		tt.SetDirection(tc.dir)
 		if err := tt.Click("Account"); err != nil {

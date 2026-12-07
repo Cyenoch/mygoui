@@ -23,10 +23,10 @@ func TestAvatarGroupCountFollowsTheGroupSize(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var pal theme.Palette
-			tt := ui.NewTester(func(c *ui.Context) {
-				theme.ApplyMode(c, false)
-				pal = theme.Colors(c)
-				mygoui.AvatarGroup(c, mygoui.AvatarGroupOptions{
+			tt := ui.NewTester(func() {
+				theme.ApplyMode(false)
+				pal = theme.Colors()
+				mygoui.AvatarGroup(mygoui.AvatarGroupOptions{
 					Size:  tc.size,
 					Total: 4,
 					Avatars: []mygoui.AvatarOptions{

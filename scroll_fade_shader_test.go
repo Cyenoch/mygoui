@@ -3,6 +3,7 @@ package mygoui
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -20,17 +21,19 @@ func (f forcedMask) PaintEffect(p *ui.Painter, box ui.Rect, content *ui.Bitmap, 
 // The mask shader ramps content to transparent over each edge's length and
 // leaves the rest untouched.
 func TestScrollMaskShaderRampsEdges(t *testing.T) {
-	content, background := ui.RGB(30, 70, 230), ui.RGB(230, 40, 70)
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Box(c).Fill().Background(background).Children(func() {
-			fx := newScrollMask()
-			ui.Box(c).Absolute().Left(0).Top(0).Size(40, 100).Background(content).
+	content, background := s.RGB(30, 70, 230), s.RGB(230, 40, 70)
+	tt := ui.NewTester(func() {
+		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(background)).Children(func() {
+			var fx scrollMask
+			ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Width(40), s.Height(100), s.Background(content)).
 				Effect(forcedMask{&fx, 20, 20})
 		})
 	}, 40, 100)
 	tt.Frame()
 	img := tt.Image()
-	at := func(y int) uint8 { return img.RGBAAt(20, y).B }
+	at := func(y int) uint8 {
+		return img.RGBAAt(20, y).B
+	}
 	if at(0) >= at(5) || at(5) >= at(10) || at(10) >= at(20) {
 		t.Errorf("top ramp not increasing: %d %d %d %d", at(0), at(5), at(10), at(20))
 	}

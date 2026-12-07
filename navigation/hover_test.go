@@ -6,6 +6,7 @@ import (
 
 	"github.com/Cyenoch/mygoui/navigation"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -19,7 +20,7 @@ func navHoverNear(got, want uint8) bool {
 	return d >= -3 && d <= 3
 }
 
-func wantNavHoverPixel(t *testing.T, img *image.RGBA, x, y int, c ui.Color, what string) {
+func wantNavHoverPixel(t *testing.T, img *image.RGBA, x, y int, c s.Color, what string) {
 	t.Helper()
 	r, g, b := navHoverPixel(img, x, y)
 	if !navHoverNear(r, c.R) || !navHoverNear(g, c.G) || !navHoverNear(b, c.B) {
@@ -32,14 +33,13 @@ func wantNavHoverPixel(t *testing.T, img *image.RGBA, x, y int, c ui.Color, what
 // while the selected tab keeps its pill.
 func TestTabsHoverDimsLabel(t *testing.T) {
 	var colors theme.Palette
-	selected := 0
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		colors = theme.Colors(c)
-		ui.Column(c).FillWidth().FillHeight().Padding(24).
-			Background(colors.Background).Children(func() {
-			navigation.Tabs(c, navigation.TabsOptions{
-				Selected: &selected,
+	selected := ui.NewSignal(0)
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		colors = theme.Colors()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Background(colors.Background)).Children(func() {
+			navigation.Tabs(navigation.TabsOptions{
+				Selected: selected,
 				Items: []navigation.TabOptions{
 					{Label: "Overview", Content: func() {}},
 					{Label: "Settings", Content: func() {}},
@@ -57,7 +57,7 @@ func TestTabsHoverDimsLabel(t *testing.T) {
 	wantNavHoverPixel(t, tt.Image(), x, y, colors.MutedBackground.Over(colors.Background), "tab normal fill")
 	normal := darkestIn(tt.Image(), tab)
 
-	tt.Move(tab.X+tab.W/2, tab.Y+tab.H/2)
+	tt.MoveTo(ui.Point{X: tab.X + tab.W/2, Y: tab.Y + tab.H/2})
 	tt.Frame()
 	wantNavHoverPixel(t, tt.Image(), x, y, colors.MutedBackground.Over(colors.Background), "tab hover hides no face")
 	hovered := darkestIn(tt.Image(), tab)
@@ -65,7 +65,7 @@ func TestTabsHoverDimsLabel(t *testing.T) {
 		t.Fatalf("hovered label ink sums %d against %d: the label did not become clearer", hovered, normal)
 	}
 
-	tt.Move(2, 2)
+	tt.MoveTo(ui.Point{X: 2, Y: 2})
 	tt.Frame()
 	if got := darkestIn(tt.Image(), tab); got > normal+6 {
 		t.Fatalf("label ink sums %d after leaving, want about %d", got, normal)
@@ -91,14 +91,13 @@ func darkestIn(img *image.RGBA, r ui.Rect) int {
 // the trigger's hover and reverts. An open section suppresses the face.
 func TestAccordionHeaderHoverPaint(t *testing.T) {
 	var colors theme.Palette
-	var expanded []string
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		colors = theme.Colors(c)
-		ui.Column(c).FillWidth().FillHeight().Padding(24).
-			Background(colors.Background).Children(func() {
-			navigation.Accordion(c, navigation.AccordionOptions{
-				Expanded: &expanded,
+	expanded := ui.NewSignalFunc([]string{}, nil)
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		colors = theme.Colors()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Background(colors.Background)).Children(func() {
+			navigation.Accordion(navigation.AccordionOptions{
+				Expanded: expanded,
 				Items: []navigation.AccordionItemOptions{
 					{Title: "Shipping", Body: func() {}},
 					{Title: "Payment", Body: func() {}},
@@ -118,11 +117,11 @@ func TestAccordionHeaderHoverPaint(t *testing.T) {
 	x, y := int(header.X+header.W/2), int(header.Y+header.H/2)
 	wantNavHoverPixel(t, tt.Image(), x, y, normal, "accordion header normal fill")
 
-	tt.Move(header.X+header.W/2, header.Y+header.H/2)
+	tt.MoveTo(ui.Point{X: header.X + header.W/2, Y: header.Y + header.H/2})
 	tt.Frame()
 	wantNavHoverPixel(t, tt.Image(), x, y, hover, "accordion header hover fill")
 
-	tt.Move(2, 2)
+	tt.MoveTo(ui.Point{X: 2, Y: 2})
 	tt.Frame()
 	wantNavHoverPixel(t, tt.Image(), x, y, normal, "accordion header fill after leaving")
 }
@@ -133,15 +132,14 @@ func TestAccordionHeaderHoverPaint(t *testing.T) {
 // opens the panel.
 func TestDisclosureHoverIsInert(t *testing.T) {
 	var colors theme.Palette
-	open := false
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		colors = theme.Colors(c)
-		ui.Column(c).FillWidth().FillHeight().Padding(24).
-			Background(colors.Background).Children(func() {
-			navigation.Disclosure(c, navigation.DisclosureOptions{
-				Title: "Details", Open: &open, Body: func() {
-					ui.Text(c, "Body")
+	open := ui.NewSignal(false)
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		colors = theme.Colors()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Background(colors.Background)).Children(func() {
+			navigation.Disclosure(navigation.DisclosureOptions{
+				Title: "Details", Open: open, Body: func() {
+					ui.Text("Body")
 				},
 			})
 		})
@@ -154,14 +152,14 @@ func TestDisclosureHoverIsInert(t *testing.T) {
 	x, y := int(trigger.X+trigger.W/2), int(trigger.Y+trigger.H/2)
 	wantNavHoverPixel(t, tt.Image(), x, y, colors.Background, "disclosure normal fill")
 
-	tt.Move(trigger.X+trigger.W/2, trigger.Y+trigger.H/2)
+	tt.MoveTo(ui.Point{X: trigger.X + trigger.W/2, Y: trigger.Y + trigger.H/2})
 	tt.Frame()
 	wantNavHoverPixel(t, tt.Image(), x, y, colors.Background, "disclosure hover fill")
 
 	if err := tt.Click("Details"); err != nil {
 		t.Fatal(err)
 	}
-	if !open {
+	if !open.Get() {
 		t.Fatal("the disclosure trigger did not open")
 	}
 }

@@ -1,38 +1,11 @@
 package gallery
 
-import (
-	"github.com/egoist/mygo/ui"
-)
-
 // navigationStateOf returns the shared navigation state with the same
 // first-visit defaults the family page applies, so a component page opened
 // directly starts from a populated, realistic demo.
 func navigationStateOf(s *State) *navigationState {
 	st := StateOf[navigationState](s, "navigation")
-	if st.page == 0 {
-		st.page = 4
-	}
-	if st.pageDefault == 0 {
-		st.pageDefault = 2
-	}
-	if st.pageMedium == 0 {
-		st.pageMedium = 3
-	}
-	if st.pageSmall == 0 {
-		st.pageSmall = 2
-	}
-	if st.pageSummary == 0 {
-		st.pageSummary = 2
-	}
-	if !st.menuInit {
-		st.menuSelected = []string{"Notifications", "Weekly digest"}
-		st.menuInit = true
-	}
-	if !st.sortInit {
-		st.sortSelected = []string{"Modified"}
-		st.sortChoice = "sorted by Modified"
-		st.sortInit = true
-	}
+	st.ensure()
 	return st
 }
 
@@ -42,24 +15,24 @@ func init() {
 		Description: "Collapsible sections with single or multiple expansion, header actions and disabled rows.",
 		Examples: []ComponentExample{
 			{Title: "Single expansion", Description: "One section stays open; opening another closes the rest.",
-				Demo: func(c *ui.Context, s *State) { accordionSingleExample(c, navigationStateOf(s)) }},
+				Demo: func(s *State) { accordionSingleExample(navigationStateOf(s)) }},
 			{Title: "Multiple open", Description: "A surface accordion keeps several sections open with a header action.",
-				Demo: func(c *ui.Context, s *State) { accordionMultipleExample(c, navigationStateOf(s)) }},
+				Demo: func(s *State) { accordionMultipleExample(navigationStateOf(s)) }},
 			{Title: "Without separators", Description: "The hairline between sections is removed.",
-				Demo: func(c *ui.Context, s *State) { accordionSeparatorExample(c, navigationStateOf(s)) }},
+				Demo: func(s *State) { accordionSeparatorExample(navigationStateOf(s)) }},
 			{Title: "Disabled section", Description: "A section can stay visible but unavailable.",
-				Demo: func(c *ui.Context, s *State) { accordionDisabledExample(c, navigationStateOf(s)) }},
+				Demo: func(s *State) { accordionDisabledExample(navigationStateOf(s)) }},
 		},
-		Code: `expanded := []string{"general"}
-navigation.Accordion(c, navigation.AccordionOptions{
+		Code: `expanded := ui.NewSignalFunc([]string{"general"}, nil)
+navigation.Accordion(navigation.AccordionOptions{
     Label:    "Project settings",
-    Expanded: &expanded,
+    Expanded: expanded,
     Items: []navigation.AccordionItemOptions{
         {Key: "general", Title: "General", Body: func() {
-            mygoui.Paragraph(c, "The project name and owner.", true)
+            mygoui.Paragraph("The project name and owner.", true)
         }},
         {Key: "billing", Title: "Billing", Body: func() {
-            mygoui.Paragraph(c, "Invoices and the current plan.", true)
+            mygoui.Paragraph("Invoices and the current plan.", true)
         }},
     },
 })`,
@@ -79,20 +52,20 @@ navigation.Accordion(c, navigation.AccordionOptions{
 		Description: "A single header trigger over a panel that grows into view.",
 		Examples: []ComponentExample{
 			{Title: "With actions", Description: "One caller-owned panel plus a disabled trigger.",
-				Demo: func(c *ui.Context, s *State) { disclosureActionsExample(c, navigationStateOf(s)) }},
+				Demo: func(s *State) { disclosureActionsExample(navigationStateOf(s)) }},
 			{Title: "Disabled trigger", Description: "A dimmed header keeps its panel closed.",
-				Demo: func(c *ui.Context, s *State) { disclosureDisabledExample(c, navigationStateOf(s)) }},
+				Demo: func(s *State) { disclosureDisabledExample(navigationStateOf(s)) }},
 		},
-		Code: `open := false
-navigation.Disclosure(c, navigation.DisclosureOptions{
+		Code: `open := ui.NewSignal(false)
+navigation.Disclosure(navigation.DisclosureOptions{
     Key:   "release-notes",
     Title: "Release notes",
-    Open:  &open,
+    Open:  open,
     Actions: func() {
-        mygoui.Chip(c, mygoui.ChipOptions{Label: "v3.2", Variant: mygoui.ChipSoft})
+        mygoui.Chip(mygoui.ChipOptions{Label: "v3.2", Variant: mygoui.ChipSoft})
     },
     Body: func() {
-        mygoui.Paragraph(c, "Enter or Space toggles the panel.", true)
+        mygoui.Paragraph("Enter or Space toggles the panel.", true)
     },
 })`,
 		Params: []ComponentParam{
@@ -110,22 +83,22 @@ navigation.Disclosure(c, navigation.DisclosureOptions{
 		Description: "A coordinated group of disclosures that closes its siblings in single mode.",
 		Examples: []ComponentExample{
 			{Title: "Single open", Description: "Single-open and multi-open coordination from caller-owned flags.",
-				Demo: func(c *ui.Context, s *State) { disclosureGroupSingleExample(c, navigationStateOf(s)) }},
+				Demo: func(s *State) { disclosureGroupSingleExample(navigationStateOf(s)) }},
 			{Title: "Multiple open", Description: "Several panels can stay open at the same time.",
-				Demo: func(c *ui.Context, s *State) { disclosureGroupMultipleExample(c, navigationStateOf(s)) }},
+				Demo: func(s *State) { disclosureGroupMultipleExample(navigationStateOf(s)) }},
 			{Title: "Disabled item", Description: "One member stays unavailable while its siblings work.",
-				Demo: func(c *ui.Context, s *State) { disclosureGroupDisabledExample(c, navigationStateOf(s)) }},
+				Demo: func(s *State) { disclosureGroupDisabledExample(navigationStateOf(s)) }},
 		},
-		Code: `open := [2]bool{}
-navigation.DisclosureGroup(c, navigation.DisclosureGroupOptions{
+		Code: `open := [2]*ui.Signal[bool]{ui.NewSignal(false), ui.NewSignal(false)}
+navigation.DisclosureGroup(navigation.DisclosureGroupOptions{
     Label:    "Shipping",
     Multiple: false,
     Items: []navigation.DisclosureOptions{
-        {Key: "standard", Title: "Standard", Open: &open[0], Body: func() {
-            mygoui.Paragraph(c, "Arrives in five days.", true)
+        {Key: "standard", Title: "Standard", Open: open[0], Body: func() {
+            mygoui.Paragraph("Arrives in five days.", true)
         }},
-        {Key: "express", Title: "Express", Open: &open[1], Body: func() {
-            mygoui.Paragraph(c, "Arrives tomorrow.", true)
+        {Key: "express", Title: "Express", Open: open[1], Body: func() {
+            mygoui.Paragraph("Arrives tomorrow.", true)
         }},
     },
 })`,
@@ -142,24 +115,24 @@ navigation.DisclosureGroup(c, navigation.DisclosureGroupOptions{
 		Description: "Primary, secondary and vertical tab lists with a scrolling overflow row.",
 		Examples: []ComponentExample{
 			{Title: "Primary", Description: "Pill tabs with one disabled section.",
-				Demo: func(c *ui.Context, s *State) { tabsPrimaryExample(c, navigationStateOf(s)) }},
+				Demo: func(s *State) { tabsPrimaryExample(navigationStateOf(s)) }},
 			{Title: "Secondary", Description: "An accent underline marks the selected tab.",
-				Demo: func(c *ui.Context, s *State) { tabsSecondaryExample(c, navigationStateOf(s)) }},
+				Demo: func(s *State) { tabsSecondaryExample(navigationStateOf(s)) }},
 			{Title: "Vertical", Description: "The list sits beside its panel.",
-				Demo: func(c *ui.Context, s *State) { tabsVerticalExample(c, navigationStateOf(s)) }},
+				Demo: func(s *State) { tabsVerticalExample(navigationStateOf(s)) }},
 			{Title: "Overflow", Description: "A long list scrolls horizontally instead of wrapping.",
-				Demo: func(c *ui.Context, s *State) { tabsOverflowExample(c, navigationStateOf(s)) }},
+				Demo: func(s *State) { tabsOverflowExample(navigationStateOf(s)) }},
 		},
-		Code: `selected := 0
-navigation.Tabs(c, navigation.TabsOptions{
+		Code: `selected := ui.NewSignal(0)
+navigation.Tabs(navigation.TabsOptions{
     Label:    "Account sections",
-    Selected: &selected,
+    Selected: selected,
     Items: []navigation.TabOptions{
         {Label: "Overview", Content: func() {
-            mygoui.Paragraph(c, "Recent account activity.", true)
+            mygoui.Paragraph("Recent account activity.", true)
         }},
         {Label: "Password", Content: func() {
-            mygoui.Paragraph(c, "Change the password.", true)
+            mygoui.Paragraph("Change the password.", true)
         }},
         {Label: "Danger", Disabled: true},
     },
@@ -181,13 +154,13 @@ navigation.Tabs(c, navigation.TabsOptions{
 		Description: "A path of links with an overflow menu and a non-interactive current page.",
 		Examples: []ComponentExample{
 			{Title: "Simple path", Description: "The last item is the current page and is not interactive.",
-				Demo: func(c *ui.Context, s *State) { breadcrumbsSimpleExample(c, navigationStateOf(s)) }},
+				Demo: func(s *State) { breadcrumbsSimpleExample(navigationStateOf(s)) }},
 			{Title: "Overflow menu", Description: "A long path keeps its ends and folds the middle into a menu.",
-				Demo: func(c *ui.Context, s *State) { breadcrumbsOverflowExample(c, navigationStateOf(s)) }},
+				Demo: func(s *State) { breadcrumbsOverflowExample(navigationStateOf(s)) }},
 			{Title: "Selection readout", Description: "Choosing a link reports its index.",
-				Demo: func(c *ui.Context, s *State) { breadcrumbsSelectionExample(c, navigationStateOf(s)) }},
+				Demo: func(s *State) { breadcrumbsSelectionExample(navigationStateOf(s)) }},
 		},
-		Code: `navigation.Breadcrumbs(c, navigation.BreadcrumbsOptions{
+		Code: `navigation.Breadcrumbs(navigation.BreadcrumbsOptions{
     Label:      "Folder path",
     MaxVisible: 4,
     OnSelect:   func(index int) { selectCrumb(index) },
@@ -213,24 +186,24 @@ navigation.Tabs(c, navigation.TabsOptions{
 		Description: "Numbered pages with ellipses, previous and next controls in three sizes and an optional summary.",
 		Examples: []ComponentExample{
 			{Title: "Default",
-				Demo: func(c *ui.Context, s *State) { paginationDefaultExample(c, navigationStateOf(s)) }},
+				Demo: func(s *State) { paginationDefaultExample(navigationStateOf(s)) }},
 			{Title: "With summary", Description: "A result range beside the controls; it stacks when the page is narrow.",
-				Demo: func(c *ui.Context, s *State) { paginationSummaryExample(c, navigationStateOf(s)) }},
+				Demo: func(s *State) { paginationSummaryExample(navigationStateOf(s)) }},
 			{Title: "Large range", Description: "Twelve pages with two boundaries and one sibling.",
-				Demo: func(c *ui.Context, s *State) { paginationLargeExample(c, navigationStateOf(s)) }},
+				Demo: func(s *State) { paginationLargeExample(navigationStateOf(s)) }},
 			{Title: "Medium range", Description: "The default control height with eight pages.",
-				Demo: func(c *ui.Context, s *State) { paginationMediumExample(c, navigationStateOf(s)) }},
+				Demo: func(s *State) { paginationMediumExample(navigationStateOf(s)) }},
 			{Title: "Small range", Description: "A compact five-page range without siblings.",
-				Demo: func(c *ui.Context, s *State) { paginationSmallExample(c, navigationStateOf(s)) }},
+				Demo: func(s *State) { paginationSmallExample(navigationStateOf(s)) }},
 		},
-		Code: `page := 4
-navigation.Pagination(c, navigation.PaginationOptions{
-    Label:   "Search results",
-    Page:    &page,
-    Pages:   12,
+		Code: `page := ui.NewSignal(4)
+navigation.Pagination(navigation.PaginationOptions{
+    Label:    "Search results",
+    Page:     page,
+    Pages:    12,
     Siblings: 1,
     Summary: func() {
-        mygoui.Typography(c, "Showing 31-40 of 120 results", mygoui.TypographyOptions{
+        mygoui.Typography("Showing 31-40 of 120 results", mygoui.TypographyOptions{
             Type: theme.TypeBodySM, Muted: true,
         })
     },
@@ -252,22 +225,22 @@ navigation.Pagination(c, navigation.PaginationOptions{
 		Description: "A group of controls in one focus stop, with arrow navigation and separators.",
 		Examples: []ComponentExample{
 			{Title: "Attached", Description: "The formatting controls share one surface and one focus stop.",
-				Demo: func(c *ui.Context, s *State) { toolbarAttachedExample(c, navigationStateOf(s)) }},
+				Demo: func(s *State) { toolbarAttachedExample(navigationStateOf(s)) }},
 			{Title: "Vertical", Description: "Up and Down arrows move through a stacked toolbar.",
-				Demo: func(c *ui.Context, s *State) { toolbarVerticalExample(c, navigationStateOf(s)) }},
+				Demo: func(s *State) { toolbarVerticalExample(navigationStateOf(s)) }},
 			{Title: "Floating", Description: "The controls stay on their own surfaces with separators.",
-				Demo: func(c *ui.Context, s *State) { toolbarFloatingExample(c, navigationStateOf(s)) }},
+				Demo: func(s *State) { toolbarFloatingExample(navigationStateOf(s)) }},
 		},
-		Code: `navigation.Toolbar(c, navigation.ToolbarOptions{
+		Code: `navigation.Toolbar(navigation.ToolbarOptions{
     Label:    "Text formatting",
     Attached: true,
     Items: func() {
-        mygoui.Button(c, mygoui.ButtonOptions{
+        mygoui.Button(mygoui.ButtonOptions{
             Label: "Bold", Icon: lucide.Bold(), IconOnly: true,
             Variant: mygoui.ButtonGhost, OnClick: bold,
         })
-        navigation.ToolbarSeparator(c, mygoui.Horizontal)
-        mygoui.Button(c, mygoui.ButtonOptions{
+        navigation.ToolbarSeparator(mygoui.Horizontal)
+        mygoui.Button(mygoui.ButtonOptions{
             Label: "Copy", Icon: lucide.Copy(), IconOnly: true,
             Variant: mygoui.ButtonGhost, OnClick: copySelection,
         })
@@ -287,17 +260,17 @@ navigation.Pagination(c, navigation.PaginationOptions{
 		Description: "A vertical menu with sections, shortcuts, icons and checkbox selection.",
 		Examples: []ComponentExample{
 			{Title: "Checkbox selection", Description: "Sections, icons, shortcuts and multiple checked items.",
-				Demo: func(c *ui.Context, s *State) { menuCheckboxExample(c, navigationStateOf(s)) }},
+				Demo: func(s *State) { menuCheckboxExample(navigationStateOf(s)) }},
 			{Title: "Radio selection", Description: "A single-choice menu keeps one row chosen.",
-				Demo: func(c *ui.Context, s *State) { menuRadioExample(c, navigationStateOf(s)) }},
+				Demo: func(s *State) { menuRadioExample(navigationStateOf(s)) }},
 			{Title: "Section headings", Description: "Items group under headings, including a danger action.",
-				Demo: func(c *ui.Context, s *State) { menuSectionsExample(c, navigationStateOf(s)) }},
+				Demo: func(s *State) { menuSectionsExample(navigationStateOf(s)) }},
 		},
-		Code: `selected := []string{"Notifications"}
-navigation.Menu(c, navigation.MenuOptions{
+		Code: `selected := ui.NewSignalFunc([]string{"Notifications"}, nil)
+navigation.Menu(navigation.MenuOptions{
     Label:     "Workspace menu",
     Selection: navigation.MenuSelectMultiple,
-    Selected:  &selected,
+    Selected:  selected,
     Sections: []navigation.MenuSectionOptions{{
         Title: "Workspace",
         Items: []navigation.MenuItemOptions{
@@ -323,21 +296,21 @@ navigation.Menu(c, navigation.MenuOptions{
 		Description: "A menu button and its anchored menu panel, closed by an outside press or Escape.",
 		Examples: []ComponentExample{
 			{Title: "Radio menu", Description: "Click the trigger, choose a row, or press Escape to close the panel.",
-				Demo: func(c *ui.Context, s *State) { dropdownRadioExample(c, navigationStateOf(s)) }},
+				Demo: func(s *State) { dropdownRadioExample(navigationStateOf(s)) }},
 			{Title: "With icons", Description: "A leading trigger icon and menu icons.",
-				Demo: func(c *ui.Context, s *State) { dropdownIconExample(c, navigationStateOf(s)) }},
+				Demo: func(s *State) { dropdownIconExample(navigationStateOf(s)) }},
 			{Title: "Disabled trigger", Description: "A dimmed trigger cannot open its menu.",
-				Demo: func(c *ui.Context, s *State) { dropdownDisabledExample(c, navigationStateOf(s)) }},
+				Demo: func(s *State) { dropdownDisabledExample(navigationStateOf(s)) }},
 		},
-		Code: `open := false
-selected := []string{"Modified"}
-navigation.Dropdown(c, navigation.DropdownOptions{
-    Open:  &open,
+		Code: `open := ui.NewSignal(false)
+selected := ui.NewSignalFunc([]string{"Modified"}, nil)
+navigation.Dropdown(navigation.DropdownOptions{
+    Open:  open,
     Label: "Sort by",
     Menu: navigation.MenuOptions{
         Label:     "Sort order",
         Selection: navigation.MenuSelectSingle,
-        Selected:  &selected,
+        Selected:  selected,
         Sections: []navigation.MenuSectionOptions{{Items: []navigation.MenuItemOptions{
             {Key: "Name", Label: "Name"},
             {Key: "Modified", Label: "Last modified"},
@@ -361,18 +334,18 @@ navigation.Dropdown(c, navigation.DropdownOptions{
 		Description: "A nested menu panel anchored beside a trigger, closed by Escape or Left.",
 		Examples: []ComponentExample{
 			{Title: "With shortcuts", Description: "Escape or Left closes the panel without choosing.",
-				Demo: func(c *ui.Context, s *State) { submenuActionsExample(c, navigationStateOf(s)) }},
+				Demo: func(s *State) { submenuActionsExample(navigationStateOf(s)) }},
 			{Title: "Disabled action", Description: "An unavailable row stays in the nested panel.",
-				Demo: func(c *ui.Context, s *State) { submenuDisabledExample(c, navigationStateOf(s)) }},
+				Demo: func(s *State) { submenuDisabledExample(navigationStateOf(s)) }},
 		},
-		Code: `open := false
-anchor := mygoui.Button(c, mygoui.ButtonOptions{
+		Code: `open := ui.NewSignal(false)
+anchor := mygoui.Button(mygoui.ButtonOptions{
     Label: "Share options", Icon: lucide.Share(),
     Variant: mygoui.ButtonSecondary,
-    OnClick: func() { open = !open },
+    OnClick: func() { open.Set(!open.Peek()) },
 })
-navigation.SubMenu(c, anchor, navigation.SubMenuOptions{
-    Open:  &open,
+navigation.SubMenu(anchor, navigation.SubMenuOptions{
+    Open:  open,
     Label: "Share options",
     Items: []navigation.MenuItemOptions{
         {Label: "Copy link", Icon: lucide.Copy(), Shortcut: "⌘C", OnSelect: copyLink},

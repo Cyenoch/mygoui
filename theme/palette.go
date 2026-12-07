@@ -3,170 +3,170 @@ package theme
 import (
 	"reflect"
 
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 )
 
 // Palette contains the semantic colors. Translucent tokens stay translucent:
 // borders and subtle fills composite against the actual surface beneath them.
 // MutedBackground is CSS --muted; MutedForeground is CSS --muted-foreground.
 type Palette struct {
-	Background                 ui.Color
-	Foreground                 ui.Color
-	Card                       ui.Color
-	CardForeground             ui.Color
-	Popover                    ui.Color
-	PopoverForeground          ui.Color
-	Primary                    ui.Color
-	PrimaryForeground          ui.Color
-	Secondary                  ui.Color
-	SecondaryForeground        ui.Color
-	MutedBackground            ui.Color
-	MutedForeground            ui.Color
-	Accent                     ui.Color
-	AccentForeground           ui.Color
-	Destructive                ui.Color
-	DestructiveForeground      ui.Color
-	Info                       ui.Color
-	InfoForeground             ui.Color
-	Success                    ui.Color
-	SuccessForeground          ui.Color
-	Warning                    ui.Color
-	WarningForeground          ui.Color
-	Border                     ui.Color
-	Input                      ui.Color
-	Ring                       ui.Color
-	Chart1                     ui.Color
-	Chart2                     ui.Color
-	Chart3                     ui.Color
-	Chart4                     ui.Color
-	Chart5                     ui.Color
-	Sidebar                    ui.Color
-	SidebarForeground          ui.Color
-	SidebarPrimary             ui.Color
-	SidebarPrimaryForeground   ui.Color
-	SidebarAccent              ui.Color
-	SidebarAccentForeground    ui.Color
-	SidebarBorder              ui.Color
-	SidebarRing                ui.Color
-	Code                       ui.Color
-	CodeForeground             ui.Color
-	CodeHighlight              ui.Color
-	BackgroundSecondary        ui.Color
-	BackgroundTertiary         ui.Color
-	BackgroundInverse          ui.Color
-	Surface                    ui.Color
-	SurfaceForeground          ui.Color
-	SurfaceSecondary           ui.Color
-	SurfaceSecondaryForeground ui.Color
-	SurfaceTertiary            ui.Color
-	SurfaceTertiaryForeground  ui.Color
-	SurfaceHover               ui.Color
-	Overlay                    ui.Color
-	OverlayForeground          ui.Color
-	Muted                      ui.Color
-	Default                    ui.Color
-	DefaultForeground          ui.Color
-	DefaultHover               ui.Color
-	DefaultSoft                ui.Color
-	DefaultSoftForeground      ui.Color
-	DefaultSoftHover           ui.Color
-	AccentHover                ui.Color
-	AccentSoft                 ui.Color
-	AccentSoftForeground       ui.Color
-	AccentSoftHover            ui.Color
-	SuccessHover               ui.Color
-	SuccessSoft                ui.Color
-	SuccessSoftForeground      ui.Color
-	SuccessSoftHover           ui.Color
-	WarningHover               ui.Color
-	WarningSoft                ui.Color
-	WarningSoftForeground      ui.Color
-	WarningSoftHover           ui.Color
-	Danger                     ui.Color
-	DangerForeground           ui.Color
-	DangerHover                ui.Color
-	DangerSoft                 ui.Color
-	DangerSoftForeground       ui.Color
-	DangerSoftHover            ui.Color
-	InfoHover                  ui.Color
-	InfoSoft                   ui.Color
-	InfoSoftForeground         ui.Color
-	InfoSoftHover              ui.Color
-	Segment                    ui.Color
-	SegmentForeground          ui.Color
-	BorderSecondary            ui.Color
-	BorderTertiary             ui.Color
-	Separator                  ui.Color
-	SeparatorSecondary         ui.Color
-	SeparatorTertiary          ui.Color
-	Selection                  ui.Color
-	Focus                      ui.Color
-	Link                       ui.Color
-	FieldBackground            ui.Color
-	FieldForeground            ui.Color
-	FieldPlaceholder           ui.Color
-	FieldBorder                ui.Color
-	FieldHover                 ui.Color
-	FieldFocus                 ui.Color
-	FieldBorderHover           ui.Color
-	FieldBorderFocus           ui.Color
-	Backdrop                   ui.Color
-	Scrollbar                  ui.Color
+	Background                 s.Color
+	Foreground                 s.Color
+	Card                       s.Color
+	CardForeground             s.Color
+	Popover                    s.Color
+	PopoverForeground          s.Color
+	Primary                    s.Color
+	PrimaryForeground          s.Color
+	Secondary                  s.Color
+	SecondaryForeground        s.Color
+	MutedBackground            s.Color
+	MutedForeground            s.Color
+	Accent                     s.Color
+	AccentForeground           s.Color
+	Destructive                s.Color
+	DestructiveForeground      s.Color
+	Info                       s.Color
+	InfoForeground             s.Color
+	Success                    s.Color
+	SuccessForeground          s.Color
+	Warning                    s.Color
+	WarningForeground          s.Color
+	Border                     s.Color
+	Input                      s.Color
+	Ring                       s.Color
+	Chart1                     s.Color
+	Chart2                     s.Color
+	Chart3                     s.Color
+	Chart4                     s.Color
+	Chart5                     s.Color
+	Sidebar                    s.Color
+	SidebarForeground          s.Color
+	SidebarPrimary             s.Color
+	SidebarPrimaryForeground   s.Color
+	SidebarAccent              s.Color
+	SidebarAccentForeground    s.Color
+	SidebarBorder              s.Color
+	SidebarRing                s.Color
+	Code                       s.Color
+	CodeForeground             s.Color
+	CodeHighlight              s.Color
+	BackgroundSecondary        s.Color
+	BackgroundTertiary         s.Color
+	BackgroundInverse          s.Color
+	Surface                    s.Color
+	SurfaceForeground          s.Color
+	SurfaceSecondary           s.Color
+	SurfaceSecondaryForeground s.Color
+	SurfaceTertiary            s.Color
+	SurfaceTertiaryForeground  s.Color
+	SurfaceHover               s.Color
+	Overlay                    s.Color
+	OverlayForeground          s.Color
+	Muted                      s.Color
+	Default                    s.Color
+	DefaultForeground          s.Color
+	DefaultHover               s.Color
+	DefaultSoft                s.Color
+	DefaultSoftForeground      s.Color
+	DefaultSoftHover           s.Color
+	AccentHover                s.Color
+	AccentSoft                 s.Color
+	AccentSoftForeground       s.Color
+	AccentSoftHover            s.Color
+	SuccessHover               s.Color
+	SuccessSoft                s.Color
+	SuccessSoftForeground      s.Color
+	SuccessSoftHover           s.Color
+	WarningHover               s.Color
+	WarningSoft                s.Color
+	WarningSoftForeground      s.Color
+	WarningSoftHover           s.Color
+	Danger                     s.Color
+	DangerForeground           s.Color
+	DangerHover                s.Color
+	DangerSoft                 s.Color
+	DangerSoftForeground       s.Color
+	DangerSoftHover            s.Color
+	InfoHover                  s.Color
+	InfoSoft                   s.Color
+	InfoSoftForeground         s.Color
+	InfoSoftHover              s.Color
+	Segment                    s.Color
+	SegmentForeground          s.Color
+	BorderSecondary            s.Color
+	BorderTertiary             s.Color
+	Separator                  s.Color
+	SeparatorSecondary         s.Color
+	SeparatorTertiary          s.Color
+	Selection                  s.Color
+	Focus                      s.Color
+	Link                       s.Color
+	FieldBackground            s.Color
+	FieldForeground            s.Color
+	FieldPlaceholder           s.Color
+	FieldBorder                s.Color
+	FieldHover                 s.Color
+	FieldFocus                 s.Color
+	FieldBorderHover           s.Color
+	FieldBorderFocus           s.Color
+	Backdrop                   s.Color
+	Scrollbar                  s.Color
 }
 
 // PalettePatch overrides named tokens for one appearance. Nil inherits the
 // default; a pointer to ui.Transparent deliberately removes a fill or border.
 type PalettePatch struct {
-	Background               *ui.Color
-	Foreground               *ui.Color
-	Card                     *ui.Color
-	CardForeground           *ui.Color
-	Popover                  *ui.Color
-	PopoverForeground        *ui.Color
-	Primary                  *ui.Color
-	PrimaryForeground        *ui.Color
-	Secondary                *ui.Color
-	SecondaryForeground      *ui.Color
-	MutedBackground          *ui.Color
-	MutedForeground          *ui.Color
-	Accent                   *ui.Color
-	AccentForeground         *ui.Color
-	Destructive              *ui.Color
-	DestructiveForeground    *ui.Color
-	Info                     *ui.Color
-	InfoForeground           *ui.Color
-	Success                  *ui.Color
-	SuccessForeground        *ui.Color
-	Warning                  *ui.Color
-	WarningForeground        *ui.Color
-	Border                   *ui.Color
-	Input                    *ui.Color
-	Ring                     *ui.Color
-	Chart1                   *ui.Color
-	Chart2                   *ui.Color
-	Chart3                   *ui.Color
-	Chart4                   *ui.Color
-	Chart5                   *ui.Color
-	Sidebar                  *ui.Color
-	SidebarForeground        *ui.Color
-	SidebarPrimary           *ui.Color
-	SidebarPrimaryForeground *ui.Color
-	SidebarAccent            *ui.Color
-	SidebarAccentForeground  *ui.Color
-	SidebarBorder            *ui.Color
-	SidebarRing              *ui.Color
-	Code                     *ui.Color
-	CodeForeground           *ui.Color
-	CodeHighlight            *ui.Color
-	Surface                  *ui.Color
-	Muted                    *ui.Color
-	FieldBorder              *ui.Color
-	Danger                   *ui.Color
-	DangerForeground         *ui.Color
-	Hover                    *ui.Color
-	Selected                 *ui.Color
-	Overlay                  *ui.Color
-	Backdrop                 *ui.Color
+	Background               *s.Color
+	Foreground               *s.Color
+	Card                     *s.Color
+	CardForeground           *s.Color
+	Popover                  *s.Color
+	PopoverForeground        *s.Color
+	Primary                  *s.Color
+	PrimaryForeground        *s.Color
+	Secondary                *s.Color
+	SecondaryForeground      *s.Color
+	MutedBackground          *s.Color
+	MutedForeground          *s.Color
+	Accent                   *s.Color
+	AccentForeground         *s.Color
+	Destructive              *s.Color
+	DestructiveForeground    *s.Color
+	Info                     *s.Color
+	InfoForeground           *s.Color
+	Success                  *s.Color
+	SuccessForeground        *s.Color
+	Warning                  *s.Color
+	WarningForeground        *s.Color
+	Border                   *s.Color
+	Input                    *s.Color
+	Ring                     *s.Color
+	Chart1                   *s.Color
+	Chart2                   *s.Color
+	Chart3                   *s.Color
+	Chart4                   *s.Color
+	Chart5                   *s.Color
+	Sidebar                  *s.Color
+	SidebarForeground        *s.Color
+	SidebarPrimary           *s.Color
+	SidebarPrimaryForeground *s.Color
+	SidebarAccent            *s.Color
+	SidebarAccentForeground  *s.Color
+	SidebarBorder            *s.Color
+	SidebarRing              *s.Color
+	Code                     *s.Color
+	CodeForeground           *s.Color
+	CodeHighlight            *s.Color
+	Surface                  *s.Color
+	Muted                    *s.Color
+	FieldBorder              *s.Color
+	Danger                   *s.Color
+	DangerForeground         *s.Color
+	Hover                    *s.Color
+	Selected                 *s.Color
+	Overlay                  *s.Color
+	Backdrop                 *s.Color
 }
 
 // PaletteOverrides customizes light and dark modes independently.
@@ -180,7 +180,7 @@ func (o PaletteOverrides) patch(dark bool) *PalettePatch {
 }
 
 func (p *PalettePatch) apply(c *Palette) {
-	pairs := []struct{ dst, src *ui.Color }{
+	pairs := []struct{ dst, src *s.Color }{
 		{&c.Background, p.Background},
 		{&c.Foreground, p.Foreground},
 		{&c.Card, p.Card},
@@ -243,7 +243,7 @@ func clonePatch(p *PalettePatch) *PalettePatch {
 		return nil
 	}
 	out := *p
-	fields := []**ui.Color{
+	fields := []**s.Color{
 		&out.Background,
 		&out.Foreground,
 		&out.Card,
@@ -304,8 +304,8 @@ func clonePatch(p *PalettePatch) *PalettePatch {
 	return &out
 }
 
-var white = ui.RGB(255, 255, 255)
-var black = ui.RGB(0, 0, 0)
+var white = s.RGB(255, 255, 255)
+var black = s.RGB(0, 0, 0)
 
 // buildPalette is a built-in palette: its seed roles and the roles derived
 // from them.
@@ -355,33 +355,33 @@ func follow(dst *Palette, before, after Palette) {
 // 3d8ca28e7d90123e9e0f44665944dc240b026ccb; docs/references.md records the
 // docs site's runtime color differences.
 func seedPalette(dark bool) Palette {
-	ink := ui.Oklch(0.269, 0, 0)
+	ink := s.Oklch(0.269, 0, 0)
 	p := Palette{
 		Background: white, Foreground: ink, Card: white, CardForeground: ink,
 		Popover: white, PopoverForeground: ink, Primary: ink,
-		PrimaryForeground: ui.Oklch(0.985, 0, 0),
+		PrimaryForeground: s.Oklch(0.985, 0, 0),
 		Secondary:         black.Alpha(0.04), SecondaryForeground: ink,
 		MutedBackground: black.Alpha(0.04),
-		MutedForeground: mix(ui.Oklch(0.556, 0, 0), black, 0.1),
+		MutedForeground: mix(s.Oklch(0.556, 0, 0), black, 0.1),
 		Accent:          black.Alpha(0.04), AccentForeground: ink,
-		Destructive:           ui.Oklch(0.637, 0.237, 25.331),
-		DestructiveForeground: ui.Oklch(0.505, 0.213, 27.518),
-		Info:                  ui.Oklch(0.623, 0.214, 259.815), InfoForeground: ui.Oklch(0.488, 0.243, 264.376),
-		Success: ui.Oklch(0.696, 0.17, 162.48), SuccessForeground: ui.Oklch(0.508, 0.118, 165.612),
-		Warning: ui.Oklch(0.769, 0.188, 70.08), WarningForeground: ui.Oklch(0.555, 0.163, 48.998),
-		Border: black.Alpha(0.08), Input: black.Alpha(0.10), Ring: ui.Oklch(0.708, 0, 0),
-		Chart1: ui.Oklch(0.646, 0.222, 41.116), Chart2: ui.Oklch(0.6, 0.118, 184.704),
-		Chart3: ui.Oklch(0.398, 0.07, 227.392), Chart4: ui.Oklch(0.828, 0.189, 84.429),
-		Chart5:  ui.Oklch(0.769, 0.188, 70.08),
-		Sidebar: ui.Oklch(0.985, 0, 0), SidebarPrimary: ink,
-		SidebarPrimaryForeground: ui.Oklch(0.985, 0, 0),
+		Destructive:           s.Oklch(0.637, 0.237, 25.331),
+		DestructiveForeground: s.Oklch(0.505, 0.213, 27.518),
+		Info:                  s.Oklch(0.623, 0.214, 259.815), InfoForeground: s.Oklch(0.488, 0.243, 264.376),
+		Success: s.Oklch(0.696, 0.17, 162.48), SuccessForeground: s.Oklch(0.508, 0.118, 165.612),
+		Warning: s.Oklch(0.769, 0.188, 70.08), WarningForeground: s.Oklch(0.555, 0.163, 48.998),
+		Border: black.Alpha(0.08), Input: black.Alpha(0.10), Ring: s.Oklch(0.708, 0, 0),
+		Chart1: s.Oklch(0.646, 0.222, 41.116), Chart2: s.Oklch(0.6, 0.118, 184.704),
+		Chart3: s.Oklch(0.398, 0.07, 227.392), Chart4: s.Oklch(0.828, 0.189, 84.429),
+		Chart5:  s.Oklch(0.769, 0.188, 70.08),
+		Sidebar: s.Oklch(0.985, 0, 0), SidebarPrimary: ink,
+		SidebarPrimaryForeground: s.Oklch(0.985, 0, 0),
 		SidebarAccent:            black.Alpha(0.04), SidebarAccentForeground: ink,
-		SidebarBorder: black.Alpha(0.06), SidebarRing: ui.Oklch(0.708, 0, 0),
+		SidebarBorder: black.Alpha(0.06), SidebarRing: s.Oklch(0.708, 0, 0),
 		Code: white, CodeForeground: ink, CodeHighlight: black.Alpha(0.04),
 	}
 	if dark {
-		p.Background = mix(ui.Oklch(0.145, 0, 0), white, 0.04)
-		p.Foreground = ui.Oklch(0.97, 0, 0)
+		p.Background = mix(s.Oklch(0.145, 0, 0), white, 0.04)
+		p.Foreground = s.Oklch(0.97, 0, 0)
 		p.Card = mix(p.Background, white, 0.02)
 		p.CardForeground = p.Foreground
 		p.Popover = mix(p.Background, white, 0.04)
@@ -391,23 +391,23 @@ func seedPalette(dark bool) Palette {
 		p.Secondary = white.Alpha(0.04)
 		p.SecondaryForeground = p.Foreground
 		p.MutedBackground = white.Alpha(0.04)
-		p.MutedForeground = mix(ui.Oklch(0.556, 0, 0), white, 0.1)
+		p.MutedForeground = mix(s.Oklch(0.556, 0, 0), white, 0.1)
 		p.Accent = white.Alpha(0.04)
 		p.AccentForeground = p.Foreground
 		p.Destructive = mix(p.Destructive, white, 0.1)
-		p.DestructiveForeground = ui.Oklch(0.704, 0.191, 22.216)
-		p.InfoForeground = ui.Oklch(0.707, 0.165, 254.624)
-		p.SuccessForeground = ui.Oklch(0.765, 0.177, 163.223)
-		p.WarningForeground = ui.Oklch(0.828, 0.189, 84.429)
+		p.DestructiveForeground = s.Oklch(0.704, 0.191, 22.216)
+		p.InfoForeground = s.Oklch(0.707, 0.165, 254.624)
+		p.SuccessForeground = s.Oklch(0.765, 0.177, 163.223)
+		p.WarningForeground = s.Oklch(0.828, 0.189, 84.429)
 		p.Border = white.Alpha(0.06)
 		p.Input = white.Alpha(0.08)
-		p.Ring = ui.Oklch(0.556, 0, 0)
-		p.Chart1 = ui.Oklch(0.488, 0.243, 264.376)
+		p.Ring = s.Oklch(0.556, 0, 0)
+		p.Chart1 = s.Oklch(0.488, 0.243, 264.376)
 		p.Chart2 = p.Success
 		p.Chart3 = p.Warning
-		p.Chart4 = ui.Oklch(0.627, 0.265, 303.9)
-		p.Chart5 = ui.Oklch(0.645, 0.246, 16.439)
-		p.Sidebar = mix(ui.Oklch(0.145, 0, 0), white, 0.03)
+		p.Chart4 = s.Oklch(0.627, 0.265, 303.9)
+		p.Chart5 = s.Oklch(0.645, 0.246, 16.439)
+		p.Sidebar = mix(s.Oklch(0.145, 0, 0), white, 0.03)
 		p.SidebarPrimary = p.Primary
 		p.SidebarPrimaryForeground = ink
 		p.SidebarAccent = white.Alpha(0.04)
@@ -422,7 +422,7 @@ func seedPalette(dark bool) Palette {
 }
 
 // overridePalette applies a host accent and patch to the seed roles.
-func overridePalette(p *Palette, accent ui.Color, patch *PalettePatch) {
+func overridePalette(p *Palette, accent s.Color, patch *PalettePatch) {
 	if accent.A != 0 {
 		p.Primary = accent
 		p.PrimaryForeground = contrastInk(p.Primary)
@@ -569,28 +569,25 @@ func applyConveniences(p *Palette, o *PalettePatch, hover float32) {
 	}
 }
 
-func contrastInk(c ui.Color) ui.Color {
+func contrastInk(c s.Color) s.Color {
 	if float32(c.R)*0.2126+float32(c.G)*0.7152+float32(c.B)*0.0722 > 150 {
-		return ui.RGB(38, 38, 38)
+		return s.RGB(38, 38, 38)
 	}
 	return white
 }
 
-func opacity(c ui.Color, factor float32) ui.Color { return c.Alpha(factor) }
+func opacity(c s.Color, factor float32) s.Color { return c.Alpha(factor) }
 
 // mix blends in premultiplied sRGB. It handles straight alpha exactly once.
-func mix(a, b ui.Color, t float32) ui.Color {
+func mix(a, b s.Color, t float32) s.Color {
 	t = max(0, min(t, 1))
 	aw, bw := float32(a.A)*(1-t), float32(b.A)*t
 	alpha := aw + bw
 	if alpha == 0 {
-		return ui.Color{}
+		return s.Color{}
 	}
 	channel := func(x, y uint8) uint8 {
 		return uint8((float32(x)*aw+float32(y)*bw)/alpha + 0.5)
 	}
-	return ui.Color{
-		R: channel(a.R, b.R), G: channel(a.G, b.G), B: channel(a.B, b.B),
-		A: uint8(alpha + 0.5),
-	}
+	return s.RGBA(channel(a.R, b.R), channel(a.G, b.G), channel(a.B, b.B), alpha/255)
 }

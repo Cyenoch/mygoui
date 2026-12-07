@@ -50,11 +50,13 @@ func TestCossVisualArtifacts(t *testing.T) {
 			image.Point{}, draw.Src)
 		for i, mode := range modes {
 			s := New()
-			s.Selected, s.Dark = specimen.page, mode.dark
+			s.Selected.Set(specimen.page)
+			s.Dark.Set(mode.dark)
 			if specimen.page == "theming" {
-				s.Primary, s.Radius = 1, 16
+				s.Primary.Set(1)
+				s.Radius.Set(16)
 			}
-			tt := ui.NewTester(func(c *ui.Context) { View(c, s) }, mode.width, 900)
+			tt := ui.NewTester(func() { View(s) }, float32(mode.width), 900)
 			tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
 			tt.Frame()
 			r, ok := tt.Find(specimen.control)
@@ -62,7 +64,7 @@ func TestCossVisualArtifacts(t *testing.T) {
 				t.Fatalf("%s/%s: missing actual component %q", specimen.page, mode.name, specimen.control)
 			}
 			if !contentVisible(r, float32(mode.width), 900) {
-				s.Content.Y = max(0, r.Y-360)
+				s.Content.ScrollTo(0, max(0, r.Y-360))
 				tt.Frame()
 			}
 			if specimen.page == "sheet" {
@@ -75,14 +77,14 @@ func TestCossVisualArtifacts(t *testing.T) {
 			}
 			if specimen.page == "previewcard" {
 				r, _ = tt.Find(specimen.control)
-				tt.Move(r.X+r.W/2, r.Y+r.H/2)
+				tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 				tt.Advance(300 * time.Millisecond)
 				if !tt.HasText("Follow updates") {
 					t.Fatal("preview PNG would show a closed example")
 				}
 			}
 			if specimen.page == "scrollfade" {
-				cossStateOf(s, "scrollfade").Scroll[3].Y = 56
+				cossStateOf(s, "scrollfade").Scroll[3].ScrollTo(0, 56)
 			}
 			tt.Advance(400 * time.Millisecond)
 			tt.Frame()
@@ -125,11 +127,13 @@ func TestWorkbenchVisualArtifacts(t *testing.T) {
 		{"workbench-very-large", 360, 0, false, false, ui.TitleBar{Height: 52, Left: 80, Right: 138}, 2.5},
 	} {
 		s := New()
-		s.Selected, s.NavOpen, s.AppearanceOpen = "button", mode.nav, mode.appearance
+		s.Selected.Set("button")
+		s.NavOpen.Set(mode.nav)
+		s.AppearanceOpen.Set(mode.appearance)
 		if page, _ := componentPage("button"); mode.panel == 1 {
-			StateOf[exampleViewState](s, "example:button:"+page.Examples[0].Title).Tab = 1
+			StateOf[exampleViewState](s, "example:button:"+page.Examples[0].Title).tab().Set(1)
 		}
-		tt := ui.NewTester(func(c *ui.Context) { View(c, s) }, mode.width, 900)
+		tt := ui.NewTester(func() { View(s) }, float32(mode.width), 900)
 		tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: mode.textScale})
 		tt.SetTitleBar(mode.bar)
 		writeCossPNG(t, filepath.Join(dir, mode.name+".png"), tt.Image())

@@ -12,16 +12,18 @@ not pixel equivalence or completed platform testing.
 
 ## Ownership
 
-A constructor receives a build-scoped `*ui.Context`. Returned `ui.Element`
-values and custom parts expire before the next build pass, even when two passes
-happen in one frame. Retain model values, widget state and `ui.Handle` per
-window. Never save an element or context in application state or a worker.
+A component constructor reads the active `*ui.Context` from `ui.Current()` rather
+than taking a context parameter. Returned `ui.Element` values and custom parts
+belong to one build pass. Retain signals (`*ui.Signal[T]`), model values and
+widget state structs per window; keep `ui.Element` references only for active
+focus, shortcuts or geometry inside the live subtree, never across unrelated
+windows or in workers.
 
 MyGo bases own input, editing, caret and selection, focus routing, scroll
 behavior and the accessible control tree. Style those bases rather than
-replacing them with pointer-only drawings. Use stable identities before
-construction: `c.Key(key)` for controls and collection entries, and native
-handles for persistent focus and committed geometry.
+replacing them with pointer-only drawings. Use stable identities: `.Key(key)`
+on built elements and `Key` fields on collection entries, plus retained
+`ui.Element` references for focus and committed geometry.
 
 Composition uses typed Go options, body callbacks for independent content,
 and typed slices for coordinated items. There are no ambient component
@@ -34,11 +36,11 @@ sized controls, and match their widest member without filling the parent.
 button's elevation; specialized ButtonGroup owns its joined-button styling.
 
 Native input is applied as constructors return. Use handled actions such as
-`OnClick`, `OnChange` and `OnSubmit` for side effects; a view may rebuild
-several times for one event. Capture `c.Services()` for persistent clipboard
-and URL callbacks. Slow I/O belongs in application workers, with results
-published through `Window.Update`; invalidation alone does not synchronize
-model writes.
+`OnClick`, `OnChange` and `OnSubmit` for side effects. Call `c := ui.Current()`
+inside build or input callbacks for `c.WriteClipboard`, `c.OpenURL`, etc. Slow
+I/O belongs in application workers, with results published through signals on
+`Window.Update` (or `c.Post`); invalidation alone does not synchronize model
+writes.
 
 Importing the library must not initialize an application, register application
 languages or fonts, read files, use persistent storage, or start background
@@ -128,13 +130,14 @@ reachable when short windows or enlarged text cannot fit the chrome.
 
 ## Appearance
 
-Read current semantic roles with `theme.Colors(c)`. `Primary` is the action
-color; `Accent` is the subtle interaction surface. `MutedBackground` and
-`MutedForeground` have distinct meanings. Preserve translucent border/input
+Read current semantic roles with `theme.Colors()` (or `theme.ColorsFor(c)`
+inside reactive style/paint closures capturing `c := ui.Current()`). `Primary`
+is the action color; `Accent` is the subtle interaction surface. `MutedBackground`
+and `MutedForeground` have distinct meanings. Preserve translucent border/input
 tokens so they composite over the real surface.
 
-`theme.Apply(c)` installs the native widget theme for the current appearance.
-`ApplyMode(c, dark)` supports explicit previews. Preferences are process-wide;
+`theme.Apply()` installs the native widget theme for the current appearance.
+`ApplyMode(dark)` supports explicit previews. Preferences are process-wide;
 widget values and focus state remain window-local. `Configure` replaces the
 whole preference value, while `UpdatePreferences` preserves fields the host
 does not edit. Each appearance has a `PalettePatch`, including canonical

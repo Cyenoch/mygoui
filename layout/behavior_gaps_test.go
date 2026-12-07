@@ -16,7 +16,7 @@ func TestTitleBarIsTheWindowsBanner(t *testing.T) {
 	if _, ok := tt.AccessByRole(ui.RoleBanner, "Window bar"); !ok {
 		t.Fatal("the title bar is not a banner named by its label")
 	}
-	a := &app{}
+	a := newApp()
 	tt = newTester(a.view, 1000, 600)
 	banners := 0
 	for _, n := range tt.AccessAll() {
@@ -32,7 +32,7 @@ func TestTitleBarIsTheWindowsBanner(t *testing.T) {
 // Without a Max the divider's range reaches past its value from the first
 // frame: the room the window leaves the content.
 func TestSplitViewDividerRangeBeforeTheFirstLayout(t *testing.T) {
-	s := &shell{}
+	s := newShell()
 	tt := ui.NewTester(s.view, 900, 400)
 	a, ok := tt.AccessByRole(ui.RoleSplitter, "Files")
 	if !ok || a.Max <= a.Now {
@@ -43,9 +43,9 @@ func TestSplitViewDividerRangeBeforeTheFirstLayout(t *testing.T) {
 // A scaffold's resizable sidebar draws its hairline in the sidebar's own
 // border color, as a fixed one does.
 func TestScaffoldSidebarHairlineUsesTheSidebarBorder(t *testing.T) {
-	a := &app{}
+	a := newApp()
 	var p theme.Palette
-	tt := newTester(func(c *ui.Context) { p = theme.Colors(c); a.view(c) }, 1000, 600)
+	tt := newTester(func() { p = theme.Colors(); a.view() }, 1000, 600)
 	want := p.SidebarBorder.Over(p.Sidebar)
 	img := tt.Image()
 	for x := 210; x < 230; x++ {

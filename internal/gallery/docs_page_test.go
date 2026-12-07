@@ -11,13 +11,13 @@ import (
 // the top; a window too narrow for it shows the page without one.
 func TestPageIndexFollowsAndMovesTheReader(t *testing.T) {
 	s := New()
-	s.Selected = "button"
-	tt := ui.NewTester(func(c *ui.Context) { View(c, s) }, 1440, 900)
+	s.Selected.Set("button")
+	tt := ui.NewTester(func() { View(s) }, 1440, 900)
 	tt.SetPreferences(ui.Preferences{TextScale: 1, ReduceMotion: true})
 	tt.Frame()
 	checked := func(label string) bool {
 		t.Helper()
-		if info, ok := tt.Access(label); ok {
+		if info, ok := tt.AccessNamed(label); ok {
 			return info.Checked
 		}
 		t.Fatalf("the index has no %q", label)
@@ -31,24 +31,25 @@ func TestPageIndexFollowsAndMovesTheReader(t *testing.T) {
 	}
 	tt.Frame()
 	content, _ := tt.Find("Component content")
-	heading, ok := tt.Find("API Reference")
-	if !ok || s.Content.Y <= 0 || heading.Y < content.Y || heading.Y > content.Y+docsIndexReach {
+	headingInfo, ok := tt.AccessByRole(ui.RoleHeading, "API Reference")
+	heading := headingInfo.Bounds
+	if !ok || s.Content.Y() <= 0 || heading.Y < content.Y || heading.Y > content.Y+docsIndexReach {
 		t.Fatalf("picking a section left its heading at %+v in content %+v", heading, content)
 	}
 	if !checked("Section: API Reference") {
 		t.Fatal("the index does not mark the section the reader picked")
 	}
-	s.Content.Y = 0
+	s.Content.ScrollTo(0, 0)
 	tt.Frame()
 	if checked("Section: API Reference") {
 		t.Fatal("the index kept a section marked after the reader scrolled away from it")
 	}
-	s.Content.Y = s.Content.MaxY
+	s.Content.ScrollTo(0, s.Content.MaxY())
 	tt.Frame()
 	if !checked("Section: Theme tokens") {
 		t.Fatal("the index does not mark the last section at the end of the page")
 	}
-	tt.SetSize(700, 900)
+	tt.Resize(700, 900)
 	tt.Frame()
 	if _, ok := tt.Find("Section: Usage"); ok {
 		t.Fatal("a narrow window keeps the index beside the content")
@@ -58,8 +59,8 @@ func TestPageIndexFollowsAndMovesTheReader(t *testing.T) {
 // An example's Code view is the source of the demo it replaces.
 func TestExampleCodeIsItsDemoSource(t *testing.T) {
 	s := New()
-	s.Selected = "button"
-	tt := ui.NewTester(func(c *ui.Context) { View(c, s) }, 1180, 900)
+	s.Selected.Set("button")
+	tt := ui.NewTester(func() { View(s) }, 1180, 900)
 	tt.SetPreferences(ui.Preferences{TextScale: 1, ReduceMotion: true})
 	if err := tt.Click("Code"); err != nil {
 		t.Fatal(err)
@@ -107,7 +108,7 @@ func TestAPIReferenceMergesSourceAndPageRows(t *testing.T) {
 // and the search shortcut still lead into the catalog.
 func TestLandingPageNavigatesWithoutSidebar(t *testing.T) {
 	s := New()
-	tt := ui.NewTester(func(c *ui.Context) { View(c, s) }, 1440, 900)
+	tt := ui.NewTester(func() { View(s) }, 1440, 900)
 	tt.SetPreferences(ui.Preferences{TextScale: 1, ReduceMotion: true})
 	tt.Frame()
 	if navHas(tt, "Typography") {
@@ -123,7 +124,7 @@ func TestLandingPageNavigatesWithoutSidebar(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if s.Selected != "button" || !navHas(tt, "Typography") {
-		t.Fatalf("Components led to %q; sidebar shown: %v", s.Selected, navHas(tt, "Typography"))
+	if s.Selected.Get() != "button" || !navHas(tt, "Typography") {
+		t.Fatalf("Components led to %q; sidebar shown: %v", s.Selected.Get(), navHas(tt, "Typography"))
 	}
 }

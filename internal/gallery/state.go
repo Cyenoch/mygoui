@@ -19,7 +19,7 @@ type Page struct {
 	Description string
 	Group       string
 	Order       int
-	Build       func(c *ui.Context, s *State) ui.Element
+	Build       func(s *State) ui.Element
 
 	// searchKey is the lowercased title, description and group the sidebar
 	// search matches, and navRank is the group's navigation position. Both are
@@ -73,41 +73,42 @@ func pageFor(id string) (Page, bool) {
 // State is the window-owned gallery state. Page state is typed and stored by
 // page ID, so sibling pages do not share a struct or initialization order.
 type State struct {
-	Selected           string
-	Dark               bool
+	Selected           *ui.Signal[string]
+	Dark               *ui.Signal[bool]
 	OnAppearanceChange func(bool)
 	Window             *mygo.Window
 	// Flyouts opens anchored popups as native flyouts of Window.
 	Flyouts       mygoui.FlyoutHost
-	zoomStep      int
-	Search        string
-	Primary       int
-	Radius        float32
-	NavOpen       bool
-	SidebarClosed bool
+	zoomStep      *ui.Signal[int]
+	Search        *ui.Signal[string]
+	Primary       *ui.Signal[int]
+	Radius        *ui.Signal[float32]
+	NavOpen       *ui.Signal[bool]
+	SidebarClosed *ui.Signal[bool]
 	// areaLaid is the width the content area had in the last frame's layout.
-	areaLaid       float32
-	AppearanceOpen bool
-	SystemFont     bool
+	areaLaid       *ui.Signal[float32]
+	AppearanceOpen *ui.Signal[bool]
+	SystemFont     *ui.Signal[bool]
 	// SystemFontOnly records that Cal Sans could not be registered, as in
 	// browsers: the gallery uses the system font and offers no font choice.
 	SystemFontOnly bool
-	SearchFocus    ui.Handle
-	Sidebar        ui.ScrollState
-	Content        ui.ScrollState
+	SearchFocus    ui.Element
+	docRoot        ui.Element
+	Sidebar        *ui.ScrollState
+	Content        *ui.ScrollState
 	pages          map[string]any
 	sidebarGroups  groupCache
-	nav            navMetrics
 	// navFocusSet is set once an open navigation sheet has placed focus.
-	navFocusSet    bool
-	overviewGroups groupCache
+	navFocusSet     bool
+	wantSearchFocus bool
+	overviewGroups  groupCache
 }
 
 func (s *State) setDark(dark bool) {
-	if s.Dark == dark {
+	if s.Dark.Peek() == dark {
 		return
 	}
-	s.Dark = dark
+	s.Dark.Set(dark)
 	if s.OnAppearanceChange != nil {
 		s.OnAppearanceChange(dark)
 	}
@@ -115,11 +116,26 @@ func (s *State) setDark(dark bool) {
 
 // New returns the default gallery state.
 func New() *State {
-	s := &State{Dark: false, Selected: "foundations", Radius: 10, pages: map[string]any{}}
+	selected := "foundations"
 	if list := Pages(); len(list) > 0 {
-		s.Selected = list[0].ID
+		selected = list[0].ID
 	}
-	return s
+	return &State{
+		Selected:       ui.NewSignal(selected),
+		Dark:           ui.NewSignal(false),
+		zoomStep:       ui.NewSignal(0),
+		Search:         ui.NewSignal(""),
+		Primary:        ui.NewSignal(0),
+		Radius:         ui.NewSignal(float32(10)),
+		NavOpen:        ui.NewSignal(false),
+		SidebarClosed:  ui.NewSignal(false),
+		areaLaid:       ui.NewSignal(float32(0)),
+		AppearanceOpen: ui.NewSignal(false),
+		SystemFont:     ui.NewSignal(false),
+		Sidebar:        ui.NewScrollState(),
+		Content:        ui.NewScrollState(),
+		pages:          map[string]any{},
+	}
 }
 
 // StateOf returns the typed state of a page, creating it on first use.
@@ -162,7 +178,7 @@ func (g *groupCache) of(query string, build func() []pageGroup) []pageGroup {
 }
 
 func (s *State) filterPages() []Page {
-	query := strings.ToLower(strings.TrimSpace(s.Search))
+	query := strings.ToLower(strings.TrimSpace(s.Search.Get()))
 	pagesMu.RLock()
 	defer pagesMu.RUnlock()
 	out := make([]Page, 0, len(pages))

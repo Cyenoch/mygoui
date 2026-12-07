@@ -9,8 +9,8 @@ import (
 
 func TestIconBrowserFindsAndCopiesIcons(t *testing.T) {
 	state := New()
-	state.Selected = "icons"
-	tt := ui.NewTester(func(c *ui.Context) { View(c, state) }, 1180, 900)
+	state.Selected.Set("icons")
+	tt := ui.NewTester(func() { View(state) }, 1180, 900)
 	tt.SetPreferences(ui.Preferences{TextScale: 1, ReduceMotion: true})
 	tt.Frame()
 	tt.Frame()
@@ -45,7 +45,7 @@ func TestIconBrowserFindsAndCopiesIcons(t *testing.T) {
 		t.Fatal("the copy was not reported")
 	}
 
-	st.query = "no-such-icon-anywhere"
+	st.query.Set("no-such-icon-anywhere")
 	tt.Frame()
 	if !tt.HasText("No icons found") {
 		t.Fatal("a search without matches showed no empty state")
@@ -55,7 +55,7 @@ func TestIconBrowserFindsAndCopiesIcons(t *testing.T) {
 // An alias is found by its own name but shown as the drawing it repeats.
 func TestIconBrowserShowsEachDrawingOnce(t *testing.T) {
 	st := iconsStateOf(New())
-	st.query = "alert-circle"
+	st.query.Set("alert-circle")
 	st.filter()
 	seen := map[string]bool{}
 	for _, icon := range st.results {

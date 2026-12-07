@@ -2,21 +2,24 @@ package form
 
 import (
 	"image"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/Cyenoch/mygoui/internal/formstyle"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // motionTester renders one control on the page background.
-func motionTester(build func(c *ui.Context, pal theme.Palette), reduced bool) (*ui.Tester, *theme.Palette) {
+func motionTester(build func(pal theme.Palette), reduced bool) (*ui.Tester, *theme.Palette) {
 	pal := new(theme.Palette)
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		*pal = theme.Colors(c)
-		ui.Column(c).Fill().Padding(24).Gap(12).Background(pal.Background).Children(func() { build(c, *pal) })
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		theme.ApplyMode(false)
+		*pal = theme.Colors()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Gap(12), s.Background(func() s.Color { return theme.ColorsFor(c).Background })).Children(func() { build(*pal) })
 	}, 360, 200)
 	if reduced {
 		tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
@@ -74,9 +77,9 @@ func checkboxBox(t *testing.T, tt *ui.Tester, label string) ui.Rect {
 // checked shows at once.
 func TestCheckboxFadesAndDrawsTheMark(t *testing.T) {
 	for _, reduced := range []bool{false, true} {
-		checked := false
-		tt, _ := motionTester(func(c *ui.Context, _ theme.Palette) {
-			Checkbox(c, CheckboxOptions{Checked: &checked, Label: "Accept"})
+		checked := ui.NewSignal(false)
+		tt, _ := motionTester(func(_ theme.Palette) {
+			Checkbox(CheckboxOptions{Checked: checked, Label: "Accept"})
 		}, reduced)
 		box := checkboxBox(t, tt, "Accept")
 		off := redSum(tt.Image())
@@ -102,9 +105,9 @@ func TestCheckboxFadesAndDrawsTheMark(t *testing.T) {
 		}
 	}
 
-	on := true
-	tt, _ := motionTester(func(c *ui.Context, _ theme.Palette) {
-		Checkbox(c, CheckboxOptions{Checked: &on, Label: "Accept"})
+	on := ui.NewSignal(true)
+	tt, _ := motionTester(func(_ theme.Palette) {
+		Checkbox(CheckboxOptions{Checked: on, Label: "Accept"})
 	}, false)
 	box := checkboxBox(t, tt, "Accept")
 	first := redSum(tt.Image())
@@ -116,14 +119,14 @@ func TestCheckboxFadesAndDrawsTheMark(t *testing.T) {
 
 // TestCheckboxDashGrowsFromItsCentre pins the mixed mark growing in.
 func TestCheckboxDashGrowsFromItsCentre(t *testing.T) {
-	checked, mixed := false, false
-	tt, _ := motionTester(func(c *ui.Context, _ theme.Palette) {
-		Checkbox(c, CheckboxOptions{Checked: &checked, Indeterminate: &mixed, Label: "All"})
+	checked := ui.NewSignal(false)
+	mixed := ui.NewSignal(false)
+	tt, _ := motionTester(func(_ theme.Palette) {
+		Checkbox(CheckboxOptions{Checked: checked, Indeterminate: mixed, Label: "All"})
 	}, false)
 	box := checkboxBox(t, tt, "All")
-	mixed = true
+	mixed.Set(true)
 	tt.Frame()
-	tt.Advance(40 * time.Millisecond)
 	mid := markInk(tt.Image(), box)
 	tt.Advance(300 * time.Millisecond)
 	wantBetween(t, "dash ink", mid, 0, markInk(tt.Image(), box))
@@ -131,12 +134,12 @@ func TestCheckboxDashGrowsFromItsCentre(t *testing.T) {
 
 // TestRadioDotScalesInAndFadesOut pins the selected dot.
 func TestRadioDotScalesInAndFadesOut(t *testing.T) {
-	choice := "a"
-	state := &RadioGroupState[string]{Selected: &choice}
-	tt, _ := motionTester(func(c *ui.Context, _ theme.Palette) {
-		RadioGroup(c, RadioGroupOptions{Label: "Pick"}, func() {
-			Radio(c, RadioOptions[string]{State: state, Value: "a", Label: "A"})
-			Radio(c, RadioOptions[string]{State: state, Value: "b", Label: "B"})
+	choice := ui.NewSignal("a")
+	state := &RadioGroupState[string]{Selected: choice}
+	tt, _ := motionTester(func(_ theme.Palette) {
+		RadioGroup(RadioGroupOptions{Label: "Pick"}, func() {
+			Radio(RadioOptions[string]{State: state, Value: "a", Label: "A"})
+			Radio(RadioOptions[string]{State: state, Value: "b", Label: "B"})
 		})
 	}, false)
 	rowB, _ := tt.Find("B")
@@ -144,7 +147,6 @@ func TestRadioDotScalesInAndFadesOut(t *testing.T) {
 	if err := tt.Click("B"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Advance(40 * time.Millisecond)
 	mid := markInk(tt.Image(), box)
 	tt.Advance(300 * time.Millisecond)
 	wantBetween(t, "dot ink while selecting", mid, 0, markInk(tt.Image(), box))
@@ -160,9 +162,9 @@ func TestRadioDotScalesInAndFadesOut(t *testing.T) {
 // TestChoiceCardBorderFades pins the card's border and fill following the
 // state.
 func TestChoiceCardBorderFades(t *testing.T) {
-	checked := false
-	tt, _ := motionTester(func(c *ui.Context, _ theme.Palette) {
-		CheckboxCard(c, CheckboxCardOptions{Checked: &checked, Title: "Backups", FullWidth: true})
+	checked := ui.NewSignal(false)
+	tt, _ := motionTester(func(_ theme.Palette) {
+		CheckboxCard(CheckboxCardOptions{Checked: checked, Title: "Backups", FullWidth: true})
 	}, false)
 	off := redSum(tt.Image())
 	if err := tt.Click("Backups"); err != nil {
@@ -177,14 +179,14 @@ func TestChoiceCardBorderFades(t *testing.T) {
 // TestFieldBorderFadesWhenInvalid pins a field turning invalid fading its
 // border rather than snapping.
 func TestFieldBorderFadesWhenInvalid(t *testing.T) {
-	invalid := false
-	value := ""
-	tt, _ := motionTester(func(c *ui.Context, _ theme.Palette) {
-		e := ui.TextInputBase(c, &value).Width(200).Height(36).Label("Name")
-		formstyle.Surface(e, c, false, invalid, false)
+	invalid := ui.NewSignal(false)
+	value := ui.NewSignal("")
+	tt, _ := motionTester(func(_ theme.Palette) {
+		e := ui.TextInputBase(value).Element.Style(s.Width(200), s.Height(36)).Label("Name")
+		formstyle.SurfaceFocusedFunc(e, e.Focused, invalid.Get, func() bool { return false })
 	}, false)
 	valid := redSum(tt.Image())
-	invalid = true
+	invalid.Set(true)
 	tt.Frame()
 	tt.Advance(40 * time.Millisecond)
 	mid := redSum(tt.Image())
@@ -195,9 +197,9 @@ func TestFieldBorderFadesWhenInvalid(t *testing.T) {
 // TestSliderFillEasesToAnApplicationValue pins a value the application sets
 // easing, and a value it starts with showing at once.
 func TestSliderFillEasesToAnApplicationValue(t *testing.T) {
-	value := 0.0
-	tt, pal := motionTester(func(c *ui.Context, _ theme.Palette) {
-		Slider(c, SliderOptions{State: SliderState{Value: &value}, Label: "Volume", HideOutput: true})
+	value := ui.NewSignal(0.0)
+	tt, pal := motionTester(func(_ theme.Palette) {
+		Slider(SliderOptions{State: SliderState{Value: value}, Label: "Volume", HideOutput: true})
 	}, false)
 	end := func() int {
 		img, best, bestX := tt.Image(), 0, 0
@@ -215,7 +217,7 @@ func TestSliderFillEasesToAnApplicationValue(t *testing.T) {
 		}
 		return bestX
 	}
-	value = 100
+	value.Set(100)
 	tt.Frame()
 	tt.Advance(60 * time.Millisecond)
 	mid := end()
@@ -225,9 +227,9 @@ func TestSliderFillEasesToAnApplicationValue(t *testing.T) {
 		t.Fatalf("fill end while easing = %d, settled %d", mid, full)
 	}
 
-	value = 40
-	tt2, pal2 := motionTester(func(c *ui.Context, _ theme.Palette) {
-		Slider(c, SliderOptions{State: SliderState{Value: &value}, Label: "Volume", HideOutput: true})
+	value2 := ui.NewSignal(40.0)
+	tt2, pal2 := motionTester(func(_ theme.Palette) {
+		Slider(SliderOptions{State: SliderState{Value: value2}, Label: "Volume", HideOutput: true})
 	}, false)
 	_ = pal2
 	first := redSum(tt2.Image())
@@ -239,12 +241,12 @@ func TestSliderFillEasesToAnApplicationValue(t *testing.T) {
 
 // TestRateStarsFillAsTheRatingChanges pins the star fill easing.
 func TestRateStarsFillAsTheRatingChanges(t *testing.T) {
-	value := 0.0
-	tt, _ := motionTester(func(c *ui.Context, _ theme.Palette) {
-		Rate(c, &value, RateOptions{AriaLabel: "Rating"})
+	value := ui.NewSignal(0.0)
+	tt, _ := motionTester(func(_ theme.Palette) {
+		Rate(value, RateOptions{AriaLabel: "Rating"})
 	}, false)
 	empty := redSum(tt.Image())
-	value = 3
+	value.Set(3)
 	tt.Frame()
 	tt.Advance(40 * time.Millisecond)
 	mid := redSum(tt.Image())
@@ -254,10 +256,10 @@ func TestRateStarsFillAsTheRatingChanges(t *testing.T) {
 
 // TestImageSelectRingFadesIn pins the chosen tile's ring and badge.
 func TestImageSelectRingFadesIn(t *testing.T) {
-	choice := ""
-	tt, _ := motionTester(func(c *ui.Context, _ theme.Palette) {
-		ImageSelect(c, ImageSelectOptions{
-			AriaLabel: "Theme", Value: &choice,
+	choice := ui.NewSignal("")
+	tt, _ := motionTester(func(_ theme.Palette) {
+		ImageSelect(ImageSelectOptions{
+			AriaLabel: "Theme", Value: choice,
 			Items: []ImageSelectItem{{Value: "a", Label: "Light"}, {Value: "b", Label: "Dark"}},
 		})
 	}, false)
@@ -273,13 +275,13 @@ func TestImageSelectRingFadesIn(t *testing.T) {
 
 // TestPasswordRevealCrossfades pins the eye icon swapping through a mix.
 func TestPasswordRevealCrossfades(t *testing.T) {
-	value := "secret"
-	tt, _ := motionTester(func(c *ui.Context, _ theme.Palette) {
-		PasswordField(c, &value, PasswordFieldOptions{AriaLabel: "Password", FullWidth: true})
+	value := ui.NewSignal("secret")
+	tt, _ := motionTester(func(_ theme.Palette) {
+		PasswordField(value, PasswordFieldOptions{AriaLabel: "Password", FullWidth: true})
 	}, false)
 	before := redSum(tt.Image())
 	// The toggle is the field's trailing 32 DIP square.
-	tt.ClickAt(360-24-16, 24+16)
+	tt.ClickAt(ui.Point{X: 360 - 24 - 16, Y: 24 + 16})
 	tt.Advance(40 * time.Millisecond)
 	mid := redSum(tt.Image())
 	tt.Advance(300 * time.Millisecond)
@@ -291,9 +293,9 @@ func TestPasswordRevealCrossfades(t *testing.T) {
 
 // TestTagsInputChipFadesOnRemoval pins a removed tag leaving by fading.
 func TestTagsInputChipFadesOnRemoval(t *testing.T) {
-	tags := []string{"alpha", "beta"}
-	tt, _ := motionTester(func(c *ui.Context, _ theme.Palette) {
-		TagsInput(c, &tags, TagsInputOptions{AriaLabel: "Tags", FullWidth: true})
+	tags := ui.NewSignalFunc([]string{"alpha", "beta"}, slices.Equal)
+	tt, _ := motionTester(func(_ theme.Palette) {
+		TagsInput(tags, TagsInputOptions{AriaLabel: "Tags", FullWidth: true})
 	}, false)
 	before := redSum(tt.Image())
 	if err := tt.Click("Remove alpha"); err != nil {
@@ -311,11 +313,11 @@ func TestTagsInputChipFadesOnRemoval(t *testing.T) {
 // TestHotkeyCapsFadeWhileRecording pins the recorded shortcut dimming
 // through a fade when recording starts.
 func TestHotkeyCapsFadeWhileRecording(t *testing.T) {
-	key := Hotkey{Mods: ui.Ctrl, Key: ui.KeyK}
-	tt, _ := motionTester(func(c *ui.Context, _ theme.Palette) {
-		HotkeyInput(c, &key, HotkeyInputOptions{AriaLabel: "Shortcut", FullWidth: true})
+	key := ui.NewSignal(Hotkey{Mods: ui.Ctrl, Key: ui.KeyK})
+	tt, _ := motionTester(func(_ theme.Palette) {
+		HotkeyInput(key, HotkeyInputOptions{AriaLabel: "Shortcut", FullWidth: true})
 	}, false)
-	tt.ClickAt(60, 24+16)
+	tt.ClickAt(ui.Point{X: 60, Y: 24 + 16})
 	// The recording ring appears at once; the caps fade after it.
 	tt.Advance(time.Millisecond)
 	before := redSum(tt.Image())

@@ -5,6 +5,7 @@ import (
 	"github.com/Cyenoch/mygoui/internal/anchored"
 	"github.com/Cyenoch/mygoui/internal/style"
 	"github.com/Cyenoch/mygoui/theme"
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -15,16 +16,16 @@ type ColorPickerOptions struct {
 	// Label names the trigger for assistive technology.
 	Label string
 	State *ColorState
-	// Open is the caller-owned popover state. A nil Open leaves the picker
-	// showing only its trigger.
-	Open *bool
+	// Open is the caller-owned popover state signal. A nil Open leaves the
+	// picker showing only its trigger.
+	Open *ui.Signal[bool]
 	// Placement places the panel; zero is below the trigger, aligned start.
 	Placement mygoui.Placement
 	// Flyout opens the panel as a native flyout of the host's window.
 	Flyout *mygoui.FlyoutHost
 	// Swatches replaces the default palette. An empty, non-nil slice hides
 	// the palette.
-	Swatches    []ui.Color
+	Swatches    []mygostyle.Color
 	SwatchNames []string
 	// HideArea, HideHue, HideAlpha, HideField and HideSwatches omit parts of
 	// the panel.
@@ -39,17 +40,17 @@ type ColorPickerOptions struct {
 
 // defaultSwatchList is the shared palette the picker reads without copying;
 // DefaultSwatches hands callers their own copy.
-var defaultSwatchList = [...]ui.Color{
-	ui.Hex("#ef4444"), ui.Hex("#f97316"), ui.Hex("#eab308"),
-	ui.Hex("#22c55e"), ui.Hex("#14b8a6"), ui.Hex("#3b82f6"),
-	ui.Hex("#6366f1"), ui.Hex("#a855f7"), ui.Hex("#ec4899"),
-	ui.Hex("#71717a"), ui.Hex("#000000"), ui.Hex("#ffffff"),
+var defaultSwatchList = [...]mygostyle.Color{
+	mygostyle.Hex("#ef4444"), mygostyle.Hex("#f97316"), mygostyle.Hex("#eab308"),
+	mygostyle.Hex("#22c55e"), mygostyle.Hex("#14b8a6"), mygostyle.Hex("#3b82f6"),
+	mygostyle.Hex("#6366f1"), mygostyle.Hex("#a855f7"), mygostyle.Hex("#ec4899"),
+	mygostyle.Hex("#71717a"), mygostyle.Hex("#000000"), mygostyle.Hex("#ffffff"),
 }
 
 // DefaultSwatches returns the palette a picker shows unless configured
 // otherwise: a full hue ring plus black, white and a neutral.
-func DefaultSwatches() []ui.Color {
-	out := make([]ui.Color, len(defaultSwatchList))
+func DefaultSwatches() []mygostyle.Color {
+	out := make([]mygostyle.Color, len(defaultSwatchList))
 	copy(out, defaultSwatchList[:])
 	return out
 }
@@ -57,43 +58,63 @@ func DefaultSwatches() []ui.Color {
 // ColorPicker edits a color through a popup. The trigger shows the color
 // and hex value; the panel combines the area, hue and alpha sliders, a hex
 // field and a swatch palette, all synchronized through State.
-func ColorPicker(c *ui.Context, o ColorPickerOptions) ui.Element {
+func ColorPicker(o ColorPickerOptions) ui.Element {
+	c := ui.Current()
 	if c == nil || o.State == nil {
 		return ui.Element{}
 	}
 	s := o.State
+	s.init()
 	label := o.Label
 	if label == "" {
 		label = "Color picker"
 	}
-	t := theme.Colors(c)
-	anchored.Warm(c)
-	root := ui.Row(c).Shrink(0).AlignItems(ui.Center)
+	root := ui.Row().Style(mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center))
 	root.Children(func() {
-		trigger := ui.ButtonBase(c).
-			Radius(theme.RadiusScale().SM).Gap(theme.Space(3)).
-			Role(ui.RoleColorWell).Label(label).
-			Expanded(o.Open != nil && *o.Open).
-			Value(s.Hex())
+		var trigger ui.Element
+		expanded := func() bool {
+			return o.Open != nil && o.Open.Get()
+		}
+		hexVal := func() string {
+			_ = s.watch()
+			return s.Hex()
+		}
+		trigger = ui.ButtonBase().
+			Style(
+				mygostyle.Radius(func() float32 { return theme.RadiusScale().SM }),
+				mygostyle.Gap(theme.Space(3)),
+			).
+			Role(ui.RoleColorWell).
+			Label(label).
+			Expanded(expanded).
+			Value(hexVal)
 		trigger = style.Disabled(trigger, o.Disabled)
 		trigger.OnClick(func() {
 			if o.Open != nil && !o.Disabled {
-				*o.Open = !*o.Open
-				if o.OnOpenChange != nil {
-					o.OnOpenChange(*o.Open)
-				}
+				o.Open.Set(!o.Open.Peek())
 			}
 		})
 		trigger.Children(func() {
-			current := s.Value
-			// The default trigger swatch is MD: 32 DIP, 16 DIP round.
-			ui.Box(c).Size(32, 32).Shrink(0).Radius(16).
-				Role(ui.RoleNone).Clip().Draw(func(p *ui.Painter, r ui.Rect) {
-				paintSwatch(p, r, current, 16)
+			swatch := ui.Box().Style(
+				mygostyle.Width(32),
+				mygostyle.Height(32),
+				mygostyle.NoShrink(true),
+				mygostyle.Radius(16),
+				mygostyle.Overflow(mygostyle.Clip),
+			).Role(ui.RoleNone)
+			ui.Effect(func() {
+				_ = s.watch()
+				swatch.Repaint()
+			})
+			swatch.Draw(func(p *ui.Painter, r ui.Rect) {
+				paintSwatch(p, r, s.Value, 16)
 				paintSwatchBorder(p, r, 16)
 			})
-			style.Text(ui.Text(c, s.Hex()), c, theme.SM()).
-				TextColor(t.Foreground).SingleLine()
+			style.Text(ui.Text(hexVal), theme.SM()).
+				Style(
+					mygostyle.TextColor(func() mygostyle.Color { return theme.ColorsFor(c).Foreground }),
+					mygostyle.SingleLine(true),
+				)
 		})
 		if o.Open == nil {
 			return
@@ -102,20 +123,17 @@ func ColorPicker(c *ui.Context, o ColorPickerOptions) ui.Element {
 		if place.Side == mygoui.SideAuto && place.Align == mygoui.AlignCenter {
 			place.Align = mygoui.AlignStart
 		}
-		content := func(c *ui.Context) {
-			// Opening focuses the panel's first control.
+		content := func() {
 			first := !o.HideArea
 			if !o.HideArea {
-				// The picker stretches the area to the panel's
-				// content width (248 - 16 padding).
-				ColorArea(c, ColorAreaOptions{
+				ColorArea(ColorAreaOptions{
 					Label: "Color area", State: s, Size: 232,
 					Disabled: o.Disabled, OnChange: o.OnChange,
 					autofocus: true,
 				})
 			}
 			if !o.HideHue {
-				ColorSlider(c, ColorSliderOptions{
+				ColorSlider(ColorSliderOptions{
 					Label: "Hue", State: s, Channel: ChannelHue,
 					ShowOutput: true, Disabled: o.Disabled,
 					OnChange: o.OnChange, autofocus: !first,
@@ -123,7 +141,7 @@ func ColorPicker(c *ui.Context, o ColorPickerOptions) ui.Element {
 				first = true
 			}
 			if !o.HideAlpha {
-				ColorSlider(c, ColorSliderOptions{
+				ColorSlider(ColorSliderOptions{
 					Label: "Opacity", State: s, Channel: ChannelAlpha,
 					ShowOutput: true, Disabled: o.Disabled,
 					OnChange: o.OnChange, autofocus: !first,
@@ -131,7 +149,7 @@ func ColorPicker(c *ui.Context, o ColorPickerOptions) ui.Element {
 				first = true
 			}
 			if !o.HideField {
-				ColorField(c, ColorFieldOptions{
+				ColorField(ColorFieldOptions{
 					Label: "Hex", State: s, FullWidth: true,
 					Disabled: o.Disabled, OnChange: o.OnChange,
 					autofocus: !first,
@@ -143,13 +161,16 @@ func ColorPicker(c *ui.Context, o ColorPickerOptions) ui.Element {
 					swatches = defaultSwatchList[:]
 				}
 				if len(swatches) > 0 {
-					picked := s.Value
-					ColorSwatchPicker(c, ColorSwatchPickerOptions{
+					picked := ui.NewSignal(s.Value)
+					ui.Watch(s.Color, func(v, _ mygostyle.Color) {
+						picked.Set(v)
+					})
+					ColorSwatchPicker(ColorSwatchPickerOptions{
 						Label: "Swatches", Colors: swatches,
-						Names: o.SwatchNames, Value: &picked,
+						Names: o.SwatchNames, Value: picked,
 						Size: SwatchSM, Disabled: o.Disabled,
 						OnChange: func() {
-							s.Set(picked)
+							s.Set(picked.Peek())
 							if o.OnChange != nil {
 								o.OnChange()
 							}
@@ -158,42 +179,57 @@ func ColorPicker(c *ui.Context, o ColorPickerOptions) ui.Element {
 				}
 			}
 		}
-		dismissed := func() {
-			if o.OnOpenChange != nil {
-				o.OnOpenChange(false)
+
+		var inPanel bool
+		mounted := false
+		ui.Watch(o.Open.Get, func(isOpen, wasOpen bool) {
+			if !mounted {
+				mounted = true
+				return
 			}
-		}
-		if anchored.Flyout(c, o.Flyout, trigger, o.Open, anchored.FlyoutSpec{
+			if !isOpen && wasOpen && inPanel {
+				inPanel = false
+				trigger.Focus()
+			}
+			if o.OnOpenChange != nil && isOpen != wasOpen {
+				o.OnOpenChange(isOpen)
+			}
+		})
+
+		if anchored.Flyout(o.Flyout, trigger, o.Open, anchored.FlyoutSpec{
 			Placement: place, Fallback: mygoui.SideBottom, Label: label,
-			OnDismiss: dismissed,
-			Body: func(c *ui.Context) {
-				ui.Column(c).Width(248).Gap(theme.Space(3)).
-					Padding(theme.Space(2), theme.Space(2), theme.Space(3), theme.Space(2)).
-					Children(func() { content(c) })
+			Body: func() {
+				ui.Column().Style(
+					mygostyle.Width(248),
+					mygostyle.Gap(theme.Space(3)),
+					mygostyle.Padding(theme.Space(2), theme.Space(2), theme.Space(3), theme.Space(2)),
+				).Children(func() { content() })
 			},
 		}) {
 			return
 		}
-		// The panel's first control takes the focus as it opens, so MyGo
-		// notes that control, not the trigger, as the one to give the focus
-		// back to; the picker gives it back itself.
-		inPanel := false
-		popover := ui.PopoverBase(c, trigger, o.Open, func(panel ui.Element) {
-			inPanel = panel.FocusWithin()
-			panel = anchored.Apply(panel, trigger, place, mygoui.SideBottom)
-			panel = anchored.Surface(c, panel, theme.RadiusScale().LG)
-			panel.Width(248).Shrink(0).Column().Gap(theme.Space(3)).
-				Padding(theme.Space(2), theme.Space(2), theme.Space(3), theme.Space(2)).
-				Label(label)
-			panel = anchored.Motion(c, panel, anchored.Side(place, mygoui.SideBottom), false)
-			panel.Children(func() { content(c) })
-		})
-		if popover.Dismissed() {
-			if inPanel {
-				trigger.Focus()
-			}
-			dismissed()
-		}
+
+		anchoredPlacement := anchored.Placement(place, mygoui.SideBottom)
+		ui.PopoverBase(trigger, o.Open, func(panel ui.Element) {
+			anchored.Surface(panel, theme.RadiusScale().LG)
+			panel.Style(
+				mygostyle.Width(248),
+				mygostyle.Shrink(0),
+				mygostyle.Direction(mygostyle.Vertical),
+				mygostyle.Gap(theme.Space(3)),
+				mygostyle.Padding(theme.Space(2), theme.Space(2), theme.Space(3), theme.Space(2)),
+				anchored.MotionAttr(anchored.Side(place, mygoui.SideBottom), false),
+			).Label(label)
+			panel.Children(func() { content() })
+			panel.OnFocus(func(bool) {
+				inPanel = panel.FocusWithin()
+			})
+			ui.Effect(func() {
+				if panel.FocusWithin() {
+					inPanel = true
+				}
+			})
+		}, anchoredPlacement)
 	})
 	return root
 }

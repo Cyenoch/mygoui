@@ -7,6 +7,7 @@ import (
 	"github.com/Cyenoch/mygoui"
 	"github.com/Cyenoch/mygoui/locale"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -21,9 +22,9 @@ func useMessages(t *testing.T, m locale.Messages) {
 // technology hears a link, and only Enter follows it from the keyboard.
 func TestLinkIsALinkThatTakesEnterNotSpace(t *testing.T) {
 	follows := 0
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		mygoui.Link(c, mygoui.LinkOptions{Label: "Docs", OnClick: func() { follows++ }})
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		mygoui.Link(mygoui.LinkOptions{Label: "Docs", OnClick: func() { follows++ }})
 	}, 240, 120)
 	if _, ok := tt.AccessByRole(ui.RoleLink, "Docs"); !ok {
 		t.Fatal("the link is not exposed as a link")
@@ -43,16 +44,16 @@ func TestLinkIsALinkThatTakesEnterNotSpace(t *testing.T) {
 // caller gives none: they are the application's language, not English.
 func TestDefaultNamesFollowTheLocale(t *testing.T) {
 	useMessages(t, locale.Messages{Close: "Schließen", Sidebar: "Seitenleiste", ToggleSidebar: "Seitenleiste umschalten"})
-	selected, collapsed := "", false
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		ui.Row(c).Fill().Children(func() {
-			mygoui.Sidebar(c, mygoui.SidebarOptions{Selected: &selected, Collapsed: &collapsed})
-			mygoui.CloseButton(c, mygoui.CloseButtonOptions{})
+	selected, collapsed := ui.NewSignal(""), ui.NewSignal(false)
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			mygoui.Sidebar(mygoui.SidebarOptions{Selected: selected, Collapsed: collapsed})
+			mygoui.CloseButton(mygoui.CloseButtonOptions{})
 		})
 	}, 480, 240)
 	for _, want := range []struct {
-		role ui.Role
+		role ui.AccessRole
 		name string
 	}{
 		{ui.RoleButton, "Schließen"},
@@ -68,11 +69,11 @@ func TestDefaultNamesFollowTheLocale(t *testing.T) {
 // TestSidebarMarksTheCurrentPageOfANavigationLandmark pins how a screen
 // reader finds the sidebar and where the user is in it.
 func TestSidebarMarksTheCurrentPageOfANavigationLandmark(t *testing.T) {
-	selected, collapsed := "inbox", false
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		mygoui.Sidebar(c, mygoui.SidebarOptions{
-			Selected: &selected, Collapsed: &collapsed,
+	selected, collapsed := ui.NewSignal("inbox"), ui.NewSignal(false)
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		mygoui.Sidebar(mygoui.SidebarOptions{
+			Selected: selected, Collapsed: collapsed,
 			Groups: []mygoui.SidebarGroupOptions{{Items: []mygoui.SidebarItemOptions{
 				{ID: "inbox", Label: "Inbox"}, {ID: "sent", Label: "Sent"},
 			}}},
@@ -81,8 +82,8 @@ func TestSidebarMarksTheCurrentPageOfANavigationLandmark(t *testing.T) {
 	if _, ok := tt.AccessByRole(ui.RoleNavigation, "Sidebar"); !ok {
 		t.Fatal("the sidebar is not a navigation landmark")
 	}
-	inbox, _ := tt.Access("Inbox")
-	sent, _ := tt.Access("Sent")
+	inbox, _ := tt.AccessNamed("Inbox")
+	sent, _ := tt.AccessNamed("Sent")
 	if inbox.Current != ui.CurrentPage || sent.Current != ui.CurrentNone {
 		t.Fatalf("current = %v and %v, want the page on Inbox only", inbox.Current, sent.Current)
 	}
@@ -94,13 +95,13 @@ func TestSidebarMarksTheCurrentPageOfANavigationLandmark(t *testing.T) {
 // TestTitlesAreHeadings pins heading navigation through the titles styled
 // as headings.
 func TestTitlesAreHeadings(t *testing.T) {
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		ui.Column(c).Children(func() {
-			mygoui.CardTitle(c, "Card title")
-			mygoui.FrameTitle(c, "Frame title")
-			mygoui.CardFrameTitle(c, "Card frame title")
-			mygoui.EmptyState(c, mygoui.EmptyStateOptions{Title: "No invoices"})
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		ui.Column().Children(func() {
+			mygoui.CardTitle("Card title")
+			mygoui.FrameTitle("Frame title")
+			mygoui.CardFrameTitle("Card frame title")
+			mygoui.EmptyState(mygoui.EmptyStateOptions{Title: "No invoices"})
 		})
 	}, 400, 400)
 	for _, name := range []string{"Card title", "Frame title", "Card frame title", "No invoices"} {
@@ -113,11 +114,11 @@ func TestTitlesAreHeadings(t *testing.T) {
 // TestListGroupIsAListOfItems pins how a screen reader counts the rows.
 func TestListGroupIsAListOfItems(t *testing.T) {
 	opened := 0
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		mygoui.ListGroup(c, mygoui.ListGroupOptions{Label: "Account"}, func() {
-			mygoui.ListGroupItem(c, mygoui.ListGroupItemOptions{Title: "Profile", OnClick: func() { opened++ }})
-			mygoui.ListGroupItem(c, mygoui.ListGroupItemOptions{Title: "Plan"})
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		mygoui.ListGroup(mygoui.ListGroupOptions{Label: "Account"}, func() {
+			mygoui.ListGroupItem(mygoui.ListGroupItemOptions{Title: "Profile", OnClick: func() { opened++ }})
+			mygoui.ListGroupItem(mygoui.ListGroupItemOptions{Title: "Plan"})
 		})
 	}, 320, 240)
 	if _, ok := tt.AccessByRole(ui.RoleList, "Account"); !ok {
@@ -172,11 +173,11 @@ func chevronApexSide(img *image.RGBA, r ui.Rect, x0, x1 int) (right, found bool)
 // mirror in right-to-left, as the settings row's.
 func TestListGroupChevronPointsWithTheReadingDirection(t *testing.T) {
 	for _, dir := range []ui.Direction{ui.LeftToRight, ui.RightToLeft} {
-		tt := ui.NewTester(func(c *ui.Context) {
-			theme.ApplyMode(c, false)
-			mygoui.ListGroup(c, mygoui.ListGroupOptions{Variant: mygoui.SurfaceTransparent}, func() {
-				mygoui.ListGroupItem(c, mygoui.ListGroupItemOptions{Title: "Profile", Chevron: true})
-			}).Width(320)
+		tt := ui.NewTester(func() {
+			theme.ApplyMode(false)
+			mygoui.ListGroup(mygoui.ListGroupOptions{Variant: mygoui.SurfaceTransparent}, func() {
+				mygoui.ListGroupItem(mygoui.ListGroupItemOptions{Title: "Profile", Chevron: true})
+			}).Style(s.Width(320))
 		}, 320, 120)
 		tt.SetDirection(dir)
 		tt.Frame()
@@ -198,14 +199,14 @@ func TestListGroupChevronPointsWithTheReadingDirection(t *testing.T) {
 // TestStatusIsNamedNotOnlyColoured pins the status a mark's colour shows:
 // assistive technology hears it too.
 func TestStatusIsNamedNotOnlyColoured(t *testing.T) {
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		ui.Column(c).Children(func() {
-			mygoui.Timeline(c, mygoui.TimelineOptions{Items: []mygoui.TimelineItem{
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		ui.Column().Children(func() {
+			mygoui.Timeline(mygoui.TimelineOptions{Items: []mygoui.TimelineItem{
 				{Title: "Deploy failed", Status: mygoui.ColorDanger},
 			}})
-			mygoui.Result(c, mygoui.ResultOptions{Status: mygoui.ColorSuccess, Title: "Paid"})
-			mygoui.StatusDot(c, mygoui.StatusDotOptions{Status: mygoui.ColorWarning, Label: "Degraded"})
+			mygoui.Result(mygoui.ResultOptions{Status: mygoui.ColorSuccess, Title: "Paid"})
+			mygoui.StatusDot(mygoui.StatusDotOptions{Status: mygoui.ColorWarning, Label: "Degraded"})
 		})
 	}, 480, 640)
 	for _, name := range []string{"Error", "Success", "Warning"} {
@@ -217,9 +218,9 @@ func TestStatusIsNamedNotOnlyColoured(t *testing.T) {
 
 // TestAvatarGroupNamesItsOverflow pins what the "+N" counts.
 func TestAvatarGroupNamesItsOverflow(t *testing.T) {
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		mygoui.AvatarGroup(c, mygoui.AvatarGroupOptions{
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		mygoui.AvatarGroup(mygoui.AvatarGroupOptions{
 			Total:   5,
 			Avatars: []mygoui.AvatarOptions{{Name: "Ada Lovelace"}, {Name: "Alan Turing"}},
 		}).Label("Reviewers")
@@ -227,7 +228,7 @@ func TestAvatarGroupNamesItsOverflow(t *testing.T) {
 	if _, ok := tt.AccessByRole(ui.RoleGroup, "Reviewers"); !ok {
 		t.Fatal("the avatars are not a group")
 	}
-	if _, ok := tt.Access("3 more"); !ok {
+	if _, ok := tt.AccessNamed("3 more"); !ok {
 		t.Fatal("the overflow count is not named")
 	}
 }
@@ -235,17 +236,17 @@ func TestAvatarGroupNamesItsOverflow(t *testing.T) {
 // TestDangerMessagesAreAnnouncedAssertively pins the urgency a screen
 // reader gives a danger message, and the politeness of the others.
 func TestDangerMessagesAreAnnouncedAssertively(t *testing.T) {
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		ui.Column(c).Children(func() {
-			mygoui.Alert(c, mygoui.AlertOptions{Title: "Payment failed", Status: mygoui.ColorDanger})
-			mygoui.Alert(c, mygoui.AlertOptions{Title: "Saved", Status: mygoui.ColorSuccess})
-			mygoui.Banner(c, mygoui.BannerOptions{Text: "Offline", Status: mygoui.ColorDanger})
-			mygoui.Banner(c, mygoui.BannerOptions{Text: "Update ready", Status: mygoui.ColorInfo})
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		ui.Column().Children(func() {
+			mygoui.Alert(mygoui.AlertOptions{Title: "Payment failed", Status: mygoui.ColorDanger})
+			mygoui.Alert(mygoui.AlertOptions{Title: "Saved", Status: mygoui.ColorSuccess})
+			mygoui.Banner(mygoui.BannerOptions{Text: "Offline", Status: mygoui.ColorDanger})
+			mygoui.Banner(mygoui.BannerOptions{Text: "Update ready", Status: mygoui.ColorInfo})
 		})
 	}, 480, 400)
 	for _, want := range []struct {
-		role ui.Role
+		role ui.AccessRole
 		name string
 	}{
 		{ui.RoleAlert, "Payment failed"}, {ui.RoleStatus, "Saved"},
@@ -260,16 +261,16 @@ func TestDangerMessagesAreAnnouncedAssertively(t *testing.T) {
 // TestButtonGroupsAreGroupsAndJoinAToolbar pins the group role, and that a
 // toolbar around a group makes its buttons one Tab stop with arrow keys.
 func TestButtonGroupsAreGroupsAndJoinAToolbar(t *testing.T) {
-	bold := false
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		ui.Toolbar(c, func() {
-			mygoui.ButtonGroup(c, mygoui.ButtonGroupOptions{},
+	bold := ui.NewSignal(false)
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		ui.Toolbar(func() {
+			mygoui.ButtonGroup(mygoui.ButtonGroupOptions{},
 				mygoui.ButtonOptions{Label: "Undo"}, mygoui.ButtonOptions{Label: "Redo"}).Label("History")
-			mygoui.ToggleButtonGroup(c, mygoui.ToggleButtonGroupOptions{},
-				mygoui.ToggleButtonOptions{Label: "Bold", Selected: &bold}).Label("Format")
+			mygoui.ToggleButtonGroup(mygoui.ToggleButtonGroupOptions{},
+				mygoui.ToggleButtonOptions{Label: "Bold", Selected: bold}).Label("Format")
 		}).Label("Editor")
-		mygoui.Button(c, mygoui.ButtonOptions{Label: "After"})
+		mygoui.Button(mygoui.ButtonOptions{Label: "After"})
 	}, 480, 160)
 	for _, name := range []string{"History", "Format"} {
 		if _, ok := tt.AccessByRole(ui.RoleGroup, name); !ok {
@@ -293,11 +294,11 @@ func TestButtonGroupsAreGroupsAndJoinAToolbar(t *testing.T) {
 // TestHighlightKeepsTheTextWhole pins what assistive technology reads of a
 // highlighted paragraph: its text, once.
 func TestHighlightKeepsTheTextWhole(t *testing.T) {
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		mygoui.Highlight(c, mygoui.HighlightOptions{Text: "Find the needle here", Queries: []string{"needle"}})
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		mygoui.Highlight(mygoui.HighlightOptions{Text: "Find the needle here", Queries: []string{"needle"}})
 	}, 320, 120)
-	if _, ok := tt.Access("Find the needle here"); !ok {
+	if _, ok := tt.AccessNamed("Find the needle here"); !ok {
 		t.Fatal("the paragraph is not read whole")
 	}
 }
@@ -305,22 +306,22 @@ func TestHighlightKeepsTheTextWhole(t *testing.T) {
 // TestResizablePanelPagesAndEndsWithoutAMaximum pins the larger step and
 // the end of a panel without a maximum: End leaves the size alone.
 func TestResizablePanelPagesAndEndsWithoutAMaximum(t *testing.T) {
-	size := float32(200)
-	o := mygoui.ResizablePanelOptions{Size: &size, Min: 120}
+	size := ui.NewSignal(float32(200))
+	o := mygoui.ResizablePanelOptions{Size: size, Min: 120}
 	tt := resizablePanelTester(&o)
 	tt.Key(0, ui.KeyTab)
 	tt.Key(0, ui.KeyPageUp)
-	if size != 264 {
-		t.Fatalf("PageUp: size = %v, want 264", size)
+	if size.Get() != 264 {
+		t.Fatalf("PageUp: size = %v, want 264", size.Get())
 	}
 	tt.Key(0, ui.KeyPageDown)
 	tt.Key(0, ui.KeyPageDown)
-	if size != 136 {
-		t.Fatalf("PageDown twice: size = %v, want 136", size)
+	if size.Get() != 136 {
+		t.Fatalf("PageDown twice: size = %v, want 136", size.Get())
 	}
 	tt.Key(0, ui.KeyEnd)
-	if size != 136 {
-		t.Fatalf("End without a maximum: size = %v, want 136", size)
+	if size.Get() != 136 {
+		t.Fatalf("End without a maximum: size = %v, want 136", size.Get())
 	}
 }
 
@@ -332,18 +333,18 @@ func TestScrollShadowRejectsANilState(t *testing.T) {
 			t.Fatal("a nil scroll state did not panic")
 		}
 	}()
-	ui.NewTester(func(c *ui.Context) {
-		mygoui.ScrollShadow(c, nil, mygoui.ScrollShadowOptions{}, func() {})
+	ui.NewTester(func() {
+		mygoui.ScrollShadow(nil, mygoui.ScrollShadowOptions{}, func() {})
 	}, 100, 100)
 }
 
 // TestSkeletonGroupIsBusy pins the loading state a group of placeholders
 // tells assistive technology without a busy container.
 func TestSkeletonGroupIsBusy(t *testing.T) {
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		mygoui.SkeletonGroup(c, mygoui.SkeletonGroupOptions{Animation: mygoui.SkeletonNone}, func() {
-			mygoui.Skeleton(c, mygoui.SkeletonOptions{Width: 120})
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		mygoui.SkeletonGroup(mygoui.SkeletonGroupOptions{Animation: mygoui.SkeletonNone}, func() {
+			mygoui.Skeleton(mygoui.SkeletonOptions{Width: 120})
 		})
 	}, 240, 120)
 	if a, ok := tt.AccessByRole(ui.RoleGroup, "Loading"); !ok || !a.Busy {

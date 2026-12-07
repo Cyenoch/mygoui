@@ -14,14 +14,14 @@ import (
 func TestTagGroupIsOneTabStopWalkedByArrows(t *testing.T) {
 	state := &mygoui.TagGroupState{}
 	removed := 0
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		mygoui.TagGroup(c, mygoui.TagGroupOptions{Label: "Topics", Selection: mygoui.TagSelectMultiple, State: state},
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		mygoui.TagGroup(mygoui.TagGroupOptions{Label: "Topics", Selection: mygoui.TagSelectMultiple, State: state},
 			[]mygoui.TagOptions{
 				{Key: "go", Label: "Go", Removable: true, OnRemove: func() { removed++ }},
 				{Key: "ui", Label: "UI"},
 			})
-		mygoui.Button(c, mygoui.ButtonOptions{Label: "After"})
+		mygoui.Button(mygoui.ButtonOptions{Label: "After"})
 	}, 360, 200)
 	tt.Key(0, ui.KeyTab)
 	if !tt.Focused("Go") {
@@ -52,11 +52,11 @@ func TestTagGroupIsOneTabStopWalkedByArrows(t *testing.T) {
 
 // A settings expander row opens and closes from the keyboard.
 func TestSettingsExpanderRowTogglesFromTheKeyboard(t *testing.T) {
-	expanded := false
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		mygoui.SettingsGroup(c, mygoui.SettingsGroupOptions{Rows: []mygoui.SettingsRow{{
-			Title: "Advanced", Expanded: &expanded, Rows: []mygoui.SettingsRow{{Title: "Proxy"}},
+	expanded := ui.NewSignal(false)
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		mygoui.SettingsGroup(mygoui.SettingsGroupOptions{Rows: []mygoui.SettingsRow{{
+			Title: "Advanced", Expanded: expanded, Rows: []mygoui.SettingsRow{{Title: "Proxy"}},
 		}}})
 	}, 480, 320)
 	tt.Key(0, ui.KeyTab)
@@ -65,22 +65,22 @@ func TestSettingsExpanderRowTogglesFromTheKeyboard(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyEnter)
 	tt.Advance(time.Second)
-	if !expanded || !tt.HasText("Proxy") {
-		t.Fatalf("Enter: expanded=%v texts=%q", expanded, tt.Texts())
+	if !expanded.Get() || !tt.HasText("Proxy") {
+		t.Fatalf("Enter: expanded=%v texts=%q", expanded.Get(), tt.Texts())
 	}
 	tt.Key(0, ui.KeySpace)
 	tt.Advance(time.Second)
-	if expanded || tt.HasText("Proxy") {
-		t.Fatalf("Space: expanded=%v texts=%q", expanded, tt.Texts())
+	if expanded.Get() || tt.HasText("Proxy") {
+		t.Fatalf("Space: expanded=%v texts=%q", expanded.Get(), tt.Texts())
 	}
 }
 
 // The control folding a timeline's earlier events is a disclosure that
 // opens from the keyboard.
 func TestTimelineEarlierControlOpensByKeyboard(t *testing.T) {
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		mygoui.Timeline(c, mygoui.TimelineOptions{
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		mygoui.Timeline(mygoui.TimelineOptions{
 			Recent: 1, EarlierLabel: "2 earlier",
 			Items: []mygoui.TimelineItem{{Title: "Created"}, {Title: "Reviewed"}, {Title: "Merged"}},
 		})
@@ -101,10 +101,10 @@ func TestTimelineEarlierControlOpensByKeyboard(t *testing.T) {
 // Space activates it.
 func TestClickableCardIsAKeyboardButton(t *testing.T) {
 	opened := 0
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		mygoui.Card(c, mygoui.CardOptions{Label: "Pro plan", OnClick: func() { opened++ }}, func() {
-			mygoui.CardTitle(c, "Pro")
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		mygoui.Card(mygoui.CardOptions{Label: "Pro plan", OnClick: func() { opened++ }}, func() {
+			mygoui.CardTitle("Pro")
 		})
 	}, 360, 240)
 	if _, ok := tt.AccessByRole(ui.RoleButton, "Pro plan"); !ok {

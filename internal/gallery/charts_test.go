@@ -18,8 +18,8 @@ func TestChartCatalogRendersEveryPublicExample(t *testing.T) {
 		}
 		t.Run(page.ID, func(t *testing.T) {
 			state := New()
-			state.Selected = page.ID
-			tt := ui.NewTester(func(c *ui.Context) { View(c, state) }, 1000, 800)
+			state.Selected.Set(page.ID)
+			tt := ui.NewTester(func() { View(state) }, 1000, 800)
 			tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
 			tt.Frame()
 			if _, ok := tt.Find("Chart specimen"); !ok {
@@ -55,8 +55,9 @@ func TestChartVisualArtifacts(t *testing.T) {
 			{"compact-light", 640, false, 1}, {"compact-dark", 640, true, 1.3},
 		} {
 			state := New()
-			state.Selected, state.Dark = id, mode.dark
-			tt := ui.NewTester(func(c *ui.Context) { View(c, state) }, mode.width, 750)
+			state.Selected.Set(id)
+			state.Dark.Set(mode.dark)
+			tt := ui.NewTester(func() { View(state) }, float32(mode.width), 750)
 			tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: mode.textScale})
 			tt.Frame()
 			r, ok := tt.Find("Chart specimen")

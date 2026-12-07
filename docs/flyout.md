@@ -11,7 +11,7 @@ the window opts in per component with `Flyout`:
 state.Flyouts = mygoui.FlyoutHost{Window: window}
 
 // In the view:
-form.Select(c, form.SelectOptions{Label: "Fruit", Items: items,
+form.Select(form.SelectOptions{Label: "Fruit", Items: items,
     State: &state.Fruit, Flyout: &state.Flyouts})
 ```
 
@@ -19,9 +19,9 @@ The component opens a fitted native flyout after the build that sees it open,
 re-anchors it as the trigger moves, closes it when its open state turns false
 or the trigger leaves the view, and clears that state when the user dismisses
 it. The flyout follows the parent's light or dark mode. Popup content builds
-in the flyout's own context, so Popover's `Header`, `Body` and `Footer` take
-one. A nil host, a host without a window, and WebAssembly keep the in-window
-popup. A Dropdown whose menu has submenus stays in the window. Flyouts have no
+in the flyout's own context, so Popover's `Header`, `Body` and `Footer` run
+inside that window. A nil host, a host without a window, and WebAssembly keep
+the in-window popup. A Dropdown whose menu has submenus stays in the window. Flyouts have no
 popup motion or Popover arrow, do not follow the parent's content zoom, and
 macOS and Windows draw their outline. Dialogs, sheets and other modal layers
 have no flyout form.
@@ -38,22 +38,23 @@ window DIPs.
 
 ```go
 // Fields belonging to the parent window's state:
-var trigger ui.Handle
+var trigger ui.Element
 var flyout *mygo.Window
 
-// In the parent view, after theme.Apply(c):
-ui.Button(c, "Details").Bind(&trigger).OnClick(func() {
+// In the parent view, after theme.Apply():
+trigger = ui.Button("Details")
+trigger.OnClick(func() {
     if flyout != nil {
         return
     }
     w, err := overlay.NewFlyout(overlay.FlyoutOptions{
         Parent: parentWindow,
-        Anchor: overlay.FlyoutAnchor(c, trigger),
+        Anchor: overlay.FlyoutAnchor(trigger),
         Placement: mygo.PlacementBottomStart,
         Gap: 4, Width: 320, Height: 240, Focusable: true,
         Surface: overlay.FlyoutSurfaceOptions{
             Title: "Details",
-            Body: func(c *ui.Context) { ui.Text(c, "Native content") },
+            Body: func() { ui.Text("Native content") },
         },
     })
     if err != nil {
@@ -70,18 +71,17 @@ ui.Button(c, "Details").Bind(&trigger).OnClick(func() {
 ```
 
 Keep these fields per parent window, not as package globals. `FlyoutAnchor`
-reads the handle's committed bounds in the current parent context, converts
-content DIPs using its UI zoom and rounds outward to window DIPs. It never
-retains the handle's element or context. For a point or other known window
+reads the element's committed bounds in the current `ui.Current()` context, converts
+content DIPs using its UI zoom and rounds outward to window DIPs. For a point or other known window
 rectangle, pass `mygo.Rectangle` directly. If the target moves or zoom changes
-while the flyout is open, the owner must recompute the anchor from a current
-parent context and call `flyout.SetAnchor`; MyGo follows parent window moves,
+while the flyout is open, the owner must recompute the anchor from an active
+parent context/action and call `flyout.SetAnchor`; MyGo follows parent window moves,
 but cannot infer changes to the element's layout.
 
 For tray use set `Tray` instead of `Parent`; the anchor is ignored. The
-callback for each `Header`, `Body`, and `Footer` receives the flyout's own
-build-scoped context. Do not capture the parent context, elements or custom
-parts in those callbacks. Per-flyout widget state and handles belong to the
+callback for each `Header`, `Body`, and `Footer` runs inside the flyout's own
+context (`ui.Current()`). Do not capture the parent context, elements or custom
+parts in those callbacks. Per-flyout widget state and signals belong to the
 caller and must outlive the window; background results should use the
 flyout's `Window.Update`. Native window creation failures and pre-ready calls
 can still panic in MyGo; option errors are returned before window creation.

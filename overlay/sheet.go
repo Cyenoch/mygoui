@@ -24,23 +24,27 @@ type SheetOptions struct {
 	Flush          bool
 	PreventDismiss bool
 	OnDismiss      func()
+	Ref            *ui.Element
 }
 
 // sheetMode is what Sheet adds to a dialog: the slide, and a flush body.
-type sheetMode struct{ slide, flush bool }
+type sheetMode struct {
+	slide, flush bool
+	widthFunc    func() float32
+}
 
 // Sheet builds an edge-aligned native modal. It slides 32 DIPs over 200 ms
 // and restores focus immediately when dismissed. A zero Width uses 448 DIPs
 // for side sheets, capped to leave 48 DIPs of the window visible.
-func Sheet(c *ui.Context, open *bool, o SheetOptions) ui.Element {
+func Sheet(open *ui.Signal[bool], o SheetOptions) ui.Element {
 	side := o.Side
 	if side == mygoui.SideAuto {
 		side = mygoui.SideRight
 	}
-	return dialog(c, open, DialogOptions{
+	return dialog(open, DialogOptions{
 		Placement: mygoui.Placement{Side: side}, Width: o.Width, Inset: o.Inset, Backdrop: o.Backdrop,
 		Title: o.Title, Description: o.Description, Header: o.Header,
 		Body: o.Body, Footer: o.Footer, BodyLabel: o.BodyLabel,
-		HideClose: o.HideClose, PreventDismiss: o.PreventDismiss, OnDismiss: o.OnDismiss,
+		HideClose: o.HideClose, PreventDismiss: o.PreventDismiss, OnDismiss: o.OnDismiss, Ref: o.Ref,
 	}, sheetMode{slide: true, flush: o.Flush})
 }

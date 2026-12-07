@@ -9,20 +9,20 @@ import (
 )
 
 func TestTabsKeepMountedPreservesLocalStateWithoutHiddenTargets(t *testing.T) {
-	selected := 0
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		Tabs(c, TabsOptions{
-			Selected: &selected, KeepMounted: true,
+	selected := ui.NewSignal(0)
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		Tabs(TabsOptions{
+			Selected: selected, KeepMounted: true,
 			Items: []TabOptions{
 				{Label: "First", Content: func() {
-					owner := ui.Column(c)
-					count := ui.Local(owner, "count", func() int { return 0 })
-					owner.Children(func() {
-						ui.Button(c, fmt.Sprintf("Count %d", *count)).OnClick(func() { *count++ })
+					count := ui.NewSignal(0)
+					ui.Column().Children(func() {
+						ui.Button(func() string { return fmt.Sprintf("Count %d", count.Get()) }).
+							OnClick(func() { count.Set(count.Peek() + 1) })
 					})
 				}},
-				{Label: "Second", Content: func() { ui.Button(c, "Second action") }},
+				{Label: "Second", Content: func() { ui.Button("Second action") }},
 			},
 		})
 	}, 400, 200)

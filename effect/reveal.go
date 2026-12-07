@@ -37,40 +37,53 @@ type RevealOptions struct {
 // Under reduced motion, without a GPU or with Fallback, e fades in over the
 // same duration instead; above the layer limit it shows at once. While it
 // plays, Reveal takes e's effect.
-func Reveal(c *ui.Context, e ui.Element, o RevealOptions) ui.Element {
+func Reveal(e ui.Element, o RevealOptions) ui.Element {
+	return applyReveal(e, o, false)
+}
+
+func applyReveal(e ui.Element, o RevealOptions, forced bool) ui.Element {
 	if o.Direction > RevealBackward {
 		panic("effect.Reveal: unsupported direction")
 	}
+	c := ui.Current()
 	motion := theme.Motion()
-	r := ui.Local(e, revealKey{}, newReveal)
-	if !r.started {
-		r.started = true
-		e.Jump(revealKey{}, 0)
-	}
-	r.progress = e.AnimateTo(revealKey{}, 1, ui.Animation{Duration: motion.Reveal, Ease: motion.Ease, NonMotion: true})
-	if r.progress >= 1 {
-		return e
-	}
-	r.soft = theme.Effects().FadeEdge
-	r.fade = o.Fallback || theme.ReduceMotion(c)
-	r.dx, r.dy = 0, 1
-	switch o.Direction {
-	case RevealUp:
-		r.dy = -1
-	case RevealForward, RevealBackward:
-		r.dx, r.dy = 1, 0
-		if (o.Direction == RevealBackward) != (c.Direction() == ui.RightToLeft) {
-			r.dx = -1
+	progress := ui.NewAnimated(0, ui.Animation{Duration: motion.Reveal, Ease: motion.Ease, NonMotion: true})
+	progress.Set(1)
+	r := &reveal{soft: theme.Effects().FadeEdge, forced: forced}
+	installed := false
+	ui.Effect(func() {
+		p := progress.Get()
+		if p >= 1 {
+			if installed {
+				installed = false
+				e.Effect(nil)
+			}
+			return
 		}
-	}
-	return e.Effect(r)
+		r.progress = p
+		r.fade = o.Fallback || theme.ReduceMotion()
+		r.dx, r.dy = 0, 1
+		switch o.Direction {
+		case RevealUp:
+			r.dy = -1
+		case RevealForward, RevealBackward:
+			r.dx, r.dy = 1, 0
+			if (o.Direction == RevealBackward) != (c.Direction() == ui.RightToLeft) {
+				r.dx = -1
+			}
+		}
+		if !installed {
+			installed = true
+			e.Effect(r)
+		} else {
+			e.Repaint()
+		}
+	})
+	return e
 }
-
-type revealKey struct{}
 
 type reveal struct {
 	shader   fx.Wipe
-	started  bool
 	progress float32
 	dx, dy   float32
 	soft     float32
@@ -78,8 +91,6 @@ type reveal struct {
 	// forced makes a headless frame run the shader, for tests.
 	forced bool
 }
-
-func newReveal() reveal { return reveal{} }
 
 func (r *reveal) EffectMargin() ui.Point { return ui.Point{} }
 

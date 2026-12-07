@@ -6,6 +6,7 @@ import (
 	"github.com/Cyenoch/mygoui/navigation"
 	"github.com/Cyenoch/mygoui/overlay"
 	"github.com/Cyenoch/mygoui/theme"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -14,73 +15,91 @@ var appearanceRadii = []float32{4, 10, 16}
 
 // appearanceButton opens the theme controls in a popover, so changing them
 // never moves the page.
-func appearanceButton(c *ui.Context, s *State) {
-	icon := lucide.Sun()
-	if s.Dark {
-		icon = lucide.Moon()
-	}
-	anchor := mygoui.Button(c, mygoui.ButtonOptions{
-		Label: "Appearance", Icon: icon, IconOnly: true,
-		Variant: buttonFor(s.AppearanceOpen), Size: theme.ButtonSmall,
-		OnClick: func() { s.AppearanceOpen = !s.AppearanceOpen },
-	}).Role(ui.RoleToggleButton).Checked(s.AppearanceOpen).Shrink(0).AlignSelf(ui.Center)
-	overlay.Popover(c, anchor, &s.AppearanceOpen, overlay.PopoverOptions{
+func appearanceButton(s *State) {
+	c := ui.Current()
+	anchor := mygoui.Button(mygoui.ButtonOptions{
+		Label: "Appearance",
+		IconFunc: func() *ui.SVG {
+			if s.Dark.Get() {
+				return lucide.Moon()
+			}
+			return lucide.Sun()
+		},
+		IconOnly:    true,
+		VariantFunc: func() mygoui.ButtonVariant { return buttonFor(s.AppearanceOpen.Get()) },
+		Size:        theme.ButtonSmall,
+		OnClick:     func() { s.AppearanceOpen.Set(!s.AppearanceOpen.Peek()) },
+	}).Role(ui.RoleToggleButton).Checked(s.AppearanceOpen).Style(style.NoShrink(true), style.AlignSelf(style.Center))
+	overlay.Popover(anchor, s.AppearanceOpen, overlay.PopoverOptions{
 		Label:     "Appearance settings",
 		Placement: mygoui.Placement{Side: mygoui.SideBottom, Align: mygoui.AlignEnd},
-		Width:     theme.Scale(c, 264),
+		WidthFunc: func() float32 { return theme.ScaleFor(c, 264) },
 		Flyout:    &s.Flyouts,
-		Body:      func(c *ui.Context) { appearanceControls(c, s) },
+		Body:      func() { appearanceControls(s) },
 	})
 }
 
-func appearanceControls(c *ui.Context, s *State) {
-	ui.Column(c).FillWidth().Gap(theme.Space16).Children(func() {
-		mode := 0
-		if s.Dark {
-			mode = 1
-		}
-		appearanceRow(c, "Mode", func() {
-			navigation.SegmentedControl(c.Key("mode"), navigation.SegmentedControlOptions{
-				Selected: &mode, Label: "Mode",
+func appearanceControls(s *State) {
+	ui.Column().Style(style.Width(style.Fill), style.Gap(theme.Space16)).Children(func() {
+		mode := ui.NewSignal(0)
+		ui.Watch(s.Dark.Get, func(dark, _ bool) {
+			if dark {
+				mode.Set(1)
+			} else {
+				mode.Set(0)
+			}
+		})
+		appearanceRow("Mode", func() {
+			navigation.SegmentedControl(navigation.SegmentedControlOptions{
+				Selected: mode, Label: "Mode",
 				Items:    []navigation.TabOptions{{Label: "Light"}, {Label: "Dark"}},
 				OnChange: func(i int) { s.setDark(i == 1) },
-			})
+			}).Key("mode")
 		})
 		if !s.SystemFontOnly {
-			font := 0
-			if s.SystemFont {
-				font = 1
-			}
-			appearanceRow(c, "Font", func() {
-				navigation.SegmentedControl(c.Key("font"), navigation.SegmentedControlOptions{
-					Selected: &font, Label: "Font",
+			font := ui.NewSignal(0)
+			ui.Watch(s.SystemFont.Get, func(sys, _ bool) {
+				if sys {
+					font.Set(1)
+				} else {
+					font.Set(0)
+				}
+			})
+			appearanceRow("Font", func() {
+				navigation.SegmentedControl(navigation.SegmentedControlOptions{
+					Selected: font, Label: "Font",
 					Items:    []navigation.TabOptions{{Label: "Cal Sans"}, {Label: "System"}},
-					OnChange: func(i int) { s.SystemFont = i == 1 },
-				})
+					OnChange: func(i int) { s.SystemFont.Set(i == 1) },
+				}).Key("font")
 			})
 		}
-		radius := 1
+		radius := ui.NewSignal(1)
+		ui.Watch(s.Radius.Get, func(cur, _ float32) {
+			for i, r := range appearanceRadii {
+				if cur == r {
+					radius.Set(i)
+					return
+				}
+			}
+		})
 		items := make([]navigation.TabOptions, len(appearanceRadii))
 		for i, r := range appearanceRadii {
 			items[i] = navigation.TabOptions{Label: radiusLabel(r)}
-			if s.Radius == r {
-				radius = i
-			}
 		}
-		appearanceRow(c, "Radius", func() {
-			navigation.SegmentedControl(c.Key("radius"), navigation.SegmentedControlOptions{
-				Selected: &radius, Label: "Radius", Items: items,
-				OnChange: func(i int) { s.Radius = appearanceRadii[i] },
-			})
+		appearanceRow("Radius", func() {
+			navigation.SegmentedControl(navigation.SegmentedControlOptions{
+				Selected: radius, Label: "Radius", Items: items,
+				OnChange: func(i int) { s.Radius.Set(appearanceRadii[i]) },
+			}).Key("radius")
 		})
-		appearanceRow(c, "Primary", func() { swatches(c, s) })
+		appearanceRow("Primary", func() { swatches(s) })
 	})
 }
 
 // appearanceRow is one labelled control line in the appearance popover.
-func appearanceRow(c *ui.Context, label string, control func()) {
-	ui.Column(c.Key(label)).FillWidth().Gap(theme.Space8).Children(func() {
-		mygoui.Typography(c, label, mygoui.TypographyOptions{Type: theme.TypeBodyXS, Muted: true})
+func appearanceRow(label string, control func()) {
+	ui.Column().Key(label).Style(style.Width(style.Fill), style.Gap(theme.Space8)).Children(func() {
+		mygoui.Typography(label, mygoui.TypographyOptions{Type: theme.TypeBodyXS, Muted: true})
 		control()
 	})
 }

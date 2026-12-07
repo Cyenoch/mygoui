@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/Cyenoch/mygoui/theme"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -21,10 +22,15 @@ func TestInspectionKeyboardDisabledAndDataReplacement(t *testing.T) {
 	state := State{Selected: -1}
 	data := samples()
 	disabled, calls := false, 0
+	rev := ui.NewSignal(0)
+	bump := func() { rev.Update(func(n int) int { return n + 1 }) }
 	var buildErr error
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		_, buildErr = Line(c, CartesianOptions{Options: Options{Label: "Revenue", State: &state, Disabled: disabled, OnSelect: func(int) { calls++ }}, Series: data})
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Dynamic(func() {
+			_ = rev.Get()
+			_, buildErr = Line(CartesianOptions{Options: Options{Label: "Revenue", State: &state, Disabled: disabled, OnSelect: func(int) { calls++ }}, Series: data})
+		})
 	}, 600, 400)
 	tt.Frame()
 	if buildErr != nil {
@@ -47,6 +53,7 @@ func TestInspectionKeyboardDisabledAndDataReplacement(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyHome)
 	disabled = true
+	bump()
 	tt.Frame()
 	before := calls
 	tt.Key(0, ui.KeyRight)
@@ -56,11 +63,13 @@ func TestInspectionKeyboardDisabledAndDataReplacement(t *testing.T) {
 	disabled = false
 	state.Selected = 2
 	data[0].Points = data[0].Points[:1]
+	bump()
 	tt.Frame()
 	if state.Selected != -1 {
 		t.Fatal("data replacement left an out-of-range selection")
 	}
 	data = nil
+	bump()
 	tt.Frame()
 	if !tt.HasText("No data") {
 		t.Fatal("empty data fabricated a chart")
@@ -71,15 +80,15 @@ func TestLegendAndBrushDriveVisibleData(t *testing.T) {
 	state := State{Selected: -1}
 	brush := BrushState{From: 0, To: 2}
 	var buildErr error
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).FillWidth().Children(func() {
-			Legend(c, &state, []LegendItem{{ID: "a", Label: "Sales"}}, false)
-			_, buildErr = Brush(c, &brush, 0, 2, false)
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(style.Width(style.Fill)).Children(func() {
+			Legend(&state, []LegendItem{{ID: "a", Label: "Sales"}}, false)
+			_, buildErr = Brush(&brush, 0, 2, false)
 			if buildErr != nil {
 				return
 			}
-			_, buildErr = Line(c, CartesianOptions{Options: Options{Label: "Filtered", State: &state, Height: 160}, Series: samples(), Brush: &brush})
+			_, buildErr = Line(CartesianOptions{Options: Options{Label: "Filtered", State: &state, Height: 160}, Series: samples(), Brush: &brush})
 		})
 	}, 600, 450)
 	tt.Frame()
@@ -98,7 +107,7 @@ func TestLegendAndBrushDriveVisibleData(t *testing.T) {
 	if state.Hidden["a"] {
 		t.Fatal("legend did not restore series")
 	}
-	brush.From, brush.To = 1, 2
+	brush.Set(1, 2)
 	tt.Frame()
 	if err := tt.Click("Filtered"); err != nil {
 		t.Fatal(err)
@@ -114,47 +123,47 @@ func TestConstructorsRejectMalformedData(t *testing.T) {
 	root.Children = []*HierarchyNode{root}
 	cases := []struct {
 		name    string
-		build   func(*ui.Context) (ui.Element, error)
+		build   func() (ui.Element, error)
 		message string
 	}{
-		{"infinite", func(c *ui.Context) (ui.Element, error) {
+		{"infinite", func() (ui.Element, error) {
 			s := samples()
 			s[0].Points[0].Y = math.Inf(1)
-			return Line(c, CartesianOptions{Series: s})
+			return Line(CartesianOptions{Series: s})
 		}, "finite"},
-		{"unordered", func(c *ui.Context) (ui.Element, error) {
+		{"unordered", func() (ui.Element, error) {
 			s := samples()
 			s[0].Points[1].X = 0
-			return Line(c, CartesianOptions{Series: s})
+			return Line(CartesianOptions{Series: s})
 		}, "increasing"},
-		{"domain", func(c *ui.Context) (ui.Element, error) {
-			return Line(c, CartesianOptions{Series: samples(), YDomain: &Domain{Min: 2, Max: 1}})
+		{"domain", func() (ui.Element, error) {
+			return Line(CartesianOptions{Series: samples(), YDomain: &Domain{Min: 2, Max: 1}})
 		}, "domain"},
-		{"ohlc", func(c *ui.Context) (ui.Element, error) {
-			return Candlestick(c, CandlestickOptions{Candles: []Candle{{Open: 4, Close: 5, High: 3, Low: 2}}})
+		{"ohlc", func() (ui.Element, error) {
+			return Candlestick(CandlestickOptions{Candles: []Candle{{Open: 4, Close: 5, High: 3, Low: 2}}})
 		}, "OHLC"},
-		{"pie", func(c *ui.Context) (ui.Element, error) {
-			return Pie(c, PieOptions{Values: []Value{{ID: "negative", Value: -1}}})
+		{"pie", func() (ui.Element, error) {
+			return Pie(PieOptions{Values: []Value{{ID: "negative", Value: -1}}})
 		}, "nonnegative"},
-		{"ring", func(c *ui.Context) (ui.Element, error) {
-			return Ring(c, RingOptions{Values: []Value{{ID: "over", Value: 101}}})
+		{"ring", func() (ui.Element, error) {
+			return Ring(RingOptions{Values: []Value{{ID: "over", Value: 101}}})
 		}, "range"},
-		{"gauge", func(c *ui.Context) (ui.Element, error) { return Gauge(c, GaugeOptions{Value: math.NaN()}) }, "domain"},
-		{"heatmap", func(c *ui.Context) (ui.Element, error) {
-			return Heatmap(c, HeatmapOptions{Cells: []Cell{{Column: 0, Row: 0, Value: 2}}})
+		{"gauge", func() (ui.Element, error) { return Gauge(GaugeOptions{Value: math.NaN()}) }, "domain"},
+		{"heatmap", func() (ui.Element, error) {
+			return Heatmap(HeatmapOptions{Cells: []Cell{{Column: 0, Row: 0, Value: 2}}})
 		}, "out-of-range"},
-		{"map", func(c *ui.Context) (ui.Element, error) {
-			return Choropleth(c, ChoroplethOptions{Regions: []Region{{ID: "bad", Polygons: []Polygon{{Rings: [][]GeoPoint{{{Latitude: 90}, {}, {Longitude: 2}}}}}}}})
+		{"map", func() (ui.Element, error) {
+			return Choropleth(ChoroplethOptions{Regions: []Region{{ID: "bad", Polygons: []Polygon{{Rings: [][]GeoPoint{{{Latitude: 90}, {}, {Longitude: 2}}}}}}}})
 		}, "coordinates"},
-		{"flow", func(c *ui.Context) (ui.Element, error) {
-			return Sankey(c, SankeyOptions{Nodes: []FlowNode{{ID: "a"}, {ID: "b"}}, Links: []FlowLink{{Source: "a", Target: "b", Value: 1}, {Source: "b", Target: "a", Value: 1}}})
+		{"flow", func() (ui.Element, error) {
+			return Sankey(SankeyOptions{Nodes: []FlowNode{{ID: "a"}, {ID: "b"}}, Links: []FlowLink{{Source: "a", Target: "b", Value: 1}, {Source: "b", Target: "a", Value: 1}}})
 		}, "cycle"},
-		{"hierarchy", func(c *ui.Context) (ui.Element, error) { return Sunburst(c, SunburstOptions{Root: root}) }, "acyclic"},
+		{"hierarchy", func() (ui.Element, error) { return Sunburst(SunburstOptions{Root: root}) }, "acyclic"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			var err error
-			tt := ui.NewTester(func(c *ui.Context) { _, err = tc.build(c) }, 400, 300)
+			tt := ui.NewTester(func() { _, err = tc.build() }, 400, 300)
 			tt.Frame()
 			if err == nil || !strings.Contains(err.Error(), tc.message) {
 				t.Fatalf("got %v, want %q", err, tc.message)
@@ -178,8 +187,8 @@ func TestSignedStackAndCallerDataRemainAccurate(t *testing.T) {
 	data := samples()
 	before := append([]Point{}, data[0].Points...)
 	state := State{Selected: -1}
-	tt := ui.NewTester(func(c *ui.Context) {
-		if _, err := LiveLine(c, CartesianOptions{Options: Options{Label: "Live", State: &state}, Series: data}, 2); err != nil {
+	tt := ui.NewTester(func() {
+		if _, err := LiveLine(CartesianOptions{Options: Options{Label: "Live", State: &state}, Series: data, SeriesFunc: func() []Series { return data }}, 2); err != nil {
 			t.Fatal(err)
 		}
 	}, 400, 300)
@@ -187,12 +196,13 @@ func TestSignedStackAndCallerDataRemainAccurate(t *testing.T) {
 	if !reflect.DeepEqual(before, data[0].Points) {
 		t.Fatal("live chart mutated caller data")
 	}
-	state.Handle.Focus()
+	state.Element.Focus()
 	tt.Key(0, ui.KeyHome)
 	if !tt.HasText("1 · Sales: 8") {
 		t.Fatal("live window did not trim the oldest sample")
 	}
 	data[0].Points = append(data[0].Points, Point{X: 3, Y: 16})
+	state.Refresh()
 	tt.Frame()
 	tt.Key(0, ui.KeyEnd)
 	if !tt.HasText("3 · Sales: 16") {
@@ -206,22 +216,22 @@ func TestCustomPlotUsesHostThemeAndAnnotationDomain(t *testing.T) {
 	state := State{Selected: 0}
 	var ctx PlotContext
 	indicatorPainted := false
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		_, err := Line(c, CartesianOptions{
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		_, err := Line(CartesianOptions{
 			Options: Options{State: &state, Indicator: func(p *ui.Painter, r ui.Rect, i int) {
 				indicatorPainted = r.W > 0 && r.H > 0 && i == 0
 			}},
 			Series: samples(),
 			Annotations: []Annotation{{Kind: Band, Points: []Point{{X: 0, Y: -4}, {X: 2, Y: 12}},
 				Upper: []Point{{X: 0, Y: 4}, {X: 2, Y: 20}}}},
-			Build: func(_ *ui.Context, plot PlotContext) { ctx = plot },
+			Build: func(plot PlotContext) { ctx = plot },
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
 	}, 500, 400)
-	for _, ink := range []ui.Color{ui.Hex("#13579b"), ui.Hex("#9b5713")} {
+	for _, ink := range []style.Color{style.Hex("#13579b"), style.Hex("#9b5713")} {
 		theme.Configure(theme.Preferences{Palette: theme.PaletteOverrides{Light: &theme.PalettePatch{Chart1: &ink}}})
 		tt.Frame()
 		if ctx.Y.Hi != 20 || ctx.Selected != 0 || !indicatorPainted {
@@ -249,9 +259,9 @@ func TestSunburstDrillAndBreadcrumb(t *testing.T) {
 		{ID: "other", Label: "Other", Value: 10},
 	}}
 	state := SunburstState{State: State{Selected: -1}}
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		if _, err := Sunburst(c, SunburstOptions{Options: Options{Label: "Hierarchy"}, Root: root, Drill: &state}); err != nil {
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		if _, err := Sunburst(SunburstOptions{Options: Options{Label: "Hierarchy"}, Root: root, Drill: &state}); err != nil {
 			t.Fatal(err)
 		}
 	}, 500, 400)
@@ -278,11 +288,11 @@ func TestSunburstDrillAndBreadcrumb(t *testing.T) {
 func TestSelectionDoesNotMoveAxesAndInheritsDisabled(t *testing.T) {
 	state := State{Selected: -1}
 	count := 0
-	disabled := false
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).FillWidth().Disabled(disabled).Children(func() {
-			_, err := Line(c, CartesianOptions{Options: Options{Label: "Stable axes", State: &state, OnSelect: func(int) { count++ }},
+	disabled := ui.NewSignal(false)
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(style.Width(style.Fill)).Disabled(disabled.Get).Children(func() {
+			_, err := Line(CartesianOptions{Options: Options{Label: "Stable axes", State: &state, OnSelect: func(int) { count++ }},
 				Series: []Series{{ID: "a", Points: []Point{{X: 1, Y: 0}, {X: 2, Y: 10}}}}})
 			if err != nil {
 				t.Fatal(err)
@@ -302,12 +312,12 @@ func TestSelectionDoesNotMoveAxesAndInheritsDisabled(t *testing.T) {
 	if zeroAfter != zeroBefore {
 		t.Fatalf("inspection displaced axis: before %+v, after %+v", zeroBefore, zeroAfter)
 	}
-	disabled = true
+	disabled.Set(true)
 	state.Selected = -1
 	tt.Frame()
 	before := count
 	r, _ := tt.Find("Stable axes")
-	tt.Move(r.X+r.W*.2, r.Y+r.H*.3)
+	tt.MoveTo(ui.Point{X: r.X + r.W*.2, Y: r.Y + r.H*.3})
 	if state.Selected != -1 || count != before {
 		t.Fatal("disabled ancestor allowed pointer selection")
 	}
@@ -316,11 +326,11 @@ func TestSelectionDoesNotMoveAxesAndInheritsDisabled(t *testing.T) {
 func TestInspectionRespectsTrailingDisabledAncestor(t *testing.T) {
 	state := State{Selected: -1}
 	calls, activations := 0, 0
-	disabled := true
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Children(func() {
-			_, err := Pie(c, PieOptions{
+	disabled := ui.NewSignal(true)
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			_, err := Pie(PieOptions{
 				Options: Options{Label: "Disabled pie", State: &state,
 					OnSelect: func(int) { calls++ }, OnActivate: func(int) { activations++ }},
 				Values: []Value{{ID: "a", Value: 1}, {ID: "b", Value: 1}},
@@ -328,45 +338,45 @@ func TestInspectionRespectsTrailingDisabledAncestor(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-		}).Disabled(disabled)
+		}).Disabled(disabled.Get)
 	}, 400, 300)
 	tt.Frame()
 	r, ok := tt.Find("Disabled pie")
 	if !ok {
 		t.Fatal("chart missing")
 	}
-	tt.Move(r.X+r.W/2+40, r.Y+r.H/2)
+	tt.MoveTo(ui.Point{X: r.X + r.W/2 + 40, Y: r.Y + r.H/2})
 	if state.Selected != -1 || calls != 0 {
 		t.Fatal("disabled ancestor allowed inspection")
 	}
-	disabled = false
+	disabled.Set(false)
 	tt.Frame()
-	tt.Move(r.X+r.W/2+45, r.Y+r.H/2)
+	tt.MoveTo(ui.Point{X: r.X + r.W/2 + 45, Y: r.Y + r.H/2})
 	if state.Selected != 0 || calls != 1 {
 		t.Fatalf("enabled chart did not inspect: selected %d, calls %d", state.Selected, calls)
 	}
-	state.Handle.Focus()
+	state.Element.Focus()
 	tt.Key(0, ui.KeyEnter)
 	if activations != 1 {
 		t.Fatalf("enabled chart activated %d times", activations)
 	}
-	disabled = true
+	disabled.Set(true)
 	tt.Frame()
 	tt.Key(0, ui.KeyEnter)
-	tt.Move(r.X+r.W/2-45, r.Y+r.H/2)
+	tt.MoveTo(ui.Point{X: r.X + r.W/2 - 45, Y: r.Y + r.H/2})
 	if state.Selected != 0 || calls != 1 || activations != 1 {
 		t.Fatal("disabled chart inspected or activated")
 	}
 }
 
 func TestHugeFiniteProgressAndHierarchyRenderWithoutOverflow(t *testing.T) {
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).FillWidth().Children(func() {
-			if _, err := Ring(c, RingOptions{Options: Options{Height: 120}, Values: []Value{{ID: "huge", Value: 1e308, Max: 1e308}}}); err != nil {
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(style.Width(style.Fill)).Children(func() {
+			if _, err := Ring(RingOptions{Options: Options{Height: 120}, Values: []Value{{ID: "huge", Value: 1e308, Max: 1e308}}}); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := Sunburst(c, SunburstOptions{Options: Options{Height: 120}, Root: &HierarchyNode{ID: "root", Children: []*HierarchyNode{
+			if _, err := Sunburst(SunburstOptions{Options: Options{Height: 120}, Root: &HierarchyNode{ID: "root", Children: []*HierarchyNode{
 				{ID: "one", Value: 1e308}, {ID: "two", Value: 1e307},
 			}}}); err != nil {
 				t.Fatal(err)
@@ -380,21 +390,21 @@ func TestHugeFiniteProgressAndHierarchyRenderWithoutOverflow(t *testing.T) {
 }
 
 func TestAggregateOverflowAndUnboundedCalendarAreErrors(t *testing.T) {
-	cases := []func(*ui.Context) (ui.Element, error){
-		func(c *ui.Context) (ui.Element, error) {
-			return Pie(c, PieOptions{Values: []Value{{ID: "a", Value: 1e308}, {ID: "b", Value: 1e308}}})
+	cases := []func() (ui.Element, error){
+		func() (ui.Element, error) {
+			return Pie(PieOptions{Values: []Value{{ID: "a", Value: 1e308}, {ID: "b", Value: 1e308}}})
 		},
-		func(c *ui.Context) (ui.Element, error) {
-			return Sankey(c, SankeyOptions{Nodes: []FlowNode{{ID: "a"}, {ID: "b"}, {ID: "c"}}, Links: []FlowLink{{Source: "a", Target: "b", Value: 1e308}, {Source: "a", Target: "c", Value: 1e308}}})
+		func() (ui.Element, error) {
+			return Sankey(SankeyOptions{Nodes: []FlowNode{{ID: "a"}, {ID: "b"}, {ID: "c"}}, Links: []FlowLink{{Source: "a", Target: "b", Value: 1e308}, {Source: "a", Target: "c", Value: 1e308}}})
 		},
-		func(c *ui.Context) (ui.Element, error) {
-			return Line(c, CartesianOptions{Series: []Series{{ID: "a", Points: []Point{{X: 0, Y: 1}, {X: 1e20, Y: 2}}}}, Annotations: []Annotation{{Kind: Weekends}}})
+		func() (ui.Element, error) {
+			return Line(CartesianOptions{Series: []Series{{ID: "a", Points: []Point{{X: 0, Y: 1}, {X: 1e20, Y: 2}}}}, Annotations: []Annotation{{Kind: Weekends}}})
 		},
 	}
 	for i, build := range cases {
 		t.Run(fmt.Sprint(i), func(t *testing.T) {
 			var err error
-			tt := ui.NewTester(func(c *ui.Context) { _, err = build(c) }, 400, 300)
+			tt := ui.NewTester(func() { _, err = build() }, 400, 300)
 			tt.Frame()
 			if err == nil {
 				t.Fatal("unrepresentable geometry accepted")
@@ -527,23 +537,26 @@ func TestSeriesXsMergesDistinctSeries(t *testing.T) {
 
 // Radar labels are kept between frames but follow changed metrics.
 func TestRadarLabelsFollowMetrics(t *testing.T) {
-	view := func(metrics *[]string) func(*ui.Context) {
-		return func(c *ui.Context) {
-			theme.Apply(c)
-			if _, err := Radar(c, RadarOptions{Options: Options{Label: "Radar"}, Metrics: *metrics,
-				Series: []RadarSeries{{ID: "a", Values: []float64{1, 2, 3}}}}); err != nil {
-				t.Fatal(err)
-			}
+	view := func(metrics *ui.Signal[[3]string]) func() {
+		return func() {
+			theme.Apply()
+			ui.Dynamic(func() {
+				m := metrics.Get()
+				if _, err := Radar(RadarOptions{Options: Options{Label: "Radar"}, Metrics: m[:],
+					Series: []RadarSeries{{ID: "a", Values: []float64{1, 2, 3}}}}); err != nil {
+					t.Fatal(err)
+				}
+			})
 		}
 	}
-	metrics := []string{"Speed", "Power", "Range"}
-	changed := []string{"Comfort", "Safety", "Price"}
-	tt := ui.NewTester(view(&metrics), 400, 300)
+	metrics := ui.NewSignal([3]string{"Speed", "Power", "Range"})
+	changed := ui.NewSignal([3]string{"Comfort", "Safety", "Price"})
+	tt := ui.NewTester(view(metrics), 400, 300)
 	tt.Frame()
 	before := slices.Clone(tt.Image().Pix)
-	metrics = changed
+	metrics.Set(changed.Peek())
 	tt.Frame()
-	fresh := ui.NewTester(view(&changed), 400, 300)
+	fresh := ui.NewTester(view(changed), 400, 300)
 	fresh.Frame()
 	if slices.Equal(tt.Image().Pix, before) || !slices.Equal(tt.Image().Pix, fresh.Image().Pix) {
 		t.Fatal("radar kept the labels of the previous metrics")

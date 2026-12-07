@@ -8,6 +8,7 @@ import (
 	"github.com/Cyenoch/mygoui"
 	"github.com/Cyenoch/mygoui/form"
 	"github.com/Cyenoch/mygoui/theme"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -15,37 +16,50 @@ import (
 type dataDisplayState struct {
 	ready bool
 
-	deploying     bool
-	query         string
-	ignoreCase    bool
-	notesExpanded bool
-	saving        bool
-	loading       bool
-	invoiceName   string
-	updateHidden  bool
-	restarts      int
-	truncate      bool
-	earlierOpen   bool
-	deployOpened  int
+	deploying     *ui.Signal[bool]
+	query         *ui.Signal[string]
+	ignoreCase    *ui.Signal[bool]
+	notesExpanded *ui.Signal[bool]
+	saving        *ui.Signal[bool]
+	loading       *ui.Signal[bool]
+	invoiceName   *ui.Signal[string]
+	updateHidden  *ui.Signal[bool]
+	restarts      *ui.Signal[int]
+	truncate      *ui.Signal[bool]
+	earlierOpen   *ui.Signal[bool]
+	deployOpened  *ui.Signal[int]
 
-	revenue, latency, errs, churn int // churn in tenths of a percent
-	count                         int
+	revenue, latency, errs, churn *ui.Signal[int] // churn in tenths of a percent
+	count                         *ui.Signal[int]
 }
 
 func dataDisplayStateOf(s *State) *dataDisplayState {
 	st := StateOf[dataDisplayState](s, "data-display")
 	if !st.ready {
 		st.ready = true
-		st.deploying = true
-		st.query, st.ignoreCase = "go", true
-		st.invoiceName = "Invoice 10482"
-		st.revenue, st.latency, st.errs, st.churn, st.count = 12480, 248, 14, 12, 12480
+		st.deploying = ui.NewSignal(true)
+		st.query = ui.NewSignal("go")
+		st.ignoreCase = ui.NewSignal(true)
+		st.notesExpanded = ui.NewSignal(false)
+		st.saving = ui.NewSignal(false)
+		st.loading = ui.NewSignal(false)
+		st.invoiceName = ui.NewSignal("Invoice 10482")
+		st.updateHidden = ui.NewSignal(false)
+		st.restarts = ui.NewSignal(0)
+		st.truncate = ui.NewSignal(false)
+		st.earlierOpen = ui.NewSignal(false)
+		st.deployOpened = ui.NewSignal(0)
+		st.revenue = ui.NewSignal(12480)
+		st.latency = ui.NewSignal(248)
+		st.errs = ui.NewSignal(14)
+		st.churn = ui.NewSignal(12)
+		st.count = ui.NewSignal(12480)
 	}
 	return st
 }
 
-func dataDisplayDemo(body func(c *ui.Context, st *dataDisplayState)) func(*ui.Context, *State) {
-	return func(c *ui.Context, s *State) { body(c, dataDisplayStateOf(s)) }
+func dataDisplayDemo(body func(st *dataDisplayState)) func(*State) {
+	return func(s *State) { body(dataDisplayStateOf(s)) }
 }
 
 func init() {
@@ -61,7 +75,7 @@ func init() {
 			{Title: "Loading", Description: "Labels stay; each value waits as a bar.",
 				Demo: dataDisplayDemo(descriptionsLoadingBody)},
 		},
-		Code: `mygoui.Descriptions(c, mygoui.DescriptionsOptions{
+		Code: `mygoui.Descriptions(mygoui.DescriptionsOptions{
     Title:   "Order details",
     Columns: 3,
     Items: []mygoui.DescriptionsItem{
@@ -93,7 +107,7 @@ func init() {
 			{Title: "Loading", Description: "The block holds the value's height.",
 				Demo: dataDisplayDemo(statisticLoadingBody)},
 		},
-		Code: `mygoui.Statistic(c, mygoui.StatisticOptions{
+		Code: `mygoui.Statistic(mygoui.StatisticOptions{
     Label:  "Revenue",
     Value:  "12,480",
     Prefix: "$",
@@ -121,7 +135,7 @@ func init() {
 			{Title: "Counter", Description: "Digits roll in the direction of the change; reduced motion crossfades.",
 				Demo: dataDisplayDemo(numberFlipCounterBody)},
 		},
-		Code: `mygoui.NumberFlip(c, mygoui.NumberFlipOptions{
+		Code: `mygoui.NumberFlip(mygoui.NumberFlipOptions{
     Value: "12,480",
     Style: theme.H2(),
 })`,
@@ -141,7 +155,7 @@ func init() {
 			{Title: "Events", Description: "Pending turns the last marker into a spinner; Recent folds the earlier items behind a control; OnClick makes an item's text a button.",
 				Demo: dataDisplayDemo(timelineEventsBody)},
 		},
-		Code: `mygoui.Timeline(c, mygoui.TimelineOptions{
+		Code: `mygoui.Timeline(mygoui.TimelineOptions{
     Label:   "Release",
     Pending: true,
     Items: []mygoui.TimelineItem{
@@ -172,7 +186,7 @@ func init() {
 			{Title: "Motion", Description: "Both are still under reduced motion.",
 				Demo: dataDisplayDemo(statusDotPulseBody)},
 		},
-		Code: `mygoui.StatusDot(c, mygoui.StatusDotOptions{
+		Code: `mygoui.StatusDot(mygoui.StatusDotOptions{
     Status: mygoui.ColorSuccess,
     Label:  "Online",
     Pulse:  true,
@@ -192,9 +206,9 @@ func init() {
 		Examples: []ComponentExample{
 			{Title: "Search", Demo: dataDisplayDemo(highlightSearchBody)},
 		},
-		Code: `mygoui.Highlight(c, mygoui.HighlightOptions{
-    Text:       bio,
-    Queries:    []string{query},
+		Code: `mygoui.Highlight(mygoui.HighlightOptions{
+    Text:       bio.Get(),
+    Queries:    []string{query.Get()},
     IgnoreCase: true,
 })`,
 		Params: []ComponentParam{
@@ -213,8 +227,8 @@ func init() {
 			{Title: "Fits", Description: "No control when nothing is cut.",
 				Demo: dataDisplayDemo(spoilerFitsBody)},
 		},
-		Code: `mygoui.Spoiler(c, mygoui.SpoilerOptions{MaxHeight: 64}, func() {
-    mygoui.Typography(c, bio, mygoui.TypographyOptions{Type: theme.TypeBodySM})
+		Code: `mygoui.Spoiler(mygoui.SpoilerOptions{MaxHeight: 64}, func() {
+    mygoui.Typography(bio.Get(), mygoui.TypographyOptions{Type: theme.TypeBodySM})
 })`,
 		Params: []ComponentParam{
 			{"Expanded", "*bool", "element state", "Caller-owned flag the control toggles."},
@@ -232,12 +246,12 @@ func init() {
 			{Title: "Saving", Description: "Covered content takes no pointer or keyboard input.",
 				Demo: dataDisplayDemo(loadingOverlaySavingBody)},
 		},
-		Code: `mygoui.LoadingOverlay(c, mygoui.LoadingOverlayOptions{
+		Code: `mygoui.LoadingOverlay(mygoui.LoadingOverlayOptions{
     Visible: true,
     Label:   "Saving invoice",
 }, func() {
-    form.Input(c, &name, form.InputOptions{Label: "Name"})
-    mygoui.Button(c, mygoui.ButtonOptions{Label: "Save", OnClick: save})
+    form.Input(name, form.InputOptions{Label: "Name"})
+    mygoui.Button(mygoui.ButtonOptions{Label: "Save", OnClick: save})
 })`,
 		Params: []ComponentParam{
 			{"Visible", "bool", "false", "Shows the cover and blocks the content."},
@@ -255,12 +269,12 @@ func init() {
 				Demo: dataDisplayDemo(bannerDismissibleBody)},
 			{Title: "Statuses", Demo: dataDisplayDemo(bannerStatusesBody)},
 		},
-		Code: `mygoui.Banner(c, mygoui.BannerOptions{
+		Code: `mygoui.Banner(mygoui.BannerOptions{
     Text:     "A new version is ready to install.",
     Status:   mygoui.ColorInfo,
     ShowIcon: true,
     Action: func() {
-        mygoui.Button(c, mygoui.ButtonOptions{Label: "Restart", OnClick: next})
+        mygoui.Button(mygoui.ButtonOptions{Label: "Restart", OnClick: next})
     },
     OnDismiss: dismiss,
 })`,
@@ -276,76 +290,82 @@ func init() {
 	})
 }
 
-func orderDescriptions(c *ui.Context) []mygoui.DescriptionsItem {
+func orderDescriptions() []mygoui.DescriptionsItem {
 	return []mygoui.DescriptionsItem{
 		{Label: "Customer", Value: "Ada Lovelace"},
 		{Label: "Order", Value: "#10482"},
 		{Label: "Placed", Value: "12 Nov 2026"},
 		{Label: "Status", Content: func() {
-			mygoui.Badge(c, mygoui.BadgeOptions{Label: "Paid"})
+			mygoui.Badge(mygoui.BadgeOptions{Label: "Paid"})
 		}},
 		{Label: "Shipping address", Value: "12 St James's Square, London SW1Y 4JH", Span: 2},
 		{Label: "Notes", Value: "Leave with the concierge."},
 	}
 }
 
-func descriptionsPlainBody(c *ui.Context, _ *dataDisplayState) {
-	mygoui.Descriptions(c, mygoui.DescriptionsOptions{
-		Title: "Order details", Columns: 3, Items: orderDescriptions(c),
+func descriptionsPlainBody(_ *dataDisplayState) {
+	mygoui.Descriptions(mygoui.DescriptionsOptions{
+		Title: "Order details", Columns: 3, Items: orderDescriptions(),
 	})
 }
 
-func descriptionsBorderedBody(c *ui.Context, _ *dataDisplayState) {
-	mygoui.Descriptions(c, mygoui.DescriptionsOptions{
-		Columns: 2, Bordered: true, Items: orderDescriptions(c),
+func descriptionsBorderedBody(_ *dataDisplayState) {
+	mygoui.Descriptions(mygoui.DescriptionsOptions{
+		Columns: 2, Bordered: true, Items: orderDescriptions(),
 	})
 }
 
-func statisticTrendsBody(c *ui.Context, st *dataDisplayState) {
-	formsFieldStack(c, func() {
-		mygoui.Button(c, mygoui.ButtonOptions{
+func statisticTrendsBody(st *dataDisplayState) {
+	formsFieldStack(func() {
+		mygoui.Button(mygoui.ButtonOptions{
 			Label: "Refresh", Variant: mygoui.ButtonOutline, Size: theme.ButtonSmall,
 			OnClick: func() {
-				st.revenue += rand.IntN(4000) - 1500
-				st.latency += rand.IntN(120) - 50
-				st.errs = max(0, st.errs+rand.IntN(9)-4)
-				st.churn = max(0, st.churn+rand.IntN(7)-3)
+				st.revenue.Update(func(v int) int { return v + rand.IntN(4000) - 1500 })
+				st.latency.Update(func(v int) int { return v + rand.IntN(120) - 50 })
+				st.errs.Update(func(v int) int { return max(0, v+rand.IntN(9)-4) })
+				st.churn.Update(func(v int) int { return max(0, v+rand.IntN(7)-3) })
 			},
 		})
-		ui.Row(c).FillWidth().Wrap().GapX(theme.Space48).GapY(theme.Space24).Children(func() {
-			mygoui.Statistic(c, mygoui.StatisticOptions{
-				Label: "Revenue", Value: groupThousands(st.revenue), Prefix: "$",
-				Delta: "12.5% vs last week", Trend: mygoui.TrendUp,
-			})
-			mygoui.Statistic(c, mygoui.StatisticOptions{
-				Label: "Latency", Value: fmt.Sprint(st.latency), Suffix: "ms",
-				Delta: "31 ms", Trend: mygoui.TrendUp, DeltaStatus: mygoui.ColorDanger,
-			})
-			mygoui.Statistic(c, mygoui.StatisticOptions{
-				Label: "Errors", Value: fmt.Sprint(st.errs),
-				Delta: "3 fewer", Trend: mygoui.TrendDown, DeltaStatus: mygoui.ColorSuccess,
-			})
-			mygoui.Statistic(c, mygoui.StatisticOptions{
-				Label: "Churn", Value: fmt.Sprintf("%d.%d%%", st.churn/10, st.churn%10), Delta: "No change",
+		ui.Dynamic(func() {
+			rev := st.revenue.Get()
+			lat := st.latency.Get()
+			errs := st.errs.Get()
+			churn := st.churn.Get()
+			ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.GapX(theme.Space48), style.GapY(theme.Space24)).Children(func() {
+				mygoui.Statistic(mygoui.StatisticOptions{
+					Label: "Revenue", Value: groupThousands(rev), Prefix: "$",
+					Delta: "12.5% vs last week", Trend: mygoui.TrendUp,
+				})
+				mygoui.Statistic(mygoui.StatisticOptions{
+					Label: "Latency", Value: fmt.Sprint(lat), Suffix: "ms",
+					Delta: "31 ms", Trend: mygoui.TrendUp, DeltaStatus: mygoui.ColorDanger,
+				})
+				mygoui.Statistic(mygoui.StatisticOptions{
+					Label: "Errors", Value: fmt.Sprint(errs),
+					Delta: "3 fewer", Trend: mygoui.TrendDown, DeltaStatus: mygoui.ColorSuccess,
+				})
+				mygoui.Statistic(mygoui.StatisticOptions{
+					Label: "Churn", Value: fmt.Sprintf("%d.%d%%", churn/10, churn%10), Delta: "No change",
+				})
 			})
 		})
 	})
 }
 
-func numberFlipCounterBody(c *ui.Context, st *dataDisplayState) {
-	formsFieldStack(c, func() {
-		mygoui.NumberFlip(c, mygoui.NumberFlipOptions{Value: groupThousands(st.count)})
-		ui.Row(c).Gap(theme.Space8).Children(func() {
+func numberFlipCounterBody(st *dataDisplayState) {
+	formsFieldStack(func() {
+		mygoui.NumberFlip(mygoui.NumberFlipOptions{ValueFunc: func() string { return groupThousands(st.count.Get()) }})
+		ui.Row().Style(style.Gap(theme.Space8)).Children(func() {
 			step := func(label string, by func() int) {
-				mygoui.Button(c, mygoui.ButtonOptions{
+				mygoui.Button(mygoui.ButtonOptions{
 					Label: label, Variant: mygoui.ButtonOutline, Size: theme.ButtonSmall,
-					OnClick: func() { st.count = max(0, st.count+by()) },
+					OnClick: func() { st.count.Update(func(v int) int { return max(0, v+by()) }) },
 				})
 			}
 			step("-1", func() int { return -1 })
 			step("+1", func() int { return 1 })
 			step("+100", func() int { return 100 })
-			step("Randomize", func() int { return rand.IntN(20000) - st.count })
+			step("Randomize", func() int { return rand.IntN(20000) - st.count.Peek() })
 		})
 	})
 }
@@ -359,118 +379,129 @@ func groupThousands(n int) string {
 	return s
 }
 
-func descriptionsNarrowBody(c *ui.Context, st *dataDisplayState) {
-	formsFieldStack(c, func() {
-		form.Switch(c, form.SwitchOptions{On: &st.truncate, Label: "Truncate"})
-		mygoui.Descriptions(c, mygoui.DescriptionsOptions{
-			Bordered: true, Columns: 2, Truncate: st.truncate, Items: []mygoui.DescriptionsItem{
-				{Label: "Customer", Value: "Ada Lovelace"},
-				{Label: "Reference", Value: "ORD-2026-000482-ALPHA-BETA-GAMMA-DELTA"},
-				{Label: "Shipping address", Value: "12 St James's Square, London SW1Y 4JH, United Kingdom"},
-				{Label: "Notes"},
-			},
-		})
-	})
-}
-
-func descriptionsLoadingBody(c *ui.Context, st *dataDisplayState) {
-	formsFieldStack(c, func() {
-		form.Switch(c, form.SwitchOptions{On: &st.loading, Label: "Loading"})
-		mygoui.Descriptions(c, mygoui.DescriptionsOptions{
-			Title: "Order details", Columns: 3, Items: orderDescriptions(c), Loading: st.loading,
-		})
-	})
-}
-
-func statisticContentBody(c *ui.Context, _ *dataDisplayState) {
-	ui.Row(c).FillWidth().Wrap().GapX(theme.Space48).GapY(theme.Space24).Children(func() {
-		ui.Column(c).Width(theme.Scale(c, 200)).MinWidth(0).Children(func() {
-			mygoui.Statistic(c, mygoui.StatisticOptions{
-				Label: "Storage", Value: "412", Suffix: "GB of 1 TB",
-				Content: func() {
-					mygoui.ProgressBar(c, mygoui.ProgressOptions{Label: "Storage used", Value: 41, Max: 100})
+func descriptionsNarrowBody(st *dataDisplayState) {
+	formsFieldStack(func() {
+		form.Switch(form.SwitchOptions{On: st.truncate, Label: "Truncate"})
+		ui.DynamicOn(st.truncate.Get, func(trunc bool) {
+			mygoui.Descriptions(mygoui.DescriptionsOptions{
+				Bordered: true, Columns: 2, Truncate: trunc, Items: []mygoui.DescriptionsItem{
+					{Label: "Customer", Value: "Ada Lovelace"},
+					{Label: "Reference", Value: "ORD-2026-000482-ALPHA-BETA-GAMMA-DELTA"},
+					{Label: "Shipping address", Value: "12 St James's Square, London SW1Y 4JH, United Kingdom"},
+					{Label: "Notes"},
 				},
 			})
 		})
-		ui.Column(c).Width(theme.Scale(c, 200)).MinWidth(0).Children(func() {
-			mygoui.Statistic(c, mygoui.StatisticOptions{Label: "Lifetime revenue", Value: "12,480,000,000.00", Prefix: "$"})
-		})
 	})
 }
 
-func statisticLoadingBody(c *ui.Context, st *dataDisplayState) {
-	formsFieldStack(c, func() {
-		form.Switch(c, form.SwitchOptions{On: &st.loading, Label: "Loading"})
-		ui.Row(c).FillWidth().Wrap().GapX(theme.Space48).GapY(theme.Space24).Children(func() {
-			mygoui.Statistic(c, mygoui.StatisticOptions{
-				Label: "Revenue", Value: "12,480", Prefix: "$", Loading: st.loading,
-				Delta: "12.5% vs last week", Trend: mygoui.TrendUp,
-			})
-			mygoui.Statistic(c, mygoui.StatisticOptions{
-				Label: "Latency", Value: "248", Suffix: "ms", Loading: st.loading,
+func descriptionsLoadingBody(st *dataDisplayState) {
+	formsFieldStack(func() {
+		form.Switch(form.SwitchOptions{On: st.loading, Label: "Loading"})
+		ui.DynamicOn(st.loading.Get, func(loading bool) {
+			mygoui.Descriptions(mygoui.DescriptionsOptions{
+				Title: "Order details", Columns: 3, Items: orderDescriptions(), Loading: loading,
 			})
 		})
 	})
 }
 
-func timelineEventsBody(c *ui.Context, st *dataDisplayState) {
-	formsFieldStack(c, func() {
-		form.Switch(c, form.SwitchOptions{On: &st.deploying, Label: "Rollout in progress"})
-		last := mygoui.TimelineItem{Title: "Rolled out to everyone", Time: "09:41", Status: mygoui.ColorSuccess}
-		if st.deploying {
-			last = mygoui.TimelineItem{Title: "Rolling out", Description: "40% of traffic."}
-		}
-		mygoui.Timeline(c, mygoui.TimelineOptions{
-			Label: "Release", Pending: st.deploying, Recent: 5, Expanded: &st.earlierOpen,
-			EarlierLabel: "1 earlier",
-			Items: []mygoui.TimelineItem{
-				{Title: "Branch created", Time: "08:50"},
-				{Title: "Build passed", Time: "09:12", Status: mygoui.ColorSuccess,
-					Description: "All 412 checks are green."},
-				{Title: "Deployed to staging", Time: "09:20", Status: mygoui.ColorInfo, Icon: lucide.Rocket(),
-					OnClick: func() { st.deployOpened++ },
-					Content: func() {
-						mygoui.Tag(c, mygoui.TagOptions{Label: "v1.4.2"})
-					}},
-				{Title: "Smoke test failed", Time: "09:31", Status: mygoui.ColorDanger,
-					Description: "Checkout returned 502 for 3 of 40 requests."},
-				{Title: "Fix merged", Time: "09:38"},
-				last,
-			},
+func statisticContentBody(_ *dataDisplayState) {
+	ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.GapX(theme.Space48), style.GapY(theme.Space24)).Children(func() {
+		ui.Column().Style(style.Width(theme.Scale(200)), style.MinWidth(0)).Children(func() {
+			mygoui.Statistic(mygoui.StatisticOptions{
+				Label: "Storage", Value: "412", Suffix: "GB of 1 TB",
+				Content: func() {
+					mygoui.ProgressBar(mygoui.ProgressOptions{Label: "Storage used", Value: 41, Max: 100})
+				},
+			})
+		})
+		ui.Column().Style(style.Width(theme.Scale(200)), style.MinWidth(0)).Children(func() {
+			mygoui.Statistic(mygoui.StatisticOptions{Label: "Lifetime revenue", Value: "12,480,000,000.00", Prefix: "$"})
 		})
 	})
 }
 
-func statusDotStatusesBody(c *ui.Context, _ *dataDisplayState) {
-	ui.Row(c).Wrap().GapX(theme.Space24).GapY(theme.Space8).Children(func() {
-		mygoui.StatusDot(c, mygoui.StatusDotOptions{Label: "Offline"})
-		mygoui.StatusDot(c, mygoui.StatusDotOptions{Status: mygoui.ColorSuccess, Label: "Online", Pulse: true})
-		mygoui.StatusDot(c, mygoui.StatusDotOptions{Status: mygoui.ColorInfo, Label: "Connecting", Breathe: true})
-		mygoui.StatusDot(c, mygoui.StatusDotOptions{Status: mygoui.ColorWarning, Label: "Degraded"})
-		mygoui.StatusDot(c, mygoui.StatusDotOptions{Status: mygoui.ColorDanger, Label: "Down"})
-		mygoui.StatusDot(c, mygoui.StatusDotOptions{Status: mygoui.ColorInfo, Label: "Maintenance"})
+func statisticLoadingBody(st *dataDisplayState) {
+	formsFieldStack(func() {
+		form.Switch(form.SwitchOptions{On: st.loading, Label: "Loading"})
+		ui.DynamicOn(st.loading.Get, func(loading bool) {
+			ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.GapX(theme.Space48), style.GapY(theme.Space24)).Children(func() {
+				mygoui.Statistic(mygoui.StatisticOptions{
+					Label: "Revenue", Value: "12,480", Prefix: "$", Loading: loading,
+					Delta: "12.5% vs last week", Trend: mygoui.TrendUp,
+				})
+				mygoui.Statistic(mygoui.StatisticOptions{
+					Label: "Latency", Value: "248", Suffix: "ms", Loading: loading,
+				})
+			})
+		})
 	})
 }
 
-func statusDotPulseBody(c *ui.Context, _ *dataDisplayState) {
-	ui.Row(c).Wrap().GapX(theme.Space24).GapY(theme.Space8).Children(func() {
-		mygoui.StatusDot(c, mygoui.StatusDotOptions{
+func timelineEventsBody(st *dataDisplayState) {
+	formsFieldStack(func() {
+		form.Switch(form.SwitchOptions{On: st.deploying, Label: "Rollout in progress"})
+		ui.DynamicOn(st.deploying.Get, func(deploying bool) {
+			last := mygoui.TimelineItem{Title: "Rolled out to everyone", Time: "09:41", Status: mygoui.ColorSuccess}
+			if deploying {
+				last = mygoui.TimelineItem{Title: "Rolling out", Description: "40% of traffic."}
+			}
+			mygoui.Timeline(mygoui.TimelineOptions{
+				Label: "Release", Pending: deploying, Recent: 5, Expanded: st.earlierOpen,
+				EarlierLabel: "1 earlier",
+				Items: []mygoui.TimelineItem{
+					{Title: "Branch created", Time: "08:50"},
+					{Title: "Build passed", Time: "09:12", Status: mygoui.ColorSuccess,
+						Description: "All 412 checks are green."},
+					{Title: "Deployed to staging", Time: "09:20", Status: mygoui.ColorInfo, Icon: lucide.Rocket(),
+						OnClick: func() { st.deployOpened.Update(func(n int) int { return n + 1 }) },
+						Content: func() {
+							mygoui.Tag(mygoui.TagOptions{Label: "v1.4.2"})
+						}},
+					{Title: "Smoke test failed", Time: "09:31", Status: mygoui.ColorDanger,
+						Description: "Checkout returned 502 for 3 of 40 requests."},
+					{Title: "Fix merged", Time: "09:38"},
+					last,
+				},
+			})
+		})
+	})
+}
+
+func statusDotStatusesBody(_ *dataDisplayState) {
+	ui.Row().Style(style.Wrap(true), style.GapX(theme.Space24), style.GapY(theme.Space8)).Children(func() {
+		mygoui.StatusDot(mygoui.StatusDotOptions{Label: "Offline"})
+		mygoui.StatusDot(mygoui.StatusDotOptions{Status: mygoui.ColorSuccess, Label: "Online", Pulse: true})
+		mygoui.StatusDot(mygoui.StatusDotOptions{Status: mygoui.ColorInfo, Label: "Connecting", Breathe: true})
+		mygoui.StatusDot(mygoui.StatusDotOptions{Status: mygoui.ColorWarning, Label: "Degraded"})
+		mygoui.StatusDot(mygoui.StatusDotOptions{Status: mygoui.ColorDanger, Label: "Down"})
+		mygoui.StatusDot(mygoui.StatusDotOptions{Status: mygoui.ColorInfo, Label: "Maintenance"})
+	})
+}
+
+func statusDotPulseBody(_ *dataDisplayState) {
+	ui.Row().Style(style.Wrap(true), style.GapX(theme.Space24), style.GapY(theme.Space8)).Children(func() {
+		mygoui.StatusDot(mygoui.StatusDotOptions{
 			Status: mygoui.ColorDanger, Label: "Recording", Pulse: true,
 		})
-		mygoui.StatusDot(c, mygoui.StatusDotOptions{
+		mygoui.StatusDot(mygoui.StatusDotOptions{
 			Status: mygoui.ColorInfo, Label: "Syncing", Breathe: true,
 		})
 	})
 }
 
-func highlightSearchBody(c *ui.Context, st *dataDisplayState) {
-	formsFieldStack(c, func() {
-		form.Input(c, &st.query, form.InputOptions{Label: "Find", FullWidth: true})
-		form.Switch(c, form.SwitchOptions{On: &st.ignoreCase, Label: "Ignore case"})
-		mygoui.Highlight(c, mygoui.HighlightOptions{
-			Text: "Go builds native desktop apps: go get the module, compose its components " +
-				"and ship one binary. 日本語のテキストも文字単位で正しく扱います。",
-			Queries: []string{st.query}, IgnoreCase: st.ignoreCase,
+func highlightSearchBody(st *dataDisplayState) {
+	formsFieldStack(func() {
+		form.Input(st.query, form.InputOptions{Label: "Find", FullWidth: true})
+		form.Switch(form.SwitchOptions{On: st.ignoreCase, Label: "Ignore case"})
+		ui.DynamicOn(st.ignoreCase.Get, func(ignoreCase bool) {
+			mygoui.Highlight(mygoui.HighlightOptions{
+				Text: "Go builds native desktop apps: go get the module, compose its components " +
+					"and ship one binary. 日本語のテキストも文字単位で正しく扱います。",
+				QueriesFunc: func() []string { return []string{st.query.Get()} },
+				IgnoreCase:  ignoreCase,
+			})
 		})
 	})
 }
@@ -480,83 +511,89 @@ const spoilerNotes = "Every element is build-scoped, state stays with the caller
 	"Lists virtualize their rows, overlays return focus to their trigger, and text keeps its native " +
 	"selection and input methods. Nothing in the library starts a goroutine or touches the disk."
 
-func spoilerLongBody(c *ui.Context, st *dataDisplayState) {
-	formsFieldStack(c, func() {
-		mygoui.Spoiler(c, mygoui.SpoilerOptions{
-			Expanded: &st.notesExpanded, MaxHeight: theme.Scale(c, 72),
+func spoilerLongBody(st *dataDisplayState) {
+	formsFieldStack(func() {
+		mygoui.Spoiler(mygoui.SpoilerOptions{
+			Expanded: st.notesExpanded, MaxHeight: theme.Scale(72),
 		}, func() {
-			mygoui.Typography(c, spoilerNotes, mygoui.TypographyOptions{Type: theme.TypeBodySM})
+			mygoui.Typography(spoilerNotes, mygoui.TypographyOptions{Type: theme.TypeBodySM})
 		})
 	})
 }
 
-func spoilerFitsBody(c *ui.Context, _ *dataDisplayState) {
-	formsFieldStack(c, func() {
-		mygoui.Spoiler(c, mygoui.SpoilerOptions{MaxHeight: theme.Scale(c, 72)}, func() {
-			mygoui.Typography(c, "Nothing in the library starts a goroutine.", mygoui.TypographyOptions{
+func spoilerFitsBody(_ *dataDisplayState) {
+	formsFieldStack(func() {
+		mygoui.Spoiler(mygoui.SpoilerOptions{MaxHeight: theme.Scale(72)}, func() {
+			mygoui.Typography("Nothing in the library starts a goroutine.", mygoui.TypographyOptions{
 				Type: theme.TypeBodySM,
 			})
 		})
 	})
 }
 
-func loadingOverlaySavingBody(c *ui.Context, st *dataDisplayState) {
-	formsFieldStack(c, func() {
-		form.Switch(c, form.SwitchOptions{On: &st.saving, Label: "Saving"})
-		mygoui.LoadingOverlay(c, mygoui.LoadingOverlayOptions{
-			Visible: st.saving, Label: "Saving invoice", ShowLabel: true,
+func loadingOverlaySavingBody(st *dataDisplayState) {
+	formsFieldStack(func() {
+		form.Switch(form.SwitchOptions{On: st.saving, Label: "Saving"})
+		mygoui.LoadingOverlay(mygoui.LoadingOverlayOptions{
+			VisibleFunc: st.saving.Get, Label: "Saving invoice", ShowLabel: true,
 		}, func() {
-			ui.Column(c).FillWidth().Gap(theme.Space12).Children(func() {
-				form.Input(c, &st.invoiceName, form.InputOptions{Label: "Name", FullWidth: true})
-				mygoui.Button(c, mygoui.ButtonOptions{
-					Label: "Save", OnClick: func() { st.saving = true },
-				}).AlignSelf(ui.Start)
+			ui.Column().Style(style.Width(style.Fill), style.Gap(theme.Space12)).Children(func() {
+				form.Input(st.invoiceName, form.InputOptions{Label: "Name", FullWidth: true})
+				mygoui.Button(mygoui.ButtonOptions{
+					Label: "Save", OnClick: func() { st.saving.Set(true) },
+				}).Style(style.AlignSelf(style.Start))
 			})
 		})
 	})
 }
 
-func bannerDismissibleBody(c *ui.Context, st *dataDisplayState) {
-	t := theme.Colors(c)
-	pane := ui.Column(c).FillWidth().MinWidth(0).Radius(theme.RadiusScale().LG).Clip().
-		Border(theme.Hairline, t.Border)
+func bannerDismissibleBody(st *dataDisplayState) {
+	c := ui.Current()
+	pane := ui.Column().Style(
+		style.Width(style.Fill), style.MinWidth(0),
+		style.Radius(func() float32 { return theme.RadiusScale().LG }),
+		style.Overflow(style.Clip),
+		style.BorderWidth(theme.Hairline),
+		style.BorderColor(func() style.Color { return theme.ColorsFor(c).Border }),
+	)
 	pane.Children(func() {
-		if !st.updateHidden {
-			mygoui.Banner(c, mygoui.BannerOptions{
+		ui.Show(func() bool { return !st.updateHidden.Get() }, func() {
+			mygoui.Banner(mygoui.BannerOptions{
 				Text: "A new version is ready to install.", Status: mygoui.ColorInfo, ShowIcon: true,
 				Action: func() {
-					mygoui.Button(c, mygoui.ButtonOptions{
+					mygoui.Button(mygoui.ButtonOptions{
 						Label: "Restart", Variant: mygoui.ButtonOutline, Size: theme.ButtonSmall,
-						OnClick: func() { st.restarts++ },
+						OnClick: func() { st.restarts.Update(func(n int) int { return n + 1 }) },
 					})
 				},
-				OnDismiss: func() { st.updateHidden = true },
+				OnDismiss: func() { st.updateHidden.Set(true) },
 			})
-		}
-		ui.Row(c).FillWidth().Padding(theme.Space16).Gap(theme.Space12).AlignItems(ui.Center).Children(func() {
-			mygoui.Button(c, mygoui.ButtonOptions{
-				Label: "Show banner", Variant: mygoui.ButtonOutline, Disabled: !st.updateHidden,
-				OnClick: func() { st.updateHidden = false },
+		})
+		ui.Row().Style(style.Width(style.Fill), style.Padding(theme.Space16), style.Gap(theme.Space12), style.Align(style.Center)).Children(func() {
+			mygoui.Button(mygoui.ButtonOptions{
+				Label: "Show banner", Variant: mygoui.ButtonOutline,
+				DisabledFunc: func() bool { return !st.updateHidden.Get() },
+				OnClick:      func() { st.updateHidden.Set(false) },
 			})
-			if st.restarts > 0 {
-				mygoui.Typography(c, "Restart requested", mygoui.TypographyOptions{
+			ui.Show(func() bool { return st.restarts.Get() > 0 }, func() {
+				mygoui.Typography("Restart requested", mygoui.TypographyOptions{
 					Type: theme.TypeBodySM, Muted: true,
 				})
-			}
+			})
 		})
 	})
 }
 
-func bannerStatusesBody(c *ui.Context, _ *dataDisplayState) {
-	ui.Column(c).FillWidth().MinWidth(0).Children(func() {
-		mygoui.Banner(c, mygoui.BannerOptions{Text: "You are viewing a read-only copy."})
-		mygoui.Banner(c, mygoui.BannerOptions{
+func bannerStatusesBody(_ *dataDisplayState) {
+	ui.Column().Style(style.Width(style.Fill), style.MinWidth(0)).Children(func() {
+		mygoui.Banner(mygoui.BannerOptions{Text: "You are viewing a read-only copy."})
+		mygoui.Banner(mygoui.BannerOptions{
 			Text: "Changes are saved to this device.", Status: mygoui.ColorSuccess, ShowIcon: true,
 		})
-		mygoui.Banner(c, mygoui.BannerOptions{
+		mygoui.Banner(mygoui.BannerOptions{
 			Text: "Your trial ends in 3 days.", Status: mygoui.ColorWarning, ShowIcon: true,
 		})
-		mygoui.Banner(c, mygoui.BannerOptions{
+		mygoui.Banner(mygoui.BannerOptions{
 			Text: "Billing failed. Update your card to keep the workspace.", Status: mygoui.ColorDanger, ShowIcon: true,
 		})
 	})

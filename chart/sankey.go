@@ -5,6 +5,7 @@ import (
 	"math"
 
 	"github.com/Cyenoch/mygoui/theme"
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -123,7 +124,7 @@ func layoutFlow(o SankeyOptions) ([]flowBox, []flowRibbon, error) {
 	return boxes, ribbons, nil
 }
 
-func Sankey(c *ui.Context, o SankeyOptions) (ui.Element, error) {
+func Sankey(o SankeyOptions) (ui.Element, error) {
 	if err := checkOptions(o.Options); err != nil {
 		return ui.Element{}, err
 	}
@@ -131,8 +132,8 @@ func Sankey(c *ui.Context, o SankeyOptions) (ui.Element, error) {
 	if err != nil {
 		return ui.Element{}, err
 	}
-	t := theme.Colors(c)
-	fontSize := theme.Scale(c, 12)
+	c := ui.Current()
+	fontSize := theme.Scale(12)
 	nodes := make(map[string]int, len(o.Nodes))
 	for i, node := range o.Nodes {
 		nodes[node.ID] = i
@@ -170,23 +171,24 @@ func Sankey(c *ui.Context, o SankeyOptions) (ui.Element, error) {
 	}
 	// One path outlines every ribbon in turn.
 	var path ui.Path
-	return surface(c, o.Options, count, describe, func(p *ui.Painter, r ui.Rect, selected int) {
+	return surface(o.Options, count, describe, func(p *ui.Painter, r ui.Rect, selected int) {
 		for i, ribbon := range ribbons {
 			x1, x2 := r.X+ribbon.x1*r.W, r.X+ribbon.x2*r.W
 			y1, y2 := r.Y+ribbon.y1*r.H, r.Y+ribbon.y2*r.H
 			h, middle := ribbon.height*r.H, (x1+x2)/2
 			path.Reset().MoveTo(x1, y1).CubeTo(middle, y1, middle, y2, x2, y2).
 				LineTo(x2, y2+h).CubeTo(middle, y2+h, middle, y1+h, x1, y1+h).Close()
-			fill := SeriesColor(c, i).Alpha(.3)
+			fill := SeriesColor(i).Alpha(.3)
 			if selected == len(o.Nodes)+i || (selected >= 0 && selected < len(o.Nodes) && (o.Nodes[selected].ID == o.Links[i].Source || o.Nodes[selected].ID == o.Links[i].Target)) {
-				fill = SeriesColor(c, i).Alpha(.65)
+				fill = SeriesColor(i).Alpha(.65)
 			}
 			p.FillPath(&path, fill)
 		}
 		for i, box := range boxes {
 			rb := ui.Rect{X: r.X + box.x*r.W, Y: r.Y + box.y*r.H, W: box.width * r.W, H: max(1, box.height*r.H)}
-			p.Fill(rb, SeriesColor(c, i), 2)
-			p.Text(max(r.X, min(r.X+r.W-65, rb.X+rb.W+4)), rb.Y, o.Nodes[i].Label, fontSize, t.Foreground)
+			p.Fill(rb, seriesColorFor(c, i), 2)
+			l := p.ShapeText(o.Nodes[i].Label, mygostyle.Of(mygostyle.Font(theme.FontFamily()), mygostyle.FontSize(fontSize)), 0)
+			p.Text(l, max(r.X, min(r.X+r.W-65, rb.X+rb.W+4)), rb.Y, theme.ColorsFor(c).Foreground)
 		}
 	}, func(x, y float32) int {
 		for i, b := range boxes {

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -16,15 +17,15 @@ import (
 // dismissal is covered with its hit area, and the reopen during the exit has
 // its own test.
 func TestModalTrapsTheFocusAndRestoresIt(t *testing.T) {
-	var open bool
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Padding(16).Children(func() {
-			ui.Button(c, "Open").OnClick(func() { open = true })
-			Modal(c, &open, ModalOptions{
+	open := ui.NewSignal(false)
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Padding(16)).Children(func() {
+			ui.Button("Open").OnClick(func() { open.Set(true) })
+			Modal(open, ModalOptions{
 				Title: "Settings",
 				Body: func() {
-					ui.Button(c, "Confirm")
+					ui.Button("Confirm")
 				},
 			})
 		})
@@ -33,7 +34,7 @@ func TestModalTrapsTheFocusAndRestoresIt(t *testing.T) {
 	if err := tt.Click("Open"); err != nil {
 		t.Fatal(err)
 	}
-	if !open || !tt.HasText("Settings") {
+	if !open.Peek() || !tt.HasText("Settings") {
 		t.Fatal("modal did not open")
 	}
 	if tt.Focused("Open") {
@@ -46,7 +47,7 @@ func TestModalTrapsTheFocusAndRestoresIt(t *testing.T) {
 		}
 	}
 	tt.Key(0, ui.KeyEscape)
-	if open || tt.HasText("Settings") {
+	if open.Peek() || tt.HasText("Settings") {
 		t.Fatal("Escape did not close the modal")
 	}
 	if !tt.Focused("Open") {
@@ -55,12 +56,12 @@ func TestModalTrapsTheFocusAndRestoresIt(t *testing.T) {
 }
 
 func TestModalPreventDismiss(t *testing.T) {
-	var open bool
+	open := ui.NewSignal(false)
 	dismissed := 0
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Button(c, "Open").OnClick(func() { open = true })
-		Modal(c, &open, ModalOptions{
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Button("Open").OnClick(func() { open.Set(true) })
+		Modal(open, ModalOptions{
 			Title:          "Locked",
 			PreventDismiss: true,
 			OnDismiss:      func() { dismissed++ },
@@ -69,16 +70,16 @@ func TestModalPreventDismiss(t *testing.T) {
 	if err := tt.Click("Open"); err != nil {
 		t.Fatal(err)
 	}
-	tt.ClickAt(4, 4)
+	tt.ClickAt(ui.Point{X: 4, Y: 4})
 	tt.Frame()
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if !open || dismissed != 0 {
-		t.Fatalf("prevented dismissal closed the modal: open=%v dismissed=%d", open, dismissed)
+	if !open.Peek() || dismissed != 0 {
+		t.Fatalf("prevented dismissal closed the modal: open=%v dismissed=%d", open.Peek(), dismissed)
 	}
 	tt.Click("Close")
-	if open || dismissed != 1 {
-		t.Fatalf("close button: open=%v dismissed=%d", open, dismissed)
+	if open.Peek() || dismissed != 1 {
+		t.Fatalf("close button: open=%v dismissed=%d", open.Peek(), dismissed)
 	}
 }
 
@@ -88,12 +89,12 @@ func TestModalPreventDismiss(t *testing.T) {
 // the focus back, and the copy still painting the alert answers no press.
 func TestAlertDialogKeepsItsChoiceAndIgnoresDismissal(t *testing.T) {
 	skipInShort(t)
-	var open bool
+	open := ui.NewSignal(false)
 	accepted, cancelled := 0, 0
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Button(c, "Delete file").OnClick(func() { open = true })
-		AlertDialog(c, &open, AlertDialogOptions{
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Button("Delete file").OnClick(func() { open.Set(true) })
+		AlertDialog(open, AlertDialogOptions{
 			Title:       "Delete report?",
 			Description: "This cannot be undone.",
 			CancelLabel: "Cancel",
@@ -118,10 +119,10 @@ func TestAlertDialogKeepsItsChoiceAndIgnoresDismissal(t *testing.T) {
 		t.Fatal("the alert has no cancel action")
 	}
 
-	tt.ClickAt(4, 4)
+	tt.ClickAt(ui.Point{X: 4, Y: 4})
 	tt.Frame()
-	if !open || accepted != 0 || cancelled != 0 {
-		t.Fatalf("a backdrop press changed the alert: open=%v accepted=%d cancelled=%d", open, accepted, cancelled)
+	if !open.Peek() || accepted != 0 || cancelled != 0 {
+		t.Fatalf("a backdrop press changed the alert: open=%v accepted=%d cancelled=%d", open.Peek(), accepted, cancelled)
 	}
 	if !tt.Focused("Cancel") {
 		t.Fatal("the ignored backdrop press lost the alert's focus")
@@ -134,15 +135,15 @@ func TestAlertDialogKeepsItsChoiceAndIgnoresDismissal(t *testing.T) {
 	if err := tt.Click("Cancel"); err != nil {
 		t.Fatal(err)
 	}
-	if open || cancelled != 1 || accepted != 0 {
-		t.Fatalf("Cancel: open=%v accepted=%d cancelled=%d", open, accepted, cancelled)
+	if open.Peek() || cancelled != 1 || accepted != 0 {
+		t.Fatalf("Cancel: open=%v accepted=%d cancelled=%d", open.Peek(), accepted, cancelled)
 	}
 	if !tt.Focused("Delete file") {
 		t.Fatal("the alert did not give the focus back")
 	}
 	// The copy still painting the alert is inert: a press on it repeats no
 	// choice.
-	tt.ClickAt(cancel.X+cancel.W/2, cancel.Y+cancel.H/2)
+	tt.ClickAt(ui.Point{X: cancel.X + cancel.W/2, Y: cancel.Y + cancel.H/2})
 	tt.Advance(dialogMotionDuration)
 	if cancelled != 1 || accepted != 0 {
 		t.Fatalf("a press on the departing alert repeated the choice: cancelled=%d accepted=%d", cancelled, accepted)
@@ -150,19 +151,24 @@ func TestAlertDialogKeepsItsChoiceAndIgnoresDismissal(t *testing.T) {
 }
 
 func TestAlertDialogActionRequiresCallbackAndHonorsDisabled(t *testing.T) {
-	var open bool
-	disabled, callback := true, false
+	open := ui.NewSignal(false)
+	disabled := ui.NewSignal(true)
+	callback := ui.NewSignal(false)
 	actions := 0
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Button(c, "Open").OnClick(func() { open = true })
-		o := AlertDialogOptions{
-			Title: "Confirm?", ActionLabel: "Accept", ActionDisabled: disabled,
-		}
-		if callback {
-			o.OnAction = func() { actions++ }
-		}
-		AlertDialog(c, &open, o)
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Button("Open").OnClick(func() { open.Set(true) })
+		ui.Show(callback.Get, func() {
+			AlertDialog(open, AlertDialogOptions{
+				Title: "Confirm?", ActionLabel: "Accept", ActionDisabledFunc: disabled.Get,
+				OnAction: func() { actions++ },
+			})
+		})
+		ui.Show(func() bool { return !callback.Get() }, func() {
+			AlertDialog(open, AlertDialogOptions{
+				Title: "Confirm?", ActionLabel: "Accept", ActionDisabledFunc: disabled.Get,
+			})
+		})
 	}, 640, 480)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
 	if err := tt.Click("Open"); err != nil {
@@ -171,21 +177,24 @@ func TestAlertDialogActionRequiresCallbackAndHonorsDisabled(t *testing.T) {
 	if tt.HasText("Accept") {
 		t.Fatal("action without callback is visible")
 	}
-	callback = true
+	open.Set(false)
+	callback.Set(true)
+	if err := tt.Click("Open"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("Accept"); err != nil {
+		t.Fatal(err)
+	}
+	if !open.Peek() || actions != 0 {
+		t.Fatalf("disabled action: open=%v actions=%d", open.Peek(), actions)
+	}
+	disabled.Set(false)
 	tt.Frame()
 	if err := tt.Click("Accept"); err != nil {
 		t.Fatal(err)
 	}
-	if !open || actions != 0 {
-		t.Fatalf("disabled action: open=%v actions=%d", open, actions)
-	}
-	disabled = false
-	tt.Frame()
-	if err := tt.Click("Accept"); err != nil {
-		t.Fatal(err)
-	}
-	if open || actions != 1 || !tt.Focused("Open") {
-		t.Fatalf("accept: open=%v actions=%d focused=%v", open, actions, tt.Focused("Open"))
+	if open.Peek() || actions != 1 || !tt.Focused("Open") {
+		t.Fatalf("accept: open=%v actions=%d focused=%v", open.Peek(), actions, tt.Focused("Open"))
 	}
 }
 
@@ -203,15 +212,14 @@ func TestDrawerEdgeGeometry(t *testing.T) {
 		{"bottom", DrawerBottom},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			open := true
-			var panel ui.Rect
-			tt := ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c)
-				if p := Drawer(c, &open, DrawerOptions{Side: tc.side, Title: "Filters"}); p.Valid() {
-					panel = p.Bounds()
-				}
+			open := ui.NewSignal(true)
+			var panelEl ui.Element
+			tt := ui.NewTester(func() {
+				theme.Apply()
+				Drawer(open, DrawerOptions{Side: tc.side, Title: "Filters", Ref: &panelEl})
 			}, winW, winH)
 			motionSettle(tt, 2*drawerMotionDuration)
+			panel := panelEl.Bounds()
 			switch tc.side {
 			case DrawerLeft:
 				if panel.X != 0 || panel.Y != 0 || panel.W != 448 || panel.H != winH {
@@ -235,15 +243,15 @@ func TestDrawerEdgeGeometry(t *testing.T) {
 }
 
 func TestPopoverAnchorsAndDismisses(t *testing.T) {
-	var open bool
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Padding(16).Children(func() {
-			anchor := ui.Button(c, "Open popover").OnClick(func() { open = true })
-			Popover(c, anchor, &open, PopoverOptions{
+	open := ui.NewSignal(false)
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Padding(16)).Children(func() {
+			anchor := ui.Button("Open popover").OnClick(func() { open.Set(true) })
+			Popover(anchor, open, PopoverOptions{
 				Title: "Details",
-				Body: func(c *ui.Context) {
-					ui.Button(c, "Inside")
+				Body: func() {
+					ui.Button("Inside")
 				},
 			})
 		})
@@ -264,7 +272,7 @@ func TestPopoverAnchorsAndDismisses(t *testing.T) {
 		t.Fatalf("popover at %v is not below the trigger at %v", panel, trigger)
 	}
 	tt.Key(0, ui.KeyEscape)
-	if open || tt.HasText("Details") {
+	if open.Peek() || tt.HasText("Details") {
 		t.Fatal("Escape did not dismiss the popover")
 	}
 	if !tt.Focused("Open popover") {
@@ -274,33 +282,32 @@ func TestPopoverAnchorsAndDismisses(t *testing.T) {
 	if err := tt.Click("Open popover"); err != nil {
 		t.Fatal(err)
 	}
-	tt.ClickAt(600, 300)
-	if open || tt.HasText("Details") {
+	tt.ClickAt(ui.Point{X: 600, Y: 300})
+	if open.Peek() || tt.HasText("Details") {
 		t.Fatal("outside press did not dismiss the popover")
 	}
 }
 
 func TestPopoverKeepsTallContentScrollable(t *testing.T) {
-	var open bool
-	var panel ui.Rect
+	open := ui.NewSignal(false)
+	var panelEl ui.Element
 	actions := 0
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Padding(16).Children(func() {
-			anchor := ui.Button(c, "Open popover").OnClick(func() { open = true })
-			if p := Popover(c, anchor, &open, PopoverOptions{
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16)).Children(func() {
+			anchor := ui.Button("Open popover").OnClick(func() { open.Set(true) })
+			Popover(anchor, open, PopoverOptions{
 				Title: "Details", Width: 600,
-				Body: func(c *ui.Context) {
-					ui.Column(c).Gap(8).Children(func() {
+				Body: func() {
+					ui.Column().Style(s.Gap(8)).Children(func() {
 						for i := range 12 {
-							ui.Text(c, fmt.Sprintf("Row %d", i))
+							ui.Textf("Row %d", i)
 						}
-						ui.Button(c, "Last action").OnClick(func() { actions++ })
+						ui.Button("Last action").OnClick(func() { actions++ })
 					})
 				},
-			}); p.Valid() {
-				panel = p.Bounds()
-			}
+				Ref: &panelEl,
+			})
 		})
 	}, 300, 240)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
@@ -308,10 +315,11 @@ func TestPopoverKeepsTallContentScrollable(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
+	panel := panelEl.Bounds()
 	if panel.W > 284 || panel.H > 224 {
 		t.Fatalf("popup exceeds the viewport: %+v", panel)
 	}
-	tt.Scroll(panel.X+panel.W/2, panel.Y+panel.H/2, 0, 1000)
+	tt.Scroll(ui.Point{X: panel.X + panel.W/2, Y: panel.Y + panel.H/2}, 0, 1000)
 	tt.Frame()
 	if err := tt.Click("Last action"); err != nil {
 		t.Fatal(err)
@@ -323,25 +331,23 @@ func TestPopoverKeepsTallContentScrollable(t *testing.T) {
 
 func TestToastUpdatesCapsAndDismisses(t *testing.T) {
 	var state ToastState
-	var ctx *ui.Context
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ctx = c
-		ui.Column(c).Padding(16).Gap(8).Children(func() {
-			ui.Button(c, "Show four").OnClick(func() {
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Padding(16), s.Gap(8)).Children(func() {
+			ui.Button("Show four").OnClick(func() {
 				for i := range 4 {
-					Toast(ctx, &state, ToastOptions{
+					Toast(&state, ToastOptions{
 						ID:      fmt.Sprintf("m%d", i),
 						Title:   fmt.Sprintf("Message %d", i),
 						Timeout: -1,
 					})
 				}
 			})
-			ui.Button(c, "Update").OnClick(func() {
-				Toast(ctx, &state, ToastOptions{ID: "m3", Title: "Updated", Timeout: -1})
+			ui.Button("Update").OnClick(func() {
+				Toast(&state, ToastOptions{ID: "m3", Title: "Updated", Timeout: -1})
 			})
-			ui.Button(c, "Dismiss m3").OnClick(func() { state.Dismiss(ctx, "m3") })
-			state.View(c)
+			ui.Button("Dismiss m3").OnClick(func() { state.Dismiss("m3") })
+			state.View()
 		})
 	}, 640, 480)
 
@@ -381,19 +387,19 @@ func TestToastUpdatesCapsAndDismisses(t *testing.T) {
 func TestToastActionRequiresCallback(t *testing.T) {
 	var state ToastState
 	actions, closed := 0, 0
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Children(func() {
-			ui.Button(c, "Show unavailable").OnClick(func() {
-				Toast(c, &state, ToastOptions{ID: "notice", Title: "Notice", Action: "Undo", Timeout: -1})
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Children(func() {
+			ui.Button("Show unavailable").OnClick(func() {
+				Toast(&state, ToastOptions{ID: "notice", Title: "Notice", Action: "Undo", Timeout: -1})
 			})
-			ui.Button(c, "Show available").OnClick(func() {
-				Toast(c, &state, ToastOptions{
+			ui.Button("Show available").OnClick(func() {
+				Toast(&state, ToastOptions{
 					ID: "notice", Title: "Notice", Action: "Undo", Timeout: -1,
 					OnAction: func() { actions++ }, OnClose: func() { closed++ },
 				})
 			})
-			state.View(c)
+			state.View()
 		})
 	}, 640, 480)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
@@ -417,20 +423,20 @@ func TestToastActionRequiresCallback(t *testing.T) {
 func TestToastActionUsesPrimaryOnHover(t *testing.T) {
 	previous := theme.PreferencesSnapshot()
 	t.Cleanup(func() { theme.Configure(previous) })
-	primary := ui.RGBA(40, 80, 120, 0.5)
-	popover := ui.RGB(240, 240, 240)
+	primary := s.RGBA(40, 80, 120, 0.5)
+	popover := s.RGB(240, 240, 240)
 	theme.Configure(theme.Preferences{Palette: theme.PaletteOverrides{
 		Light: &theme.PalettePatch{Primary: &primary, Popover: &popover},
 	}})
 	var state ToastState
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Button(c, "Show").OnClick(func() {
-			Toast(c, &state, ToastOptions{
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Button("Show").OnClick(func() {
+			Toast(&state, ToastOptions{
 				Title: "Notice", Action: "Undo", OnAction: func() {}, Timeout: -1,
 			})
 		})
-		state.View(c)
+		state.View()
 	}, 640, 480)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
 	if err := tt.Click("Show"); err != nil {
@@ -445,7 +451,7 @@ func TestToastActionUsesPrimaryOnHover(t *testing.T) {
 	if !sameColor(normal, primary.Over(popover), 4) {
 		t.Fatalf("action color=%v, want primary over popover", normal)
 	}
-	tt.Move(float32(x), float32(y))
+	tt.MoveTo(ui.Point{X: float32(x), Y: float32(y)})
 	tt.Frame()
 	hover := tt.Image().RGBAAt(x, y)
 	if !sameColor(hover, primary.Alpha(0.9).Over(popover), 4) {
@@ -456,19 +462,19 @@ func TestToastActionUsesPrimaryOnHover(t *testing.T) {
 // toastTestView builds the toast harness used by the close-button tests: a
 // page background distinct from the white toast surface, one trigger and the
 // toast region.
-func toastTestView(state *ToastState, ctx **ui.Context) func(c *ui.Context) {
-	return func(c *ui.Context) {
-		theme.Apply(c)
+func toastTestView(state *ToastState, ctx **ui.Context) func() {
+	return func() {
+		c := ui.Current()
+		theme.Apply()
 		*ctx = c
-		t := theme.Colors(c)
-		ui.Column(c).Fill().Background(t.Background).Children(func() {
-			ui.Button(c, "Show").OnClick(func() {
-				Toast(*ctx, state, ToastOptions{
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(func() s.Color { return theme.ColorsFor(c).Background })).Children(func() {
+			ui.Button("Show").OnClick(func() {
+				Toast(state, ToastOptions{
 					Title: "File saved", Description: "All changes are on disk.",
 					Action: "Undo", OnAction: func() {}, Timeout: -1,
 				})
 			})
-			state.View(c)
+			state.View()
 		})
 	}
 }
@@ -488,17 +494,17 @@ func TestToastCloseRevealsOnHoverAndDismisses(t *testing.T) {
 	if darkPixels(tt.Image(), closeRect) != 0 {
 		t.Fatal("close button paints before hover or focus")
 	}
-	tt.Move(closeRect.X+closeRect.W/2, closeRect.Y+closeRect.H/2)
+	tt.MoveTo(ui.Point{X: closeRect.X + closeRect.W/2, Y: closeRect.Y + closeRect.H/2})
 	tt.Frame()
 	if darkPixels(tt.Image(), closeRect) == 0 {
 		t.Fatal("hovering the toast did not reveal the close button")
 	}
-	tt.Move(4, 4)
+	tt.MoveTo(ui.Point{X: 4, Y: 4})
 	tt.Frame()
 	if darkPixels(tt.Image(), closeRect) != 0 {
 		t.Fatal("close button stays painted after the pointer leaves")
 	}
-	tt.Move(closeRect.X+closeRect.W/2, closeRect.Y+closeRect.H/2)
+	tt.MoveTo(ui.Point{X: closeRect.X + closeRect.W/2, Y: closeRect.Y + closeRect.H/2})
 	tt.Frame()
 	if err := tt.Click("Close"); err != nil {
 		t.Fatalf("revealed close button: %v", err)
@@ -568,20 +574,80 @@ func TestToastDismissDuringExitKeepsPaintSafe(t *testing.T) {
 // TestPopoverFlyoutHostWithoutWindowStaysInWindow pins the fallback: a host
 // without a window, as before the window exists, shows the in-window panel.
 func TestPopoverFlyoutHostWithoutWindowStaysInWindow(t *testing.T) {
-	open := true
+	open := ui.NewSignal(true)
 	host := &mygoui.FlyoutHost{}
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		anchor := ui.Button(c, "Open popover")
-		Popover(c, anchor, &open, PopoverOptions{
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		anchor := ui.Button("Open popover")
+		Popover(anchor, open, PopoverOptions{
 			Title: "Details", Flyout: host,
-			Body: func(c *ui.Context) { ui.Button(c, "Inside") },
+			Body: func() { ui.Button("Inside") },
 		})
 	}, 640, 480)
 	tt.Frame()
 	tt.Frame()
 	if _, ok := tt.Find("Inside"); !ok {
 		t.Fatalf("popover body is not in the window; labels=%q", tt.Texts())
+	}
+}
+
+func TestPopoverWidthFuncRestoresContentSizing(t *testing.T) {
+	open := ui.NewSignal(true)
+	width := ui.NewSignal[float32](240)
+	var panel ui.Element
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		anchor := ui.Button("Open")
+		Popover(anchor, open, PopoverOptions{
+			Title:     "Details",
+			WidthFunc: width.Get,
+			Ref:       &panel,
+			Body:      func() { ui.Text("Short") },
+		})
+	}, 640, 480)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
+	tt.Frame()
+	if got := panel.Bounds().W; got != 240 {
+		t.Fatalf("initial popover width = %v, want 240", got)
+	}
+	width.Set(300)
+	tt.Frame()
+	if got := panel.Bounds().W; got != 300 {
+		t.Fatalf("updated popover width = %v, want 300", got)
+	}
+	width.Set(0)
+	tt.Frame()
+	if got := panel.Bounds().W; got != 180 {
+		t.Fatalf("content-sized popover width = %v, want default 180", got)
+	}
+}
+
+func TestPopoverClosedDoesNotReadWidthFuncEagerly(t *testing.T) {
+	open := ui.NewSignal(false)
+	width := ui.NewSignal[float32](240)
+	builds := 0
+	widthReads := 0
+	tt := ui.NewTester(func() {
+		builds++
+		theme.Apply()
+		anchor := ui.Button("Open")
+		Popover(anchor, open, PopoverOptions{
+			Title: "Details",
+			WidthFunc: func() float32 {
+				widthReads++
+				return width.Get()
+			},
+			Body: func() { ui.Text("Short") },
+		})
+	}, 640, 480)
+	tt.Frame()
+	if widthReads != 0 || builds != 1 {
+		t.Fatalf("closed popover read WidthFunc %d times across %d builds, want 0 and 1", widthReads, builds)
+	}
+	width.Set(300)
+	tt.Frame()
+	if builds != 1 {
+		t.Fatalf("updating WidthFunc while closed triggered %d builds, want 1", builds)
 	}
 }
 

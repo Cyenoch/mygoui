@@ -1,6 +1,7 @@
 package navigation
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/Cyenoch/mygoicons/lucide"
@@ -8,6 +9,7 @@ import (
 	"github.com/Cyenoch/mygoui/internal/style"
 	"github.com/Cyenoch/mygoui/locale"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -22,40 +24,44 @@ type NavigationPage struct {
 // NavigationStackOptions configures a drill-down container. Pages is the
 // caller-owned stack and is never modified: its last page is the one shown,
 // the caller appends to go deeper and OnPop asks it to drop the last page.
+// PagesFunc supplies reactive stack updates when set.
 // Without OnPop the stack offers no way back. Actions builds controls at the
-// trailing end of the header, beside the page's title; it runs every build.
+// trailing end of the header, beside the page's title.
 //
-// KeepMounted keeps building the covered pages hidden, preserving their
-// native scroll and editing state at the cost of building them every frame.
+// KeepMounted keeps the covered pages mounted hidden, preserving their
+// native scroll and editing state.
 type NavigationStackOptions struct {
 	Pages       []NavigationPage
+	PagesFunc   func() []NavigationPage
 	Label       string
 	KeepMounted bool
 	OnPop       func()
 	Actions     func()
 }
 
-type (
-	navStackStateKey  struct{}
-	navPageEnteredKey struct{}
-	navPageSlideKey   struct{}
-)
-
-// navStackState is what the last build showed, and how the shown page came:
-// dir is 1 after going deeper and -1 after going back. leaving is the page a
-// deeper one covers while it still slides away.
 type navStackState struct {
 	top     string
 	depth   int
 	dir     float32
-	leaving string
-	mounted bool
+	leaving *ui.Signal[string]
 }
 
 // navStackMotion is one page sliding over another.
 func navStackMotion() ui.Animation {
 	m := theme.Motion()
 	return ui.Animation{Duration: m.Page, Ease: m.Ease}
+}
+
+func sameNavPageKeys(a, b []NavigationPage) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].Key != b[i].Key || a[i].Title != b[i].Title {
+			return false
+		}
+	}
+	return true
 }
 
 // NavigationStack shows the last of Pages under a header with its title and
@@ -68,60 +74,116 @@ func navStackMotion() ui.Animation {
 //
 // The page takes the height left under the header, so give the stack a
 // height or let it grow where pages should scroll.
-func NavigationStack(c *ui.Context, o NavigationStackOptions) ui.Element {
-	root := ui.Column(c).FillWidth().MinWidth(0).MinHeight(0).Role(ui.RoleGroup)
+func NavigationStack(o NavigationStackOptions) ui.Element {
+	c := ui.Current()
+	root := ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.MinHeight(0)).Role(ui.RoleGroup)
 	if o.Label != "" {
 		root.Label(o.Label)
 	}
-	n := len(o.Pages)
-	if n == 0 {
+	pagesOf := func() []NavigationPage {
+		if o.PagesFunc != nil {
+			return o.PagesFunc()
+		}
+		return o.Pages
+	}
+	pagesMemo := ui.NewMemoFunc(pagesOf, sameNavPageKeys)
+	initial := pagesOf()
+	st := &navStackState{
+		dir:     1,
+		leaving: ui.NewSignal(""),
+	}
+	if len(initial) > 0 {
+		st.top = initial[len(initial)-1].Key
+		st.depth = len(initial)
+	}
+	if len(initial) == 0 && o.PagesFunc == nil {
 		return root
 	}
-	st := ui.Local(root, navStackStateKey{}, func() navStackState { return navStackState{} })
-	top := o.Pages[n-1]
-	changed := st.mounted && st.top != top.Key
-	if changed {
-		st.dir, st.leaving = -1, ""
-		if n > st.depth {
-			st.dir, st.leaving = 1, st.top
-		}
-	}
-	focus := changed && root.FocusWithin()
-	if changed && !focus {
-		c.Announce(top.Title)
-	}
-	st.top, st.depth, st.mounted = top.Key, n, true
 
-	// away is the side a covered page rests on, the inline start, and back
-	// the arrow pointing there.
-	away, back := float32(-100), ui.KeyLeft
-	if c.Direction() == ui.RightToLeft {
-		away, back = 100, ui.KeyRight
-	}
-	canPop := n > 1 && o.OnPop != nil
-	if canPop {
-		root.OnShortcut(ui.Alt, back, o.OnPop)
-		root.OnShortcut(0, ui.KeyBack, o.OnPop)
-	}
-	root.Children(func() {
-		parent := ""
-		if canPop {
-			parent = o.Pages[n-2].Title
+	var focusNext string
+	ui.WatchFunc(pagesMemo.Get, func(next, prev []NavigationPage) {
+		if len(next) == 0 {
+			st.top, st.depth = "", 0
+			st.leaving.Set("")
+			return
 		}
-		navStackHeader(c, top.Title, parent, canPop, o.OnPop, o.Actions)
-		stage := ui.Column(c).FillWidth().Grow(1).MinWidth(0).MinHeight(0).Clip()
-		stage.Children(func() {
-			for i := range o.Pages {
-				page := &o.Pages[i]
-				shown := i == n-1
-				if !shown && !o.KeepMounted && page.Key != st.leaving {
-					continue
-				}
-				el := navStackPage(c, st, page, shown, changed, away)
-				if shown && focus {
-					el.Focus()
+		top := next[len(next)-1]
+		if top.Key != st.top {
+			st.dir = -1
+			st.leaving.Set("")
+			if len(next) > st.depth {
+				st.dir = 1
+				st.leaving.Set(st.top)
+			}
+			if root.FocusWithin() {
+				focusNext = top.Key
+			} else {
+				c.Announce(top.Title)
+			}
+		}
+		st.top, st.depth = top.Key, len(next)
+	}, sameNavPageKeys)
+
+	awayOf := func() float32 {
+		if c.Direction() == ui.RightToLeft {
+			return 100
+		}
+		return -100
+	}
+	popIfAllowed := func() {
+		if o.OnPop != nil && len(pagesMemo.Peek()) > 1 {
+			o.OnPop()
+		}
+	}
+	if o.OnPop != nil {
+		ui.Shortcut(ui.Alt, ui.KeyLeft, func() {
+			if c.Direction() != ui.RightToLeft {
+				popIfAllowed()
+			}
+		})
+		ui.Shortcut(ui.Alt, ui.KeyRight, func() {
+			if c.Direction() == ui.RightToLeft {
+				popIfAllowed()
+			}
+		})
+		ui.Shortcut(0, ui.KeyBack, popIfAllowed)
+	}
+
+	root.Children(func() {
+		navStackHeader(c, pagesMemo, popIfAllowed, o.Actions)
+		stage := ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Overflow(s.Clip))
+		byKey := make(map[string]NavigationPage)
+		visibleKeys := ui.NewMemoFunc(func() []string {
+			pages := pagesMemo.Get()
+			if len(pages) == 0 {
+				return nil
+			}
+			leaving := st.leaving.Get()
+			topKey := pages[len(pages)-1].Key
+			out := make([]string, 0, len(pages))
+			byKey = make(map[string]NavigationPage, len(pages))
+			for _, p := range pages {
+				byKey[p.Key] = p
+				if p.Key == topKey || o.KeepMounted || p.Key == leaving {
+					out = append(out, p.Key)
 				}
 			}
+			return out
+		}, slices.Equal[[]string])
+
+		stage.Children(func() {
+			ui.For(visibleKeys, func(k string) string { return k }, func(k string) {
+				page := byKey[k]
+				isTop := func() bool {
+					pages := pagesMemo.Get()
+					return len(pages) > 0 && pages[len(pages)-1].Key == k
+				}
+				el := navStackPage(c, st, &page, isTop, awayOf)
+				if focusNext == k && isTop() {
+					focusNext = ""
+					el.AutoFocus()
+				}
+			})
 		})
 	})
 	return root
@@ -129,84 +191,98 @@ func NavigationStack(c *ui.Context, o NavigationStackOptions) ui.Element {
 
 // navStackHeader builds the header: a back button when there is a parent to
 // return to, which names it in its tooltip, the title, and the actions.
-func navStackHeader(c *ui.Context, title, parent string, canPop bool, pop, actions func()) {
-	row := ui.Row(c).FillWidth().MinWidth(0).Shrink(0).AlignItems(ui.Center).
-		Gap(scale(c, theme.Space(1))).MinHeight(scale(c, theme.Space(10)))
+func navStackHeader(c *ui.Context, pagesMemo *ui.Memo[[]NavigationPage], pop, actions func()) {
+	canPop := func() bool { return pop != nil && len(pagesMemo.Get()) > 1 }
+	row := ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true), s.Align(s.Center), s.Gap(scale(theme.Space(1))), s.MinHeight(scale(theme.Space(10))))
 	row.Children(func() {
-		if canPop {
-			icon := lucide.ChevronLeft()
-			if c.Direction() == ui.RightToLeft {
-				icon = lucide.ChevronRight()
+		ui.Show(canPop, func() {
+			ui.Dynamic(func() {
+				icon := lucide.ChevronLeft()
+				if c.Direction() == ui.RightToLeft {
+					icon = lucide.ChevronRight()
+				}
+				pages := pagesMemo.Get()
+				parent := ""
+				if len(pages) > 1 {
+					parent = pages[len(pages)-2].Title
+				}
+				mygoui.Button(mygoui.ButtonOptions{
+					Label: locale.M().Back, Icon: icon, IconOnly: true,
+					Variant: mygoui.ButtonGhost, Size: theme.ButtonSmall, OnClick: pop,
+					Tooltip: strings.TrimSuffix(locale.M().Back+": "+parent, ": "),
+				}).Style(s.AlignSelf(s.Center))
+			})
+		})
+		titleText := func() string {
+			pages := pagesMemo.Get()
+			if len(pages) == 0 {
+				return ""
 			}
-			// Buttons rest at the top of a row, so the button is centered
-			// on the title.
-			mygoui.Button(c, mygoui.ButtonOptions{
-				Label: locale.M().Back, Icon: icon, IconOnly: true,
-				Variant: mygoui.ButtonGhost, Size: theme.ButtonSmall, OnClick: pop,
-				Tooltip: strings.TrimSuffix(locale.M().Back+": "+parent, ": "),
-			}).AlignSelf(ui.Center)
+			return pages[len(pages)-1].Title
 		}
-		style.Text(ui.Text(c, title), c, theme.SM()).FontWeight(theme.WeightSemibold).
-			SingleLine().Grow(1).Basis(0).MinWidth(0).Role(ui.RoleHeading)
+		style.Text(ui.Text(titleText), theme.SM()).Style(
+			s.FontWeight(theme.WeightSemibold),
+			s.SingleLine(true),
+			s.Grow(1),
+			s.Basis(0),
+			s.MinWidth(0),
+		).Role(ui.RoleHeading)
 		if actions != nil {
-			ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(scale(c, theme.Space(1))).Children(actions)
+			ui.Row().Style(s.NoShrink(true), s.Align(s.Center), s.Gap(scale(theme.Space(1)))).Children(actions)
 		}
 	})
 }
 
 // navStackPage builds one page at its place: the shown one in the flow, a
-// covered one out of it at the inline start, hidden once it got there.
-//
-// Pages only translate, which the GPU does to what they paint: they need no
-// bitmap of themselves (Cache), unlike a scaled panel with clips inside.
-func navStackPage(c *ui.Context, st *navStackState, page *NavigationPage, shown, changed bool, away float32) ui.Element {
-	el := ui.Column(c.Key(page.Key)).FillWidth().MinWidth(0).MinHeight(0).
-		Role(ui.RoleGroup).Label(page.Title)
-	entered := ui.Local(el, navPageEnteredKey{}, func() bool { return false })
-	rest := away
-	if shown {
-		rest = 0
-	}
-	var x float32
+// covered one out of it at the inline start, hidden once it settled there.
+func navStackPage(c *ui.Context, st *navStackState, page *NavigationPage, shown func() bool, awayOf func() float32) ui.Element {
+	mot := navStackMotion()
+	initShown := shown()
+	away := awayOf()
+	startX := float32(0)
 	switch {
-	case theme.ReduceMotion(c):
-		x = el.Jump(navPageSlideKey{}, rest)
-	case *entered:
-		x = el.AnimateTo(navPageSlideKey{}, rest, navStackMotion())
-	case shown && changed:
-		// A page built for this change comes from the side it was on: the
-		// inline end going deeper, the inline start going back.
-		el.Jump(navPageSlideKey{}, -away*st.dir)
-		x = el.AnimateTo(navPageSlideKey{}, rest, navStackMotion())
-	default:
-		x = el.Jump(navPageSlideKey{}, rest)
+	case !initShown:
+		startX = away
+	case st.dir > 0 && st.leaving.Peek() != "" && c != nil:
+		// Newly pushed page enters from the inline end.
+		startX = -away * st.dir
 	}
-	*entered = true
-	if x != 0 {
-		el.TranslatePercent(x, 0)
-	}
-	// Every built page keeps a transition, as MyGo copies an element that
-	// had an Exit and stops declaring one. Only the shown page has the
-	// Exit: once popped it is no longer the caller's to build, so an inert
-	// copy of it slides back to the inline end.
-	transition := ui.ElementTransition{
-		Colors: true, Duration: navStackMotion().Duration, Ease: navStackMotion().Ease,
-	}
-	if shown {
-		el.Grow(1).TabStop(false).FocusRing(false)
-		transition.Exit = &ui.Motion{XPercent: -away, Opacity: 1}
-	} else {
-		el.Absolute().Left(0).Top(0).Right(0).Bottom(0).IgnoreInput(true).AccessHidden(true)
-		if x == rest {
-			el.Hidden(true)
-			if st.leaving == page.Key {
-				st.leaving = ""
+	slide := ui.NewAnimated(startX, mot)
+	ui.Watch(shown, func(on, _ bool) {
+		if on {
+			if slide.Peek() != 0 {
+				slide.Animate(0, mot)
 			}
+		} else {
+			slide.Animate(awayOf(), mot)
 		}
-	}
-	if !theme.ReduceMotion(c) {
-		el.Transition(transition)
-	}
+	})
+	ui.Watch(slide.Settled, func(settled, _ bool) {
+		if settled && !shown() && st.leaving.Peek() == page.Key {
+			st.leaving.Set("")
+		}
+	})
+
+	el := ui.Column().Key(page.Key).Style(
+		s.Width(s.Fill), s.MinWidth(0), s.MinHeight(0),
+		s.Dynamic(func() s.Attr {
+			var attrs []s.Attr
+			if x := slide.Get(); x != 0 {
+				attrs = append(attrs, s.TranslatePercent(x, 0))
+			}
+			if shown() {
+				attrs = append(attrs, s.Grow(1))
+			} else {
+				attrs = append(attrs,
+					s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0),
+				)
+			}
+			return s.Of(attrs...)
+		}),
+	).Role(ui.RoleGroup).Label(page.Title).
+		IgnoreInput(func() bool { return !shown() }).
+		AccessHidden(func() bool { return !shown() }).
+		Hidden(func() bool { return !shown() && slide.Settled() })
 	el.Children(page.Build)
 	return el
 }

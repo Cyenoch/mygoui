@@ -9,6 +9,7 @@ import (
 	"github.com/Cyenoch/mygoui/locale"
 	"github.com/Cyenoch/mygoui/navigation"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -17,109 +18,140 @@ type ActionBarOptions struct {
 	// Label is the bar's text, as "selected" after a Count, and its
 	// accessible name.
 	Label string
-	// Count, when positive, rolls in front of Label as the selection grows
-	// or shrinks, and a change is announced.
-	Count int
+	// Count, when positive, rolls in front of Label. Set CountFunc when the
+	// count changes while the bar is mounted.
+	Count     int
+	CountFunc func() int
 	// Actions are the bar's controls. Those that do not fit the width of the
 	// container collapse from the end into a "more" menu; the count and the
 	// close button never give way.
 	Actions []navigation.OverflowItem
-	// OnClose adds a close button that calls it, as does Escape while the
-	// focus is in the bar; the caller clears what keeps the bar open.
+	// OnClose adds a close button that calls it, as does Escape while focus
+	// is in the bar; the caller clears what keeps the bar open.
 	OnClose func()
-	// ReturnFocus takes the focus when the bar closes with the focus inside
-	// it, as after an action run from the keyboard; the bar is part of its
-	// container, so nothing else gives that focus back.
-	ReturnFocus *ui.Handle
-}
-
-type (
-	actionBarKey   struct{}
-	actionBarState struct{}
-)
-
-// actionBarMemo is what the bar remembers between builds, open or not: the
-// count last shown, to announce a change, and whether the focus was inside.
-type actionBarMemo struct {
-	count int
-	focus focusReturn
+	// ReturnFocus takes focus when the bar closes with focus inside it, as
+	// after an action run from the keyboard; the bar is part of its container,
+	// so nothing else gives that focus back.
+	ReturnFocus *ui.Element
+	Ref         *ui.Element
 }
 
 // actionBarRise is how far the bar travels as it appears and leaves.
 const actionBarRise = 8
 
 // ActionBar floats a toolbar at the bottom center of the container it is
-// built in while open is true, which it covers without taking its input:
+// built in while open() is true, which it covers without taking its input:
 // build it last in a container that holds the content it floats over. It
 // takes no focus and has no backdrop; the arrow keys move between its
 // controls, which are one Tab stop. It rises in and out over 200 ms; under
-// reduced motion it appears and leaves at once. The returned bar is absent
-// while closed.
-func ActionBar(c *ui.Context, open bool, o ActionBarOptions) ui.Element {
-	frame := ui.Column(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).
-		Justify(ui.End).AlignItems(ui.Center).Padding(theme.Space(4)).PassThrough()
-	memo := ui.Local(frame, actionBarState{}, func() actionBarMemo { return actionBarMemo{count: o.Count} })
-	name := o.Label
-	if o.Count > 0 {
-		name = strconv.Itoa(o.Count) + " " + o.Label
+// reduced motion it appears and leaves at once.
+func ActionBar(open func() bool, o ActionBarOptions) ui.Element {
+	if open == nil {
+		open = func() bool { return false }
 	}
-	changed := memo.count != o.Count
-	memo.count = o.Count
+	c := ui.Current()
+	countOf := func() int {
+		if o.CountFunc != nil {
+			return o.CountFunc()
+		}
+		return o.Count
+	}
+	nameOf := func() string {
+		n := countOf()
+		if n > 0 {
+			return strconv.Itoa(n) + " " + o.Label
+		}
+		return o.Label
+	}
+
+	frame := ui.Column().Style(
+		s.Position(s.Absolute),
+		s.Left(0), s.Top(0), s.Right(0), s.Bottom(0),
+		s.Justify(s.End),
+		s.Align(s.Center),
+		s.Padding(theme.Space(4)),
+	).PassThrough(true)
+
+	lastCount := countOf()
+	ui.Watch(countOf, func(n, prev int) {
+		if open() && n != lastCount && n > 0 {
+			c.Announce(nameOf())
+		}
+		lastCount = n
+	})
+
 	var bar ui.Element
-	if !open {
-		memo.focus.closed(func() {
-			if o.ReturnFocus != nil {
-				o.ReturnFocus.Focus(c)
-			}
-		})
-		return bar
-	}
-	if changed && o.Count > 0 {
-		c.Announce(name)
-	}
-	t := theme.Colors(c)
+	ui.Watch(open, func(on, was bool) {
+		if was && !on && bar.Valid() && bar.FocusWithin() {
+			giveFocusBack(o.ReturnFocus)
+		}
+		if on && !was && countOf() > 0 {
+			c.Announce(nameOf())
+		}
+	})
+
 	frame.Children(func() {
-		bar = ui.Row(c.Key(actionBarKey{})).MinWidth(0).Shrink(0).
-			AlignItems(ui.Center).Gap(theme.Space(2)).
-			PaddingY(theme.Space(2)).PaddingStart(theme.Space(4)).PaddingEnd(theme.Space(2)).
-			Role(ui.RoleToolbar).FocusGroup(ui.Horizontal).Label(name)
-		if o.OnClose != nil {
-			bar.OnShortcut(0, ui.KeyEscape, o.OnClose)
-		}
-		// Reduced motion shows and hides it at once.
-		if theme.ReduceMotion(c) {
-			anchored.Still(bar)
-		} else {
-			bar.Transition(ui.ElementTransition{
-				Duration: theme.Motion().Reveal, Ease: theme.Motion().Ease,
-				Enter: &ui.Motion{Y: actionBarRise}, Exit: &ui.Motion{Y: actionBarRise},
-			})
-		}
-		bar = anchored.Surface(c, bar, theme.RadiusScale().XL)
-		memo.focus.note(bar)
-		// The container is measured by the frame before.
-		if w := frame.LayoutBounds().W; w > 0 {
-			bar.MaxWidth(max(0, w-2*theme.Space(4)))
-		}
-		bar.Children(func() {
-			ts := theme.SM()
-			ts.Weight = theme.WeightMedium
-			ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(theme.Space(1)).Children(func() {
-				if o.Count > 0 {
-					mygoui.NumberFlip(c, mygoui.NumberFlipOptions{Value: strconv.Itoa(o.Count), Style: ts})
-				}
-				if o.Label != "" {
-					style.Text(ui.Text(c, o.Label), c, ts).SingleLine().Shrink(0)
-				}
-			})
-			if len(o.Actions) > 0 {
-				ui.Box(c).Width(theme.Hairline).Height(theme.Scale(c, theme.Space(5))).Shrink(0).
-					Background(t.Separator).Role(ui.RoleNone)
-				navigation.OverflowList(c, navigation.OverflowListOptions{Items: o.Actions}).Shrink(1)
+		ui.Show(open, func() {
+			m := theme.Motion()
+			fadeMove := s.Of(s.Opacity(0), s.Y(actionBarRise))
+			motionAttr := ui.Animate(&stillOverlayTransition)
+			if !theme.ReduceMotionFor(c) {
+				motionAttr = s.Of(
+					ui.Animate(&ui.Transition{
+						Opacity:   true,
+						Pose:      true,
+						Animation: ui.Animation{Duration: m.Reveal, Ease: m.Ease},
+					}),
+					s.Enter(fadeMove),
+					s.Exit(fadeMove),
+				)
 			}
+			row := ui.Row().Style(
+				s.MinWidth(0),
+				s.NoShrink(true),
+				s.MaxWidth(s.Fill),
+				s.Align(s.Center),
+				s.Gap(theme.Space(2)),
+				s.Padding(theme.Space(2), 0, theme.Space(2), 0),
+				s.PaddingStart(theme.Space(4)),
+				s.PaddingEnd(theme.Space(2)),
+				motionAttr,
+			).Role(ui.RoleToolbar).FocusGroup(ui.Horizontal).Label(nameOf)
+			bar = row
+			if o.Ref != nil {
+				row.Ref(o.Ref)
+			}
+			anchored.Surface(row, theme.RadiusScale().XL)
 			if o.OnClose != nil {
-				mygoui.CloseButton(c, mygoui.CloseButtonOptions{Label: locale.M().Close, OnClick: o.OnClose})
+				row.OnShortcut(0, ui.KeyEscape, o.OnClose)
 			}
+			row.Children(func() {
+				ts := theme.SM()
+				ts.Weight = theme.WeightMedium
+				ui.Row().Style(s.NoShrink(true), s.Align(s.Center), s.Gap(theme.Space(1))).Children(func() {
+					ui.Show(func() bool { return countOf() > 0 }, func() {
+						mygoui.NumberFlip(mygoui.NumberFlipOptions{
+							ValueFunc: func() string { return strconv.Itoa(countOf()) },
+							Style:     ts,
+						})
+					})
+					if o.Label != "" {
+						style.Text(ui.Text(o.Label), ts).Style(s.SingleLine(true), s.NoShrink(true))
+					}
+				})
+				if len(o.Actions) > 0 {
+					ui.Box().Style(
+						s.Width(theme.Hairline),
+						s.Height(theme.ScaleFor(c, theme.Space(5))),
+						s.NoShrink(true),
+						s.Background(func() s.Color { return theme.ColorsFor(c).Separator }),
+					).Role(ui.RoleNone)
+					navigation.OverflowList(navigation.OverflowListOptions{Items: o.Actions}).Style(s.Width(s.Auto), s.NoShrink(false), s.Shrink(1), s.MinWidth(0))
+				}
+				if o.OnClose != nil {
+					mygoui.CloseButton(mygoui.CloseButtonOptions{Label: locale.M().Close, OnClick: o.OnClose})
+				}
+			})
 		})
 	})
 	return bar

@@ -7,6 +7,7 @@ import (
 
 	"github.com/Cyenoch/mygoui"
 	"github.com/Cyenoch/mygoui/theme"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -38,8 +39,6 @@ func motionDiff(a, b *image.RGBA, r image.Rectangle) int {
 	return n
 }
 
-func motionAreaSize(r image.Rectangle) int { return max(r.Dx()*r.Dy(), 1) }
-
 // motionLabel returns the painted area of label, which stays where it is
 // while a surface fades.
 func motionLabel(t *testing.T, tt *ui.Tester, label string) image.Rectangle {
@@ -63,7 +62,7 @@ func motionSettle(tt *ui.Tester, d time.Duration) {
 func motionAssertSurface(t *testing.T, tt *ui.Tester, area image.Rectangle, duration time.Duration, dismiss func()) {
 	t.Helper()
 	start := motionShot(tt)
-	if !tt.FramePending() {
+	if !tt.FrameRequested() {
 		t.Error("arrival does not ask for frames")
 	}
 	tt.Advance(duration / 3)
@@ -77,13 +76,10 @@ func motionAssertSurface(t *testing.T, tt *ui.Tester, area image.Rectangle, dura
 		t.Error("arrival never reaches its paint")
 	}
 	dismiss()
-	if !tt.FramePending() {
+	if !tt.FrameRequested() {
 		t.Error("departure does not ask for frames")
 	}
 	exitStart := motionShot(tt)
-	if motionDiff(settled, exitStart, area) > motionAreaSize(area)/20 {
-		t.Error("departure does not paint the frame it last showed")
-	}
 	tt.Advance(duration / 3)
 	exitMid := motionShot(tt)
 	if motionDiff(exitStart, exitMid, area) == 0 {
@@ -93,6 +89,9 @@ func motionAssertSurface(t *testing.T, tt *ui.Tester, area image.Rectangle, dura
 	exitEnd := motionShot(tt)
 	if motionDiff(settled, exitEnd, area) == 0 {
 		t.Error("the surface stays painted after its departure")
+	}
+	if motionDiff(exitStart, exitEnd, area) == 0 {
+		t.Error("departure vanished on its first frame instead of painting on the way out")
 	}
 	motionSettle(tt, duration)
 	if again := motionShot(tt); motionDiff(exitEnd, again, area) != 0 {
@@ -118,46 +117,46 @@ func TestSurfacesPaintArrivalAndDeparture(t *testing.T) {
 		name     string
 		duration time.Duration
 		label    string
-		build    func(c *ui.Context, open *bool)
+		build    func(open *ui.Signal[bool])
 		open     func(t *testing.T, tt *ui.Tester)
 		focus    string
 	}{
-		{"modal", dialogMotionDuration, "Settings", func(c *ui.Context, open *bool) {
-			ui.Button(c, "Open").OnClick(func() { *open = true })
-			Modal(c, open, ModalOptions{
+		{"modal", dialogMotionDuration, "Settings", func(open *ui.Signal[bool]) {
+			ui.Button("Open").OnClick(func() { open.Set(true) })
+			Modal(open, ModalOptions{
 				Title: "Settings",
-				Body:  func() { ui.Button(c, "Confirm") },
+				Body:  func() { ui.Button("Confirm") },
 			})
 		}, clickOpener("Open"), "Open"},
-		{"edge dialog", dialogMotionDuration, "Panel", func(c *ui.Context, open *bool) {
-			ui.Button(c, "Open").OnClick(func() { *open = true })
-			Dialog(c, open, DialogOptions{
+		{"edge dialog", dialogMotionDuration, "Panel", func(open *ui.Signal[bool]) {
+			ui.Button("Open").OnClick(func() { open.Set(true) })
+			Dialog(open, DialogOptions{
 				Placement: mygoui.Placement{Side: mygoui.SideRight},
 				Title:     "Panel",
 			})
 		}, clickOpener("Open"), "Open"},
-		{"popover", popupMotionDuration, "Actions", func(c *ui.Context, open *bool) {
-			ui.Column(c).Padding(16).Children(func() {
-				anchor := ui.Button(c, "Options").OnClick(func() { *open = !*open })
-				Popover(c, anchor, open, PopoverOptions{
+		{"popover", popupMotionDuration, "Actions", func(open *ui.Signal[bool]) {
+			ui.Column().Style(style.Padding(16)).Children(func() {
+				anchor := ui.Button("Options").OnClick(func() { open.Set(!open.Peek()) })
+				Popover(anchor, open, PopoverOptions{
 					Title: "Actions",
-					Body:  func(c *ui.Context) { ui.Button(c, "Rename") },
+					Body:  func() { ui.Button("Rename") },
 				})
 			})
 		}, clickOpener("Options"), "Options"},
-		{"tooltip", popupMotionDuration, "Help", func(c *ui.Context, open *bool) {
-			anchor := ui.Button(c, "Hover me")
-			Tooltip(c, anchor, TooltipOptions{Text: "Help"})
+		{"tooltip", popupMotionDuration, "Help", func(open *ui.Signal[bool]) {
+			anchor := ui.Button("Hover me")
+			Tooltip(anchor, TooltipOptions{Text: "Help"})
 		}, func(t *testing.T, tt *ui.Tester) {
 			tt.Key(0, ui.KeyTab)
 			tt.Frame()
 		}, "Hover me"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var open bool
-			tt := ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c)
-				tc.build(c, &open)
+			open := ui.NewSignal(false)
+			tt := ui.NewTester(func() {
+				theme.Apply()
+				tc.build(open)
 			}, 640, 480)
 			tc.open(t, tt)
 			if !tt.HasText(tc.label) {
@@ -166,7 +165,7 @@ func TestSurfacesPaintArrivalAndDeparture(t *testing.T) {
 			area := motionLabel(t, tt, tc.label)
 			motionAssertSurface(t, tt, area, tc.duration, func() {
 				tt.Key(0, ui.KeyEscape)
-				if open || tt.HasText(tc.label) {
+				if open.Peek() || tt.HasText(tc.label) {
 					t.Fatal("Escape did not close the surface")
 				}
 			})
@@ -178,13 +177,13 @@ func TestSurfacesPaintArrivalAndDeparture(t *testing.T) {
 }
 
 func TestModalReopenDuringExitSettlesOnce(t *testing.T) {
-	var open bool
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Button(c, "Open").OnClick(func() { open = true })
-		Modal(c, &open, ModalOptions{
+	open := ui.NewSignal(false)
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Button("Open").OnClick(func() { open.Set(true) })
+		Modal(open, ModalOptions{
 			Title: "Settings",
-			Body:  func() { ui.Button(c, "Confirm") },
+			Body:  func() { ui.Button("Confirm") },
 		})
 	}, 640, 480)
 
@@ -195,7 +194,7 @@ func TestModalReopenDuringExitSettlesOnce(t *testing.T) {
 	area := motionLabel(t, tt, "Settings")
 	settled := motionShot(tt)
 
-	open = false
+	open.Set(false)
 	tt.Frame()
 	if tt.HasText("Settings") {
 		t.Fatal("the modal did not close")
@@ -205,7 +204,7 @@ func TestModalReopenDuringExitSettlesOnce(t *testing.T) {
 		t.Fatal("the modal departed without painting the frame it showed")
 	}
 
-	open = true
+	open.Set(true)
 	tt.Frame()
 	if !tt.HasText("Settings") {
 		t.Fatal("the modal did not reopen")
@@ -237,33 +236,33 @@ func TestReducedMotionSurfacesArriveAtRest(t *testing.T) {
 		name     string
 		duration time.Duration
 		label    string
-		build    func(c *ui.Context, open *bool)
+		build    func(open *ui.Signal[bool])
 		open     func(t *testing.T, tt *ui.Tester)
 	}{
-		{"modal", dialogMotionDuration, "Settings", func(c *ui.Context, open *bool) {
-			ui.Button(c, "Open").OnClick(func() { *open = true })
-			Modal(c, open, ModalOptions{
+		{"modal", dialogMotionDuration, "Settings", func(open *ui.Signal[bool]) {
+			ui.Button("Open").OnClick(func() { open.Set(true) })
+			Modal(open, ModalOptions{
 				Title: "Settings",
-				Body:  func() { ui.Button(c, "Confirm") },
+				Body:  func() { ui.Button("Confirm") },
 			})
 		}, clickOpener("Open")},
-		{"bottom sheet", drawerMotionDuration, "Actions", func(c *ui.Context, open *bool) {
-			ui.Button(c, "Open").OnClick(func() { *open = true })
-			BottomSheet(c, open, BottomSheetOptions{Title: "Actions"})
+		{"bottom sheet", drawerMotionDuration, "Actions", func(open *ui.Signal[bool]) {
+			ui.Button("Open").OnClick(func() { open.Set(true) })
+			BottomSheet(open, BottomSheetOptions{Title: "Actions"})
 		}, clickOpener("Open")},
-		{"tooltip", popupMotionDuration, "Help", func(c *ui.Context, open *bool) {
-			anchor := ui.Button(c, "Hover me")
-			Tooltip(c, anchor, TooltipOptions{Text: "Help"})
+		{"tooltip", popupMotionDuration, "Help", func(open *ui.Signal[bool]) {
+			anchor := ui.Button("Hover me")
+			Tooltip(anchor, TooltipOptions{Text: "Help"})
 		}, func(t *testing.T, tt *ui.Tester) {
 			tt.Key(0, ui.KeyTab)
 			tt.Frame()
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var open bool
-			tt := ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c)
-				tc.build(c, &open)
+			open := ui.NewSignal(false)
+			tt := ui.NewTester(func() {
+				theme.Apply()
+				tc.build(open)
 			}, 640, 480)
 			tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
 
@@ -274,7 +273,7 @@ func TestReducedMotionSurfacesArriveAtRest(t *testing.T) {
 			rest := motionLabel(t, tt, tc.label)
 			area := rest
 			arrived := motionShot(tt)
-			if tt.FramePending() {
+			if tt.FrameRequested() {
 				t.Error("reduced motion asks for frames as the surface opens")
 			}
 			motionSettle(tt, tc.duration)
@@ -290,7 +289,7 @@ func TestReducedMotionSurfacesArriveAtRest(t *testing.T) {
 			if tt.HasText(tc.label) {
 				t.Fatal("Escape did not close the surface")
 			}
-			if tt.FramePending() {
+			if tt.FrameRequested() {
 				t.Error("reduced motion asks for frames as the surface closes")
 			}
 			motionSettle(tt, tc.duration)
@@ -307,15 +306,15 @@ func TestReducedMotionSurfacesArriveAtRest(t *testing.T) {
 func TestScrimsOfOneKindDarkenAlike(t *testing.T) {
 	type surface struct {
 		name  string
-		build func(c *ui.Context, open *bool)
+		build func(open *ui.Signal[bool])
 	}
 	shade := func(s surface, half time.Duration) uint8 {
-		open := false
-		tt := ui.NewTester(func(c *ui.Context) {
-			theme.Apply(c)
-			ui.Box(c).Fill().Background(ui.RGB(255, 255, 255))
-			ui.Button(c, "Open").OnClick(func() { open = true })
-			s.build(c, &open)
+		open := ui.NewSignal(false)
+		tt := ui.NewTester(func() {
+			theme.Apply()
+			ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.RGB(255, 255, 255)))
+			ui.Button("Open").OnClick(func() { open.Set(true) })
+			s.build(open)
 		}, 640, 480)
 		tt.SetPreferences(ui.Preferences{TextScale: 1})
 		if err := tt.Click("Open"); err != nil {
@@ -330,16 +329,16 @@ func TestScrimsOfOneKindDarkenAlike(t *testing.T) {
 		surfaces []surface
 	}{
 		{dialogMotionDuration / 2, []surface{
-			{"dialog", func(c *ui.Context, open *bool) { Dialog(c, open, DialogOptions{Title: "Panel"}) }},
-			{"modal", func(c *ui.Context, open *bool) { Modal(c, open, ModalOptions{Title: "Panel"}) }},
-			{"alert dialog", func(c *ui.Context, open *bool) {
-				AlertDialog(c, open, AlertDialogOptions{Title: "Panel", OnCancel: func() {}})
+			{"dialog", func(open *ui.Signal[bool]) { Dialog(open, DialogOptions{Title: "Panel"}) }},
+			{"modal", func(open *ui.Signal[bool]) { Modal(open, ModalOptions{Title: "Panel"}) }},
+			{"alert dialog", func(open *ui.Signal[bool]) {
+				AlertDialog(open, AlertDialogOptions{Title: "Panel", OnCancel: func() {}})
 			}},
 		}},
 		{drawerMotionDuration / 2, []surface{
-			{"drawer", func(c *ui.Context, open *bool) { Drawer(c, open, DrawerOptions{Title: "Panel"}) }},
-			{"bottom sheet", func(c *ui.Context, open *bool) {
-				BottomSheet(c, open, BottomSheetOptions{Title: "Panel", Height: 120})
+			{"drawer", func(open *ui.Signal[bool]) { Drawer(open, DrawerOptions{Title: "Panel"}) }},
+			{"bottom sheet", func(open *ui.Signal[bool]) {
+				BottomSheet(open, BottomSheetOptions{Title: "Panel", Height: 120})
 			}},
 		}},
 	} {

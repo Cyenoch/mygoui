@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -69,7 +70,7 @@ func TestToastCloseGlyphIsOneCenteredX(t *testing.T) {
 			}
 
 			// Hover reveals one centered X on a pale face.
-			tt.Move(close.X+close.W/2, close.Y+close.H/2)
+			tt.MoveTo(ui.Point{X: close.X + close.W/2, Y: close.Y + close.H/2})
 			tt.Frame()
 			revealedClose, _ := tt.Find("Close")
 			revealedTitle, _ := tt.Find("File saved")
@@ -85,7 +86,7 @@ func TestToastCloseGlyphIsOneCenteredX(t *testing.T) {
 			assertSingleX(t, img, close, bg, 0)
 
 			// The focus ring belongs to keyboard focus alone.
-			tt.Move(2, 2)
+			tt.MoveTo(ui.Point{X: 2, Y: 2})
 			tt.Frame()
 			focused := false
 			for range 8 {
@@ -188,7 +189,7 @@ func assertSingleX(t *testing.T, img *image.RGBA, r ui.Rect, bg color.RGBA, pad 
 	}
 }
 
-func sameColor(c color.RGBA, want ui.Color, tol int) bool {
+func sameColor(c color.RGBA, want s.Color, tol int) bool {
 	return abs(int(c.R)-int(want.R)) <= tol && abs(int(c.G)-int(want.G)) <= tol && abs(int(c.B)-int(want.B)) <= tol
 }
 

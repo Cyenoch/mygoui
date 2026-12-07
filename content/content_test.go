@@ -11,14 +11,15 @@ import (
 	"time"
 
 	"github.com/Cyenoch/mygoui/theme"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestCopyButtonCopiesAndRevertsFeedback(t *testing.T) {
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Padding(24).Children(func() {
-			CopyButton(c, CopyButtonOptions{TextFunc: func() string { return "go get example.com/x" }})
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(24)).Children(func() {
+			CopyButton(CopyButtonOptions{TextFunc: func() string { return "go get example.com/x" }})
 		})
 	}, 240, 120)
 	if err := tt.Click("Copy"); err != nil {
@@ -46,10 +47,10 @@ func TestCopyButtonCopiesAndRevertsFeedback(t *testing.T) {
 func TestCopyButtonReportsClipboardFailure(t *testing.T) {
 	refused := errors.New("clipboard refused")
 	var got error
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Padding(24).Children(func() {
-			CopyButton(c, CopyButtonOptions{Text: "secret", OnError: func(err error) { got = err }})
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(24)).Children(func() {
+			CopyButton(CopyButtonOptions{Text: "secret", OnError: func(err error) { got = err }})
 		})
 	}, 240, 120)
 	tt.FailClipboard(refused)
@@ -66,10 +67,10 @@ func TestCopyButtonReportsClipboardFailure(t *testing.T) {
 }
 
 func TestSnippetCopiesTextWithoutPrefix(t *testing.T) {
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Padding(24).Children(func() {
-			Snippet(c, SnippetOptions{Prefix: "$", Text: "npm install"})
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(24)).Children(func() {
+			Snippet(SnippetOptions{Prefix: "$", Text: "npm install"})
 		})
 	}, 320, 120)
 	if !tt.HasText("$") || !tt.HasText("npm install") {
@@ -86,10 +87,10 @@ func TestSnippetCopiesTextWithoutPrefix(t *testing.T) {
 func TestHighlighterUnknownLanguageRendersPlainAndCopies(t *testing.T) {
 	const code = "func main() { return \"hi\" } // 42"
 	render := func(language string) *ui.Tester {
-		return ui.NewTester(func(c *ui.Context) {
-			theme.Apply(c)
-			ui.Column(c).Fill().Padding(24).Children(func() {
-				Highlighter(c, HighlighterOptions{Code: "\n" + code + "\n", Language: language, Title: "snippet"})
+		return ui.NewTester(func() {
+			theme.Apply()
+			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(24)).Children(func() {
+				Highlighter(HighlighterOptions{Code: "\n" + code + "\n", Language: language, Title: "snippet"})
 			})
 		}, 480, 200)
 	}
@@ -110,32 +111,50 @@ func TestHighlighterUnknownLanguageRendersPlainAndCopies(t *testing.T) {
 
 func TestHighlightColoursTokensAndKeepsSource(t *testing.T) {
 	colors := syntaxColors{
-		comment: ui.RGB(1, 0, 0), str: ui.RGB(2, 0, 0),
-		number: ui.RGB(3, 0, 0), keyword: ui.RGB(4, 0, 0),
+		comment: style.RGB(1, 0, 0), str: style.RGB(2, 0, 0),
+		number: style.RGB(3, 0, 0), keyword: style.RGB(4, 0, 0),
 	}
 	tests := []struct {
 		language, src string
-		want          map[string]ui.Color
+		want          map[string]style.Color
 	}{
 		{"go", "func main() { // 日本語 \"x\"\n\tx := `a\nb` + \"q\\\"\" + 'c' /* k */ + 0x1F\n\tx.type = nil\n}",
-			map[string]ui.Color{
+			map[string]style.Color{
 				"func": colors.keyword, "// 日本語 \"x\"": colors.comment, "`a\nb`": colors.str,
 				`"q\""`: colors.str, "'c'": colors.str, "/* k */": colors.comment, "0x1F": colors.number, "nil": colors.keyword,
 			}},
-		{"ts", "const a = 'it' // c\nlet b = `t\n${a}`", map[string]ui.Color{
+		{"ts", "const a = 'it' // c\nlet b = `t\n${a}`", map[string]style.Color{
 			"const": colors.keyword, "let": colors.keyword, "'it'": colors.str, "// c": colors.comment, "`t\n${a}`": colors.str}},
-		{"json", `{"key": "value", "n": 12.5, "ok": true}`, map[string]ui.Color{
+		{"json", `{"key": "value", "n": 12.5, "ok": true}`, map[string]style.Color{
 			`"value"`: colors.str, "12.5": colors.number, "true": colors.keyword}},
-		{"bash", "if [ $# -gt 0 ]; then echo \"hi\" # note\nfi", map[string]ui.Color{
+		{"bash", "if [ $# -gt 0 ]; then echo \"hi\" # note\nfi", map[string]style.Color{
 			"if": colors.keyword, "0": colors.number, "then": colors.keyword, `"hi"`: colors.str, "# note": colors.comment, "fi": colors.keyword}},
-		{"python", "def f():\n    '''doc\n    string'''\n    return don't\nx = 'y'", map[string]ui.Color{
+		{"python", "def f():\n    '''doc\n    string'''\n    return don't\nx = 'y'", map[string]style.Color{
 			"def": colors.keyword, "'''doc\n    string'''": colors.str, "return": colors.keyword, "'y'": colors.str}},
-		{"yaml", "no-cache: yes # c\nname: \"x\"", map[string]ui.Color{
+		{"yaml", "no-cache: yes # c\nname: \"x\"", map[string]style.Color{
 			"yes": colors.keyword, "# c": colors.comment, `"x"`: colors.str}},
-		{"html", "<!-- c --><a href=\"u\">it's 5</a>", map[string]ui.Color{
+		{"html", "<!-- c --><a href=\"u\">it's 5</a>", map[string]style.Color{
 			"<!-- c -->": colors.comment, "a": colors.keyword, `"u"`: colors.str}},
-		{"css", "a { width: 12px; /* c */ }", map[string]ui.Color{
+		{"css", "a { width: 12px; /* c */ }", map[string]style.Color{
 			"12px": colors.number, "/* c */": colors.comment}},
+	}
+	type renderedWant struct {
+		color style.Color
+		pix   []byte
+	}
+	renderStyle := func(attr style.Attr) []byte {
+		var pix []byte
+		rt := ui.NewTester(func() {
+			ui.Spans([]ui.Span{{Text: "Wg", Style: attr}})
+		}, 48, 32)
+		pix = rt.Image().Pix
+		return pix
+	}
+	wantRendered := []renderedWant{
+		{colors.comment, renderStyle(style.Of(style.TextColor(colors.comment), style.Italic(true)))},
+		{colors.str, renderStyle(style.TextColor(colors.str))},
+		{colors.number, renderStyle(style.TextColor(colors.number))},
+		{colors.keyword, renderStyle(style.Of(style.TextColor(colors.keyword), style.FontWeight(style.Weight(theme.WeightMedium))))},
 	}
 	for _, tc := range tests {
 		t.Run(tc.language, func(t *testing.T) {
@@ -145,11 +164,18 @@ func TestHighlightColoursTokensAndKeepsSource(t *testing.T) {
 			}
 			spans := highlight(tc.src, s, colors)
 			var joined strings.Builder
-			coloured := map[string]ui.Color{}
+			coloured := map[string]style.Color{}
 			for _, span := range spans {
 				joined.WriteString(span.Text)
-				if span.Color.A != 0 {
-					coloured[span.Text] = span.Color
+				if span.Style == (style.Attr{}) {
+					continue
+				}
+				pix := renderStyle(span.Style)
+				for _, w := range wantRendered {
+					if bytes.Equal(pix, w.pix) {
+						coloured[span.Text] = w.color
+						break
+					}
 				}
 			}
 			if joined.String() != tc.src {
@@ -169,18 +195,27 @@ func TestHighlightColoursTokensAndKeepsSource(t *testing.T) {
 
 func TestMarkdownReportsLinksAndHighlightsCodeBlocks(t *testing.T) {
 	var opened string
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Padding(24).Children(func() {
-			Markdown(c, MarkdownOptions{
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(24)).Children(func() {
+			Markdown(MarkdownOptions{
 				Source: "# Title\n\nRead the [docs](https://example.com/docs).\n\n```go\nfunc main() {}\n```\n",
 				OnLink: func(url string) { opened = url },
 			})
 		})
 	}, 520, 360)
-	if err := tt.Click("docs"); err != nil {
-		t.Fatal(err)
+	r, ok := tt.Find("Read the docs.")
+	if !ok {
+		t.Fatal("missing paragraph")
 	}
+	var linkX float32
+	ui.NewTester(func() {
+		c := ui.Current()
+		bodyAttr := style.Of(style.Font(theme.FontFamily()), style.FontSize(theme.ScaleFor(c, theme.Base().Size)))
+		linkX = c.ShapeText("Read the ", bodyAttr, 0).Width + c.ShapeText("docs", bodyAttr, 0).Width/2
+	}, 10, 10)
+	tt.ClickAt(ui.Point{X: r.X + linkX, Y: r.Y + r.H/2})
+	tt.Frame()
 	if opened != "https://example.com/docs" {
 		t.Fatalf("OnLink got %q", opened)
 	}
@@ -197,10 +232,10 @@ func TestMarkdownReportsLinksAndHighlightsCodeBlocks(t *testing.T) {
 
 func TestQRCodeReportsUnencodableValue(t *testing.T) {
 	var err error
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Children(func() {
-			_, err = QRCode(c, QRCodeOptions{Value: strings.Repeat("x", 4000), Label: "Login code"})
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			_, err = QRCode(QRCodeOptions{Value: strings.Repeat("x", 4000), Label: "Login code"})
 		})
 	}, 240, 240)
 	if err == nil {
@@ -212,12 +247,12 @@ func TestQRCodeReportsUnencodableValue(t *testing.T) {
 }
 
 func TestQRCodePaintsModulesInsideQuietZone(t *testing.T) {
-	fg, bg := ui.RGB(0, 0, 0), ui.RGB(255, 255, 255)
+	fg, bg := style.RGB(0, 0, 0), style.RGB(255, 255, 255)
 	var err error
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Children(func() {
-			_, err = QRCode(c, QRCodeOptions{
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			_, err = QRCode(QRCodeOptions{
 				Value: "https://example.com", Size: 200, Foreground: fg, Background: bg, Label: "Site",
 			})
 		})
@@ -265,28 +300,31 @@ func encodeQRForTest(t *testing.T, value string) (int, []bool) {
 // header counts the changed lines of the caller's texts, identical texts
 // show an empty state, and the split layout adds the old side.
 func TestDiffViewerCountsFollowTheTexts(t *testing.T) {
+	newText := ui.NewSignal("alpha\nBETA\ngamma\ndelta\n")
+	layout := ui.NewSignal(DiffUnified)
 	o := DiffViewerOptions{
-		Old: "alpha\nbeta\ngamma\n", New: "alpha\nBETA\ngamma\ndelta\n", Title: "notes.txt",
+		Old: "alpha\nbeta\ngamma\n", NewFunc: newText.Get, Title: "notes.txt", LayoutFunc: layout.Get,
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Padding(16).Children(func() { DiffViewer(c, o) })
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(16)).Children(func() { DiffViewer(o) })
 	}, 640, 360)
 	if !tt.HasText("notes.txt") || !tt.HasText("+2") || !tt.HasText("−1") {
 		t.Fatalf("header = %q", tt.Texts())
 	}
-	if _, ok := tt.Access("Old text"); ok {
+	if _, ok := tt.AccessNamed("Old text"); ok {
 		t.Fatal("a unified diff exposes an old side")
 	}
-	o.New, o.Layout = o.Old, DiffSplit
+	newText.Set(o.Old)
+	layout.Set(DiffSplit)
 	tt.Frame()
 	if !tt.HasText("No changes") || tt.HasText("+0") {
 		t.Fatalf("identical texts show %q", tt.Texts())
 	}
-	o.New = "alpha\nBETA\n"
+	newText.Set("alpha\nBETA\n")
 	tt.Frame()
 	for _, side := range []string{"Old text", "New text"} {
-		if _, ok := tt.Access(side); !ok {
+		if _, ok := tt.AccessNamed(side); !ok {
 			t.Fatalf("split diff has no %q", side)
 		}
 	}
@@ -306,9 +344,9 @@ func rowShows(tt *ui.Tester, s string) bool {
 const jsonSample = `{"zeta": 1, "alpha": {"name": "Ada \"L\"", "tags": ["x", "y"]}, "ok": true}`
 
 func jsonTester(o *JSONViewerOptions, err *error) *ui.Tester {
-	return ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Padding(16).Children(func() { _, *err = JSONViewer(c, *o) })
+	return ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(16)).Children(func() { _, *err = JSONViewer(*o) })
 	}, 480, 480)
 }
 
@@ -318,7 +356,8 @@ func jsonTester(o *JSONViewerOptions, err *error) *ui.Tester {
 func TestJSONViewerKeepsOrderAndExpansion(t *testing.T) {
 	var st JSONViewerState
 	var err error
-	o := JSONViewerOptions{Source: jsonSample, State: &st, ExpandDepth: -1}
+	src := ui.NewSignal(jsonSample)
+	o := JSONViewerOptions{SourceFunc: src.Get, State: &st, ExpandDepth: -1}
 	tt := jsonTester(&o, &err)
 	if err != nil {
 		t.Fatal(err)
@@ -336,10 +375,10 @@ func TestJSONViewerKeepsOrderAndExpansion(t *testing.T) {
 	if !rowShows(tt, "name") || !tt.HasText(`"y"`) {
 		t.Fatalf("expanded tree = %q", tt.Texts())
 	}
-	o.Source = `{"alpha": {"name": "Grace", "tags": ["z"]}, "extra": {"deep": 1}}`
+	src.Set(`{"alpha": {"name": "Grace", "tags": ["z"]}, "extra": {"deep": 1}}`)
 	tt.Frame()
-	if err != nil {
-		t.Fatal(err)
+	if st.Err() != nil {
+		t.Fatal(st.Err())
 	}
 	if !tt.HasText(`"Grace"`) || !tt.HasText(`"z"`) {
 		t.Fatalf("open nodes did not survive the new document: %q", tt.Texts())
@@ -353,7 +392,7 @@ func TestJSONViewerKeepsOrderAndExpansion(t *testing.T) {
 		t.Fatalf("collapsed tree = %q", tt.Texts())
 	}
 	for _, source := range []string{`{}`, `{"alpha": 1}`} {
-		o.Source = source
+		src.Set(source)
 		tt.Frame()
 	}
 	if !tt.HasText("alpha") {
@@ -388,8 +427,10 @@ func TestJSONViewerCopiesValueAndPath(t *testing.T) {
 // JSON, and data after the document, return an error naming where, and
 // the next valid document clears it.
 func TestJSONViewerReportsInvalidDocument(t *testing.T) {
+	var st JSONViewerState
 	var err error
-	o := JSONViewerOptions{Source: `{"a": [1, 2,]}`}
+	src := ui.NewSignal(`{"a": [1, 2,]}`)
+	o := JSONViewerOptions{SourceFunc: src.Get, State: &st}
 	tt := jsonTester(&o, &err)
 	if err == nil || !strings.Contains(err.Error(), "byte") {
 		t.Fatalf("trailing comma: err = %v", err)
@@ -397,15 +438,15 @@ func TestJSONViewerReportsInvalidDocument(t *testing.T) {
 	if !tt.HasText(err.Error()) {
 		t.Fatalf("the viewer does not show its error: %q", tt.Texts())
 	}
-	o.Source = `{"a": 1} 2`
+	src.Set(`{"a": 1} 2`)
 	tt.Frame()
-	if err == nil {
+	if st.Err() == nil {
 		t.Fatal("data after the document parsed")
 	}
-	o.Source = `{"a": 1}`
+	src.Set(`{"a": 1}`)
 	tt.Frame()
-	if err != nil || !tt.HasText("a") {
-		t.Fatalf("valid document: err = %v, texts %q", err, tt.Texts())
+	if st.Err() != nil || !tt.HasText("a") {
+		t.Fatalf("valid document: err = %v, texts %q", st.Err(), tt.Texts())
 	}
 }
 
@@ -440,13 +481,13 @@ func TestJSONViewerBuildsOnlyRowsInView(t *testing.T) {
 // offers a way back, and taking it follows again.
 func TestLogViewerFollowsUntilScrolledAway(t *testing.T) {
 	var st LogViewerState
-	n := 200
+	n := ui.NewSignal(200)
 	line := func(i int) string { return fmt.Sprintf("entry %d", i) }
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Padding(16).Children(func() {
-			LogViewer(c, LogViewerOptions{
-				Line: line, Count: n, Follow: true, LineNumbers: true, Height: 200, State: &st,
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(16)).Children(func() {
+			LogViewer(LogViewerOptions{
+				Line: line, CountFunc: n.Get, Follow: true, LineNumbers: true, Height: 200, State: &st,
 			})
 		})
 	}, 480, 320)
@@ -457,18 +498,18 @@ func TestLogViewerFollowsUntilScrolledAway(t *testing.T) {
 	if _, ok := tt.Find("Jump to latest"); ok {
 		t.Fatal("the way back shows while the log is at its end")
 	}
-	n = 210
+	n.Set(210)
 	tt.Frame()
 	tt.Frame()
 	if !tt.HasText("entry 209") {
 		t.Fatalf("the log did not follow new lines: %q", tt.Texts())
 	}
-	tt.Scroll(200, 120, 0, -600)
+	tt.Scroll(ui.Point{X: 200, Y: 120}, 0, -600)
 	tt.Frame()
 	if tt.HasText("entry 209") {
 		t.Fatal("the wheel did not scroll the log")
 	}
-	n = 220
+	n.Set(220)
 	tt.Frame()
 	tt.Frame()
 	if tt.HasText("entry 219") {
@@ -496,16 +537,16 @@ func logFilterSample(i int) string {
 // numbers, and a level set lists the lines of those levels.
 func TestLogViewerQueryAndLevelsListMatchingLines(t *testing.T) {
 	var st LogViewerState
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Padding(16).Children(func() {
-			LogViewer(c, LogViewerOptions{
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(16)).Children(func() {
+			LogViewer(LogViewerOptions{
 				Line: logFilterSample, Count: 9, LineNumbers: true, State: &st,
 				Level: func(i int) LogLevel { return LogLevel(1 + i%2) },
 			})
 		})
 	}, 480, 320)
-	st.Query = "beta"
+	st.SetQuery("beta")
 	tt.Frame()
 	if !tt.HasText("entry 1 BETA") || !tt.HasText("entry 7 BETA") || tt.HasText("entry 0 alpha") {
 		t.Fatalf("the query did not narrow the lines: %q", tt.Texts())
@@ -513,12 +554,13 @@ func TestLogViewerQueryAndLevelsListMatchingLines(t *testing.T) {
 	if !tt.HasText("2") || !tt.HasText("8") {
 		t.Fatalf("the lines lost their own numbers: %q", tt.Texts())
 	}
-	st.Query, st.Levels = "", LevelSet(LogInfo)
+	st.SetQuery("")
+	st.SetLevels(LevelSet(LogInfo))
 	tt.Frame()
 	if !tt.HasText("entry 1 BETA") || tt.HasText("entry 0 alpha") {
 		t.Fatalf("the level set did not narrow the lines: %q", tt.Texts())
 	}
-	st.Query = "nothing like this"
+	st.SetQuery("nothing like this")
 	tt.Frame()
 	if !tt.HasText("No results") {
 		t.Fatalf("an empty listing says nothing: %q", tt.Texts())
@@ -535,16 +577,17 @@ func TestLogViewerFilterFollowsAppendedLines(t *testing.T) {
 	for i := range lines {
 		lines[i] = fmt.Sprintf("entry %d", i)
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Padding(16).Children(func() {
-			LogViewer(c, LogViewerOptions{
-				Line:  func(i int) string { reads[i]++; return lines[i] },
-				Count: len(lines), Follow: true, Height: 120, State: &st,
+	count := ui.NewSignal(len(lines))
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(16)).Children(func() {
+			LogViewer(LogViewerOptions{
+				Line:      func(i int) string { reads[i]++; return lines[i] },
+				CountFunc: count.Get, Follow: true, Height: 120, State: &st,
 			})
 		})
 	}, 480, 320)
-	st.Query = "entry 9"
+	st.SetQuery("entry 9")
 	tt.Frame()
 	if !tt.HasText("entry 99") {
 		t.Fatalf("a filtered log does not start at its end: %q", tt.Texts())
@@ -556,6 +599,7 @@ func TestLogViewerFilterFollowsAppendedLines(t *testing.T) {
 		t.Fatal("an unchanged log was scanned again")
 	}
 	lines = append(lines, "entry 100", "entry 9 again")
+	count.Set(len(lines))
 	tt.Frame()
 	tt.Frame()
 	if !tt.HasText("entry 9 again") || tt.HasText("entry 100") {
@@ -571,10 +615,10 @@ func TestLogViewerFilterFollowsAppendedLines(t *testing.T) {
 // at rest asks for no frame.
 func TestLogViewerToolbarSearches(t *testing.T) {
 	var st LogViewerState
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Padding(16).Children(func() {
-			LogViewer(c, LogViewerOptions{
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(16)).Children(func() {
+			LogViewer(LogViewerOptions{
 				Line: logFilterSample, Count: 30, Toolbar: true, Height: 200, State: &st,
 			})
 		})
@@ -584,7 +628,7 @@ func TestLogViewerToolbarSearches(t *testing.T) {
 		t.Fatalf("the count shows without a filter: %q", tt.Texts())
 	}
 	if line, ok := tt.Find("entry 0 alpha"); ok {
-		tt.ClickAt(line.X+line.W/2, line.Y+line.H/2)
+		tt.ClickAt(ui.Point{X: line.X + line.W/2, Y: line.Y + line.H/2})
 	} else {
 		t.Fatalf("no first line in %q", tt.Texts())
 	}
@@ -592,16 +636,16 @@ func TestLogViewerToolbarSearches(t *testing.T) {
 	tt.Frame()
 	tt.Type("gamma")
 	tt.Frame()
-	if st.Query != "gamma" || tt.HasText("entry 0 alpha") || !tt.HasText("10 / 30") {
-		t.Fatalf("typing did not narrow the log: query %q, %q", st.Query, tt.Texts())
+	if st.Query() != "gamma" || tt.HasText("entry 0 alpha") || !tt.HasText("10 / 30") {
+		t.Fatalf("typing did not narrow the log: query %q, %q", st.Query(), tt.Texts())
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if st.Query != "" || !tt.HasText("entry 0 alpha") {
-		t.Fatalf("Escape did not clear the query: %q", st.Query)
+	if st.Query() != "" || !tt.HasText("entry 0 alpha") {
+		t.Fatalf("Escape did not clear the query: %q", st.Query())
 	}
 	tt.Advance(time.Second)
-	if tt.FramePending() {
+	if tt.FrameRequested() {
 		t.Fatal("the toolbar keeps asking for frames at rest")
 	}
 }
@@ -610,10 +654,10 @@ func TestLogViewerToolbarSearches(t *testing.T) {
 // scrolls away it passes through a half-shown frame before it settles.
 func TestLogViewerJumpButtonFadesIn(t *testing.T) {
 	var st LogViewerState
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Padding(16).Children(func() {
-			LogViewer(c, LogViewerOptions{
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(16)).Children(func() {
+			LogViewer(LogViewerOptions{
 				Line: func(i int) string { return fmt.Sprintf("entry %d", i) }, Count: 200,
 				Follow: true, Height: 200, State: &st,
 			})
@@ -623,7 +667,7 @@ func TestLogViewerJumpButtonFadesIn(t *testing.T) {
 	if _, ok := tt.Find("Jump to latest"); ok {
 		t.Fatal("the way back shows while the log is at its end")
 	}
-	tt.Scroll(200, 120, 0, -600)
+	tt.Scroll(ui.Point{X: 200, Y: 120}, 0, -600)
 	tt.Advance(50 * time.Millisecond)
 	mid := *tt.Image()
 	mid.Pix = append([]uint8(nil), mid.Pix...)
@@ -647,7 +691,7 @@ func TestLogViewerJumpButtonFadesIn(t *testing.T) {
 	if hidden == shown {
 		t.Fatal("the way back did not change between the half and the settled frame")
 	}
-	if tt.FramePending() {
+	if tt.FrameRequested() {
 		t.Fatal("the settled button keeps asking for frames")
 	}
 }
@@ -663,15 +707,13 @@ func TestJSONViewerDoubleClickTogglesAContainer(t *testing.T) {
 	if !ok {
 		t.Fatalf("no alpha row in %q", tt.Texts())
 	}
-	x, y := alpha.X+alpha.W/2, alpha.Y+alpha.H/2
-	tt.ClickAt(x, y)
-	tt.ClickAt(x, y)
+	p := ui.Point{X: alpha.X + alpha.W/2, Y: alpha.Y + alpha.H/2}
+	tt.ClickCount(p, 2)
 	if !rowShows(tt, "name") {
 		t.Fatalf("a double click did not open the object: %q", tt.Texts())
 	}
 	tt.Advance(time.Second)
-	tt.ClickAt(x, y)
-	tt.ClickAt(x, y)
+	tt.ClickCount(p, 2)
 	if rowShows(tt, "name") {
 		t.Fatal("a second double click did not close the object")
 	}
@@ -687,7 +729,7 @@ func TestJSONViewerSearchRevealsMatchesAndCopies(t *testing.T) {
 	if rowShows(tt, "name") {
 		t.Fatal("nested member shows before the search")
 	}
-	st.Query = "name"
+	st.SetQuery("name")
 	tt.Frame()
 	tt.Frame()
 	if !rowShows(tt, "name") || !tt.HasText("1 / 1") {
@@ -700,7 +742,7 @@ func TestJSONViewerSearchRevealsMatchesAndCopies(t *testing.T) {
 	if got := tt.Clipboard(); got != `Ada "L"` {
 		t.Fatalf("Cmd+C wrote %q", got)
 	}
-	st.Query = "a"
+	st.SetQuery("a")
 	tt.Frame()
 	if !tt.HasText("1 / 4") {
 		t.Fatalf("matches of a: %q", tt.Texts())
@@ -726,9 +768,9 @@ func TestDiffViewerStepsThroughChanges(t *testing.T) {
 		fmt.Fprintf(&next, "line %d\n", i)
 	}
 	o := DiffViewerOptions{Old: old.String(), New: next.String(), Title: "f.txt", Height: 200}
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Padding(16).Children(func() { DiffViewer(c, o) })
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(16)).Children(func() { DiffViewer(o) })
 	}, 640, 360)
 	for _, want := range []string{"1 / 2", "2 / 2", "1 / 2"} {
 		if err := tt.Click("Next"); err != nil {
@@ -750,13 +792,14 @@ func TestDiffViewerStepsThroughChanges(t *testing.T) {
 func TestJSONViewerSearchKeepsItsMatchWhenTheSourceChanges(t *testing.T) {
 	var st JSONViewerState
 	var err error
-	o := JSONViewerOptions{Source: jsonSample, State: &st, ExpandDepth: -1, Toolbar: true}
+	src := ui.NewSignal(jsonSample)
+	o := JSONViewerOptions{SourceFunc: src.Get, State: &st, ExpandDepth: -1, Toolbar: true}
 	tt := jsonTester(&o, &err)
-	st.Query = "a"
+	st.SetQuery("a")
 	tt.Frame()
 	_ = tt.Click("Next")
 	tt.Frame()
-	o.Source = strings.Replace(jsonSample, `"zeta": 1`, `"zeta": 2`, 1)
+	src.Set(strings.Replace(jsonSample, `"zeta": 1`, `"zeta": 2`, 1))
 	tt.Frame()
 	if !tt.HasText("2 / 4") {
 		t.Fatalf("a new source moved the match: %q", tt.Texts())
@@ -768,27 +811,28 @@ func TestJSONViewerSearchKeepsItsMatchWhenTheSourceChanges(t *testing.T) {
 func TestLogViewerFilterKeepsScrollOnRevisionAndListsPlainAsInfo(t *testing.T) {
 	var st LogViewerState
 	o := LogViewerOptions{Line: logFilterSample, Count: 90, Height: 120, State: &st}
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Padding(16).Children(func() { LogViewer(c, o) })
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(16)).Children(func() { LogViewer(o) })
 	}, 480, 320)
-	st.Query = "entry"
+	st.SetQuery("entry")
 	tt.Frame()
-	st.List.ScrollTo(60, ui.Start)
+	st.ScrollTo(60, style.Start)
 	tt.Frame()
-	st.Revision++
+	st.BumpRevision()
 	tt.Frame()
 	if tt.HasText("entry 0 alpha") || !tt.HasText("entry 6") {
 		t.Fatalf("a new revision scrolled to the top: %q", tt.Texts())
 	}
-	st.Query, st.Levels = "", LevelSet(LogInfo)
+	st.SetQuery("")
+	st.SetLevels(LevelSet(LogInfo))
 	o.Level = func(i int) LogLevel {
 		if i%2 == 0 {
 			return LogPlain
 		}
 		return LogError
 	}
-	if !st.Levels.Shows(LogPlain) || st.Levels.Shows(LogError) {
+	if !st.Levels().Shows(LogPlain) || st.Levels().Shows(LogError) {
 		t.Fatal("a plain line does not follow Info")
 	}
 }
@@ -796,21 +840,21 @@ func TestLogViewerFilterKeepsScrollOnRevisionAndListsPlainAsInfo(t *testing.T) {
 // Cmd+F still reaches the search field when a search finds nothing.
 func TestLogViewerSearchShortcutWorksWithoutResults(t *testing.T) {
 	var st LogViewerState
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Padding(16).Children(func() {
-			LogViewer(c, LogViewerOptions{Line: logFilterSample, Count: 9, Toolbar: true, State: &st})
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(16)).Children(func() {
+			LogViewer(LogViewerOptions{Line: logFilterSample, Count: 9, Toolbar: true, State: &st})
 		})
 	}, 480, 320)
-	st.Query = "nothing like this"
+	st.SetQuery("nothing like this")
 	tt.Frame()
 	if err := tt.Click("Wrap lines"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Key(ui.Cmd, ui.KeyF)
 	tt.Type("x")
-	if !strings.Contains(st.Query, "x") {
-		t.Fatalf("Cmd+F did not focus the search field: %q", st.Query)
+	if !strings.Contains(st.Query(), "x") {
+		t.Fatalf("Cmd+F did not focus the search field: %q", st.Query())
 	}
 }
 
@@ -827,10 +871,10 @@ func TestDiffViewerStepFocusesActiveEditorAndScrollsPastEnd(t *testing.T) {
 		}
 		fmt.Fprintf(&next, "line %d\n", i)
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Padding(16).Children(func() {
-			DiffViewer(c, DiffViewerOptions{
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(16)).Children(func() {
+			DiffViewer(DiffViewerOptions{
 				Old: old.String(), New: next.String(), Title: "tail.txt",
 				Height: 200, ExpandUnchanged: true,
 			})

@@ -20,21 +20,21 @@ func TestCalendarGridClickFocusesKeyboard(t *testing.T) {
 				disabled := func(day time.Time) bool {
 					return day.Year() == 2026 && day.Month() == time.November && day.Day() == 15
 				}
-				tt := start(t, func(c *ui.Context) {
+				tt := start(t, func() {
 					builds++
 					if variant == "single" {
-						date.Calendar(c, date.CalendarOptions{
+						date.Calendar(date.CalendarOptions{
 							Label: "Days", Today: today, DayLabel: label, DisabledDates: disabled,
 							OnChange: func(time.Time) { changes++ },
 						}, single)
 					} else {
-						date.RangeCalendar(c, date.RangeCalendarOptions{
+						date.RangeCalendar(date.RangeCalendarOptions{
 							Label: "Days", Today: today, DayLabel: label, DisabledDates: disabled,
 							OnChange: func(date.DateRange) { changes++ },
 						}, ranges)
 					}
 				}, width, 480)
-				tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+				tt.SetReduceMotion(true)
 				if err := tt.Click("2026-10-14"); err != nil {
 					t.Fatal(err)
 				}
@@ -59,8 +59,8 @@ func TestCalendarGridClickFocusesKeyboard(t *testing.T) {
 					t.Fatalf("keyboard selected range %+v, want end %v", ranges.Value, want)
 				}
 
-				tt.SetPreferences(ui.Preferences{ReduceMotion: false})
-				tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+				tt.SetReduceMotion(false)
+				tt.SetReduceMotion(true)
 				if !tt.Focused("Days") {
 					t.Fatal("changing Reduce Motion lost grid focus")
 				}
@@ -86,8 +86,8 @@ func TestCalendarGridClickFocusesKeyboard(t *testing.T) {
 				tt.Advance(time.Second)
 				beforeFrame := builds
 				tt.Frame()
-				if builds > beforeFrame+1 || tt.FramePending() {
-					t.Fatalf("idle frame: %d builds, frame pending %v", builds-beforeFrame, tt.FramePending())
+				if builds > beforeFrame+1 || tt.FrameRequested() {
+					t.Fatalf("idle frame: %d builds, frame pending %v", builds-beforeFrame, tt.FrameRequested())
 				}
 			})
 		}

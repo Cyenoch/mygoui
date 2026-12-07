@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/shader"
 )
@@ -33,7 +34,7 @@ func Plain(p *ui.Painter, box ui.Rect, content *ui.Bitmap, inset ui.Point) {
 
 // Faded draws an effect's content at alpha.
 func Faded(p *ui.Painter, box ui.Rect, content *ui.Bitmap, inset ui.Point, alpha float32) {
-	p.ImageRegion(content, source(p, box, inset), box, ui.ImageOptions{Tint: ui.RGBA(255, 255, 255, alpha)})
+	p.ImageRegion(content, source(p, box, inset), box, ui.ImageOptions{Tint: style.RGBA(255, 255, 255, alpha)})
 }
 
 func source(p *ui.Painter, box ui.Rect, inset ui.Point) ui.Rect {
@@ -66,7 +67,7 @@ const (
 // PaintEdges overlays ink on the edges of r: edge i fades inwards over
 // depth[i] DIPs from strength[i] of the ink. A non-positive depth or
 // strength leaves the edge alone.
-func PaintEdges(p *ui.Painter, r ui.Rect, depth, strength [4]float32, ink ui.Color) {
+func PaintEdges(p *ui.Painter, r ui.Rect, depth, strength [4]float32, ink style.Color) {
 	paint := func(edge int, box ui.Rect, angle float32, reverse bool) {
 		if depth[edge] <= 0 || strength[edge] <= 0 {
 			return

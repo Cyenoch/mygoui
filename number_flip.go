@@ -6,6 +6,7 @@ import (
 
 	"github.com/Cyenoch/mygoui/internal/style"
 	"github.com/Cyenoch/mygoui/theme"
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -13,24 +14,14 @@ import (
 type NumberFlipOptions struct {
 	// Value is shown as given: the caller formats separators, signs and
 	// units. A change rolls the digits that differ and fades the rest.
-	Value string
+	Value     string
+	ValueFunc func() string
 	// Style is the text role of the value; the zero value is theme.H2.
 	Style theme.TextStyle
 	// Color is the ink; the zero value is the foreground.
-	Color ui.Color
+	Color mygostyle.Color
 	// Label is the accessible name; Value when empty.
 	Label string
-}
-
-type numberFlipKey struct{}
-
-// numberFlipState is kept on the root element: the value that rolled out,
-// the one showing, and the animated counter that tells how far the roll is
-// from the progress value it began at to its target.
-type numberFlipState struct {
-	shown, prev  string
-	from, target float32
-	rising       bool
 }
 
 // NumberFlip shows a value that rolls its digits to a new one: columns are
@@ -38,88 +29,122 @@ type numberFlipState struct {
 // direction of the change, and other characters crossfade. Reduced motion
 // crossfades only. At rest it is plain text. Assistive technology reads the
 // whole value once.
-func NumberFlip(c *ui.Context, o NumberFlipOptions) ui.Element {
-	t := theme.Colors(c)
+func NumberFlip(o NumberFlipOptions) ui.Element {
+	c := ui.Current()
 	text := o.Style
 	if text == (theme.TextStyle{}) {
 		text = theme.H2()
 	}
-	ink := o.Color
-	if ink.A == 0 {
-		ink = t.Foreground
+	ink := func() mygostyle.Color {
+		if o.Color.A != 0 {
+			return o.Color
+		}
+		return theme.ColorsFor(c).Foreground
 	}
-	name := o.Label
-	if name == "" {
-		name = o.Value
+	getValue := func() string {
+		if o.ValueFunc != nil {
+			return o.ValueFunc()
+		}
+		return o.Value
+	}
+	name := func() string {
+		if o.Label != "" {
+			return o.Label
+		}
+		return getValue()
 	}
 
-	root := ui.Row(c).MinWidth(0).Role(ui.RoleText).Label(name)
-	st := ui.Local(root, numberFlipKey{}, func() numberFlipState { return numberFlipState{shown: o.Value} })
+	root := ui.Row().Style(mygostyle.MinWidth(0)).Role(ui.RoleText)
+	if o.Label != "" {
+		root.Label(o.Label)
+	} else {
+		root.Label(name)
+	}
+
+	initial := getValue()
+	shown := ui.NewSignal(initial)
+	prev := ui.NewSignal(initial)
+	rising := ui.NewSignal(true)
 	m := theme.Motion()
 	anim := ui.Animation{Duration: m.Roll, Ease: m.Ease, NonMotion: true}
-	if st.shown != o.Value {
-		st.from = root.AnimateTo(numberFlipKey{}, st.target, anim)
-		st.target++
-		st.prev, st.shown = st.shown, o.Value
-		st.rising = numberFlipRising(st.prev, st.shown)
-	}
-	progress := float32(1)
-	if v := root.AnimateTo(numberFlipKey{}, st.target, anim); v < st.target {
-		progress = (v - st.from) / (st.target - st.from)
-	}
-
-	glyph := func(s string) ui.Element {
-		return style.Text(ui.Text(c, s), c, text).TextColor(ink).FontFeatures("tnum").AccessHidden(true)
-	}
-	return root.Children(func() {
-		if progress >= 1 {
-			glyph(st.shown).MinWidth(0).SingleLine().Selectable()
+	roll := ui.NewAnimated(1, anim)
+	ui.Watch(getValue, func(next, _ string) {
+		if next == shown.Peek() {
 			return
 		}
-		reduced, line := theme.ReduceMotion(c), text.LineHeight*theme.TextScale(c)
-		prev, cur := []rune(st.prev), []rune(st.shown)
-		n := max(len(prev), len(cur))
-		for col := range n {
-			p, pok := runeFromEnd(prev, n-1-col)
-			q, qok := runeFromEnd(cur, n-1-col)
-			switch {
-			case pok && qok && p == q:
-				glyph(string(q))
-			case !qok:
-				glyph(string(p)).Opacity(1 - progress)
-			case !pok:
-				glyph(string(q)).Opacity(progress)
-			default:
-				roll := isDigit(p) && isDigit(q) && !reduced
-				numberFlipSlot(c, glyph, line, p, q, progress, st.rising, roll)
-			}
-		}
+		prev.Set(shown.Peek())
+		shown.Set(next)
+		rising.Set(numberFlipRising(prev.Peek(), next))
+		roll.Jump(0)
+		roll.Animate(1, anim)
+	})
+	rolling := ui.NewMemo(func() bool { return roll.Get() < 1 })
+
+	glyph := func(str string) ui.Element {
+		return style.Text(ui.Text(str), text).Style(mygostyle.TextColor(ink), mygostyle.FontFeatures("tnum")).AccessHidden(true)
+	}
+	return root.Children(func() {
+		ui.Show(rolling, func() {
+			ui.Dynamic(func() {
+				progress := roll.Get
+				reduced, line := theme.ReduceMotionFor(c), text.LineHeight*theme.TextScaleFor(c)
+				pRunes, qRunes := []rune(prev.Get()), []rune(shown.Get())
+				up := rising.Get()
+				n := max(len(pRunes), len(qRunes))
+				for col := range n {
+					p, pok := runeFromEnd(pRunes, n-1-col)
+					q, qok := runeFromEnd(qRunes, n-1-col)
+					switch {
+					case pok && qok && p == q:
+						glyph(string(q))
+					case !qok:
+						glyph(string(p)).Style(ui.LiveOpacity(func() float32 { return 1 - progress() }))
+					case !pok:
+						glyph(string(q)).Style(ui.LiveOpacity(progress))
+					default:
+						animateRoll := isDigit(p) && isDigit(q) && !reduced
+						numberFlipSlot(glyph, line, p, q, progress, up, animateRoll)
+					}
+				}
+			})
+		}, func() {
+			ui.Dynamic(func() {
+				glyph(shown.Get()).Style(mygostyle.MinWidth(0), mygostyle.SingleLine(true)).Selectable()
+			})
+		})
 	})
 }
 
 // numberFlipSlot changes one column. A rolling digit stacks the two glyphs
 // in a box one line high that clips them, and slides the stack by a line; any
 // other change crossfades the arriving glyph over the leaving one.
-func numberFlipSlot(c *ui.Context, glyph func(string) ui.Element, line float32, from, to rune, progress float32, rising, roll bool) {
+func numberFlipSlot(glyph func(string) ui.Element, line float32, from, to rune, progress func() float32, rising, roll bool) {
 	if !roll {
-		ui.Box(c).Children(func() {
-			glyph(string(to)).Opacity(progress)
-			glyph(string(from)).Absolute().Top(0).Left(0).Opacity(1 - progress)
+		ui.Box().Children(func() {
+			glyph(string(to)).Style(ui.LiveOpacity(progress))
+			glyph(string(from)).Style(
+				mygostyle.Position(mygostyle.Absolute),
+				mygostyle.Top(0),
+				mygostyle.Left(0),
+				ui.LiveOpacity(func() float32 { return 1 - progress() }),
+			)
 		})
 		return
 	}
-	first, second, offset := from, to, -progress*line
+	first, second := from, to
+	offset := func() float32 { return -progress() * line }
 	if !rising {
-		first, second, offset = to, from, -(1-progress)*line
+		first, second = to, from
+		offset = func() float32 { return -(1 - progress()) * line }
 	}
-	ui.Box(c).ClipY().Height(line).Children(func() {
-		ui.Column(c).Translate(0, offset).Children(func() {
+	ui.Box().Style(mygostyle.Overflow(mygostyle.ClipY), mygostyle.Height(line)).Children(func() {
+		ui.Column().Style(mygostyle.Y(offset)).Children(func() {
 			for _, r := range [...]rune{first, second} {
 				opacity := progress
 				if r == from {
-					opacity = 1 - progress
+					opacity = func() float32 { return 1 - progress() }
 				}
-				glyph(string(r)).Shrink(0).Opacity(opacity)
+				glyph(string(r)).Style(mygostyle.NoShrink(true), ui.LiveOpacity(opacity))
 			}
 		})
 	})

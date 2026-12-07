@@ -11,6 +11,7 @@ import (
 	"github.com/Cyenoch/mygoui/internal/touchhint"
 	"github.com/Cyenoch/mygoui/locale"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -25,8 +26,9 @@ type ImageViewerItem struct {
 // library loads nothing: every Source is already decoded.
 type ImageViewerOptions struct {
 	Images    []ImageViewerItem
-	Index     *int
+	Index     *ui.Signal[int]
 	OnDismiss func()
+	Ref       *ui.Element
 }
 
 const (
@@ -36,56 +38,22 @@ const (
 	viewerWheelZoom = 0.002
 )
 
-type viewerStateKey struct{}
-
-// viewerState is the transient view of the image shown: its zoom over the
-// fitted size and its pan from the center.
-type viewerState struct {
-	index, shown int
-	zoom, x, y   float32
-	held, panned bool
-	// smooth has the image glide to a zoom a key or a button chose; the
-	// wheel, a pinch and a drag move it as the hand does.
-	smooth bool
+type viewerCamera struct {
+	zoom, x, y float32
+	smooth     bool
 }
 
-func (v *viewerState) reset() { v.zoom, v.x, v.y = 1, 0, 0 }
-
-// step zooms to a level a key or a button asked for, about the center.
-func (v *viewerState) step(zoom float32) {
-	v.zoomTo(zoom, 0, 0)
-	v.smooth = true
-}
-
-// restore returns to the fitted view as a key or a button asked.
-func (v *viewerState) restore() {
-	v.reset()
-	v.smooth = true
-}
-
-// zoomTo sets the zoom, keeping the image point under (ax, ay), measured
-// from the viewport's center, in place.
-func (v *viewerState) zoomTo(zoom, ax, ay float32) {
-	zoom = min(max(zoom, 1), viewerMaxZoom)
-	k := zoom / v.zoom
-	v.x, v.y = ax-k*(ax-v.x), ay-k*(ay-v.y)
-	v.zoom = zoom
-}
-
-// clamp keeps a zoomed image over the viewport: one that fits stays centered.
-func (v *viewerState) clamp(fitW, fitH, viewW, viewH float32) {
+func viewerClampPan(fitW, fitH, viewW, viewH, zoom, x, y float32) (float32, float32) {
 	axis := func(at, size, view float32) float32 {
-		slack := (size*v.zoom - view) / 2
+		slack := (size*zoom - view) / 2
 		if slack <= 0 {
 			return 0
 		}
 		return min(max(at, -slack), slack)
 	}
-	v.x, v.y = axis(v.x, fitW, viewW), axis(v.y, fitH, viewH)
+	return axis(x, fitW, viewW), axis(y, fitH, viewH)
 }
 
-// viewerFit is the size an image takes inside the window's margins, never
-// larger than its own.
 func viewerFit(src ui.ImageSource, w, h float32) (float32, float32) {
 	iw, ih := ui.ImageSize(src)
 	if iw <= 0 || ih <= 0 {
@@ -96,183 +64,251 @@ func viewerFit(src ui.ImageSource, w, h float32) (float32, float32) {
 }
 
 // ImageViewer previews caller-provided images over a dimmed window while
-// *open is true. The image fits the window; the toolbar, the + - and 0 keys
+// open is true. The image fits the window; the toolbar, the + - and 0 keys
 // and the wheel zoom it, and dragging pans it while zoomed. The arrows and
-// the side buttons step through several images, mirrored right to left. Escape, the
-// close button or a press outside the image dismisses it. It is modal: the
-// native dialog base keeps and restores the focus.
-func ImageViewer(c *ui.Context, open *bool, o ImageViewerOptions) ui.Element {
+// the side buttons step through several images, mirrored right to left. Escape,
+// the close button or a press outside the image dismisses it. It is modal: the
+// native dialog base keeps and restores focus.
+func ImageViewer(open *ui.Signal[bool], o ImageViewerOptions) ui.Element {
 	if open == nil || len(o.Images) == 0 {
 		return ui.Element{}
 	}
-	anchored.Warm(c)
-	wasOpen := *open
-	close := func() {
-		*open = false
-		if o.OnDismiss != nil {
-			o.OnDismiss()
-		}
+	c := ui.Current()
+	size := c.Size()
+	n := len(o.Images)
+	index := o.Index
+	if index == nil {
+		index = ui.NewSignal(0)
 	}
-	if *open {
-		c.Key(dialogKey{open})
-	}
-	p := ui.DialogBase(c, open, func(back, panel ui.Element) {
-		back = paintBackdrop(c, back, ModalBackdropBlur)
-		surfaceMotion(c, back, theme.Motion().Dialog, theme.Motion().EaseTravel)
-		w, h := c.Size()
-		panel.Width(w).Height(h)
-		v := ui.Local(panel, viewerStateKey{}, func() viewerState { return viewerState{zoom: 1} })
-		index := o.Index
-		if index == nil {
-			index = &v.index
-		}
-		n := len(o.Images)
-		*index = max(0, min(*index, n-1))
-		step := func(by int) {
-			if to := *index + by; to >= 0 && to < n {
-				*index = to
-			}
-		}
-		// The arrows step the way the images run: right to left, Left
-		// goes forward.
-		earlier, later := ui.KeyLeft, ui.KeyRight
-		if c.Direction() == ui.RightToLeft {
-			earlier, later = later, earlier
-		}
-		switch {
-		case panel.OverlayShortcut(0, earlier):
-			step(-1)
-		case panel.OverlayShortcut(0, later):
-			step(1)
-		case panel.OverlayShortcut(0, ui.KeyEqual), panel.OverlayShortcut(ui.Shift, ui.KeyEqual):
-			v.step(v.zoom * viewerZoomStep)
-		case panel.OverlayShortcut(0, ui.KeyMinus):
-			v.step(v.zoom / viewerZoomStep)
-		case panel.OverlayShortcut(0, ui.Key0):
-			v.restore()
-		}
-		if v.shown != *index {
-			v.shown = *index
-			v.reset()
-			v.smooth = false
-		}
-		item := o.Images[*index]
-		panel.Label(item.Label)
-		fitW, fitH := viewerFit(item.Source, w, h)
+	clampIdx := func(i int) int { return max(0, min(i, n-1)) }
 
-		// The stage takes the presses the controls above it leave.
-		stage := ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0)
-		stage.HandleInput(func(ev ui.InputEvent) bool {
-			switch ev.Kind {
-			case ui.InputScroll:
-				v.smooth = false
-				v.zoomTo(v.zoom*float32(math.Exp(float64(-ev.DY*viewerWheelZoom))), ev.X-w/2, ev.Y-h/2)
-			case ui.InputZoom:
-				v.smooth = false
-				v.zoomTo(v.zoom*ev.Scale, ev.X-w/2, ev.Y-h/2)
-			default:
-				return false
+	shown, closeFn := dialogRelay(open, o.OnDismiss)
+	var out ui.Element
+	ui.DialogBase(shown, func(back, panel ui.Element) {
+		out = panel
+		if o.Ref != nil {
+			panel.Ref(o.Ref)
+		}
+		paintBackdrop(back, ModalBackdropBlur)
+		panel.Style(
+			s.Dynamic(func() s.Attr {
+				sz := size.Get()
+				return s.Of(s.Width(sz.Width), s.Height(sz.Height))
+			}),
+			surfaceMotionAttr(theme.Motion().Dialog, theme.Motion().EaseTravel),
+		)
+
+		cam := ui.NewSignal(viewerCamera{zoom: 1})
+		ui.Watch(index.Get, func(_, _ int) {
+			cam.Set(viewerCamera{zoom: 1})
+		})
+		step := func(by int) {
+			cur := clampIdx(index.Peek())
+			if to := cur + by; to >= 0 && to < n {
+				index.Set(to)
 			}
-			c.Invalidate()
+		}
+		setZoom := func(zoom, ax, ay float32, smooth bool) {
+			cur := cam.Peek()
+			sz := size.Peek()
+			fitW, fitH := viewerFit(o.Images[clampIdx(index.Peek())].Source, sz.Width, sz.Height)
+			z := min(max(zoom, 1), viewerMaxZoom)
+			k := z / cur.zoom
+			nx, ny := ax-k*(ax-cur.x), ay-k*(ay-cur.y)
+			nx, ny = viewerClampPan(fitW, fitH, sz.Width, sz.Height, z, nx, ny)
+			cam.Set(viewerCamera{zoom: z, x: nx, y: ny, smooth: smooth})
+		}
+
+		// The arrows step the way the images run: right to left, Left goes forward.
+		panel.OverlayShortcut(0, ui.KeyEscape, closeFn)
+		panel.OverlayShortcut(0, ui.KeyLeft, func() {
+			if c.Direction() == ui.RightToLeft {
+				step(1)
+				return
+			}
+			step(-1)
+		})
+		panel.OverlayShortcut(0, ui.KeyRight, func() {
+			if c.Direction() == ui.RightToLeft {
+				step(-1)
+				return
+			}
+			step(1)
+		})
+		panel.OverlayShortcut(0, ui.KeyEqual, func() { setZoom(cam.Peek().zoom*viewerZoomStep, 0, 0, true) })
+		panel.OverlayShortcut(ui.Shift, ui.KeyEqual, func() { setZoom(cam.Peek().zoom*viewerZoomStep, 0, 0, true) })
+		panel.OverlayShortcut(0, ui.KeyMinus, func() { setZoom(cam.Peek().zoom/viewerZoomStep, 0, 0, true) })
+		panel.OverlayShortcut(0, ui.Key0, func() { cam.Set(viewerCamera{zoom: 1, smooth: true}) })
+		panel.Label(func() string { return o.Images[clampIdx(index.Get())].Label })
+
+		targetGeo := ui.NewMemo(func() ui.Rect {
+			sz := size.Get()
+			cur := cam.Get()
+			item := o.Images[clampIdx(index.Get())]
+			fitW, fitH := viewerFit(item.Source, sz.Width, sz.Height)
+			cx, cy := viewerClampPan(fitW, fitH, sz.Width, sz.Height, cur.zoom, cur.x, cur.y)
+			imgW, imgH := fitW*cur.zoom, fitH*cur.zoom
+			return ui.Rect{X: sz.Width/2 + cx - imgW/2, Y: sz.Height/2 + cy - imgH/2, W: imgW, H: imgH}
+		})
+
+		m := theme.Motion()
+		glideAnim := ui.Animation{Duration: m.Reveal, Ease: m.EaseTravel}
+		r0 := targetGeo.Peek()
+		animLeft := ui.NewAnimated(r0.X, glideAnim)
+		animTop := ui.NewAnimated(r0.Y, glideAnim)
+		animW := ui.NewAnimated(r0.W, glideAnim)
+		animH := ui.NewAnimated(r0.H, glideAnim)
+		ui.Watch(targetGeo.Get, func(r, _ ui.Rect) {
+			if cam.Peek().smooth {
+				animLeft.Set(r.X)
+				animTop.Set(r.Y)
+				animW.Set(r.W)
+				animH.Set(r.H)
+				return
+			}
+			animLeft.Jump(r.X)
+			animTop.Jump(r.Y)
+			animW.Jump(r.W)
+			animH.Jump(r.H)
+		})
+
+		stage := ui.Box().Style(
+			s.Position(s.Absolute),
+			s.Left(0), s.Top(0), s.Right(0), s.Bottom(0),
+			s.Dynamic(func() s.Attr {
+				if cam.Get().zoom > 1 {
+					return s.Cursor(s.CursorGrab)
+				}
+				return s.Attr{}
+			}),
+		)
+		stage.OnScroll(func(ev ui.ScrollEvent) bool {
+			sz := size.Peek()
+			cur := cam.Peek()
+			setZoom(cur.zoom*float32(math.Exp(float64(-ev.DY*viewerWheelZoom))), ev.X-sz.Width/2, ev.Y-sz.Height/2, false)
 			return true
 		})
-		dx, dy, held := stage.Dragged()
-		touchhint.Held(held)
-		if held && !v.held {
-			v.panned = false
-		}
-		v.held = held
-		if held && (dx != 0 || dy != 0) {
-			v.x, v.y, v.panned, v.smooth = v.x+dx, v.y+dy, true, false
-		}
-		v.clamp(fitW, fitH, w, h)
-		imgW, imgH := fitW*v.zoom, fitH*v.zoom
-		left, top := w/2+v.x-imgW/2, h/2+v.y-imgH/2
-		// The image glides to a zoom chosen by key or button, and follows
-		// the hand at once otherwise.
-		m := theme.Motion()
-		glide := func(key string, to float32) float32 {
-			if v.smooth {
-				return stage.AnimateTo(key, to, ui.Animation{Duration: m.Reveal, Ease: m.EaseTravel})
-			}
-			return stage.Jump(key, to)
-		}
-		shownLeft, shownTop := glide("left", left), glide("top", top)
-		shownW, shownH := glide("width", imgW), glide("height", imgH)
-		if v.zoom > 1 {
-			stage.Cursor(ui.CursorGrab)
-		}
-		if stage.Clicked() && !v.panned {
-			px, py, _ := stage.PointerPosition()
-			if px < left || px >= left+imgW || py < top || py >= top+imgH {
-				close()
-			}
-		}
-		stage.Children(func() {
-			// The next image fades in over the one leaving.
-			ui.Image(c.Key(*index), item.Source).Absolute().Left(shownLeft).Top(shownTop).Size(shownW, shownH).
-				Fit(ui.Contain).Label(item.Label).IgnoreInput(true).
-				Transition(ui.ElementTransition{Colors: true, Duration: m.State, Ease: m.Ease,
-					Enter: &ui.Motion{}, Exit: &ui.Motion{}})
+		stage.OnPinch(func(ev ui.Pinch) {
+			sz := size.Peek()
+			cur := cam.Peek()
+			setZoom(cur.zoom*ev.Scale, ev.X-sz.Width/2, ev.Y-sz.Height/2, false)
 		})
 
-		viewerControls(c, v, n, *index, step, close)
+		var dragDown, dragCam ui.Point
+		var held, panned bool
+		stage.OnPointer(func(ev ui.PointerEvent) {
+			switch ev.Kind {
+			case ui.PointerPress:
+				if ev.Button == 0 {
+					held = true
+					panned = false
+					dragDown = ev.Window
+					cur := cam.Peek()
+					dragCam = ui.Point{X: cur.x, Y: cur.y}
+					touchhint.Held(true)
+				}
+			case ui.PointerMove:
+				if held {
+					dx := ev.Window.X - dragDown.X
+					dy := ev.Window.Y - dragDown.Y
+					if max(dx, -dx) > 3 || max(dy, -dy) > 3 {
+						panned = true
+					}
+					if panned {
+						cur := cam.Peek()
+						sz := size.Peek()
+						fitW, fitH := viewerFit(o.Images[clampIdx(index.Peek())].Source, sz.Width, sz.Height)
+						nx, ny := viewerClampPan(fitW, fitH, sz.Width, sz.Height, cur.zoom, dragCam.X+dx, dragCam.Y+dy)
+						cam.Set(viewerCamera{zoom: cur.zoom, x: nx, y: ny, smooth: false})
+					}
+				}
+			case ui.PointerRelease:
+				if held {
+					held = false
+					touchhint.Held(false)
+					if !panned {
+						r := targetGeo.Peek()
+						if ev.X < r.X || ev.X >= r.X+r.W || ev.Y < r.Y || ev.Y >= r.Y+r.H {
+							closeFn()
+						}
+					}
+				}
+			case ui.PointerCancel:
+				held = false
+				touchhint.Held(false)
+			}
+		})
+
+		stage.Children(func() {
+			ui.Image(func() ui.ImageSource { return o.Images[clampIdx(index.Get())].Source }).
+				Fit(ui.Contain).
+				ContentTransition(ui.ContentTransition{Animation: ui.Animation{Duration: m.State, Ease: m.Ease}}).
+				Style(
+					s.Position(s.Absolute),
+					s.Left(animLeft.Get),
+					s.Top(animTop.Get),
+					s.Width(animW.Get),
+					s.Height(animH.Get),
+				).
+				Label(func() string { return o.Images[clampIdx(index.Get())].Label }).
+				IgnoreInput(true)
+		})
+
+		viewerControls(c, cam, index, n, step, func(zoom float32) { setZoom(zoom, 0, 0, true) }, func() { cam.Set(viewerCamera{zoom: 1, smooth: true}) }, closeFn)
 	})
-	if wasOpen && !*open && p.Valid() && p.Dismissed() && o.OnDismiss != nil {
-		o.OnDismiss()
-	}
-	return p
+	return out
 }
 
-// viewerControls builds the close button, the zoom toolbar and, for several
-// images, the previous and next buttons, each on a popup surface.
-func viewerControls(c *ui.Context, v *viewerState, n, index int, step func(int), close func()) {
+func viewerControls(c *ui.Context, cam *ui.Signal[viewerCamera], index *ui.Signal[int], n int, step func(int), stepZoom func(float32), restore, closeFn func()) {
 	msg := locale.M()
-	button := func(icon *ui.SVG, label string, disabled bool, fn func()) {
-		mygoui.Button(c, mygoui.ButtonOptions{
+	button := func(icon *ui.SVG, label string, disabled func() bool, fn func()) {
+		mygoui.Button(mygoui.ButtonOptions{
 			Label: label, Icon: icon, IconOnly: true, Variant: mygoui.ButtonGhost,
-			Size: theme.ButtonSmall, Disabled: disabled, OnClick: fn,
+			Size: theme.ButtonSmall, DisabledFunc: disabled, OnClick: fn,
 		})
 	}
 	pill := func() ui.Element {
-		row := ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(theme.Space(0.5)).Padding(theme.Space(1))
-		return anchored.Surface(c, row, theme.RadiusScale().XL)
+		row := ui.Row().Style(s.NoShrink(true), s.Align(s.Center), s.Gap(theme.Space(0.5)), s.Padding(theme.Space(1)))
+		return anchored.Surface(row, theme.RadiusScale().XL)
 	}
 	edge := float32(theme.Space(4))
 
-	pill().Absolute().Top(edge).End(edge).Children(func() {
-		button(lucide.X(), msg.Close, false, close)
+	pill().Style(s.Position(s.Absolute), s.Top(edge), s.InsetEnd(edge)).Children(func() {
+		button(lucide.X(), msg.Close, nil, closeFn)
 	})
 	if n > 1 {
-		// Previous sits at the start and Next at the end, each chevron
-		// pointing outward, as the arrow keys step.
 		side := func() ui.Element {
-			return ui.Column(c).Absolute().Top(0).Bottom(0).Justify(ui.Center).PassThrough()
+			return ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Justify(s.Center)).PassThrough(true)
 		}
 		previous, next := lucide.ChevronLeft(), lucide.ChevronRight()
 		if c.Direction() == ui.RightToLeft {
 			previous, next = next, previous
 		}
-		side().Start(edge).Children(func() {
+		side().Style(s.InsetStart(edge)).Children(func() {
 			pill().Children(func() {
-				button(previous, msg.Previous, index == 0, func() { step(-1) })
+				button(previous, msg.Previous, func() bool { return index.Get() <= 0 }, func() { step(-1) })
 			})
 		})
-		side().End(edge).Children(func() {
+		side().Style(s.InsetEnd(edge)).Children(func() {
 			pill().Children(func() {
-				button(next, msg.Next, index == n-1, func() { step(1) })
+				button(next, msg.Next, func() bool { return index.Get() >= n-1 }, func() { step(1) })
 			})
 		})
 	}
-	bar := ui.Row(c).Absolute().Left(0).Right(0).Bottom(edge).Justify(ui.Center).PassThrough()
+	bar := ui.Row().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(edge), s.Justify(s.Center)).PassThrough(true)
 	bar.Children(func() {
 		pill().Role(ui.RoleToolbar).Children(func() {
-			button(lucide.ZoomOut(), msg.ZoomOut, false, func() { v.step(v.zoom / viewerZoomStep) })
-			percent := strconv.Itoa(int(math.Round(float64(v.zoom)*100))) + "%"
-			style.Text(ui.Text(c, percent), c, theme.XS()).FontFeatures("tnum").TextAlign(ui.Center).
-				Width(theme.Scale(c, theme.Space(12))).TextColor(theme.Colors(c).MutedForeground)
-			button(lucide.ZoomIn(), msg.ZoomIn, false, func() { v.step(v.zoom * viewerZoomStep) })
-			button(lucide.RotateCcw(), msg.ResetZoom, false, v.restore)
+			button(lucide.ZoomOut(), msg.ZoomOut, nil, func() { stepZoom(cam.Peek().zoom / viewerZoomStep) })
+			style.Text(ui.Text(func() string {
+				return strconv.Itoa(int(math.Round(float64(cam.Get().zoom)*100))) + "%"
+			}), theme.XS()).Style(
+				s.FontFeatures("tnum"),
+				s.TextAlign(s.Center),
+				s.Width(theme.ScaleFor(c, theme.Space(12))),
+				s.TextColor(func() s.Color { return theme.ColorsFor(c).MutedForeground }),
+			)
+			button(lucide.ZoomIn(), msg.ZoomIn, nil, func() { stepZoom(cam.Peek().zoom * viewerZoomStep) })
+			button(lucide.RotateCcw(), msg.ResetZoom, nil, restore)
 		})
 	})
 }

@@ -2,18 +2,11 @@ package overlay
 
 import (
 	"github.com/Cyenoch/mygoui"
-	"github.com/Cyenoch/mygoui/internal/anchored"
 	"github.com/Cyenoch/mygoui/locale"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
-
-type alertCancelFocusKey struct{}
-
-type alertCancelGeometry struct {
-	panel ui.Rect
-	set   bool
-}
 
 // AlertDialogOptions configures an explicit-choice alert dialog. Backdrop
 // presses do not dismiss it; Escape is its cancel choice.
@@ -40,33 +33,41 @@ type AlertDialogOptions struct {
 	CancelLabel, ActionLabel string
 	OnCancel, OnAction       func()
 	ActionDisabled           bool
+	ActionDisabledFunc       func() bool
 	Destructive              bool
 	// ShowClose adds a top-right cancel control, absent by default.
 	ShowClose bool
 	// HideClose overrides ShowClose.
 	HideClose bool
+	Ref       *ui.Element
 }
 
 // AlertDialog shows an alert dialog asking for an explicit choice. Backdrop
 // presses are ignored; Escape cancels, as Cancel does. Cancel receives the
 // initial focus.
-func AlertDialog(c *ui.Context, open *bool, o AlertDialogOptions) ui.Element {
+func AlertDialog(open *ui.Signal[bool], o AlertDialogOptions) ui.Element {
 	if open == nil {
 		return ui.Element{}
 	}
-	anchored.Warm(c)
-	wasOpen := *open
+	c := ui.Current()
+	size := c.Size()
 	cancel := func() {
-		*open = false
+		open.Set(false)
 		if o.OnCancel != nil {
 			o.OnCancel()
 		}
 	}
+	actionDisabled := func() bool {
+		if o.ActionDisabledFunc != nil {
+			return o.ActionDisabledFunc()
+		}
+		return o.ActionDisabled
+	}
 	accept := func() {
-		if o.ActionDisabled {
+		if actionDisabled() {
 			return
 		}
-		*open = false
+		open.Set(false)
 		if o.OnAction != nil {
 			o.OnAction()
 		}
@@ -76,58 +77,78 @@ func AlertDialog(c *ui.Context, open *bool, o AlertDialogOptions) ui.Element {
 		cancelLabel = locale.M().Close
 	}
 	showAction := o.ActionLabel != "" && o.OnAction != nil
-	var cancelButton ui.Element
-	motionState := responsiveDialogState(c, open)
-	modalScrim(c, open, o.Backdrop, theme.Motion().Dialog, theme.Motion().EaseTravel)
-	if *open {
-		c.Key(dialogKey{open})
-	}
-	p := ui.DialogBase(c, open, func(back, panel ui.Element) {
-		w, h := c.Size()
-		availW, availH := dialogViewport(back, panel, w, h)
 
-		t := theme.Colors(c)
-		width := modalWidth(o.Size)
-		if o.Size == ModalMedium {
-			width = 512
+	var out ui.Element
+	openModalLayer(open, true, false, o.OnCancel, func(back, panel ui.Element, _ func()) {
+		out = panel
+		if o.Ref != nil {
+			panel.Ref(o.Ref)
 		}
-		if o.Size == ModalCover || o.Size == ModalFull {
-			width = availW
+		paintBackdrop(back, o.Backdrop)
+		availW, availH := dialogViewport(back, panel, size)
+
+		radius := overlayRadius()
+		baseWidth := modalWidth(o.Size)
+		if o.Size == ModalMedium {
+			baseWidth = 512
 		}
 		if o.Width > 0 {
-			width = o.Width
+			baseWidth = o.Width
 		}
-		width = min(width, availW)
-		if w < 640 {
-			width = availW
-		}
-		radius := overlayRadius()
-		panel.Role(ui.RoleAlertDialog).
-			Width(width).MaxWidth(availW).
-			MaxHeight(availH).MinHeight(0).
-			Radius(radius).
-			Background(t.Popover).TextColor(t.PopoverForeground).Border(theme.Hairline, t.Border)
-		if w < 640 {
-			radius = 0
-			panel.Radius(0).BorderWidth(theme.Hairline, 0, 0, 0)
-		}
-		panel = panelElevation(c, panel)
+
+		panel.Role(ui.RoleAlertDialog).Style(
+			s.MinHeight(0),
+			s.Dynamic(func() s.Attr {
+				t := theme.ColorsFor(c)
+				aw, ah := availW(), availH()
+				width := baseWidth
+				if o.Size == ModalCover || o.Size == ModalFull {
+					width = aw
+				}
+				width = min(width, aw)
+				if size.Get().Width < 640 {
+					width = aw
+					return s.Of(
+						s.Width(width), s.MaxWidth(aw), s.MaxHeight(ah),
+						s.Radius(0), s.Background(t.Popover), s.TextColor(t.PopoverForeground),
+						s.BorderColor(t.Border), s.BorderWidth(theme.Hairline, 0, 0, 0),
+					)
+				}
+				return s.Of(
+					s.Width(width), s.MaxWidth(aw), s.MaxHeight(ah),
+					s.Radius(radius), s.Background(t.Popover), s.TextColor(t.PopoverForeground),
+					s.BorderColor(t.Border), s.BorderWidth(theme.Hairline),
+				)
+			}),
+			responsiveDialogMotionAttr(c, size),
+		)
+		panelElevation(panel)
+		// Alert dialogs require an explicit choice: ignore backdrop presses, and
+		// treat Escape as Cancel so OnCancel runs.
 		panel.Label(o.Title)
-		// Escape is the cancel choice; the panel takes it before the
-		// dialog's own dismissal, which leaves OnCancel unrun.
 		panel.OnShortcut(0, ui.KeyEscape, cancel)
+		back.OnShortcut(0, ui.KeyEscape, cancel)
 		if o.Description != "" {
 			panel.Description(o.Description)
 		}
+
 		var icon func()
 		if !o.HideIcon && (o.ShowIcon || o.Icon != nil) {
 			glyph := o.Icon
 			if glyph == nil {
 				glyph = mygoui.StatusIcon(o.Status)
 			}
-			icon = statusIcon(c, o.Status, glyph)
+			icon = statusIcon(o.Status, glyph)
 		}
-		fillPanel(c, panel, chrome{
+		cornersAt := func() [4]float32 {
+			if size.Get().Width < 640 {
+				return [4]float32{}
+			}
+			return innerCorners([4]float32{radius, radius, radius, radius})
+		}
+
+		var cancelButton ui.Element
+		fillPanel(panel, chrome{
 			title:            o.Title,
 			description:      o.Description,
 			body:             o.Body,
@@ -135,53 +156,46 @@ func AlertDialog(c *ui.Context, open *bool, o AlertDialogOptions) ui.Element {
 			icon:             icon,
 			hideClose:        !o.ShowClose || o.HideClose,
 			onClose:          cancel,
-			centerHeader:     w < 640,
+			centerHeader:     func() bool { return size.Get().Width < 640 },
 			titleStyle:       theme.H4(),
 			descriptionStyle: theme.SM(),
 			padding:          theme.Space(6),
 			headerGap:        theme.Space(2),
 			maxHeight:        availH,
-			corners:          innerCorners([4]float32{radius, radius, radius, radius}),
+			corners:          cornersAt,
+			onFixedOverflow: func() {
+				if cancelButton.Valid() {
+					cancelButton.ScrollIntoView(ui.ScrollIntoViewOptions{})
+				}
+			},
 			footer: func() {
-				cancelButton = mygoui.Button(c, mygoui.ButtonOptions{
-					Label:     cancelLabel,
-					Variant:   mygoui.ButtonGhost,
-					FullWidth: w < 640,
-					OnClick:   cancel,
+				narrowWidth := s.Dynamic(func() s.Attr {
+					if size.Get().Width < 640 {
+						return s.Width(s.Fill)
+					}
+					return s.Attr{}
 				})
+				cancelButton = mygoui.Button(mygoui.ButtonOptions{
+					Label:   cancelLabel,
+					Variant: mygoui.ButtonGhost,
+					OnClick: cancel,
+				}).Style(narrowWidth)
 				if showAction {
 					variant := mygoui.ButtonPrimary
 					if o.Destructive {
 						variant = mygoui.ButtonDanger
 					}
-					mygoui.Button(c, mygoui.ButtonOptions{
-						Label:     o.ActionLabel,
-						Variant:   variant,
-						Disabled:  o.ActionDisabled,
-						FullWidth: w < 640,
-						OnClick:   accept,
-					})
+					mygoui.Button(mygoui.ButtonOptions{
+						Label:        o.ActionLabel,
+						Variant:      variant,
+						DisabledFunc: actionDisabled,
+						OnClick:      accept,
+					}).Style(narrowWidth)
 				}
 			},
 		})
-		responsiveDialogMotion(c, back, panel, motionState, w, h)
+		cancelButton.AutoFocus()
+		cancelButton.ScrollIntoView(ui.ScrollIntoViewOptions{})
 	})
-	// DialogBase records the opener after its callback. Focus Cancel only
-	// after that capture, or the dialog would try to restore its own button.
-	cancelButton.AutoFocus()
-	if cancelButton.Valid() {
-		last := ui.Local(cancelButton, alertCancelFocusKey{}, func() alertCancelGeometry { return alertCancelGeometry{} })
-		bounds := p.LayoutBounds()
-		if !last.set || last.panel != bounds && cancelButton.Focused() {
-			cancelButton.ScrollIntoView()
-			last.panel, last.set = bounds, true
-		}
-	}
-	if wasOpen && !*open && p.Valid() && p.Dismissed() {
-		// Alert dialogs require an explicit choice: restore the caller's
-		// state instead of accepting a backdrop press.
-		*open = true
-	}
-	motionState.observe(*open, theme.ReduceMotion(c), c.Now())
-	return p
+	return out
 }

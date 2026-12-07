@@ -7,12 +7,12 @@ import (
 )
 
 func TestComposerSubmitsCallerDraftAndKeepsNewlines(t *testing.T) {
-	var draft string
+	draft := ui.NewSignal("")
 	var sent []string
-	tt := formTextTester(t, func(c *ui.Context) {
-		Composer(c, &draft, ComposerOptions{
+	tt := formTextTester(t, func() {
+		Composer(draft, ComposerOptions{
 			Label: "Message", SubmitLabel: "Send",
-			OnSubmit: func(text string) { sent = append(sent, text); draft = "" },
+			OnSubmit: func(text string) { sent = append(sent, text); draft.Set("") },
 		})
 	})
 	formTextClick(t, tt, "Message")
@@ -20,12 +20,12 @@ func TestComposerSubmitsCallerDraftAndKeepsNewlines(t *testing.T) {
 	tt.Key(ui.Shift, ui.KeyEnter)
 	tt.Type("world")
 	tt.Key(0, ui.KeyEnter)
-	if len(sent) != 1 || sent[0] != "hello\nworld" || draft != "" {
-		t.Fatalf("submitted %q, draft %q", sent, draft)
+	if got := draft.Peek(); len(sent) != 1 || sent[0] != "hello\nworld" || got != "" {
+		t.Fatalf("submitted %q, draft %q", sent, got)
 	}
 	tt.Type("again")
-	if draft != "again" {
-		t.Fatalf("typing after submit = %q", draft)
+	if got := draft.Peek(); got != "again" {
+		t.Fatalf("typing after submit = %q", got)
 	}
 	if err := tt.Click("Send"); err != nil {
 		t.Fatal(err)
@@ -36,25 +36,25 @@ func TestComposerSubmitsCallerDraftAndKeepsNewlines(t *testing.T) {
 }
 
 func TestComposerDoesNotSubmitDisabledOrEmptyDraft(t *testing.T) {
-	var draft string
+	draft := ui.NewSignal("")
 	var calls int
-	tt := formTextTester(t, func(c *ui.Context) {
-		Composer(c, &draft, ComposerOptions{
+	tt := formTextTester(t, func() {
+		Composer(draft, ComposerOptions{
 			Label: "Message", OnSubmit: func(string) { calls++ },
 		})
 	})
 	formTextClick(t, tt, "Message")
 	tt.Key(0, ui.KeyEnter)
-	if calls != 0 || draft != "" {
-		t.Fatalf("empty submit: calls=%d draft=%q", calls, draft)
+	if got := draft.Peek(); calls != 0 || got != "" {
+		t.Fatalf("empty submit: calls=%d draft=%q", calls, got)
 	}
 }
 
 func TestComposerReadOnlyPreservesDraft(t *testing.T) {
-	draft := "existing"
+	draft := ui.NewSignal("existing")
 	var changes, submissions int
-	tt := formTextTester(t, func(c *ui.Context) {
-		Composer(c, &draft, ComposerOptions{
+	tt := formTextTester(t, func() {
+		Composer(draft, ComposerOptions{
 			Label: "Message", ReadOnly: true,
 			OnChange: func() { changes++ }, OnSubmit: func(string) { submissions++ },
 		})
@@ -62,16 +62,16 @@ func TestComposerReadOnlyPreservesDraft(t *testing.T) {
 	formTextClick(t, tt, "Message")
 	tt.Type("new")
 	tt.Key(0, ui.KeyEnter)
-	if draft != "existing" || changes != 0 || submissions != 0 {
-		t.Fatalf("read-only: draft %q changes %d submissions %d", draft, changes, submissions)
+	if got := draft.Peek(); got != "existing" || changes != 0 || submissions != 0 {
+		t.Fatalf("read-only: draft %q changes %d submissions %d", got, changes, submissions)
 	}
 }
 
 func TestComposerDisabledDoesNotAcceptInput(t *testing.T) {
-	draft := "existing"
+	draft := ui.NewSignal("existing")
 	var changes, submissions int
-	tt := formTextTester(t, func(c *ui.Context) {
-		Composer(c, &draft, ComposerOptions{
+	tt := formTextTester(t, func() {
+		Composer(draft, ComposerOptions{
 			Label: "Message", Disabled: true,
 			OnChange: func() { changes++ }, OnSubmit: func(string) { submissions++ },
 		})
@@ -79,25 +79,25 @@ func TestComposerDisabledDoesNotAcceptInput(t *testing.T) {
 	formTextClick(t, tt, "Message")
 	tt.Type("new")
 	tt.Key(0, ui.KeyEnter)
-	if draft != "existing" || changes != 0 || submissions != 0 {
-		t.Fatalf("disabled: draft %q changes %d submissions %d", draft, changes, submissions)
+	if got := draft.Peek(); got != "existing" || changes != 0 || submissions != 0 {
+		t.Fatalf("disabled: draft %q changes %d submissions %d", got, changes, submissions)
 	}
 }
 
 func TestComposerSubmitButtonPreservesEditorFocus(t *testing.T) {
-	var draft string
+	draft := ui.NewSignal("")
 	var sent []string
-	tt := formTextTester(t, func(c *ui.Context) {
-		Composer(c, &draft, ComposerOptions{
+	tt := formTextTester(t, func() {
+		Composer(draft, ComposerOptions{
 			Label: "Message", SubmitLabel: "Send",
-			OnSubmit: func(text string) { sent = append(sent, text); draft = "" },
+			OnSubmit: func(text string) { sent = append(sent, text); draft.Set("") },
 		})
 	})
 	formTextClick(t, tt, "Message")
 	tt.Type("hello")
 	formTextClick(t, tt, "Send")
 	tt.Type("again")
-	if len(sent) != 1 || sent[0] != "hello" || draft != "again" {
-		t.Fatalf("sent %q, typing after submit = %q", sent, draft)
+	if got := draft.Peek(); len(sent) != 1 || sent[0] != "hello" || got != "again" {
+		t.Fatalf("sent %q, typing after submit = %q", sent, got)
 	}
 }

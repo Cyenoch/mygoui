@@ -8,6 +8,7 @@ import (
 	"math"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -78,15 +79,38 @@ func (ch ColorChannel) Percent() bool {
 // The zero value is black. Construct one with NewColorState.
 type ColorState struct {
 	// Value is the current sRGB color, with straight alpha. Set it through
-	// Set, the channel setters or SetHex so the HSV members follow; a direct
-	// assignment is reconciled on the next read.
-	Value ui.Color
+	// Set, the channel setters or SetHex so the HSV members and subscribers
+	// follow; a direct assignment is reconciled on the next read.
+	Value style.Color
 
 	hue, saturation, brightness float64
-	seen                        ui.Color
+	seen                        style.Color
 	ready                       bool
+	ver                         *ui.Signal[uint64]
 	field                       colorFieldState
 }
+
+func (s *ColorState) init() {
+	if s.ver == nil {
+		s.ver = ui.NewSignal[uint64](0)
+	}
+}
+
+func (s *ColorState) bump() {
+	if s.ver != nil {
+		s.ver.Set(s.ver.Peek() + 1)
+	}
+}
+
+func (s *ColorState) watch() style.Color {
+	s.init()
+	_ = s.ver.Get()
+	s.sync()
+	return s.Value
+}
+
+// Color returns Value reactively, synchronizing any direct Value edits.
+func (s *ColorState) Color() style.Color { return s.watch() }
 
 // sync reconciles a direct assignment to Value with the HSV members.
 func (s *ColorState) sync() {
@@ -102,14 +126,14 @@ func (s *ColorState) sync() {
 }
 
 type colorFieldState struct {
-	text    string
-	seen    ui.Color
+	text    *ui.Signal[string]
+	invalid *ui.Signal[bool]
+	seen    style.Color
 	ready   bool
-	invalid bool
 }
 
 // NewColorState returns a state holding v.
-func NewColorState(v ui.Color) *ColorState {
+func NewColorState(v style.Color) *ColorState {
 	s := &ColorState{Value: v}
 	s.remember()
 	s.seen = v
@@ -137,11 +161,12 @@ func (s *ColorState) remember() {
 
 // Set replaces the color, deriving its hue, saturation and brightness. An
 // external gray or black cannot express a hue; the previous one is kept.
-func (s *ColorState) Set(v ui.Color) {
+func (s *ColorState) Set(v style.Color) {
 	s.Value = v
 	s.remember()
 	s.seen = v
 	s.ready = true
+	s.bump()
 }
 
 // Hue returns the hue in degrees, from 0 to 360.
@@ -162,6 +187,7 @@ func (s *ColorState) SetHue(h float64) {
 	s.hue = clamp(h, 0, 360)
 	s.Value = s.compose()
 	s.seen = s.Value
+	s.bump()
 }
 
 // SetSaturation sets the HSV saturation from 0 to 1.
@@ -170,6 +196,7 @@ func (s *ColorState) SetSaturation(v float64) {
 	s.saturation = clamp(v, 0, 1)
 	s.Value = s.compose()
 	s.seen = s.Value
+	s.bump()
 }
 
 // SetBrightness sets the HSV value from 0 to 1.
@@ -178,6 +205,7 @@ func (s *ColorState) SetBrightness(v float64) {
 	s.brightness = clamp(v, 0, 1)
 	s.Value = s.compose()
 	s.seen = s.Value
+	s.bump()
 }
 
 // SetAlpha sets the opacity from 0 to 1.
@@ -185,10 +213,11 @@ func (s *ColorState) SetAlpha(a float64) {
 	s.sync()
 	s.Value.A = uint8(math.Round(clamp(a, 0, 1) * 255))
 	s.seen = s.Value
+	s.bump()
 }
 
 // compose returns the color of the HSV members with the current alpha.
-func (s *ColorState) compose() ui.Color {
+func (s *ColorState) compose() style.Color {
 	c := hsvColor(s.hue, s.saturation, s.brightness)
 	c.A = s.Value.A
 	return c
@@ -266,14 +295,14 @@ func (s *ColorState) SetHex(text string) error {
 
 // ParseHex parses "#rgb", "#rgba", "#rrggbb" and "#rrggbbaa", with or without
 // the leading hash. It reports an error rather than panicking on other input.
-func ParseHex(text string) (ui.Color, error) {
+func ParseHex(text string) (style.Color, error) {
 	h := strings.TrimSpace(text)
 	h = strings.TrimPrefix(h, "#")
 	var v [8]uint8
 	for i := 0; i < len(h) && i < len(v); i++ {
 		d, ok := hexDigit(h[i])
 		if !ok {
-			return ui.Color{}, fmt.Errorf("color: invalid hex color %q", text)
+			return style.Color{}, fmt.Errorf("color: invalid hex color %q", text)
 		}
 		v[i] = d
 	}
@@ -283,19 +312,19 @@ func ParseHex(text string) (ui.Color, error) {
 		if len(h) == 4 {
 			a = v[3]
 		}
-		return ui.Color{R: v[0] * 17, G: v[1] * 17, B: v[2] * 17, A: a * 17}, nil
+		return rgbaBytes(v[0]*17, v[1]*17, v[2]*17, a*17), nil
 	case 6, 8:
 		a := uint8(255)
 		if len(h) == 8 {
 			a = v[6]<<4 | v[7]
 		}
-		return ui.Color{R: v[0]<<4 | v[1], G: v[2]<<4 | v[3], B: v[4]<<4 | v[5], A: a}, nil
+		return rgbaBytes(v[0]<<4|v[1], v[2]<<4|v[3], v[4]<<4|v[5], a), nil
 	}
-	return ui.Color{}, fmt.Errorf("color: invalid hex color %q", text)
+	return style.Color{}, fmt.Errorf("color: invalid hex color %q", text)
 }
 
 // FormatHex returns "#rrggbb", or "#rrggbbaa" when the color is translucent.
-func FormatHex(c ui.Color) string {
+func FormatHex(c style.Color) string {
 	var b [9]byte
 	b[0] = '#'
 	putHex(b[1:7], c.R, c.G, c.B)
@@ -333,7 +362,7 @@ func clamp(v, lo, hi float64) float64 { return max(lo, min(hi, v)) }
 
 // hsvColor converts HSV, hue in degrees and the rest from 0 to 1, to an opaque
 // sRGB color.
-func hsvColor(h, s, v float64) ui.Color {
+func hsvColor(h, s, v float64) style.Color {
 	h = math.Mod(math.Mod(h, 360)+360, 360)
 	ch := v * s
 	x := ch * (1 - math.Abs(math.Mod(h/60, 2)-1))
@@ -353,16 +382,15 @@ func hsvColor(h, s, v float64) ui.Color {
 		r, b = ch, x
 	}
 	m := v - ch
-	return ui.Color{
-		R: uint8(math.Round(clamp(r+m, 0, 1) * 255)),
-		G: uint8(math.Round(clamp(g+m, 0, 1) * 255)),
-		B: uint8(math.Round(clamp(b+m, 0, 1) * 255)),
-		A: 255,
-	}
+	return style.RGB(
+		uint8(math.Round(clamp(r+m, 0, 1)*255)),
+		uint8(math.Round(clamp(g+m, 0, 1)*255)),
+		uint8(math.Round(clamp(b+m, 0, 1)*255)),
+	)
 }
 
 // rgbToHSV converts a color to hue in degrees, saturation and brightness.
-func rgbToHSV(c ui.Color) (h, s, v float64) {
+func rgbToHSV(c style.Color) (h, s, v float64) {
 	r, g, b := float64(c.R)/255, float64(c.G)/255, float64(c.B)/255
 	hi, lo := max(r, max(g, b)), min(r, min(g, b))
 	d := hi - lo
@@ -386,7 +414,7 @@ func rgbToHSV(c ui.Color) (h, s, v float64) {
 
 // rgbToHSL converts a color to hue, saturation and lightness, each fraction
 // except the hue.
-func rgbToHSL(c ui.Color) (h, s, l float64) {
+func rgbToHSL(c style.Color) (h, s, l float64) {
 	r, g, b := float64(c.R)/255, float64(c.G)/255, float64(c.B)/255
 	hi, lo := max(r, max(g, b)), min(r, min(g, b))
 	d := hi - lo
@@ -411,7 +439,7 @@ func rgbToHSL(c ui.Color) (h, s, l float64) {
 
 // hslColor converts HSL, hue in degrees and the rest from 0 to 1, to an opaque
 // sRGB color.
-func hslColor(h, s, l float64) ui.Color {
+func hslColor(h, s, l float64) style.Color {
 	h = math.Mod(math.Mod(h, 360)+360, 360)
 	ch := (1 - math.Abs(2*l-1)) * s
 	x := ch * (1 - math.Abs(math.Mod(h/60, 2)-1))
@@ -431,10 +459,18 @@ func hslColor(h, s, l float64) ui.Color {
 		r, b = ch, x
 	}
 	m := l - ch/2
-	return ui.Color{
-		R: uint8(math.Round(clamp(r+m, 0, 1) * 255)),
-		G: uint8(math.Round(clamp(g+m, 0, 1) * 255)),
-		B: uint8(math.Round(clamp(b+m, 0, 1) * 255)),
-		A: 255,
+	return style.RGB(
+		uint8(math.Round(clamp(r+m, 0, 1)*255)),
+		uint8(math.Round(clamp(g+m, 0, 1)*255)),
+		uint8(math.Round(clamp(b+m, 0, 1)*255)),
+	)
+}
+
+func rgbaBytes(r, g, b, a uint8) style.Color {
+	if a == 255 {
+		return style.RGB(r, g, b)
 	}
+	c := style.RGB(r, g, b)
+	c.A = a
+	return c
 }

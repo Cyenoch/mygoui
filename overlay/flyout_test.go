@@ -6,6 +6,7 @@ import (
 
 	"github.com/Cyenoch/mygoui/theme"
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -45,11 +46,13 @@ func TestFlyoutOptions(t *testing.T) {
 }
 
 func TestFlyoutAnchorZoom(t *testing.T) {
-	var handle ui.Handle
+	var handle ui.Element
 	var anchor mygo.Rectangle
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Box(c).Absolute().Left(11).Top(21).Width(31).Height(41).Bind(&handle)
-		anchor = FlyoutAnchor(c, handle)
+	tt := ui.NewTester(func() {
+		ui.Box().Style(s.Position(s.Absolute), s.Left(11), s.Top(21), s.Width(31), s.Height(41)).Ref(&handle)
+		ui.Effect(func() {
+			anchor = FlyoutAnchor(handle)
+		})
 	}, 300, 200)
 	tt.SetZoom(1.5)
 	tt.Frame()
@@ -61,30 +64,30 @@ func TestFlyoutAnchorZoom(t *testing.T) {
 
 func TestFlyoutSurfaceScrollingAndFocus(t *testing.T) {
 	actions := 0
-	var panel ui.Rect
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		p := FlyoutSurface(c, FlyoutSurfaceOptions{
+	var surface ui.Element
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		surface = FlyoutSurface(FlyoutSurfaceOptions{
 			Title: "Details", Description: "Description",
-			Body: func(c *ui.Context) {
-				ui.Column(c).Gap(8).Children(func() {
+			Body: func() {
+				ui.Column().Style(s.Gap(8)).Children(func() {
 					for i := range 12 {
-						ui.Text(c, fmt.Sprintf("Row %d", i))
+						ui.Textf("Row %d", i)
 					}
 				})
 			},
-			Footer: func(c *ui.Context) { ui.Button(c, "Last action").OnClick(func() { actions++ }) },
+			Footer: func() { ui.Button("Last action").OnClick(func() { actions++ }) },
 		})
-		panel = p.Bounds()
 	}, 280, 160)
 	tt.Frame()
+	panel := surface.Bounds()
 	if panel.W != 280 || panel.H != 160 {
 		t.Fatalf("surface bounds = %+v", panel)
 	}
 	if !tt.HasText("Details") || !tt.HasText("Description") {
 		t.Fatal("surface header missing")
 	}
-	tt.Scroll(140, 80, 0, 1000)
+	tt.Scroll(ui.Point{X: 140, Y: 80}, 0, 1000)
 	tt.Frame()
 	if err := tt.Click("Last action"); err != nil {
 		t.Fatal(err)
@@ -97,10 +100,10 @@ func TestFlyoutSurfaceScrollingAndFocus(t *testing.T) {
 func TestFlyoutSurfaceHeaderAndTheme(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		t.Run(fmt.Sprintf("dark=%v", dark), func(t *testing.T) {
-			tt := ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c)
-				FlyoutSurface(c, FlyoutSurfaceOptions{
-					Title: "Replaced", Label: "Surface", Header: func(c *ui.Context) { ui.Text(c, "Custom header") },
+			tt := ui.NewTester(func() {
+				theme.Apply()
+				FlyoutSurface(FlyoutSurfaceOptions{
+					Title: "Replaced", Label: "Surface", Header: func() { ui.Text("Custom header") },
 				})
 			}, 200, 120)
 			tt.SetDark(dark)

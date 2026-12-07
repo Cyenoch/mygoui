@@ -6,29 +6,28 @@ import (
 	"github.com/Cyenoch/mygoui"
 	"github.com/Cyenoch/mygoui/navigation"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestActionBarFloatsAtTheBottomWithoutTakingTheContainer(t *testing.T) {
-	selected, pressed, archived := 0, 0, 0
-	var bar ui.Rect
-	var row ui.Handle
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Children(func() {
-			mygoui.Button(c, mygoui.ButtonOptions{
-				Label: "Row", Handle: &row, OnClick: func() { pressed++; selected = 2 },
+	selected := ui.NewSignal(0)
+	pressed, archived := 0, 0
+	var barEl ui.Element
+	var row ui.Element
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			mygoui.Button(mygoui.ButtonOptions{
+				Label: "Row", Ref: &row, OnClick: func() { pressed++; selected.Set(2) },
 			})
-			e := ActionBar(c, selected > 0, ActionBarOptions{
-				Label: "selected", Count: selected,
+			ActionBar(func() bool { return selected.Get() > 0 }, ActionBarOptions{
+				Label: "selected", CountFunc: selected.Get,
 				Actions:     []navigation.OverflowItem{{Label: "Archive", OnSelect: func() { archived++ }}},
-				OnClose:     func() { selected = 0 },
+				OnClose:     func() { selected.Set(0) },
 				ReturnFocus: &row,
+				Ref:         &barEl,
 			})
-			bar = ui.Rect{}
-			if e.Valid() {
-				bar = e.Bounds()
-			}
 		})
 	}, 480, 320)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
@@ -49,6 +48,7 @@ func TestActionBarFloatsAtTheBottomWithoutTakingTheContainer(t *testing.T) {
 	if _, ok := tt.AccessByRole(ui.RoleToolbar, "2 selected"); !ok {
 		t.Fatal("the bar is not a toolbar named by its label")
 	}
+	bar := barEl.Bounds()
 	if center := bar.X + bar.W/2; center < 238 || center > 242 || bar.Y+bar.H != 320-theme.Space16 {
 		t.Fatalf("bar at %+v, want bottom center 16 DIPs above the edge", bar)
 	}
@@ -60,8 +60,8 @@ func TestActionBarFloatsAtTheBottomWithoutTakingTheContainer(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if archived != 1 || selected != 0 || tt.HasText("selected") {
-		t.Fatalf("archived=%d selected=%d", archived, selected)
+	if archived != 1 || selected.Peek() != 0 || tt.HasText("selected") {
+		t.Fatalf("archived=%d selected=%d", archived, selected.Peek())
 	}
 	// The closing bar held the focus; it must not leave the window without one.
 	if !tt.Focused("Row") {
@@ -74,10 +74,10 @@ func TestActionBarFloatsAtTheBottomWithoutTakingTheContainer(t *testing.T) {
 func TestActionBarFoldsActionsInANarrowWindowAndEscapeCloses(t *testing.T) {
 	closed := 0
 	var more, closeButton ui.Rect
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Children(func() {
-			ActionBar(c, true, ActionBarOptions{
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			ActionBar(func() bool { return true }, ActionBarOptions{
 				Label: "selected", Count: 12,
 				Actions: []navigation.OverflowItem{{Label: "Archive"}, {Label: "Delete"}, {Label: "Move to folder"}},
 				OnClose: func() { closed++ },

@@ -13,11 +13,11 @@ import (
 // returns focus to the trigger. Opening puts focus in the day grid.
 func TestDatePickerOutsideClickRestoresTrigger(t *testing.T) {
 	var value time.Time
-	open := false
+	open := ui.NewSignal(false)
 	var events []bool
-	tt := start(t, func(c *ui.Context) {
-		date.DatePicker(c, date.DatePickerOptions{
-			Label: "Due", Today: march, DayLabel: label, Value: &value, Open: &open,
+	tt := start(t, func() {
+		date.DatePicker(date.DatePickerOptions{
+			Label: "Due", Today: march, DayLabel: label, Value: &value, Open: open,
 			OnOpenChange: func(v bool) { events = append(events, v) },
 		})
 	}, 420, 600)
@@ -25,13 +25,13 @@ func TestDatePickerOutsideClickRestoresTrigger(t *testing.T) {
 	if err := tt.Click("Open calendar"); err != nil {
 		t.Fatal(err)
 	}
-	if !open || !tt.Focused("Due") {
+	if !open.Peek() || !tt.Focused("Due") {
 		t.Fatal("opening did not show the calendar with focus in its grid")
 	}
-	tt.ClickAt(410, 590)
+	tt.ClickAt(ui.Point{X: 410, Y: 590})
 	tt.Advance(300 * time.Millisecond)
-	if open || !value.IsZero() {
-		t.Fatalf("outside click: open %v, value %v", open, value)
+	if open.Peek() || !value.IsZero() {
+		t.Fatalf("outside click: open %v, value %v", open.Peek(), value)
 	}
 	if len(events) != 2 || !events[0] || events[1] {
 		t.Fatalf("OnOpenChange reported %v, want [true false]", events)

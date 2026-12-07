@@ -9,6 +9,7 @@ import (
 	"github.com/Cyenoch/mygoui"
 	"github.com/Cyenoch/mygoui/navigation"
 	"github.com/Cyenoch/mygoui/theme"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -17,49 +18,56 @@ import (
 type workspaceNavState struct {
 	ready bool
 
-	docs      []navigation.DocumentTab
-	activeDoc string
+	docs      *ui.Signal[[]navigation.DocumentTab]
+	activeDoc *ui.Signal[string]
 	created   int
 
 	manyDocs      []navigation.DocumentTab
-	activeManyDoc string
+	activeManyDoc *ui.Signal[string]
 
-	stack []string
+	stack *ui.Signal[[]string]
 
-	slide, cards, pip, many int
+	slide, cards, pip, many *ui.Signal[int]
 
-	message     string
+	message     *ui.Signal[string]
 	saves       int
-	branch      int
-	unreadCount int
-	syncing     bool
-	tone        navigation.StatusBarTone
+	branch      *ui.Signal[int]
+	unreadCount *ui.Signal[int]
+	syncing     *ui.Signal[bool]
+	tone        *ui.Signal[navigation.StatusBarTone]
 }
 
 func workspaceNavStateOf(s *State) *workspaceNavState {
 	st := StateOf[workspaceNavState](s, "workspace-nav")
 	if !st.ready {
 		st.ready = true
-		st.docs = []navigation.DocumentTab{
+		st.docs = ui.NewSignalFunc([]navigation.DocumentTab{
 			{Key: "main", Title: "main.go", Icon: lucide.FileCode(), Pinned: true, Tooltip: "internal/app/main.go"},
 			{Key: "readme", Title: "README.md", Icon: lucide.FileText(), Dirty: true},
 			{Key: "mod", Title: "go.mod", Icon: lucide.File()},
-		}
-		st.activeDoc = "main"
+		}, slices.Equal)
+		st.activeDoc = ui.NewSignal("main")
 		for i := range 40 {
 			key := strconv.Itoa(i)
 			st.manyDocs = append(st.manyDocs, navigation.DocumentTab{Key: key, Title: "chapter-" + key + ".md"})
 		}
-		st.activeManyDoc = "0"
-		st.stack = []string{"Settings"}
-		st.message = "Ready"
-		st.unreadCount = 3
+		st.activeManyDoc = ui.NewSignal("0")
+		st.stack = ui.NewSignalFunc([]string{"Settings"}, slices.Equal)
+		st.slide = ui.NewSignal(0)
+		st.cards = ui.NewSignal(0)
+		st.pip = ui.NewSignal(0)
+		st.many = ui.NewSignal(0)
+		st.message = ui.NewSignal("Ready")
+		st.branch = ui.NewSignal(0)
+		st.unreadCount = ui.NewSignal(3)
+		st.syncing = ui.NewSignal(false)
+		st.tone = ui.NewSignal(navigation.StatusBarNeutral)
 	}
 	return st
 }
 
-func workspaceNavDemo(body func(c *ui.Context, st *workspaceNavState)) func(*ui.Context, *State) {
-	return func(c *ui.Context, s *State) { body(c, workspaceNavStateOf(s)) }
+func workspaceNavDemo(body func(st *workspaceNavState)) func(*State) {
+	return func(s *State) { body(workspaceNavStateOf(s)) }
 }
 
 func init() {
@@ -79,7 +87,7 @@ var closeTab func(key string)
 var moveTab func(from, to int)
 var newTab func()
 
-navigation.DocumentTabs(c, navigation.DocumentTabsOptions{
+navigation.DocumentTabs(navigation.DocumentTabsOptions{
     Label:    "Open documents",
     Tabs:     tabs,
     Active:   active,
@@ -115,7 +123,7 @@ navigation.DocumentTabs(c, navigation.DocumentTabsOptions{
 		},
 		Code: `var pages []navigation.NavigationPage
 
-navigation.NavigationStack(c, navigation.NavigationStackOptions{
+navigation.NavigationStack(navigation.NavigationStackOptions{
     Label: "Settings",
     Pages: pages,
     OnPop: func() { pages = pages[:len(pages)-1] },
@@ -142,18 +150,18 @@ navigation.NavigationStack(c, navigation.NavigationStackOptions{
 			{Title: "PipsPager", Description: "The pager on its own, windowed over many pages.",
 				Demo: workspaceNavDemo(pipsPagerBody)},
 		},
-		Code: `var index int
+		Code: `index := ui.NewSignal(0)
 var slide func(index int)
 
-navigation.Carousel(c, navigation.CarouselOptions{
+navigation.Carousel(navigation.CarouselOptions{
     Label: "Highlights",
-    Index: &index,
+    Index: index,
     Count: 5,
     Loop:  true,
     Slide: slide,
 })
 
-navigation.PipsPager(c, navigation.PipsPagerOptions{Index: &index, Count: 5})`,
+navigation.PipsPager(navigation.PipsPagerOptions{Index: index, Count: 5})`,
 		Params: []ComponentParam{
 			{"Index", "*int", "nil", "First slide in view, 0-based; nil keeps it internally."},
 			{"Count", "int", "0", "Number of slides."},
@@ -175,7 +183,7 @@ navigation.PipsPager(c, navigation.PipsPagerOptions{Index: &index, Count: 5})`,
 		},
 		Code: `var message string
 
-navigation.StatusBar(c, navigation.StatusBarOptions{
+navigation.StatusBar(navigation.StatusBarOptions{
     Label:   "Status",
     Message: message,
     Tone:    navigation.StatusBarWarning,
@@ -206,72 +214,88 @@ navigation.StatusBar(c, navigation.StatusBarOptions{
 }
 
 // workspaceNavFrame is the bordered window stand-in the demos sit in.
-func workspaceNavFrame(c *ui.Context, body func()) ui.Element {
-	t := theme.Colors(c)
-	return ui.Column(c).FillWidth().MinWidth(0).MaxWidth(theme.Scale(c, 560)).
-		Radius(theme.RadiusScale().XL).Border(theme.Hairline, t.Border).Clip().
-		Background(t.Background).Children(body)
+func workspaceNavFrame(body func()) ui.Element {
+	c := ui.Current()
+	return ui.Column().Style(
+		style.Width(style.Fill), style.MinWidth(0), style.MaxWidth(theme.Scale(560)),
+		style.Radius(func() float32 { return theme.RadiusScale().XL }),
+		style.BorderWidth(theme.Hairline),
+		style.BorderColor(func() style.Color { return theme.ColorsFor(c).Border }),
+		style.Overflow(style.Clip),
+		style.Background(func() style.Color { return theme.ColorsFor(c).Background }),
+	).Children(body)
 }
 
-func documentTabsBody(c *ui.Context, st *workspaceNavState) {
-	workspaceNavFrame(c, func() {
-		ui.Column(c).FillWidth().Padding(theme.Space8).Children(func() {
-			navigation.DocumentTabs(c, navigation.DocumentTabsOptions{
-				Label: "Open documents", Tabs: st.docs, Active: st.activeDoc,
-				OnSelect: func(key string) { st.activeDoc = key },
+func documentTabsBody(st *workspaceNavState) {
+	workspaceNavFrame(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Padding(theme.Space8)).Children(func() {
+			navigation.DocumentTabs(navigation.DocumentTabsOptions{
+				Label: "Open documents", TabsFunc: st.docs.Get, ActiveFunc: st.activeDoc.Get,
+				OnSelect: st.activeDoc.Set,
 				OnClose: func(key string) {
-					i := slices.IndexFunc(st.docs, func(d navigation.DocumentTab) bool { return d.Key == key })
-					st.docs = slices.Delete(st.docs, i, i+1)
-					if key == st.activeDoc && len(st.docs) > 0 {
-						st.activeDoc = st.docs[min(i, len(st.docs)-1)].Key
+					docs := slices.Clone(st.docs.Peek())
+					i := slices.IndexFunc(docs, func(d navigation.DocumentTab) bool { return d.Key == key })
+					if i < 0 {
+						return
+					}
+					docs = slices.Delete(docs, i, i+1)
+					st.docs.Set(docs)
+					if key == st.activeDoc.Peek() && len(docs) > 0 {
+						st.activeDoc.Set(docs[min(i, len(docs)-1)].Key)
 					}
 				},
 				OnCloseMany: func(keys []string) {
-					st.docs = slices.DeleteFunc(st.docs, func(d navigation.DocumentTab) bool { return slices.Contains(keys, d.Key) })
-					if !slices.ContainsFunc(st.docs, func(d navigation.DocumentTab) bool { return d.Key == st.activeDoc }) && len(st.docs) > 0 {
-						st.activeDoc = st.docs[0].Key
+					docs := slices.DeleteFunc(slices.Clone(st.docs.Peek()), func(d navigation.DocumentTab) bool { return slices.Contains(keys, d.Key) })
+					st.docs.Set(docs)
+					if !slices.ContainsFunc(docs, func(d navigation.DocumentTab) bool { return d.Key == st.activeDoc.Peek() }) && len(docs) > 0 {
+						st.activeDoc.Set(docs[0].Key)
 					}
 				},
 				OnMove: func(from, to int) {
-					doc := st.docs[from]
-					st.docs = slices.Insert(slices.Delete(st.docs, from, from+1), to, doc)
+					docs := slices.Clone(st.docs.Peek())
+					doc := docs[from]
+					st.docs.Set(slices.Insert(slices.Delete(docs, from, from+1), to, doc))
 				},
 				OnAdd: func() {
 					st.created++
 					key := "untitled-" + strconv.Itoa(st.created)
-					st.docs = append(st.docs, navigation.DocumentTab{Key: key, Title: "Untitled " + strconv.Itoa(st.created)})
-					st.activeDoc = key
+					st.docs.Set(append(slices.Clone(st.docs.Peek()), navigation.DocumentTab{Key: key, Title: "Untitled " + strconv.Itoa(st.created)}))
+					st.activeDoc.Set(key)
 				},
 			})
 		})
-		title := "No document open"
-		if i := slices.IndexFunc(st.docs, func(d navigation.DocumentTab) bool { return d.Key == st.activeDoc }); i >= 0 {
-			title = st.docs[i].Title
-		}
-		ui.Box(c).FillWidth().Height(theme.Scale(c, 96)).Center().Children(func() {
-			mygoui.Typography(c, title, mygoui.TypographyOptions{Type: theme.TypeBodySM, Muted: true})
+		ui.Box().Style(style.Width(style.Fill), style.Height(theme.Scale(96)), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+			ui.Dynamic(func() {
+				docs := st.docs.Get()
+				active := st.activeDoc.Get()
+				title := "No document open"
+				if i := slices.IndexFunc(docs, func(d navigation.DocumentTab) bool { return d.Key == active }); i >= 0 {
+					title = docs[i].Title
+				}
+				mygoui.Typography(title, mygoui.TypographyOptions{Type: theme.TypeBodySM, Muted: true})
+			})
 		})
 	})
 }
 
-func documentTabsOverflowBody(c *ui.Context, st *workspaceNavState) {
-	ui.Column(c).FillWidth().MinWidth(0).MaxWidth(theme.Scale(c, 420)).Gap(theme.Space12).Children(func() {
-		navigation.DocumentTabs(c, navigation.DocumentTabsOptions{
-			Label: "Chapters", Tabs: st.manyDocs, Active: st.activeManyDoc,
-			OnSelect: func(key string) { st.activeManyDoc = key },
+func documentTabsOverflowBody(st *workspaceNavState) {
+	ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.MaxWidth(theme.Scale(420)), style.Gap(theme.Space12)).Children(func() {
+		navigation.DocumentTabs(navigation.DocumentTabsOptions{
+			Label: "Chapters", Tabs: st.manyDocs, ActiveFunc: st.activeManyDoc.Get,
+			OnSelect: st.activeManyDoc.Set,
 		})
-		mygoui.Button(c, mygoui.ButtonOptions{
+		mygoui.Button(mygoui.ButtonOptions{
 			Label: "Open last chapter", Variant: mygoui.ButtonOutline, Size: theme.ButtonSmall,
-			OnClick: func() { st.activeManyDoc = st.manyDocs[len(st.manyDocs)-1].Key },
+			OnClick: func() { st.activeManyDoc.Set(st.manyDocs[len(st.manyDocs)-1].Key) },
 		})
 	})
 }
 
-func documentTabsShrinkBody(c *ui.Context, st *workspaceNavState) {
-	ui.Column(c).FillWidth().MinWidth(0).MaxWidth(theme.Scale(c, 560)).Children(func() {
-		navigation.DocumentTabs(c, navigation.DocumentTabsOptions{
-			Label: "Open pages", Tabs: st.manyDocs[:6], Active: st.activeManyDoc, Sizing: navigation.DocumentTabsShrink,
-			OnSelect: func(key string) { st.activeManyDoc = key },
+func documentTabsShrinkBody(st *workspaceNavState) {
+	ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.MaxWidth(theme.Scale(560))).Children(func() {
+		navigation.DocumentTabs(navigation.DocumentTabsOptions{
+			Label: "Open pages", Tabs: st.manyDocs[:6], ActiveFunc: st.activeManyDoc.Get, Sizing: navigation.DocumentTabsShrink,
+			OnSelect: st.activeManyDoc.Set,
 		})
 	})
 }
@@ -283,144 +307,171 @@ var workspaceNavSettings = map[string][]string{
 	"Display":  {"Brightness", "Night light"},
 }
 
-func navigationStackBody(c *ui.Context, st *workspaceNavState) {
-	pages := make([]navigation.NavigationPage, len(st.stack))
-	for i, title := range st.stack {
-		pages[i] = navigation.NavigationPage{Key: title, Title: title, Build: func() {
-			navigationStackPageBody(c, st, title)
-		}}
-	}
-	workspaceNavFrame(c, func() {
-		navigation.NavigationStack(c, navigation.NavigationStackOptions{
-			Label: "Settings", Pages: pages,
-			OnPop: func() { st.stack = st.stack[:len(st.stack)-1] },
+func navigationStackBody(st *workspaceNavState) {
+	workspaceNavFrame(func() {
+		navigation.NavigationStack(navigation.NavigationStackOptions{
+			Label: "Settings",
+			PagesFunc: func() []navigation.NavigationPage {
+				stack := st.stack.Get()
+				pages := make([]navigation.NavigationPage, len(stack))
+				for i, title := range stack {
+					pages[i] = navigation.NavigationPage{Key: title, Title: title, Build: func() {
+						navigationStackPageBody(st, title)
+					}}
+				}
+				return pages
+			},
+			OnPop: func() {
+				st.stack.Update(func(s []string) []string { return slices.Clone(s[:len(s)-1]) })
+			},
 			Actions: func() {
-				mygoui.Button(c, mygoui.ButtonOptions{
+				mygoui.Button(mygoui.ButtonOptions{
 					Label: "Reset", Icon: lucide.RotateCcw(), IconOnly: true,
 					Variant: mygoui.ButtonGhost, Size: theme.ButtonSmall,
-					OnClick: func() { st.stack = st.stack[:1] },
+					OnClick: func() {
+						st.stack.Update(func(s []string) []string { return slices.Clone(s[:1]) })
+					},
 				})
 			},
-		}).Height(theme.Scale(c, 220)).PaddingX(theme.Space12)
+		}).Style(style.Height(theme.Scale(220)), style.PaddingX(theme.Space12))
 	})
 }
 
-func navigationStackPageBody(c *ui.Context, st *workspaceNavState, title string) {
+func navigationStackPageBody(st *workspaceNavState, title string) {
 	children := workspaceNavSettings[title]
 	if len(children) == 0 {
-		ui.Box(c).Fill().Center().Children(func() {
-			mygoui.Typography(c, title+" has no further settings.", mygoui.TypographyOptions{
+		ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+			mygoui.Typography(title+" has no further settings.", mygoui.TypographyOptions{
 				Type: theme.TypeBodySM, Muted: true,
 			})
 		})
 		return
 	}
-	ui.Column(c).FillWidth().Gap(theme.Space2).Children(func() {
+	ui.Column().Style(style.Width(style.Fill), style.Gap(theme.Space2)).Children(func() {
 		for _, child := range children {
-			mygoui.Button(c.Key(child), mygoui.ButtonOptions{
+			mygoui.Button(mygoui.ButtonOptions{
 				Label: child, EndIcon: lucide.ChevronRight(), Variant: mygoui.ButtonGhost,
 				FullWidth: true, Align: mygoui.ButtonAlignStart,
-				OnClick: func() { st.stack = append(st.stack, child) },
-			})
+				OnClick: func() {
+					st.stack.Update(func(s []string) []string { return append(slices.Clone(s), child) })
+				},
+			}).Key(child)
 		}
 	})
 }
 
-func carouselSlideBody(c *ui.Context, i int) {
-	t := theme.Colors(c)
-	ui.Box(c).FillWidth().Height(theme.Scale(c, 120)).Center().
-		Radius(theme.RadiusScale().LG).Background(t.MutedBackground).Children(func() {
-		mygoui.Typography(c, fmt.Sprintf("Slide %d", i+1), mygoui.TypographyOptions{Type: theme.TypeBodySM})
+func carouselSlideBody(i int) {
+	c := ui.Current()
+	ui.Box().Style(
+		style.Width(style.Fill), style.Height(theme.Scale(120)),
+		style.Align(style.Center), style.Justify(style.Center),
+		style.Radius(func() float32 { return theme.RadiusScale().LG }),
+		style.Background(func() style.Color { return theme.ColorsFor(c).MutedBackground }),
+	).Children(func() {
+		mygoui.Typography(fmt.Sprintf("Slide %d", i+1), mygoui.TypographyOptions{Type: theme.TypeBodySM})
 	})
 }
 
-func carouselLoopBody(c *ui.Context, st *workspaceNavState) {
-	ui.Column(c).FillWidth().MinWidth(0).MaxWidth(theme.Scale(c, 420)).Children(func() {
-		navigation.Carousel(c, navigation.CarouselOptions{
-			Label: "Highlights", Index: &st.slide, Count: 5, Loop: true,
-			Slide: func(i int) { carouselSlideBody(c, i) },
+func carouselLoopBody(st *workspaceNavState) {
+	ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.MaxWidth(theme.Scale(420))).Children(func() {
+		navigation.Carousel(navigation.CarouselOptions{
+			Label: "Highlights", Index: st.slide, Count: 5, Loop: true,
+			Slide: func(i int) { carouselSlideBody(i) },
 		})
 	})
 }
 
-func carouselManyBody(c *ui.Context, st *workspaceNavState) {
-	ui.Column(c).FillWidth().MinWidth(0).MaxWidth(theme.Scale(c, 420)).Children(func() {
-		navigation.Carousel(c, navigation.CarouselOptions{
-			Label: "Archive", Index: &st.many, Count: 24,
-			Slide: func(i int) { carouselSlideBody(c, i) },
+func carouselManyBody(st *workspaceNavState) {
+	ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.MaxWidth(theme.Scale(420))).Children(func() {
+		navigation.Carousel(navigation.CarouselOptions{
+			Label: "Archive", Index: st.many, Count: 24,
+			Slide: func(i int) { carouselSlideBody(i) },
 		})
 	})
 }
 
-func carouselPerViewBody(c *ui.Context, st *workspaceNavState) {
-	ui.Column(c).FillWidth().MinWidth(0).MaxWidth(theme.Scale(c, 560)).Children(func() {
-		navigation.Carousel(c, navigation.CarouselOptions{
-			Label: "Gallery", Index: &st.cards, Count: 8, PerView: 3,
-			Slide: func(i int) { carouselSlideBody(c, i) },
+func carouselPerViewBody(st *workspaceNavState) {
+	ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.MaxWidth(theme.Scale(560))).Children(func() {
+		navigation.Carousel(navigation.CarouselOptions{
+			Label: "Gallery", Index: st.cards, Count: 8, PerView: 3,
+			Slide: func(i int) { carouselSlideBody(i) },
 		})
 	})
 }
 
-func pipsPagerBody(c *ui.Context, st *workspaceNavState) {
-	ui.Column(c).AlignItems(ui.Center).Gap(theme.Space12).Children(func() {
-		mygoui.Typography(c, fmt.Sprintf("Page %d of 24", st.pip+1), mygoui.TypographyOptions{
-			Type: theme.TypeBodySM, Muted: true,
+func pipsPagerBody(st *workspaceNavState) {
+	ui.Column().Style(style.Align(style.Center), style.Gap(theme.Space12)).Children(func() {
+		ui.DynamicOn(st.pip.Get, func(pip int) {
+			mygoui.Typography(fmt.Sprintf("Page %d of 24", pip+1), mygoui.TypographyOptions{
+				Type: theme.TypeBodySM, Muted: true,
+			})
 		})
-		navigation.PipsPager(c, navigation.PipsPagerOptions{Label: "Onboarding", Index: &st.pip, Count: 24})
+		navigation.PipsPager(navigation.PipsPagerOptions{Label: "Onboarding", Index: st.pip, Count: 24})
 	})
 }
 
-func statusBarBody(c *ui.Context, st *workspaceNavState) {
+func statusBarBody(st *workspaceNavState) {
 	branches := []string{"main", "release", "feature/tabs"}
-	workspaceNavFrame(c, func() {
-		ui.Row(c).FillWidth().Height(theme.Scale(c, 96)).Center().Gap(theme.Space8).Children(func() {
-			mygoui.Button(c, mygoui.ButtonOptions{
+	workspaceNavFrame(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Height(theme.Scale(96)), style.Align(style.Center), style.Justify(style.Center), style.Gap(theme.Space8)).Children(func() {
+			mygoui.Button(mygoui.ButtonOptions{
 				Label: "Save", Variant: mygoui.ButtonOutline, Size: theme.ButtonSmall,
 				OnClick: func() {
 					st.saves++
-					st.message = fmt.Sprintf("Saved %d files", st.saves)
+					st.message.Set(fmt.Sprintf("Saved %d files", st.saves))
 				},
 			})
-			mygoui.Button(c, mygoui.ButtonOptions{
+			mygoui.Button(mygoui.ButtonOptions{
 				Label: "Clear message", Variant: mygoui.ButtonGhost, Size: theme.ButtonSmall,
-				OnClick: func() { st.message = "" },
+				OnClick: func() { st.message.Set("") },
 			})
-			mygoui.Button(c, mygoui.ButtonOptions{
+			mygoui.Button(mygoui.ButtonOptions{
 				Label: "Sync", Variant: mygoui.ButtonGhost, Size: theme.ButtonSmall,
-				OnClick: func() { st.syncing = !st.syncing },
+				OnClick: func() { st.syncing.Update(func(v bool) bool { return !v }) },
 			})
-			mygoui.Button(c, mygoui.ButtonOptions{
+			mygoui.Button(mygoui.ButtonOptions{
 				Label: "Tone", Variant: mygoui.ButtonGhost, Size: theme.ButtonSmall,
-				OnClick: func() { st.tone = (st.tone + 1) % 3 },
+				OnClick: func() {
+					st.tone.Update(func(t navigation.StatusBarTone) navigation.StatusBarTone { return (t + 1) % 3 })
+				},
 			})
 		})
-		items := []navigation.StatusBarItemOptions{
-			{Text: "Ln 12, Col 4", Priority: 1},
-			{Text: "UTF-8", Priority: 1},
-			{Separator: true},
-			{
-				Icon: lucide.GitBranch(), Text: branches[st.branch], Tooltip: "Switch branch", Priority: 3,
-				OnClick: func() {
-					st.branch = (st.branch + 1) % len(branches)
-					st.message = "Switched to " + branches[st.branch]
+		itemsFunc := func() []navigation.StatusBarItemOptions {
+			branch := st.branch.Get()
+			unread := st.unreadCount.Get()
+			syncing := st.syncing.Get()
+			items := []navigation.StatusBarItemOptions{
+				{Text: "Ln 12, Col 4", Priority: 1},
+				{Text: "UTF-8", Priority: 1},
+				{Separator: true},
+				{
+					Icon: lucide.GitBranch(), Text: branches[branch], Tooltip: "Switch branch", Priority: 3,
+					OnClick: func() {
+						next := (st.branch.Peek() + 1) % len(branches)
+						st.branch.Set(next)
+						st.message.Set("Switched to " + branches[next])
+					},
 				},
-			},
-			{
-				Icon: lucide.Bell(), Text: strconv.Itoa(st.unreadCount), Label: "Notifications", Priority: 2,
-				Tooltip: "Mark notifications read",
-				OnClick: func() {
-					st.unreadCount = 0
-					st.message = "Notifications cleared"
+				{
+					Icon: lucide.Bell(), Text: strconv.Itoa(unread), Label: "Notifications", Priority: 2,
+					Tooltip: "Mark notifications read",
+					OnClick: func() {
+						st.unreadCount.Set(0)
+						st.message.Set("Notifications cleared")
+					},
 				},
-			},
+			}
+			if syncing {
+				items = append(items, navigation.StatusBarItemOptions{
+					Label: "Syncing", Progress: &navigation.StatusBarProgress{Indeterminate: true}, Priority: 4,
+				})
+			}
+			return items
 		}
-		if st.syncing {
-			items = append(items, navigation.StatusBarItemOptions{
-				Label: "Syncing", Progress: &navigation.StatusBarProgress{Indeterminate: true}, Priority: 4,
+		ui.DynamicOn(st.tone.Get, func(tone navigation.StatusBarTone) {
+			navigation.StatusBar(navigation.StatusBarOptions{
+				Label: "Status", MessageFunc: st.message.Get, Tone: tone, ItemsFunc: itemsFunc,
 			})
-		}
-		navigation.StatusBar(c, navigation.StatusBarOptions{
-			Label: "Status", Message: st.message, Tone: st.tone, Items: items,
 		})
 	})
 }

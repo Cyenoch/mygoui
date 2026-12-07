@@ -18,6 +18,7 @@ import (
 
 	"github.com/Cyenoch/mygoui/fonts"
 	"github.com/Cyenoch/mygoui/theme"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -117,6 +118,7 @@ type auditRunner struct {
 	example        ComponentExample
 	initial        *image.RGBA
 	selectedTarget string
+	now            time.Time
 }
 
 // Every entry selects a named control within the actual first example unless
@@ -308,8 +310,8 @@ func collectAudit(dir string, page ComponentPage, spec auditSpec, mode string, f
 			Width: bounds.Dx(), Height: bounds.Dy(), CanvasX: bounds.Min.X, CanvasY: bounds.Min.Y,
 			ReduceMotion: reduced,
 		}
-		if r.state.Selected != page.ID {
-			item.ExamplePage = r.state.Selected
+		if r.state.Selected.Peek() != page.ID {
+			item.ExamplePage = r.state.Selected.Peek()
 		}
 		e.Captures = append(e.Captures, item)
 		return path, nil
@@ -427,7 +429,7 @@ func collectAudit(dir string, page ComponentPage, spec auditSpec, mode string, f
 		if err == nil {
 			err = auditOpen(r, auditSpec{open: "Sort by", openText: "Last modified"})
 		}
-		if err == nil && !navigationStateOf(r.state).sortOpen {
+		if err == nil && !navigationStateOf(r.state).sortOpen.Peek() {
 			err = fmt.Errorf("dropdown's caller-owned menu state did not open")
 		}
 		if err != nil {
@@ -453,7 +455,7 @@ func collectAudit(dir string, page ComponentPage, spec auditSpec, mode string, f
 			if !ok {
 				err = fmt.Errorf("disabled table viewport missing")
 			} else {
-				r.tester.Scroll(box.X+box.W/2, box.Y+box.H/2, 0, 160)
+				r.tester.Scroll(ui.Point{X: box.X + box.W/2, Y: box.Y + box.H/2}, 0, 160)
 				r.tester.Frame()
 				row, found := r.tester.Find("Media")
 				if !found || row.Y < box.Y || row.Y+row.H > box.Y+box.H {
@@ -514,13 +516,13 @@ func collectAudit(dir string, page ComponentPage, spec auditSpec, mode string, f
 		if err == nil {
 			err = r.tester.Click("1")
 		}
-		if err == nil && navigationStateOf(r.state).pageDefault != 1 {
+		if err == nil && navigationStateOf(r.state).pageDefault.Peek() != 1 {
 			err = fmt.Errorf("page 1 did not become selected")
 		}
 		if err == nil {
 			err = r.tester.Click("Previous")
 		}
-		if err == nil && navigationStateOf(r.state).pageDefault != 1 {
+		if err == nil && navigationStateOf(r.state).pageDefault.Peek() != 1 {
 			err = fmt.Errorf("disabled Previous changed the page")
 		}
 		if err != nil {
@@ -537,9 +539,9 @@ func collectAudit(dir string, page ComponentPage, spec auditSpec, mode string, f
 			err = auditFocus(r, "Meeting notes")
 		}
 		if err == nil {
-			before := formsPageState(r.state).bio
+			before := formsPageState(r.state).bio.Peek()
 			r.tester.Type(" changed")
-			if formsPageState(r.state).bio != before {
+			if formsPageState(r.state).bio.Peek() != before {
 				err = fmt.Errorf("read-only Meeting notes accepted typed input")
 			}
 		}
@@ -561,8 +563,8 @@ func collectAudit(dir string, page ComponentPage, spec auditSpec, mode string, f
 		if err == nil {
 			err = r.tester.Click(spec.selected)
 		}
-		if err == nil && ((page.ID == "checkbox" && formsPageState(r.state).terms) ||
-			(page.ID == "switch" && formsPageState(r.state).wifi)) {
+		if err == nil && ((page.ID == "checkbox" && formsPageState(r.state).terms.Peek()) ||
+			(page.ID == "switch" && formsPageState(r.state).wifi.Peek())) {
 			err = fmt.Errorf("one click did not change caller-owned state to %s", state)
 		}
 		if err != nil {
@@ -602,7 +604,7 @@ func collectAudit(dir string, page ComponentPage, spec auditSpec, mode string, f
 			if !ok {
 				err = fmt.Errorf("toolbar button Bold is missing")
 			} else {
-				r.tester.Press(box.X+box.W/2, box.Y+box.H/2)
+				r.tester.Press(ui.Point{X: box.X + box.W/2, Y: box.Y + box.H/2}, 0)
 				r.tester.Frame()
 			}
 		}
@@ -613,8 +615,8 @@ func collectAudit(dir string, page ComponentPage, spec auditSpec, mode string, f
 		} else {
 			e.States["pressed"] = auditCoverage{Status: "captured", Path: path}
 			box, _ := r.tester.Find("Bold")
-			r.tester.Release(box.X+box.W/2, box.Y+box.H/2)
-			if navigationStateOf(r.state).toolbarAction != "Bold" {
+			r.tester.Release(ui.Point{X: box.X + box.W/2, Y: box.Y + box.H/2})
+			if navigationStateOf(r.state).toolbarAction.Peek() != "Bold" {
 				fail("activated", fmt.Errorf("toolbar action Bold did not run"))
 			} else if path, err := capture(r, "activated", "Bold", false, true); err != nil {
 				fail("activated", err)
@@ -661,9 +663,9 @@ func collectAudit(dir string, page ComponentPage, spec auditSpec, mode string, f
 			if !ok {
 				err = fmt.Errorf("scroll viewport %q is missing", target)
 			} else {
-				r.tester.Scroll(box.X+box.W/2, box.Y+box.H/2, 0, 120)
+				r.tester.Scroll(ui.Point{X: box.X + box.W/2, Y: box.Y + box.H/2}, 0, 120)
 				r.tester.Frame()
-				if cossStateOf(r.state, "scrollarea").Scroll[0].Y <= 0 {
+				if cossStateOf(r.state, "scrollarea").Scroll[0].Y() <= 0 {
 					err = fmt.Errorf("scroll input did not change the caller-owned offset")
 				}
 			}
@@ -747,7 +749,7 @@ func collectAudit(dir string, page ComponentPage, spec auditSpec, mode string, f
 				err = auditOpen(r, spec)
 			} else if page.ID == "switch" {
 				err = r.tester.Click(spec.selected)
-				if err == nil && formsPageState(r.state).wifi {
+				if err == nil && formsPageState(r.state).wifi.Peek() {
 					err = fmt.Errorf("switch click did not start the off transition")
 				}
 			} else if spec.selected != "" {
@@ -770,7 +772,7 @@ func collectAudit(dir string, page ComponentPage, spec auditSpec, mode string, f
 			}
 			if page.ID == "skeleton" {
 				const period = 2 * time.Second
-				phase := time.Duration(r.tester.Now().UnixNano() % int64(period))
+				phase := time.Duration(r.now.UnixNano() % int64(period))
 				r.tester.Advance(period - phase)
 				steps[0].name, steps[0].delay = "motion-250ms", 250*time.Millisecond
 				steps[1].name, steps[1].delay = "motion-700ms", 450*time.Millisecond
@@ -818,17 +820,28 @@ func newAuditRunner(page ComponentPage, title string, dark, reduced bool) (*audi
 		return nil, fmt.Errorf("example %q has no demo", title)
 	}
 	s := New()
-	s.Selected, s.Dark = page.ID, dark
-	r := &auditRunner{state: s, example: example}
-	r.tester = ui.NewTester(func(c *ui.Context) {
-		applyAppearance(c, s)
-		overlaysStateOf(s).toasts.View(c)
-		palette := theme.Colors(c)
-		ui.Column(c).Fill().Padding(100, 0, 0, 0).
-			Background(palette.Background).TextColor(palette.Foreground).
-			Children(func() { demoPanel(c, "audit panel", func() { example.Demo(c, s) }) })
-	}, auditWidth, auditHeight)
-	r.tester.SetPreferences(ui.Preferences{TextScale: 1, ReduceMotion: reduced})
+	s.Selected.Set(page.ID)
+	s.Dark.Set(dark)
+	startNow := time.Unix(1_000_000, 0)
+	r := &auditRunner{state: s, example: example, now: startNow}
+	r.tester = ui.NewTesterWith(func() {
+		applyAppearance(s)
+		overlaysStateOf(s).toasts.View()
+		c := ui.Current()
+		ui.Column().Style(
+			style.Width(style.Fill),
+			style.Height(style.Fill),
+			style.Padding(100, 0, 0, 0),
+			style.Background(func() style.Color { return theme.ColorsFor(c).Background }),
+			style.TextColor(func() style.Color { return theme.ColorsFor(c).Foreground }),
+		).
+			Children(func() { demoPanel("audit panel", func() { example.Demo(s) }) })
+	}, auditWidth, auditHeight, ui.TesterOptions{
+		Preferences:  ui.Preferences{TextScale: 1, ReduceMotion: reduced},
+		Dark:         dark,
+		ReduceMotion: reduced,
+		Now:          startNow,
+	})
 	initial := r.tester.Image()
 	r.initial = image.NewRGBA(initial.Bounds())
 	copy(r.initial.Pix, initial.Pix)
@@ -841,15 +854,15 @@ func auditHover(r *auditRunner, target string) error {
 		return fmt.Errorf("hover target %q is missing or outside canvas: %+v", target, box)
 	}
 	x, y := box.X+box.W/2, box.Y+box.H/2
-	switch r.state.Selected {
+	switch r.state.Selected.Peek() {
 	case "autocomplete", "combobox", "select":
 		// These examples put a separate label with the same name above the editor.
 		y = box.Y + box.H + 16
 	case "slider":
-		x = box.X + (auditWidth-2*box.X)*float32(formsPageState(r.state).volume/100)
+		x = box.X + (auditWidth-2*box.X)*float32(formsPageState(r.state).volume.Peek()/100)
 		y = box.Y + box.H + 14
 	}
-	r.tester.Move(x, y)
+	r.tester.MoveTo(ui.Point{X: x, Y: y})
 	r.tester.Frame()
 	return nil
 }
@@ -910,13 +923,13 @@ func auditDisabledSelect(r *auditRunner, spec auditSpec) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("select popup has no scrollable Banana row")
 	}
-	r.tester.Scroll(box.X+box.W/2, box.Y+box.H/2, 0, 100)
+	r.tester.Scroll(ui.Point{X: box.X + box.W/2, Y: box.Y + box.H/2}, 0, 100)
 	r.tester.Frame()
 	if err := r.tester.Click("Dragon fruit"); err != nil {
 		return "", err
 	}
 	st := selectionPageState(r.state)
-	if st.fruitSelect.List.SelectedKey != "apple" || !st.fruitSelect.Open {
+	if st.fruitSelect.List.SelectedKey() != "apple" || !st.fruitSelect.Open() {
 		return "", fmt.Errorf("disabled Dragon fruit changed the selection or closed the popup")
 	}
 	return "Dragon fruit", nil
@@ -940,7 +953,7 @@ func auditPickerSelect(r *auditRunner, spec auditSpec) error {
 		if err := r.tester.Click(label); err != nil {
 			return err
 		}
-		if !st.Picker.Equal(day) || st.PickerOpen {
+		if !st.Picker.Equal(day) || st.PickerOpen.Peek() {
 			return fmt.Errorf("date picker click %q did not commit the date and close the popup", label)
 		}
 		if err := auditOpen(r, spec); err != nil {
@@ -982,12 +995,12 @@ func auditSelect(r *auditRunner, id string, spec auditSpec) error {
 		return auditPickerSelect(r, spec)
 	}
 	if id == "slider" {
-		before := formsPageState(r.state).volume
+		before := formsPageState(r.state).volume.Peek()
 		if err := auditFocus(r, spec.selected); err != nil {
 			return err
 		}
 		r.tester.Key(0, ui.KeyRight)
-		if formsPageState(r.state).volume == before {
+		if formsPageState(r.state).volume.Peek() == before {
 			return fmt.Errorf("slider Right key did not change the caller-owned value")
 		}
 		return nil
@@ -1001,8 +1014,8 @@ func auditSelect(r *auditRunner, id string, spec auditSpec) error {
 		return err
 	}
 	if id == "checkbox" || id == "switch" {
-		if (id == "checkbox" && formsPageState(r.state).terms) ||
-			(id == "switch" && formsPageState(r.state).wifi) {
+		if (id == "checkbox" && formsPageState(r.state).terms.Peek()) ||
+			(id == "switch" && formsPageState(r.state).wifi.Peek()) {
 			return fmt.Errorf("first click did not change %q to off", spec.selected)
 		}
 		if err := r.tester.Click(spec.selected); err != nil {
@@ -1012,33 +1025,33 @@ func auditSelect(r *auditRunner, id string, spec auditSpec) error {
 	valid := false
 	switch id {
 	case "autocomplete":
-		valid = selectionPageState(r.state).auto.List.SelectedKey == "tokyo"
+		valid = selectionPageState(r.state).auto.List.SelectedKey() == "tokyo"
 	case "checkbox":
-		valid = formsPageState(r.state).terms
+		valid = formsPageState(r.state).terms.Peek()
 	case "checkboxgroup":
-		valid = formsPageState(r.state).channels[1]
+		valid = formsPageState(r.state).channels[1].Peek()
 	case "combobox":
-		valid = selectionPageState(r.state).combo.List.SelectedKey == "rust"
+		valid = selectionPageState(r.state).combo.List.SelectedKey() == "rust"
 	case "menu":
-		valid = slices.Contains(navigationStateOf(r.state).menuSelected, "Reports")
+		valid = slices.Contains(navigationStateOf(r.state).menuSelected.Peek(), "Reports")
 	case "pagination":
-		valid = navigationStateOf(r.state).pageDefault == 3
+		valid = navigationStateOf(r.state).pageDefault.Peek() == 3
 	case "radiogroup":
-		valid = formsPageState(r.state).plan == "free"
+		valid = formsPageState(r.state).plan.Peek() == "free"
 	case "segmentedcontrol":
-		valid = cossStateOf(r.state, "segment-billing").Choice == 1
+		valid = cossStateOf(r.state, "segment-billing").Choice.Peek() == 1
 	case "select":
-		valid = selectionPageState(r.state).fruitSelect.List.SelectedKey == "banana"
+		valid = selectionPageState(r.state).fruitSelect.List.SelectedKey() == "banana"
 	case "sidebar":
-		valid = cossStateOf(r.state, id).Name == "projects"
+		valid = cossStateOf(r.state, id).Name.Peek() == "projects"
 	case "switch":
-		valid = formsPageState(r.state).wifi
+		valid = formsPageState(r.state).wifi.Peek()
 	case "tabs":
-		valid = navigationStateOf(r.state).tabsPrimary == 1
+		valid = navigationStateOf(r.state).tabsPrimary.Peek() == 1
 	case "togglebutton":
-		valid = buttonsStateOf(r.state).DefaultOff
+		valid = buttonsStateOf(r.state).DefaultOff.Peek()
 	case "togglebuttongroup":
-		valid = buttonsStateOf(r.state).AlignLeft
+		valid = buttonsStateOf(r.state).AlignLeft.Peek()
 	}
 	if !valid {
 		return fmt.Errorf("%q did not produce the expected caller-owned selection", spec.selected)
@@ -1061,7 +1074,7 @@ func writeAuditPNG(path string, r *auditRunner, full bool) (image.Rectangle, err
 		// component. Edge panels need the entire window height.
 		label := map[string]string{
 			"alertdialog": "Delete project?", "dialog": "Rename workspace", "toast": "Draft saved",
-		}[r.state.Selected]
+		}[r.state.Selected.Peek()]
 		if box, found := r.tester.Find(label); label != "" && found && box.H > 0 {
 			bounds.Min.Y = max(0, int(math.Floor(float64(box.Y)))-20)
 			bounds.Max.Y = min(auditHeight, int(math.Ceil(float64(box.Y+box.H)))+20)
@@ -1254,16 +1267,16 @@ func writeAuditContactSheet(
 	if kind == "states" {
 		title = fmt.Sprintf("COSS native - states: %s / %s - page %d", pairs[0].page, pairs[0].slug, page)
 	}
-	img := ui.Render(func(c *ui.Context) {
-		ui.Column(c).Fill().Background(ui.RGB(246, 247, 249)).Children(func() {
-			auditSheetText(c, auditSheetMargin, 10, title)
-			auditSheetText(c, auditSheetMargin, 35, "Actual gallery captures at native scale; light and dark are shown side by side.")
+	img := ui.Render(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.RGB(246, 247, 249))).Children(func() {
+			auditSheetText(auditSheetMargin, 10, title)
+			auditSheetText(auditSheetMargin, 35, "Actual gallery captures at native scale; light and dark are shown side by side.")
 			y := auditSheetHeader
 			for _, pair := range pairs {
 				label := fmt.Sprintf("native: %s    coss: %s    state: %s", pair.page, pair.slug, pair.light.State)
-				auditSheetText(c, auditSheetMargin, y, label)
-				auditSheetText(c, auditSheetMargin, y+23, "LIGHT  |  example: "+auditExampleLabel(pair.light))
-				auditSheetText(c, 2*auditSheetMargin+auditWidth, y+23, "DARK  |  example: "+auditExampleLabel(pair.dark))
+				auditSheetText(auditSheetMargin, y, label)
+				auditSheetText(auditSheetMargin, y+23, "LIGHT  |  example: "+auditExampleLabel(pair.light))
+				auditSheetText(2*auditSheetMargin+auditWidth, y+23, "DARK  |  example: "+auditExampleLabel(pair.dark))
 				y += auditSheetRowHeader + max(pair.light.Height, pair.dark.Height) + auditSheetRowGap
 			}
 		})
@@ -1306,9 +1319,8 @@ func writeAuditContactSheet(
 	return sheet, nil
 }
 
-func auditSheetText(c *ui.Context, x, y int, text string) {
-	ui.Text(c, text).Absolute().Left(float32(x)).Top(float32(y)).
-		Font(fonts.Family).FontSize(16).TextColor(ui.RGB(34, 42, 53)).SingleLine()
+func auditSheetText(x, y int, text string) {
+	ui.Text(text).Style(style.Position(style.Absolute), style.Left(float32(x)), style.Top(float32(y)), style.Font(fonts.Family), style.FontSize(16), style.TextColor(style.RGB(34, 42, 53)), style.SingleLine(true))
 }
 
 func auditExampleLabel(capture auditCapture) string {

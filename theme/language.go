@@ -5,6 +5,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -146,13 +147,13 @@ func Default() Theme {
 	// A raised surface takes its light from above: the inset edge is a dark
 	// lower edge in light appearance and a light upper edge in dark. An
 	// inset shadow shows on the side opposite its offset.
-	lightEdge := Shadow{Y: -1, Color: ui.RGBA(0, 0, 0, 0.04), Inset: true}
-	darkEdge := Shadow{Y: 1, Color: ui.RGBA(255, 255, 255, 0.06), Inset: true}
-	drop := Shadow{Y: 1, Blur: 2, Color: ui.RGBA(0, 0, 0, 0.05)}
+	lightEdge := Shadow{Y: -1, Color: style.RGBA(0, 0, 0, 0.04), Inset: true}
+	darkEdge := Shadow{Y: 1, Color: style.RGBA(255, 255, 255, 0.06), Inset: true}
+	drop := Shadow{Y: 1, Blur: 2, Color: style.RGBA(0, 0, 0, 0.05)}
 	// Popups use two soft drops and tooltips two smaller ones, over the
 	// surface's edge.
-	large := []Shadow{{Y: 10, Blur: 15, Spread: -3, Color: ui.RGBA(0, 0, 0, 0.05)}, {Y: 4, Blur: 6, Spread: -4, Color: ui.RGBA(0, 0, 0, 0.05)}}
-	medium := []Shadow{{Y: 4, Blur: 6, Spread: -1, Color: ui.RGBA(0, 0, 0, 0.05)}, {Y: 2, Blur: 4, Spread: -2, Color: ui.RGBA(0, 0, 0, 0.05)}}
+	large := []Shadow{{Y: 10, Blur: 15, Spread: -3, Color: style.RGBA(0, 0, 0, 0.05)}, {Y: 4, Blur: 6, Spread: -4, Color: style.RGBA(0, 0, 0, 0.05)}}
+	medium := []Shadow{{Y: 4, Blur: 6, Spread: -1, Color: style.RGBA(0, 0, 0, 0.05)}, {Y: 2, Blur: 4, Spread: -2, Color: style.RGBA(0, 0, 0, 0.05)}}
 	return Theme{
 		Light:  buildPalette(false),
 		Dark:   buildPalette(true),
@@ -170,7 +171,7 @@ func Default() Theme {
 		Elevation: Elevation{
 			Light: Shadows{
 				Surface: []Shadow{drop, lightEdge},
-				Field:   []Shadow{drop, {Y: -1, Color: ui.RGBA(0, 0, 0, 0.06), Inset: true}},
+				Field:   []Shadow{drop, {Y: -1, Color: style.RGBA(0, 0, 0, 0.06), Inset: true}},
 				Overlay: append(slices.Clone(large), lightEdge),
 				Tooltip: append(slices.Clone(medium), lightEdge),
 			},

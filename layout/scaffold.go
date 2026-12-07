@@ -2,6 +2,7 @@ package layout
 
 import (
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -32,79 +33,134 @@ type ScaffoldOptions struct {
 // window controls; the title bar reserves the end ones, and the start ones
 // too whenever the start pane is not docked beside it. Panes behave as a
 // SplitView's, the start pane's sheet holding its band as well.
-func Scaffold(c *ui.Context, o ScaffoldOptions) ui.Element {
-	t := theme.Colors(c)
-	root := ui.Column(c).Fill().MinWidth(0).MinHeight(0).Background(t.Background).TextColor(t.Foreground)
-	m := ui.Local(root, barKey{}, func() barMeasure { return barMeasure{} })
-	compact := Compact(c, o.Compact)
-	bar := o.TitleBar
+func Scaffold(o ScaffoldOptions) ui.Element {
+	c := ui.Current()
+	winSize := c.Size()
+	root := ui.Column().Style(
+		s.Width(s.Fill),
+		s.Height(s.Fill),
+		s.MinWidth(0),
+		s.MinHeight(0),
+		s.Background(func() s.Color { return theme.ColorsFor(c).Background }),
+		s.TextColor(func() s.Color { return theme.ColorsFor(c).Foreground }),
+	)
+	m := &barMeasure{attached: ui.NewSignal(false)}
+	compact := func() bool { return compactFor(c, o.Compact) }
 	// The span decides the bar's height: where the start pane will be, not
 	// where its motion has it now.
-	bar.Span = SpanWindow
-	if o.Start != nil && !compact && (o.Start.Collapsed == nil || !*o.Start.Collapsed) {
-		bar.Span = SpanEnd
-	}
-	g := resolveBar(c, bar, m)
-	// The scaffold keeps a pane's size itself when the caller does not, to
-	// know the room the pane takes.
-	own := func(o *PaneOptions, end bool) *PaneOptions {
-		if o == nil || o.Size != nil {
-			return o
+	barSpan := func() TitleBarSpan {
+		if o.Start != nil && !compact() && (o.Start.Collapsed == nil || !o.Start.Collapsed.Get()) {
+			return SpanEnd
 		}
-		p := *o
-		p.Size = ui.Local(root, paneSizeKey{end}, func() float32 { return 0 })
+		return SpanWindow
+	}
+	bar := o.TitleBar
+	g := resolveBar(c, bar, barSpan, m)
+
+	own := func(po *PaneOptions) *PaneOptions {
+		if po == nil || po.Size != nil {
+			return po
+		}
+		p := *po
+		p.Size = ui.NewSignal[float32](0)
 		return &p
 	}
-	start, end := own(o.Start, false), own(o.End, true)
+	start, end := own(o.Start), own(o.End)
 	if start != nil {
 		p, band := *start, o.StartBar
 		band.Span, band.Borderless = SpanStart, true
-		width := theme.Scale(c, resolvePane(c, root, start, false).width())
+		resolved := resolvePane(start, false)
 		p.Body = func() {
-			ui.Column(c).Fill().MinWidth(0).MinHeight(0).
-				Background(t.Sidebar).TextColor(t.SidebarForeground).Children(func() {
-				left, right := barInsets(c, SpanStart)
-				if compact {
-					// A sheet as wide as the window reaches the end controls.
-					l, r := barInsets(c, SpanWindow)
-					window, _ := c.Size()
-					beyond := max(0, window-width)
-					left, right = max(left, l-beyond), max(right, r-beyond)
+			ui.Column().Style(
+				s.Width(s.Fill),
+				s.Height(s.Fill),
+				s.MinWidth(0),
+				s.MinHeight(0),
+				s.Background(func() s.Color { return theme.ColorsFor(c).Sidebar }),
+				s.TextColor(func() s.Color { return theme.ColorsFor(c).SidebarForeground }),
+			).Children(func() {
+				bandInsets := func() (float32, float32) {
+					left, right := barInsets(c, SpanStart)
+					if compact() {
+						// A sheet as wide as the window reaches the end controls.
+						l, r := barInsets(c, SpanWindow)
+						width := theme.ScaleFor(c, resolved.width())
+						beyond := max(0, winSize.Get().Width-width)
+						left, right = max(left, l-beyond), max(right, r-beyond)
+					}
+					return left, right
+				}
+				startInset := func() float32 {
+					l, r := bandInsets()
+					if c.Direction() == ui.RightToLeft {
+						return r
+					}
+					return l
+				}
+				endInset := func() float32 {
+					l, r := bandInsets()
+					if c.Direction() == ui.RightToLeft {
+						return l
+					}
+					return r
 				}
 				// A window has one banner: the title bar.
-				fillBar(c, ui.Row(c), band, barGeometry{height: g.height}, nil, left, right).Role(ui.RoleGroup)
-				ui.Column(c).FillWidth().Grow(1).Basis(0).MinWidth(0).MinHeight(0).Children(o.Start.Body)
+				startGeo := ui.NewMemo(func() barGeometry { return barGeometry{height: g.Get().height} })
+				fillBar(ui.Row(), band, func() TitleBarSpan { return SpanStart }, startGeo, nil, startInset, endInset).Role(ui.RoleGroup)
+				ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinWidth(0), s.MinHeight(0)).Children(o.Start.Body)
 			})
 		}
 		start = &p
 	}
+
 	contentMin := o.ContentMin
 	if contentMin <= 0 {
 		contentMin = contentMinimum
 	}
-	beside := contentMin
-	if !compact {
-		beside += resolvePane(c, root, end, true).docked()
+	endPane := resolvePane(end, true)
+	beside := func() float32 {
+		b := contentMin
+		if !compact() && endPane != nil {
+			b += endPane.docked()
+		}
+		return b
 	}
 	sidebar := &startDock{}
 	root.Children(func() {
-		splitView(c, SplitViewOptions{
-			Start: start, ContentMin: beside, Compact: o.Compact,
+		splitView(SplitViewOptions{
+			Start:      start,
+			ContentMin: contentMin,
+			Compact:    o.Compact,
 			Content: func() {
 				// The bar clears what the start pane leaves of the start
 				// window controls, in every frame of the pane's motion.
-				left, right := barInsets(c, SpanWindow)
-				if c.Direction() == ui.RightToLeft {
-					right = max(0, right-sidebar.shown)
-				} else {
-					left = max(0, left-sidebar.shown)
+				startInset := func() float32 {
+					l, r := barInsets(c, SpanWindow)
+					inset := l
+					if c.Direction() == ui.RightToLeft {
+						inset = r
+					}
+					if sidebar.shown != nil {
+						inset = max(0, inset-sidebar.shown())
+					}
+					return inset
 				}
-				fillBar(c, ui.Row(c), bar, g, m, left, right)
-				splitView(c, SplitViewOptions{
-					End: end, Content: o.Content, ContentMin: contentMin, Compact: o.Compact,
-				}, nil).FillWidth().Grow(1).Basis(0)
+				endInset := func() float32 {
+					l, r := barInsets(c, SpanWindow)
+					if c.Direction() == ui.RightToLeft {
+						return l
+					}
+					return r
+				}
+				fillBar(ui.Row(), bar, barSpan, g, m, startInset, endInset)
+				splitView(SplitViewOptions{
+					End:        end,
+					Content:    o.Content,
+					ContentMin: contentMin,
+					Compact:    o.Compact,
+				}, nil, nil).Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinWidth(0))
 			},
-		}, sidebar).FillWidth().Grow(1).Basis(0)
+		}, sidebar, beside).Style(s.Width(s.Fill), s.Grow(1), s.Basis(0))
 		if o.StatusBar != nil {
 			o.StatusBar()
 		}

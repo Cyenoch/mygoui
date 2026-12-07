@@ -6,6 +6,7 @@ import (
 	"github.com/Cyenoch/mygoui"
 	"github.com/Cyenoch/mygoui/chart"
 	"github.com/Cyenoch/mygoui/theme"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -71,7 +72,7 @@ type chartDemoState struct {
 	Drill     chart.SunburstState
 	Map       chart.MapState
 	Brush     chart.BrushState
-	Offset    int
+	Offset    *ui.Signal[int]
 }
 
 func chartStateOf(s *State, id string) *chartDemoState {
@@ -81,6 +82,7 @@ func chartStateOf(s *State, id string) *chartDemoState {
 			Selection: chart.State{Selected: -1},
 			Drill:     chart.SunburstState{State: chart.State{Selected: -1}},
 			Brush:     chart.BrushState{From: 0, To: 5},
+			Offset:    ui.NewSignal(0),
 		}
 	}
 	return *st
@@ -92,7 +94,7 @@ func init() {
 		RegisterComponent(ComponentPage{
 			ID: id, Title: subject.title, Group: "Charts", Order: 1100 + i*10,
 			Description: "Native data visualization with chart tokens and caller-owned inspection.",
-			Examples:    []ComponentExample{{Title: "Sample data", Demo: func(c *ui.Context, s *State) { chartDemo(c, s, id) }}},
+			Examples:    []ComponentExample{{Title: "Sample data", Demo: func(s *State) { chartDemo(s, id) }}},
 			Code:        chartSnippet(id), Import: "github.com/Cyenoch/mygoui/chart",
 			Params: chartParams(id),
 			Tokens: []string{"Chart1", "Chart2", "Chart3", "Chart4", "Chart5", "Border", "MutedForeground", "Ring"},
@@ -103,7 +105,7 @@ func init() {
 		RegisterComponent(ComponentPage{
 			ID: id, Title: subject.title, Group: "Chart Utilities", Order: 1400 + i*10,
 			Description: "Composable native chart geometry, inspection and controls.",
-			Examples:    []ComponentExample{{Title: "Sample data", Demo: func(c *ui.Context, s *State) { chartDemo(c, s, id) }}},
+			Examples:    []ComponentExample{{Title: "Sample data", Demo: func(s *State) { chartDemo(s, id) }}},
 			Code:        chartSnippet(id), Import: "github.com/Cyenoch/mygoui/chart",
 			Params: chartParams(id),
 			Tokens: []string{"Chart1", "Border", "MutedForeground", "Ring", "Popover", "PopoverForeground"},
@@ -144,47 +146,52 @@ func demoRegions() []chart.Region {
 	return regions
 }
 
-func chartDemo(c *ui.Context, s *State, id string) {
+func chartDemo(s *State, id string) {
 	st := chartStateOf(s, id)
 	o := chart.Options{Label: "Chart specimen", State: &st.Selection, Height: 220}
-	series := demoSeries(st.Offset)
+	series := demoSeries(st.Offset.Peek())
 	cart := chart.CartesianOptions{Options: o, Series: series}
 	var err error
 	switch id {
 	case "areachart":
-		_, err = chart.Area(c, cart)
+		_, err = chart.Area(cart)
 	case "barchart":
-		_, err = chart.Bar(c, cart)
+		_, err = chart.Bar(cart)
 	case "linechart":
-		_, err = chart.Line(c, cart)
+		_, err = chart.Line(cart)
 	case "scatterchart":
-		_, err = chart.Scatter(c, cart)
+		_, err = chart.Scatter(cart)
 	case "profitlossline":
 		for i := range series[0].Points {
 			series[0].Points[i].Y -= 45
 		}
-		_, err = chart.ProfitLoss(c, cart)
+		_, err = chart.ProfitLoss(cart)
 	case "livelinechart":
-		mygoui.Button(c, mygoui.ButtonOptions{Label: "Next sample", Variant: mygoui.ButtonOutline, OnClick: func() { st.Offset++ }})
-		_, err = chart.LiveLine(c, cart, 4)
+		mygoui.Button(mygoui.ButtonOptions{Label: "Next sample", Variant: mygoui.ButtonOutline, OnClick: func() {
+			st.Offset.Update(func(v int) int { return v + 1 })
+		}})
+		cart.SeriesFunc = func() []chart.Series { return demoSeries(st.Offset.Get()) }
+		_, err = chart.LiveLine(cart, 4)
 	case "composedchart":
 		series[0].Kind = chart.BarSeries
-		second := demoSeries(st.Offset)[0]
+		second := demoSeries(st.Offset.Peek())[0]
 		second.ID, second.Label, second.Kind = "target", "Target", chart.LineSeries
 		for i := range second.Points {
 			second.Points[i].Y += 12
 		}
 		cart.Series = append(series, second)
-		_, err = chart.Composed(c, cart)
+		_, err = chart.Composed(cart)
 	case "sparkline":
 		for _, kind := range []chart.SeriesKind{chart.LineSeries, chart.AreaSeries, chart.BarSeries} {
 			cart.State = &chartStateOf(s, fmt.Sprintf("sparkline/%d", kind)).Selection
 			cart.Series[0].Kind = kind
 			cart.Height = 48
-			_, err = chart.Sparkline(c.Key(kind), cart)
+			var el ui.Element
+			el, err = chart.Sparkline(cart)
 			if err != nil {
 				break
 			}
+			el.Key(kind)
 		}
 	case "candlestickchart":
 		candles := []chart.Candle{}
@@ -196,36 +203,38 @@ func chartDemo(c *ui.Context, s *State, id string) {
 			}
 			candles = append(candles, chart.Candle{X: float64(i), Open: open, Close: close, Low: min(open, close) - 4, High: max(open, close) + 6, Label: fmt.Sprint("Day ", i+1)})
 		}
-		_, err = chart.Candlestick(c, chart.CandlestickOptions{Options: o, Candles: candles})
+		_, err = chart.Candlestick(chart.CandlestickOptions{Options: o, Candles: candles})
 	case "piechart":
 		items := []chart.LegendItem{}
 		for _, v := range demoValues() {
 			items = append(items, chart.LegendItem{ID: v.ID, Label: v.Label})
 		}
-		chart.Legend(c, &st.Selection, items, false)
-		_, err = chart.Pie(c, chart.PieOptions{Options: o, Values: demoValues(), InnerRadius: .65})
+		chart.Legend(&st.Selection, items, false)
+		_, err = chart.Pie(chart.PieOptions{Options: o, Values: demoValues(), InnerRadius: .65})
 	case "ringchart":
-		_, err = chart.Ring(c, chart.RingOptions{Options: o, Values: demoValues()})
+		_, err = chart.Ring(chart.RingOptions{Options: o, Values: demoValues()})
 	case "funnelchart":
-		_, err = chart.Funnel(c, chart.FunnelOptions{Options: o, Values: demoValues()})
+		_, err = chart.Funnel(chart.FunnelOptions{Options: o, Values: demoValues()})
 	case "gaugechart":
-		_, err = chart.Gauge(c, chart.GaugeOptions{Options: o, Value: 72})
+		_, err = chart.Gauge(chart.GaugeOptions{Options: o, Value: 72})
 	case "radarchart":
-		chart.Legend(c, &st.Selection, []chart.LegendItem{{ID: "current", Label: "Current"}, {ID: "prior", Label: "Prior"}}, false)
-		_, err = chart.Radar(c, chart.RadarOptions{Options: o, Metrics: []string{"Speed", "Quality", "Reach", "Value", "Trust"}, Max: 100,
+		chart.Legend(&st.Selection, []chart.LegendItem{{ID: "current", Label: "Current"}, {ID: "prior", Label: "Prior"}}, false)
+		_, err = chart.Radar(chart.RadarOptions{Options: o, Metrics: []string{"Speed", "Quality", "Reach", "Value", "Trust"}, Max: 100,
 			Series: []chart.RadarSeries{{ID: "current", Label: "Current", Values: []float64{80, 95, 65, 85, 90}}, {ID: "prior", Label: "Prior", Values: []float64{60, 70, 85, 65, 75}}}})
 	case "radialchart":
-		_, err = chart.Radial(c, chart.RadialOptions{Options: o, Values: demoValues()})
+		_, err = chart.Radial(chart.RadialOptions{Options: o, Values: demoValues()})
 	case "heatmapchart":
-		ui.Row(c).FillWidth().Wrap().Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
+		c := ui.Current()
+		ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(theme.Space8), style.Align(style.Center)).Children(func() {
 			for i, label := range []string{"0", "1–4", "5–8", "9–12", "13–18"} {
-				ui.Row(c).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
-					fill := theme.Colors(c).MutedBackground
-					if i > 0 {
-						fill = theme.Colors(c).MutedBackground.Mix(chart.SeriesColor(c, 0), float32(i)/4)
-					}
-					ui.Box(c).Size(10, 10).Radius(2).Background(fill)
-					mygoui.Typography(c, label, mygoui.TypographyOptions{Type: theme.TypeBodyXS, Muted: true})
+				ui.Row().Style(style.Gap(theme.Space4), style.Align(style.Center)).Children(func() {
+					ui.Box().Style(style.Width(10), style.Height(10), style.Radius(2), style.Background(func() style.Color {
+						if i == 0 {
+							return theme.ColorsFor(c).MutedBackground
+						}
+						return theme.ColorsFor(c).MutedBackground.Mix(theme.ColorsFor(c).Chart1, float32(i)/4)
+					}))
+					mygoui.Typography(label, mygoui.TypographyOptions{Type: theme.TypeBodyXS, Muted: true})
 				})
 			}
 		})
@@ -235,29 +244,29 @@ func chartDemo(c *ui.Context, s *State, id string) {
 				cells = append(cells, chart.Cell{Column: column, Row: row, Value: float64((column*3 + row*5) % 19)})
 			}
 		}
-		_, err = chart.Heatmap(c, chart.HeatmapOptions{Options: o, Thresholds: []float64{0, 4, 8, 12}, Columns: []string{"Jan", "", "", "Apr", "", "", "Jul", "", "", "Oct", "", ""}, Rows: []string{"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"}, Cells: cells})
+		_, err = chart.Heatmap(chart.HeatmapOptions{Options: o, Thresholds: []float64{0, 4, 8, 12}, Columns: []string{"Jan", "", "", "Apr", "", "", "Jul", "", "", "Oct", "", ""}, Rows: []string{"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"}, Cells: cells})
 	case "choroplethchart":
-		_, err = chart.Choropleth(c, chart.ChoroplethOptions{Options: o, Regions: demoRegions(), Viewport: &st.Map})
+		_, err = chart.Choropleth(chart.ChoroplethOptions{Options: o, Regions: demoRegions(), Viewport: &st.Map})
 	case "sankeychart":
-		_, err = chart.Sankey(c, chart.SankeyOptions{Options: o, Nodes: []chart.FlowNode{{ID: "visits", Label: "Visits"}, {ID: "trial", Label: "Trial"}, {ID: "paid", Label: "Paid"}, {ID: "exit", Label: "Exit"}},
+		_, err = chart.Sankey(chart.SankeyOptions{Options: o, Nodes: []chart.FlowNode{{ID: "visits", Label: "Visits"}, {ID: "trial", Label: "Trial"}, {ID: "paid", Label: "Paid"}, {ID: "exit", Label: "Exit"}},
 			Links: []chart.FlowLink{{Source: "visits", Target: "trial", Value: 60}, {Source: "visits", Target: "exit", Value: 40}, {Source: "trial", Target: "paid", Value: 45}, {Source: "trial", Target: "exit", Value: 15}}})
 	case "sunburstchart":
-		_, err = chart.Sunburst(c, chart.SunburstOptions{Options: o, Root: demoHierarchy(), Drill: &st.Drill})
+		_, err = chart.Sunburst(chart.SunburstOptions{Options: o, Root: demoHierarchy(), Drill: &st.Drill})
 	default:
-		err = chartUtilityDemo(c, st, id, cart)
+		err = chartUtilityDemo(st, id, cart)
 	}
 	if err != nil {
-		mygoui.Typography(c, err.Error(), mygoui.TypographyOptions{Type: theme.TypeBodySM})
+		mygoui.Typography(err.Error(), mygoui.TypographyOptions{Type: theme.TypeBodySM})
 	}
 }
 
-func chartUtilityDemo(c *ui.Context, st *chartDemoState, id string, cart chart.CartesianOptions) error {
+func chartUtilityDemo(st *chartDemoState, id string, cart chart.CartesianOptions) error {
 	points := cart.Series[0].Points
 	switch id {
 	case "chartlegend":
-		chart.Legend(c, &st.Selection, []chart.LegendItem{{ID: "sales", Label: "Sales"}}, false)
+		chart.Legend(&st.Selection, []chart.LegendItem{{ID: "sales", Label: "Sales"}}, false)
 	case "chartbrush":
-		if _, err := chart.Brush(c, &st.Brush, 0, 5, false); err != nil {
+		if _, err := chart.Brush(&st.Brush, 0, 5, false); err != nil {
 			return err
 		}
 		cart.Brush = &st.Brush
@@ -291,19 +300,29 @@ func chartUtilityDemo(c *ui.Context, st *chartDemoState, id string, cart chart.C
 	case "chartyaxis":
 		cart.YAxis.Format = func(v float64) string { return fmt.Sprintf("$%.0f", v) }
 	case "chartcontext":
-		cart.Build = func(c *ui.Context, ctx chart.PlotContext) {
-			ui.Box(c).Absolute().LeftPercent(ctx.X.At(3)*100).TopPercent((1-ctx.Y.At(65))*100).Size(8, 8).Background(theme.Colors(c).Chart2).Radius(4)
+		cart.Build = func(ctx chart.PlotContext) {
+			bc := ui.Current()
+			ui.Box().Style(
+				style.Position(style.Absolute),
+				style.Left(style.Percent(ctx.X.At(3)*100)),
+				style.Top(style.Percent((1-ctx.Y.At(65))*100)),
+				style.Width(8),
+				style.Height(8),
+				style.Background(func() style.Color { return theme.ColorsFor(bc).Chart2 }),
+				style.Radius(4),
+			)
 		}
 	case "customindicator":
 		st.Selection.Selected = 3
+		c := ui.Current()
 		cart.Indicator = func(p *ui.Painter, r ui.Rect, i int) {
 			x := r.X + float32(i)/5*r.W
-			p.Fill(ui.Rect{X: x - 4, Y: r.Y, W: 8, H: r.H}, theme.Colors(c).Chart2.Alpha(.2), 2)
+			p.Fill(ui.Rect{X: x - 4, Y: r.Y, W: 8, H: r.H}, theme.ColorsFor(c).Chart2.Alpha(.2), 2)
 		}
 	case "chartbackground":
 		cart.Background = chart.BackgroundDots
 	}
-	_, err := chart.Line(c, cart)
+	_, err := chart.Line(cart)
 	return err
 }
 
@@ -349,41 +368,41 @@ opts := chart.Options{Label: "Measurements", State: &state}
 plot := chart.CartesianOptions{Options: opts, Series: series}
 `
 	const finish = `
-if err != nil { ui.Text(c, err.Error()) }`
+if err != nil { ui.Text(err.Error()) }`
 	functions := map[string]string{"areachart": "Area", "barchart": "Bar", "linechart": "Line", "scatterchart": "Scatter", "profitlossline": "ProfitLoss", "composedchart": "Composed", "sparkline": "Sparkline"}
 	if fn := functions[id]; fn != "" {
-		return prefix + series + "_, err := chart." + fn + "(c, plot)" + finish
+		return prefix + series + "_, err := chart." + fn + "(plot)" + finish
 	}
 	switch id {
 	case "livelinechart":
-		return prefix + series + "_, err := chart.LiveLine(c, plot, 120)" + finish
+		return prefix + series + "_, err := chart.LiveLine(plot, 120)" + finish
 	case "piechart":
-		return prefix + values + "_, err := chart.Pie(c, chart.PieOptions{Options: opts, Values: values, InnerRadius: .65})" + finish
+		return prefix + values + "_, err := chart.Pie(chart.PieOptions{Options: opts, Values: values, InnerRadius: .65})" + finish
 	case "ringchart":
-		return prefix + values + "_, err := chart.Ring(c, chart.RingOptions{Options: opts, Values: values})" + finish
+		return prefix + values + "_, err := chart.Ring(chart.RingOptions{Options: opts, Values: values})" + finish
 	case "funnelchart":
-		return prefix + values + "_, err := chart.Funnel(c, chart.FunnelOptions{Options: opts, Values: values})" + finish
+		return prefix + values + "_, err := chart.Funnel(chart.FunnelOptions{Options: opts, Values: values})" + finish
 	case "radialchart":
-		return prefix + values + "_, err := chart.Radial(c, chart.RadialOptions{Options: opts, Values: values, Kind: chart.RadialDots})" + finish
+		return prefix + values + "_, err := chart.Radial(chart.RadialOptions{Options: opts, Values: values, Kind: chart.RadialDots})" + finish
 	case "gaugechart":
-		return prefix + "_, err := chart.Gauge(c, chart.GaugeOptions{Options: opts, Value: 72})" + finish
+		return prefix + "_, err := chart.Gauge(chart.GaugeOptions{Options: opts, Value: 72})" + finish
 	case "radarchart":
-		return prefix + `_, err := chart.Radar(c, chart.RadarOptions{Options: opts,
+		return prefix + `_, err := chart.Radar(chart.RadarOptions{Options: opts,
     Metrics: []string{"Speed", "Quality", "Reach"}, Max: 100,
     Series: []chart.RadarSeries{{ID: "current", Label: "Current", Values: []float64{80, 95, 65}}},
 })` + finish
 	case "candlestickchart":
-		return prefix + `_, err := chart.Candlestick(c, chart.CandlestickOptions{Options: opts,
+		return prefix + `_, err := chart.Candlestick(chart.CandlestickOptions{Options: opts,
     Candles: []chart.Candle{{X: 1, Open: 40, High: 52, Low: 38, Close: 48, Label: "Today"}},
 })` + finish
 	case "heatmapchart":
-		return prefix + `_, err := chart.Heatmap(c, chart.HeatmapOptions{Options: opts,
+		return prefix + `_, err := chart.Heatmap(chart.HeatmapOptions{Options: opts,
     Columns: []string{"Week 1", "Week 2"}, Rows: []string{"Mon", "Tue"},
     Cells: []chart.Cell{{Column: 0, Row: 0, Value: 4}, {Column: 1, Row: 1, Value: 8}},
 })` + finish
 	case "choroplethchart":
 		return prefix + `viewport := chart.MapState{} // retain per window
-_, err := chart.Choropleth(c, chart.ChoroplethOptions{Options: opts, Viewport: &viewport,
+_, err := chart.Choropleth(chart.ChoroplethOptions{Options: opts, Viewport: &viewport,
     Regions: []chart.Region{{ID: "west", Label: "West", Value: 42,
         Polygons: []chart.Polygon{{Rings: [][]chart.GeoPoint{{
             {Longitude: 0, Latitude: 40}, {Longitude: 8, Latitude: 40},
@@ -392,13 +411,13 @@ _, err := chart.Choropleth(c, chart.ChoroplethOptions{Options: opts, Viewport: &
     }},
 })` + finish
 	case "sankeychart":
-		return prefix + `_, err := chart.Sankey(c, chart.SankeyOptions{Options: opts,
+		return prefix + `_, err := chart.Sankey(chart.SankeyOptions{Options: opts,
     Nodes: []chart.FlowNode{{ID: "visit", Label: "Visit"}, {ID: "paid", Label: "Paid"}},
     Links: []chart.FlowLink{{Source: "visit", Target: "paid", Value: 42}},
 })` + finish
 	case "sunburstchart":
 		return prefix + `drill := chart.SunburstState{State: chart.State{Selected: -1}} // retain per window
-_, err := chart.Sunburst(c, chart.SunburstOptions{Options: opts, Drill: &drill,
+_, err := chart.Sunburst(chart.SunburstOptions{Options: opts, Drill: &drill,
     Root: &chart.HierarchyNode{ID: "all", Label: "All", Children: []*chart.HierarchyNode{
         {ID: "web", Label: "Web", Value: 42}, {ID: "native", Label: "Native", Value: 58},
     }},
@@ -407,10 +426,10 @@ _, err := chart.Sunburst(c, chart.SunburstOptions{Options: opts, Drill: &drill,
 	extra := ""
 	switch id {
 	case "chartlegend":
-		extra = `chart.Legend(c, &state, []chart.LegendItem{{ID: "sales", Label: "Sales"}}, false)`
+		extra = `chart.Legend(&state, []chart.LegendItem{{ID: "sales", Label: "Sales"}}, false)`
 	case "chartbrush":
 		extra = `brush := chart.BrushState{From: 0, To: 2} // retain per window
-if _, err := chart.Brush(c, &brush, 0, 2, false); err != nil { ui.Text(c, err.Error()) }
+if _, err := chart.Brush(&brush, 0, 2, false); err != nil { ui.Text(err.Error()) }
 plot.Brush = &brush`
 	case "charttooltip":
 		extra = `state.Selected = 1`
@@ -423,13 +442,20 @@ plot.Brush = &brush`
 	case "chartgrid":
 		extra = `plot.HideGrid = false`
 	case "chartcontext":
-		extra = `plot.Build = func(c *ui.Context, ctx chart.PlotContext) {
-    ui.Box(c).Absolute().LeftPercent(ctx.X.At(1)*100).TopPercent((1-ctx.Y.At(42))*100).
-        Size(8, 8).Radius(4).Background(chart.SeriesColor(c, 1))
+		extra = `plot.Build = func(ctx chart.PlotContext) {
+    ui.Box().Style(
+        style.Position(style.Absolute),
+        style.Left(style.Percent(ctx.X.At(1)*100)),
+        style.Top(style.Percent((1-ctx.Y.At(42))*100)),
+        style.Width(8),
+        style.Height(8),
+        style.Radius(4),
+        style.Background(chart.SeriesColor(1)),
+    )
 }`
 	case "customindicator":
 		extra = `plot.Indicator = func(p *ui.Painter, r ui.Rect, selected int) {
-    p.Fill(ui.Rect{X: r.X+float32(selected)*r.W/2, Y: r.Y, W: 3, H: r.H}, chart.SeriesColor(c, 1), 0)
+    p.Fill(ui.Rect{X: r.X+float32(selected)*r.W/2, Y: r.Y, W: 3, H: r.H}, chart.SeriesColor(1), 0)
 }`
 	default:
 		kind := map[string]string{"referencearea": "ReferenceArea", "projectionline": "ProjectionLine", "chartband": "Band", "chartweekends": "Weekends", "chartdeadline": "Deadline", "trendline": "TrendLine", "chartmarkers": "Marker"}[id]
@@ -444,5 +470,5 @@ plot.Brush = &brush`
 			extra = `plot.Annotations = []chart.Annotation{{Kind: chart.TrendLine, Points: series[0].Points}}`
 		}
 	}
-	return prefix + series + extra + "\n_, err := chart.Line(c, plot)" + finish
+	return prefix + series + extra + "\n_, err := chart.Line(plot)" + finish
 }

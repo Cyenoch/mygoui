@@ -6,7 +6,7 @@ tracked viewport without creating a second scroll owner. Both keep
 
 ## ScrollArea
 
-`ScrollArea(c, state, options, body)` takes a non-nil `*ui.ScrollState`.
+`ScrollArea(state, options, body)` takes a non-nil `*ui.ScrollState`.
 `ScrollAreaOptions` contains `Axis`, `Height`, `Label` and an optional
 `*ScrollFadeOptions`. `Axis` is `ScrollVertical` by default, with
 `ScrollHorizontal` and `ScrollBoth` available. A positive `Height` sets
@@ -17,16 +17,16 @@ type pane struct {
     scroll ui.ScrollState
 }
 
-func (s *pane) View(c *ui.Context) {
-    theme.Apply(c)
-    mygoui.ScrollArea(c, &s.scroll, mygoui.ScrollAreaOptions{
+func (s *pane) View() {
+    theme.Apply()
+    mygoui.ScrollArea(&s.scroll, mygoui.ScrollAreaOptions{
         Axis: mygoui.ScrollVertical,
         Height: 240,
         Label: "Activity",
         Fade: &mygoui.ScrollFadeOptions{Mode: mygoui.ShadowFade},
     }, func() {
         for _, title := range []string{"Queued", "Building", "Published"} {
-            ui.Text(c, title)
+            ui.Text(title)
         }
     })
 }
@@ -41,11 +41,11 @@ and keyboard routing remain native; there is no copied DOM scrollbar skin.
 Use the same scroll state on the viewport and its fade:
 
 ```go
-viewport := ui.Scroll(c).TrackScroll(&s.scroll).Height(240)
+viewport := ui.ScrollView().Style(s.Height(240)).TrackScroll(&s.scroll)
 viewport.Children(func() {
     // Build the scrolling content here.
 })
-mygoui.ScrollFade(c, viewport, &s.scroll, mygoui.ScrollFadeOptions{
+mygoui.ScrollFade(viewport, &s.scroll, mygoui.ScrollFadeOptions{
     Mode: mygoui.MaskFade,
     Edges: mygoui.FadeTop | mygoui.FadeBottom,
     Size: 24,
@@ -67,7 +67,7 @@ fade; an opaque background on that layer fades with the children.
 | Option | Meaning |
 | --- | --- |
 | `ShadowFade` | Default. Paints shadow gradients; `Color` customizes the ink. Zero-alpha color selects the theme-derived default. |
-| `SurfaceFade` | Paints gradients into `Surface`, which must be opaque. Images and mixed backgrounds cannot be reconstructed by one surface color. |
+| `SurfaceFade` | Paints gradients into `Surface` (or reactive `SurfaceFunc`), which must be opaque. Images and mixed backgrounds cannot be reconstructed by one surface color. |
 | `MaskFade` | Fades the viewport and its native descendants to transparency with a `ui/shader` shader (its `ColorEffect` entry function does the fade). Needs neither Surface nor Color. |
 | `Edges` | Physical `FadeTop`, `FadeRight`, `FadeBottom`, `FadeLeft` flags. Zero enables all four. |
 | `Size` | Fade depth in DIP. Non-positive selects `theme.Effects().FadeEdge` (24). Painted shadow/surface depth clamps to half the viewport; mask depth follows the selected edge's remaining distance up to Size. |

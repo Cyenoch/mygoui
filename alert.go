@@ -3,6 +3,7 @@ package mygoui
 import (
 	"github.com/Cyenoch/mygoui/internal/style"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -17,58 +18,74 @@ type AlertOptions struct {
 }
 
 // messageRole is how urgently a message of status is announced.
-func messageRole(status StatusColor) ui.Role {
+func messageRole(status StatusColor) ui.AccessRole {
 	if status == ColorDanger {
 		return ui.RoleAlert
 	}
 	return ui.RoleStatus
 }
 
-// Alert renders a status callout with an optional icon and action. A danger
-// alert is an alert, which screen readers announce at once; the others are a
-// polite status.
-func Alert(c *ui.Context, o AlertOptions) ui.Element {
-	t := theme.Colors(c)
-	border, fill, iconInk := t.Border, ui.Transparent, t.MutedForeground
-	if o.Status != ColorDefault {
-		status := statusColors(&t, o.Status)
-		border, fill, iconInk = status.Solid.Alpha(0.32), status.Solid.Alpha(0.04), status.Solid
+func alertColors(c *ui.Context, status StatusColor) (border, fill, iconInk s.Color) {
+	t := theme.ColorsFor(c)
+	border, fill, iconInk = t.Border, s.Transparent, t.MutedForeground
+	if status != ColorDefault {
+		st := statusColors(&t, status)
+		border, fill, iconInk = st.Solid.Alpha(0.32), st.Solid.Alpha(0.04), st.Solid
 	} else if c.Theme().Dark {
 		fill = t.Input.Alpha(0.32)
 	}
-	e := ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Start).Gap(theme.Space(2)).
-		Padding(theme.Space(3), theme.Space(3.5)).
-		Radius(theme.RadiusScale().XL).Background(fill).Border(theme.Hairline, border).
-		TextColor(t.SurfaceForeground).Role(messageRole(o.Status)).Label(o.Title).Description(o.Description).
-		Transition(appearTransition())
+	return border, fill, iconInk
+}
+
+// Alert renders a status callout with an optional icon and action. A danger
+// alert is an alert, which screen readers announce at once; the others are a
+// polite status.
+func Alert(o AlertOptions) ui.Element {
+	c := ui.Current()
+	e := ui.Row().Style(
+		s.Width(s.Fill),
+		s.MinWidth(0),
+		s.Align(s.Start),
+		s.Gap(theme.Space(2)),
+		s.Padding(theme.Space(3), theme.Space(3.5)),
+		s.Radius(func() float32 { return theme.RadiusScale().XL }),
+		s.Background(func() s.Color { _, fill, _ := alertColors(c, o.Status); return fill }),
+		s.BorderWidth(theme.Hairline),
+		s.BorderColor(func() s.Color { border, _, _ := alertColors(c, o.Status); return border }),
+		s.TextColor(func() s.Color { return theme.ColorsFor(c).SurfaceForeground }),
+		appearTransition(),
+	).Role(messageRole(o.Status)).Label(o.Title).Description(o.Description)
 	e.Children(func() {
 		icon := o.Icon
 		if icon == nil && o.ShowIcon {
 			icon = StatusIcon(o.Status)
 		}
 		if icon != nil {
-			ui.Row(c).PaddingY(theme.Space(0.5)).Shrink(0).Children(func() {
-				ui.Icon(c, icon).Size(theme.Scale(c, theme.IconMD), theme.Scale(c, theme.IconMD)).Shrink(0)
-			}).TextColor(iconInk)
+			glyph := theme.Scale(theme.IconMD)
+			ui.Row().Style(
+				s.Padding(theme.Space(0.5), 0, theme.Space(0.5), 0),
+				s.NoShrink(true),
+				s.TextColor(func() s.Color { _, _, ink := alertColors(c, o.Status); return ink }),
+			).Children(func() {
+				ui.Icon(icon).Style(s.Width(glyph), s.Height(glyph), s.NoShrink(true))
+			})
 		}
-		ui.Row(c).Grow(1).Basis(0).MinWidth(0).Wrap().Gap(theme.Space(2)).
-			AlignItems(ui.Center).Children(func() {
+		ui.Row().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Wrap(true), s.Gap(theme.Space(2)), s.Align(s.Center)).Children(func() {
 			if o.Title != "" || o.Description != "" {
-				ui.Column(c).Grow(1).Basis(theme.Scale(c, 120)).MinWidth(0).Gap(theme.Space(0.5)).
-					AlignItems(ui.Start).Children(func() {
+				ui.Column().Style(s.Grow(1), s.Basis(theme.Scale(120)), s.MinWidth(0), s.Gap(theme.Space(0.5)), s.Align(s.Start)).Children(func() {
 					if o.Title != "" {
 						ts := theme.SM()
 						ts.Weight = theme.WeightMedium
-						style.Text(ui.Text(c, o.Title), c, ts).TextColor(t.Foreground)
+						style.Text(ui.Text(o.Title), ts).Style(s.TextColor(func() s.Color { return theme.ColorsFor(c).Foreground }))
 					}
 					if o.Description != "" {
-						style.Text(ui.Text(c, o.Description), c, theme.SM()).
-							TextColor(t.MutedForeground).Selectable()
+						style.Text(ui.Text(o.Description), theme.SM()).
+							Style(s.TextColor(func() s.Color { return theme.ColorsFor(c).MutedForeground })).Selectable()
 					}
 				})
 			}
 			if o.Action != nil {
-				ui.Row(c).Shrink(0).AlignItems(ui.Center).Children(o.Action)
+				ui.Row().Style(s.NoShrink(true), s.Align(s.Center)).Children(o.Action)
 			}
 		})
 	})

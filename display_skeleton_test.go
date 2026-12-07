@@ -7,6 +7,7 @@ import (
 
 	"github.com/Cyenoch/mygoui"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -14,25 +15,25 @@ func TestLoadingPaintFramesDoNotRebuildStillContent(t *testing.T) {
 	for _, kind := range []string{"skeleton", "group", "progress", "spinner"} {
 		t.Run(kind, func(t *testing.T) {
 			builds, stillPaints := 0, 0
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
 				builds++
-				theme.Apply(c)
-				ui.Column(c).Children(func() {
-					ui.Box(c).Size(180, 20).Draw(func(p *ui.Painter, r ui.Rect) {
+				theme.Apply()
+				ui.Column().Children(func() {
+					ui.Box().Style(s.Width(180), s.Height(20)).Draw(func(p *ui.Painter, r ui.Rect) {
 						stillPaints++
-						p.Fill(r, ui.RGB(220, 30, 30), 0)
+						p.Fill(r, s.RGB(220, 30, 30), 0)
 					})
 					switch kind {
 					case "skeleton":
-						mygoui.Skeleton(c, mygoui.SkeletonOptions{Width: 160, Height: 12})
+						mygoui.Skeleton(mygoui.SkeletonOptions{Width: 160, Height: 12})
 					case "group":
-						mygoui.SkeletonGroup(c, mygoui.SkeletonGroupOptions{Animation: mygoui.SkeletonPulse}, func() {
-							mygoui.Skeleton(c, mygoui.SkeletonOptions{Width: 160, Height: 12, Animation: mygoui.SkeletonNone})
+						mygoui.SkeletonGroup(mygoui.SkeletonGroupOptions{Animation: mygoui.SkeletonPulse}, func() {
+							mygoui.Skeleton(mygoui.SkeletonOptions{Width: 160, Height: 12, Animation: mygoui.SkeletonNone})
 						})
 					case "progress":
-						mygoui.ProgressBar(c, mygoui.ProgressOptions{Indeterminate: true})
+						mygoui.ProgressBar(mygoui.ProgressOptions{Indeterminate: true})
 					case "spinner":
-						mygoui.Spinner(c, mygoui.SpinnerOptions{})
+						mygoui.Spinner(mygoui.SpinnerOptions{})
 					}
 				})
 			}, 240, 100)
@@ -79,18 +80,18 @@ func TestSkeletonMotionIsOptIn(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			tt := ui.NewTester(func(c *ui.Context) {
-				theme.ApplyMode(c, false)
+			tt := ui.NewTester(func() {
+				theme.ApplyMode(false)
 				if !tc.group {
-					mygoui.Skeleton(c, mygoui.SkeletonOptions{
+					mygoui.Skeleton(mygoui.SkeletonOptions{
 						Width: 160, Height: 12, Animation: tc.anim,
 					})
 					return
 				}
-				mygoui.SkeletonGroup(c, mygoui.SkeletonGroupOptions{Animation: tc.anim}, func() {
-					ui.Column(c).Gap(theme.Space8).Children(func() {
+				mygoui.SkeletonGroup(mygoui.SkeletonGroupOptions{Animation: tc.anim}, func() {
+					ui.Column().Style(s.Gap(theme.Space8)).Children(func() {
 						for range 3 {
-							mygoui.Skeleton(c, mygoui.SkeletonOptions{
+							mygoui.Skeleton(mygoui.SkeletonOptions{
 								Height: 12, Animation: mygoui.SkeletonNone,
 							})
 						}
@@ -98,14 +99,20 @@ func TestSkeletonMotionIsOptIn(t *testing.T) {
 				})
 			}, 240, 100)
 			tt.Frame()
-			if got := tt.FramePending(); got != tc.wantFrame {
-				t.Fatalf("%s asks for frames = %v, want %v", tc.name, got, tc.wantFrame)
-			}
 			if !tc.wantFrame {
+				if tt.FrameRequested() {
+					t.Fatalf("%s asks for frames = true, want false", tc.name)
+				}
 				return
 			}
-			tt.Advance(100 * time.Millisecond)
-			if !tt.FramePending() {
+			before := append([]byte(nil), tt.Image().Pix...)
+			tt.Advance(500 * time.Millisecond)
+			if bytes.Equal(before, tt.Image().Pix) {
+				t.Fatalf("%s did not animate", tc.name)
+			}
+			mid := append([]byte(nil), tt.Image().Pix...)
+			tt.Advance(500 * time.Millisecond)
+			if bytes.Equal(mid, tt.Image().Pix) {
 				t.Fatalf("%s stopped on its own", tc.name)
 			}
 		})
@@ -119,24 +126,24 @@ func TestSkeletonStillsForHostPreferences(t *testing.T) {
 		name string
 		pref ui.Preferences
 	}{
-		{"reduced motion", ui.Preferences{ReduceMotion: true}},
-		{"high contrast", ui.Preferences{HighContrast: true}},
+		{"reduced motion", ui.Preferences{ReduceMotion: true, TextScale: 1}},
+		{"high contrast", ui.Preferences{HighContrast: true, TextScale: 1}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			tt := ui.NewTester(func(c *ui.Context) {
-				theme.ApplyMode(c, false)
-				mygoui.Skeleton(c, mygoui.SkeletonOptions{Width: 160, Height: 12})
-				mygoui.SkeletonGroup(c, mygoui.SkeletonGroupOptions{
+			tt := ui.NewTester(func() {
+				theme.ApplyMode(false)
+				mygoui.Skeleton(mygoui.SkeletonOptions{Width: 160, Height: 12})
+				mygoui.SkeletonGroup(mygoui.SkeletonGroupOptions{
 					Animation: mygoui.SkeletonPulse,
 				}, func() {
-					mygoui.Skeleton(c, mygoui.SkeletonOptions{
+					mygoui.Skeleton(mygoui.SkeletonOptions{
 						Height: 12, Animation: mygoui.SkeletonNone,
 					})
 				})
 			}, 240, 100)
 			tt.SetPreferences(tc.pref)
 			tt.Frame()
-			if tt.FramePending() {
+			if tt.FrameRequested() {
 				t.Fatalf("%s still animates placeholders", tc.name)
 			}
 		})

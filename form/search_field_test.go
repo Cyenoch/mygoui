@@ -8,10 +8,10 @@ import (
 )
 
 func TestSearchFieldClearsWithButtonAndEscape(t *testing.T) {
-	var value string
+	value := ui.NewSignal("")
 	submitted, cleared := 0, 0
-	tester := formTextTester(t, func(c *ui.Context) {
-		SearchField(c, &value, SearchFieldOptions{
+	tester := formTextTester(t, func() {
+		SearchField(value, SearchFieldOptions{
 			Label:       "Find",
 			Placeholder: "Search records",
 			OnSubmit:    func() { submitted++ },
@@ -20,19 +20,19 @@ func TestSearchFieldClearsWithButtonAndEscape(t *testing.T) {
 	})
 	formTextClick(t, tester, "Find")
 	tester.Type("term")
-	if value != "term" {
-		t.Fatalf("search kept %q", value)
+	if got := value.Peek(); got != "term" {
+		t.Fatalf("search kept %q", got)
 	}
 	formTextClick(t, tester, "Clear")
-	if value != "" || cleared != 1 {
-		t.Fatalf("clear button: value %q, cleared %d", value, cleared)
+	if got := value.Peek(); got != "" || cleared != 1 {
+		t.Fatalf("clear button: value %q, cleared %d", got, cleared)
 	}
 
 	formTextClick(t, tester, "Find")
 	tester.Type("again")
 	tester.Key(0, ui.KeyEscape)
-	if value != "" || cleared != 2 {
-		t.Fatalf("Escape: value %q, cleared %d", value, cleared)
+	if got := value.Peek(); got != "" || cleared != 2 {
+		t.Fatalf("Escape: value %q, cleared %d", got, cleared)
 	}
 
 	formTextClick(t, tester, "Find")
@@ -44,18 +44,18 @@ func TestSearchFieldClearsWithButtonAndEscape(t *testing.T) {
 }
 
 func TestSearchFieldEscapeClearsBeforeAncestor(t *testing.T) {
-	value := ""
+	value := ui.NewSignal("")
 	escapes := 0
-	tt := formTextTester(t, func(c *ui.Context) {
-		ui.Column(c).Children(func() {
-			SearchField(c, &value, SearchFieldOptions{Label: "Find"})
+	tt := formTextTester(t, func() {
+		ui.Column().Children(func() {
+			SearchField(value, SearchFieldOptions{Label: "Find"})
 		}).OnShortcut(0, ui.KeyEscape, func() { escapes++ })
 	})
 	formTextClick(t, tt, "Find")
 	tt.Type("term")
 	tt.Key(0, ui.KeyEscape)
-	if value != "" || escapes != 0 {
-		t.Fatalf("Escape: value %q, ancestor ran %d times", value, escapes)
+	if got := value.Peek(); got != "" || escapes != 0 {
+		t.Fatalf("Escape: value %q, ancestor ran %d times", got, escapes)
 	}
 	tt.Key(0, ui.KeyEscape)
 	if escapes != 1 {
@@ -64,10 +64,11 @@ func TestSearchFieldEscapeClearsBeforeAncestor(t *testing.T) {
 }
 
 func TestSearchFieldHiddenClearIsNoTabStop(t *testing.T) {
-	value, after := "", ""
-	tt := formTextTester(t, func(c *ui.Context) {
-		SearchField(c, &value, SearchFieldOptions{Label: "Find"})
-		Input(c, &after, InputOptions{Label: "After"})
+	value := ui.NewSignal("")
+	after := ui.NewSignal("")
+	tt := formTextTester(t, func() {
+		SearchField(value, SearchFieldOptions{Label: "Find"})
+		Input(after, InputOptions{Label: "After"})
 	})
 	formTextClick(t, tt, "Find")
 	tt.Key(0, ui.KeyTab)

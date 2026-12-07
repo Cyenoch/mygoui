@@ -40,19 +40,19 @@ func TestCalendarsRenderOnlyWeeksContainingTheMonth(t *testing.T) {
 			t.Run(variant+"/"+tc.name, func(t *testing.T) {
 				single := &date.CalendarState{}
 				ranges := &date.RangeCalendarState{}
-				tt := start(t, func(c *ui.Context) {
+				tt := start(t, func() {
 					switch variant {
 					case "single":
-						date.Calendar(c, date.CalendarOptions{
+						date.Calendar(date.CalendarOptions{
 							Label: "Days", Today: tc.month, FirstWeekday: tc.firstWeekday, DayLabel: label,
 						}, single)
 					case "range":
-						date.RangeCalendar(c, date.RangeCalendarOptions{
+						date.RangeCalendar(date.RangeCalendarOptions{
 							Label: "Days", Today: tc.month, FirstWeekday: tc.firstWeekday, DayLabel: label,
 						}, ranges)
 					}
 				}, 360, 480)
-				tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+				tt.SetReduceMotion(true)
 
 				firstDate, err := time.Parse("2006-01-02", tc.first)
 				if err != nil {
@@ -101,14 +101,14 @@ func TestCalendarDefaultCaptionAndWeekdays(t *testing.T) {
 			ranges := &date.RangeCalendarState{}
 			var formatter func(time.Weekday) string
 			month := time.Date(2026, time.October, 15, 12, 0, 0, 0, time.UTC)
-			tt := start(t, func(c *ui.Context) {
+			tt := start(t, func() {
 				switch variant {
 				case "single":
-					date.Calendar(c, date.CalendarOptions{
+					date.Calendar(date.CalendarOptions{
 						Label: "Days", Today: month, FirstWeekday: time.Monday, WeekdayLabel: formatter,
 					}, single)
 				case "range":
-					date.RangeCalendar(c, date.RangeCalendarOptions{
+					date.RangeCalendar(date.RangeCalendarOptions{
 						Label: "Days", Today: month, FirstWeekday: time.Monday, WeekdayLabel: formatter,
 					}, ranges)
 				}
@@ -125,7 +125,18 @@ func TestCalendarDefaultCaptionAndWeekdays(t *testing.T) {
 				t.Fatal("static heading opened a year picker")
 			}
 			formatter = func(day time.Weekday) string { return day.String() }
-			tt.Frame()
+			tt = start(t, func() {
+				switch variant {
+				case "single":
+					date.Calendar(date.CalendarOptions{
+						Label: "Days", Today: month, FirstWeekday: time.Monday, WeekdayLabel: formatter,
+					}, &date.CalendarState{})
+				case "range":
+					date.RangeCalendar(date.RangeCalendarOptions{
+						Label: "Days", Today: month, FirstWeekday: time.Monday, WeekdayLabel: formatter,
+					}, &date.RangeCalendarState{})
+				}
+			}, 360, 480)
 			assertWeekdayOrder(t, tt, []string{
 				"Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday",
 			})
@@ -155,27 +166,27 @@ func TestYearPickerOptInAcrossDateControls(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				single := &date.CalendarState{}
 				ranges := &date.RangeCalendarState{}
-				open := false
+				open := ui.NewSignal(false)
 				month := time.Date(2026, time.October, 15, 12, 0, 0, 0, time.UTC)
-				tt := start(t, func(c *ui.Context) {
+				tt := start(t, func() {
 					switch variant {
 					case "single":
-						date.Calendar(c, date.CalendarOptions{
+						date.Calendar(date.CalendarOptions{
 							Today: month, ShowYearPicker: true, HideYearPicker: hidden,
 						}, single)
 					case "range":
-						date.RangeCalendar(c, date.RangeCalendarOptions{
+						date.RangeCalendar(date.RangeCalendarOptions{
 							Today: month, ShowYearPicker: true, HideYearPicker: hidden,
 						}, ranges)
 					case "date picker":
-						date.DatePicker(c, date.DatePickerOptions{
+						date.DatePicker(date.DatePickerOptions{
 							Label: "Date", Today: month, ShowYearPicker: true, HideYearPicker: hidden,
-							State: single, Open: &open,
+							State: single, Open: open,
 						})
 					case "range picker":
-						date.DateRangePicker(c, date.DateRangePickerOptions{
+						date.DateRangePicker(date.DateRangePickerOptions{
 							Label: "Dates", Today: month, ShowYearPicker: true, HideYearPicker: hidden,
-							State: ranges, Open: &open,
+							State: ranges, Open: open,
 						})
 					}
 				}, 420, 620)
@@ -204,7 +215,7 @@ func TestYearPickerOptInAcrossDateControls(t *testing.T) {
 						t.Fatalf("Escape: year picker open %v, focus returned to calendar %v",
 							single.YearOpen || ranges.YearOpen, focused)
 					}
-					if (variant == "date picker" || variant == "range picker") && !open {
+					if (variant == "date picker" || variant == "range picker") && !open.Peek() {
 						t.Fatal("closing the year picker also closed the calendar popup")
 					}
 				}
@@ -215,15 +226,15 @@ func TestYearPickerOptInAcrossDateControls(t *testing.T) {
 
 func TestYearPickerScrollsWithinMonthHeight(t *testing.T) {
 	st := &date.CalendarState{}
-	tt := start(t, func(c *ui.Context) {
-		date.Calendar(c, date.CalendarOptions{
+	tt := start(t, func() {
+		date.Calendar(date.CalendarOptions{
 			Label: "Days", Today: time.Date(2026, time.February, 15, 12, 0, 0, 0, time.UTC),
 			Min:      time.Date(1900, time.January, 1, 0, 0, 0, 0, time.UTC),
 			Max:      time.Date(2100, time.December, 31, 0, 0, 0, 0, time.UTC),
 			DayLabel: label, ShowYearPicker: true,
 		}, st)
 	}, 360, 480)
-	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	tt.SetReduceMotion(true)
 	days, ok := tt.Find("Days")
 	if !ok {
 		t.Fatal("day grid missing")
@@ -258,8 +269,8 @@ func TestYearPickerScrollsWithinMonthHeight(t *testing.T) {
 func TestCalendarFocusAndSelectionAcrossDifferentWeekCounts(t *testing.T) {
 	st := &date.CalendarState{}
 	var changes []time.Time
-	tt := start(t, func(c *ui.Context) {
-		date.Calendar(c, date.CalendarOptions{
+	tt := start(t, func() {
+		date.Calendar(date.CalendarOptions{
 			Label: "Days", Today: jan2026, DayLabel: label,
 			OnChange: func(day time.Time) { changes = append(changes, day) },
 		}, st)
@@ -298,8 +309,8 @@ func TestCalendarFocusAndSelectionAcrossDifferentWeekCounts(t *testing.T) {
 func TestCalendarSelectsVisibleOutsideDay(t *testing.T) {
 	st := &date.CalendarState{}
 	var selected time.Time
-	tt := start(t, func(c *ui.Context) {
-		date.Calendar(c, date.CalendarOptions{
+	tt := start(t, func() {
+		date.Calendar(date.CalendarOptions{
 			Label: "Days", Today: time.Date(2026, time.October, 15, 12, 0, 0, 0, time.UTC),
 			DayLabel: label, OnChange: func(day time.Time) { selected = day },
 		}, st)
@@ -317,8 +328,8 @@ func TestCalendarSelectsVisibleOutsideDay(t *testing.T) {
 func TestRangeCalendarSelectionAcrossDifferentWeekCounts(t *testing.T) {
 	st := &date.RangeCalendarState{}
 	var changes []date.DateRange
-	tt := start(t, func(c *ui.Context) {
-		date.RangeCalendar(c, date.RangeCalendarOptions{
+	tt := start(t, func() {
+		date.RangeCalendar(date.RangeCalendarOptions{
 			Label: "Days", Today: time.Date(2026, time.February, 15, 12, 0, 0, 0, time.UTC), DayLabel: label,
 			DisabledDates: func(day time.Time) bool { return day.Month() == time.May && day.Day() == 1 },
 			OnChange:      func(value date.DateRange) { changes = append(changes, value) },

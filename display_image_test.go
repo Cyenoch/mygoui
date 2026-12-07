@@ -48,12 +48,12 @@ func TestImageShowsTheCallerStatusInItsBox(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			clicks := 0
-			tt := ui.NewTester(func(c *ui.Context) {
-				theme.ApplyMode(c, false)
-				mygoui.Image(c, mygoui.ImageOptions{
+			tt := ui.NewTester(func() {
+				theme.ApplyMode(false)
+				mygoui.Image(mygoui.ImageOptions{
 					Source: tc.source, Label: "Team photo", Status: tc.status,
 					Width: 120, Height: 80,
-					Fallback: func() { ui.Text(c, "Unavailable") },
+					Fallback: func() { ui.Text("Unavailable") },
 					OnClick:  func() { clicks++ },
 				})
 			}, 200, 160)
@@ -66,11 +66,12 @@ func TestImageShowsTheCallerStatusInItsBox(t *testing.T) {
 			if tt.HasText("Unavailable") != tc.fallback {
 				t.Fatalf("fallback visible = %v, want %v", !tc.fallback, tc.fallback)
 			}
-			red := pixel(tt.Image(), box.X+box.W/2, box.Y+box.H/2) == ui.RGB(255, 0, 0)
+			p := pixel(tt.Image(), box.X+box.W/2, box.Y+box.H/2)
+			red := p.R == 255 && p.G == 0 && p.B == 0 && p.A == 255
 			if red != tc.picture {
 				t.Fatalf("picture painted = %v, want %v", red, tc.picture)
 			}
-			tt.ClickAt(box.X+10, box.Y+10)
+			tt.ClickAt(ui.Point{X: box.X + 10, Y: box.Y + 10})
 			if want := map[bool]int{true: 1}[tc.picture]; clicks != want {
 				t.Fatalf("clicks = %d, want %d", clicks, want)
 			}

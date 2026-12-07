@@ -4,6 +4,7 @@ import (
 	"math"
 
 	"github.com/Cyenoch/mygoui/theme"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -12,7 +13,7 @@ import (
 // paints only horizontal and vertical strokes, so a diagonal one came out as
 // a bar across the indicator. path holds the strokes between paints, so a
 // repainting frame rebuilds no command slice.
-func drawChevron(p *ui.Painter, path *ui.Path, r ui.Rect, angle float32, width float32, color ui.Color) {
+func drawChevron(p *ui.Painter, path *ui.Path, r ui.Rect, angle float32, width float32, color style.Color) {
 	cx, cy := r.X+r.W/2, r.Y+r.H/2
 	d := min(r.W, r.H) / 4
 	sin, cos := sinCos(angle)
@@ -25,7 +26,7 @@ func drawChevron(p *ui.Painter, path *ui.Path, r ui.Rect, angle float32, width f
 
 // drawChevronDown paints a chevron pointing down, turned clockwise by angle
 // degrees. It reuses path as drawChevron does.
-func drawChevronDown(p *ui.Painter, path *ui.Path, r ui.Rect, angle float32, width float32, color ui.Color) {
+func drawChevronDown(p *ui.Painter, path *ui.Path, r ui.Rect, angle float32, width float32, color style.Color) {
 	cx, cy := r.X+r.W/2, r.Y+r.H/2
 	d := min(r.W, r.H) / 4
 	sin, cos := sinCos(angle)
@@ -38,7 +39,7 @@ func drawChevronDown(p *ui.Painter, path *ui.Path, r ui.Rect, angle float32, wid
 
 // drawCheck paints a checkmark in r. While on it draws in up to progress of
 // its length; while off it fades out with progress, never drawing backwards.
-func drawCheck(p *ui.Painter, path *ui.Path, r ui.Rect, progress float32, on bool, width float32, color ui.Color) {
+func drawCheck(p *ui.Painter, path *ui.Path, r ui.Rect, progress float32, on bool, width float32, color style.Color) {
 	if progress <= 0 {
 		return
 	}
@@ -52,7 +53,7 @@ func drawCheck(p *ui.Painter, path *ui.Path, r ui.Rect, progress float32, on boo
 }
 
 // drawCross paints an X in r with the same rules as drawCheck.
-func drawCross(p *ui.Painter, path *ui.Path, r ui.Rect, progress float32, on bool, width float32, color ui.Color) {
+func drawCross(p *ui.Painter, path *ui.Path, r ui.Rect, progress float32, on bool, width float32, color style.Color) {
 	if progress <= 0 {
 		return
 	}
@@ -64,7 +65,7 @@ func drawCross(p *ui.Painter, path *ui.Path, r ui.Rect, progress float32, on boo
 	strokeMark(p, path, progress, on, width, color)
 }
 
-func strokeMark(p *ui.Painter, path *ui.Path, progress float32, on bool, width float32, color ui.Color) {
+func strokeMark(p *ui.Painter, path *ui.Path, progress float32, on bool, width float32, color style.Color) {
 	switch {
 	case !on:
 		color = color.Alpha(progress)
@@ -74,18 +75,20 @@ func strokeMark(p *ui.Painter, path *ui.Path, progress float32, on bool, width f
 	p.StrokePath(path, width, color)
 }
 
-// fadeShadows applies shadows at progress of their strength, so a surface
+// fadedShadows returns shadows at progress of their strength, so a surface
 // gains or loses its shadow by fading.
-func fadeShadows(e ui.Element, shadows []theme.Shadow, progress float32) ui.Element {
-	for _, s := range shadows {
-		s.Color = s.Color.Alpha(progress)
-		if s.Inset {
-			e = e.InsetShadow(s.X, s.Y, s.Blur, s.Spread, s.Color)
-		} else {
-			e = e.Shadow(s.X, s.Y, s.Blur, s.Spread, s.Color)
+func fadedShadows(shadows []theme.Shadow, progress float32) []style.BoxShadow {
+	if progress <= 0 || len(shadows) == 0 {
+		return nil
+	}
+	out := make([]style.BoxShadow, len(shadows))
+	for i, sh := range shadows {
+		out[i] = style.BoxShadow{
+			X: sh.X, Y: sh.Y, Blur: sh.Blur, Spread: sh.Spread,
+			Color: sh.Color.Alpha(progress), Inset: sh.Inset,
 		}
 	}
-	return e
+	return out
 }
 
 // sinCos returns the sine and cosine of angle degrees, for the rotated
@@ -96,7 +99,7 @@ func sinCos(angle float32) (sin, cos float32) {
 }
 
 // scale applies the host's text scale to a DIP metric.
-func scale(c *ui.Context, dip float32) float32 { return theme.Scale(c, dip) }
+func scale(dip float32) float32 { return theme.Scale(dip) }
 
 func layoutChanged(a, b ui.Rect) bool {
 	for _, delta := range [...]float32{a.X - b.X, a.Y - b.Y, a.W - b.W, a.H - b.H} {

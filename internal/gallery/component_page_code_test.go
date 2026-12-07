@@ -21,7 +21,7 @@ import (
 // against real exports so renamed options and unrelated enum types cannot
 // silently turn the gallery into unusable documentation.
 func TestComponentSnippetsTypeCheck(t *testing.T) {
-	packages := []string{"fmt", "time", "github.com/egoist/mygo", "github.com/egoist/mygo/ui"}
+	packages := []string{"github.com/egoist/mygo"}
 	for _, path := range qualifierImports {
 		packages = append(packages, path)
 	}
@@ -58,7 +58,7 @@ func TestComponentSnippetsTypeCheck(t *testing.T) {
 			source := p.Code
 			if !strings.HasPrefix(source, "package ") {
 				source = "package snippets\n" + imports.String() + snippetState + snippetStateFor(p.ID) +
-					"\nfunc build(c *ui.Context) {\n" + source + "\n}\n"
+					"\nfunc build() {\n" + source + "\n}\n"
 			}
 			file, err := parser.ParseFile(fset, p.ID+".go", source, 0)
 			if err != nil {
@@ -76,9 +76,10 @@ func TestComponentSnippetsTypeCheck(t *testing.T) {
 }
 
 const snippetState = `
-var email, name, slug, username, query, bio, price, draft, sent, last, destination string
-var invalid, updates, releaseNotes, wifi, analytics, autoSave, day, week, enabled, collapsed bool
-var volume float64
+var email, name, slug, username, query, bio, price, draft, sent, last, destination *ui.Signal[string]
+var invalid bool
+var updates, releaseNotes, wifi, analytics, autoSave, day, week, enabled, collapsed *ui.Signal[bool]
+var volume *ui.Signal[float64]
 var save, back, next, openDocs, showAll, copyLink, copySelection, dismiss, submit, invite, deleteProject, revokeInvite func()
 var remove func(string)
 var report func([]string)
@@ -87,7 +88,7 @@ var verify func(string)
 var resetResults func()
 var muted func(string)
 var maxPriceButton func()
-var shortcutRow func(*ui.Context, string, string)
+var shortcutRow func(string, string)
 `
 
 func snippetStateFor(id string) string {
@@ -95,7 +96,7 @@ func snippetStateFor(id string) string {
 	case "listgroup":
 		return "var open func(string)"
 	case "togglebutton":
-		return "var bold bool"
+		return "var bold *ui.Signal[bool]"
 	case "toolbar":
 		return "var bold func()"
 	case "select":
@@ -115,11 +116,11 @@ func snippetStateFor(id string) string {
 	case "command":
 		return "var commands navigation.CommandState"
 	case "segmentedcontrol":
-		return "var selected int"
+		return "var selected *ui.Signal[int]"
 	case "previewcard":
 		return "var preview overlay.PreviewCardState"
 	case "sheet", "colorpicker":
-		return "var open bool; var state color.ColorState"
+		return "var open *ui.Signal[bool]; var state color.ColorState"
 	case "checkboxgroup":
 		return "var checks form.CheckboxGroupState"
 	case "radio", "radiogroup":
@@ -129,24 +130,24 @@ func snippetStateFor(id string) string {
 	case "numberfield":
 		return "var seats form.NumberFieldState"
 	case "drawer":
-		return "var note string"
+		return "var note *ui.Signal[string]; var open *ui.Signal[bool]"
 	case "calendar", "rangecalendar", "datefield", "datepicker", "daterangepicker":
 		return `var today, min, max, launch, deploy time.Time
 var cal date.CalendarState
 var rangeState date.RangeCalendarState
 var window date.DateRange
 var isWeekend func(time.Time) bool
-var open bool`
+var open *ui.Signal[bool]`
 	case "timefield":
 		return "var start date.TimeFieldState"
 	case "colorarea", "colorslider", "colorfield", "colorswatch", "colorswatchpicker":
 		return "var state color.ColorState"
 	case "hotkeyinput":
-		return "var shortcut form.Hotkey"
+		return "var shortcut *ui.Signal[form.Hotkey]"
 	case "rate":
-		return "var rating float64"
+		return "var rating *ui.Signal[float64]"
 	case "imageselect":
-		return "var arrangement string; var grid, rows ui.ImageSource"
+		return "var arrangement *ui.Signal[string]; var grid, rows ui.ImageSource"
 	case "upload":
 		return `var files []form.UploadFile
 var addFiles func([]string)
@@ -154,26 +155,27 @@ var removeFile func(int)
 var window *mygo.Window
 var pickErr error`
 	case "steps":
-		return "var step int"
+		return "var step *ui.Signal[int]"
 	case "sortablelist":
 		return "var tasks []list.SortableItem"
 	case "resizablepanel":
-		return "var width float32"
+		return "var width *ui.Signal[float32]"
 	case "image":
 		return "var photo ui.ImageSource; var openPreview func()"
 	case "guidecard":
 		return "var cover ui.ImageSource"
 	case "floatingpanel":
-		return "var open bool; var position ui.Point"
+		return "var open *ui.Signal[bool]; var position *ui.Signal[ui.Point]"
 	case "floatingsheet":
-		return "var open bool; var height float32"
+		return "var open *ui.Signal[bool]; var height *ui.Signal[float32]"
 	case "imageviewer":
-		return "var open bool; var index int; var photos []overlay.ImageViewerItem"
+		return "var open *ui.Signal[bool]; var index *ui.Signal[int]; var photos []overlay.ImageViewerItem"
 	case "table":
 		return `var columns []data.TableColumnOptions
 var pageRows []struct{ID string}
 var state data.TableState
-var page, pages int
+var page *ui.Signal[int]
+var pages int
 var summary string`
 	}
 	return ""
@@ -186,7 +188,7 @@ func TestCodeBlockCopyControl(t *testing.T) {
 	const code = "package main\n\nfunc main() {\n\tprintln(\"hi\")\n}\n"
 	p := ComponentPage{ID: "copyblock", Title: "Copy block", Group: "Foundations", Code: code}
 	state := New()
-	tt := ui.NewTester(func(c *ui.Context) { buildComponentPage(c, state, p) }, 700, 700)
+	tt := ui.NewTester(func() { buildComponentPage(state, p) }, 700, 700)
 	tt.Frame()
 
 	block, _ := tt.Find("Go code")
@@ -219,7 +221,7 @@ func TestCodeBlockCopyControl(t *testing.T) {
 // 12 DIP body padding, with no extra blank line under the last source line.
 func TestCodeBlockHugsSnippet(t *testing.T) {
 	code := strings.Join([]string{
-		"mygoui.Button(c, mygoui.ButtonOptions{",
+		"mygoui.Button(mygoui.ButtonOptions{",
 		"    Label: \"Save\",",
 		"    Variant: mygoui.ButtonPrimary,",
 		"})",
@@ -227,7 +229,7 @@ func TestCodeBlockHugsSnippet(t *testing.T) {
 	}, "\n")
 	p := ComponentPage{ID: "hugblock", Title: "Hug block", Group: "Foundations", Code: code}
 	state := New()
-	tt := ui.NewTester(func(c *ui.Context) { buildComponentPage(c, state, p) }, 700, 700)
+	tt := ui.NewTester(func() { buildComponentPage(state, p) }, 700, 700)
 	tt.Frame()
 	block, ok := tt.Find("Go code")
 	if !ok || block.H <= 0 {

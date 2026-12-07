@@ -6,6 +6,7 @@ import (
 
 	"github.com/Cyenoch/mygoui/fonts"
 	"github.com/Cyenoch/mygoui/theme"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -13,8 +14,8 @@ func TestGlobalSearchKeyboardOpensLivePreview(t *testing.T) {
 	for _, width := range []int{1180, 360} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			s := New()
-			s.Selected = "button"
-			tt := ui.NewTester(func(c *ui.Context) { View(c, s) }, width, 900)
+			s.Selected.Set("button")
+			tt := ui.NewTester(func() { View(s) }, float32(width), 900)
 			tt.SetPreferences(ui.Preferences{TextScale: 1, ReduceMotion: true})
 			tt.Key(ui.Cmd, ui.KeyK)
 			if !tt.Focused("Search components") {
@@ -25,11 +26,11 @@ func TestGlobalSearchKeyboardOpensLivePreview(t *testing.T) {
 				t.Fatal("search did not show its empty state")
 			}
 			tt.Key(0, ui.KeyEnter)
-			if s.Selected != "button" {
+			if s.Selected.Get() != "button" {
 				t.Fatal("empty search changed the selected page")
 			}
 			tt.Key(0, ui.KeyEscape)
-			if s.Search != "" || !tt.HasText("Foundations") {
+			if s.Search.Get() != "" || !tt.HasText("Foundations") {
 				t.Fatal("Escape did not clear the search and restore navigation")
 			}
 			tt.Type("composer")
@@ -37,8 +38,8 @@ func TestGlobalSearchKeyboardOpensLivePreview(t *testing.T) {
 				t.Fatal("search did not filter navigation")
 			}
 			tt.Key(0, ui.KeyEnter)
-			if s.Selected != "composer" || s.NavOpen {
-				t.Fatalf("selected=%q navigation open=%v", s.Selected, s.NavOpen)
+			if s.Selected.Get() != "composer" || s.NavOpen.Get() {
+				t.Fatalf("selected=%q navigation open=%v", s.Selected.Get(), s.NavOpen.Get())
 			}
 			revealContent(t, tt, s, "Message draft", float32(width), 900)
 			if err := tt.Click("Message draft"); err != nil {
@@ -46,7 +47,7 @@ func TestGlobalSearchKeyboardOpensLivePreview(t *testing.T) {
 			}
 			tt.Type("Hello from search")
 			tt.Key(0, ui.KeyEnter)
-			if got := cossStateOf(s, "composer").Last; got != "Hello from search" {
+			if got := cossStateOf(s, "composer").Last.Get(); got != "Hello from search" {
 				t.Fatalf("live composer submitted %q", got)
 			}
 		})
@@ -61,8 +62,8 @@ func leadView(s *State) *exampleViewState {
 
 func TestExampleViewsRetainPreviewState(t *testing.T) {
 	s := New()
-	s.Selected = "button"
-	tt := ui.NewTester(func(c *ui.Context) { View(c, s) }, 900, 900)
+	s.Selected.Set("button")
+	tt := ui.NewTester(func() { View(s) }, 900, 900)
 	tt.SetPreferences(ui.Preferences{TextScale: 1, ReduceMotion: true})
 	if err := tt.Click("Default"); err != nil {
 		t.Fatal(err)
@@ -71,57 +72,57 @@ func TestExampleViewsRetainPreviewState(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Key(0, ui.KeyRight)
-	if leadView(s).Tab != 1 || tt.HasText("Actions fired 1") {
+	if leadView(s).tab().Get() != 1 || tt.HasText("Actions fired 1") {
 		t.Fatal("right arrow did not replace the preview with its source")
 	}
 	tt.Key(0, ui.KeyLeft)
-	if leadView(s).Tab != 0 || !tt.HasText("Actions fired 1") {
+	if leadView(s).tab().Get() != 0 || !tt.HasText("Actions fired 1") {
 		t.Fatal("returning to preview lost the live demo state")
 	}
 }
 
 func TestExampleViewFocusSurvivesResize(t *testing.T) {
 	s := New()
-	s.Selected = "button"
-	tt := ui.NewTester(func(c *ui.Context) { View(c, s) }, 1180, 900)
+	s.Selected.Set("button")
+	tt := ui.NewTester(func() { View(s) }, 1180, 900)
 	tt.SetPreferences(ui.Preferences{TextScale: 1.75, ReduceMotion: true})
 	if err := tt.Click("Code"); err != nil {
 		t.Fatal(err)
 	}
-	tt.SetSize(360, 900)
-	if !tt.Focused("Code") || leadView(s).Tab != 1 {
+	tt.Resize(360, 900)
+	if !tt.Focused("Code") || leadView(s).tab().Get() != 1 {
 		t.Fatal("resizing lost the selected view or its native focus")
 	}
 	tt.Key(0, ui.KeyLeft)
-	if leadView(s).Tab != 0 || !tt.Focused("Preview") {
+	if leadView(s).tab().Get() != 0 || !tt.Focused("Preview") {
 		t.Fatal("keyboard selection stopped working at the compact width")
 	}
-	tt.SetSize(1180, 900)
-	if !tt.Focused("Preview") || leadView(s).Tab != 0 {
+	tt.Resize(1180, 900)
+	if !tt.Focused("Preview") || leadView(s).tab().Get() != 0 {
 		t.Fatal("expanding lost the selected view or its native focus")
 	}
 }
 
 func TestSearchSurvivesWindowResizing(t *testing.T) {
 	s := New()
-	s.Selected = "button"
-	tt := ui.NewTester(func(c *ui.Context) { View(c, s) }, 1180, 900)
+	s.Selected.Set("button")
+	tt := ui.NewTester(func() { View(s) }, 1180, 900)
 	tt.Key(ui.Cmd, ui.KeyK)
 	tt.Type("comp")
-	tt.SetSize(360, 900)
+	tt.Resize(360, 900)
 	tt.Key(ui.Cmd, ui.KeyK)
-	if !tt.Focused("Search components") || s.Search != "comp" {
-		t.Fatalf("compact search lost focus or text: %q", s.Search)
+	if !tt.Focused("Search components") || s.Search.Get() != "comp" {
+		t.Fatalf("compact search lost focus or text: %q", s.Search.Get())
 	}
 	tt.Type("oser")
 	tt.Key(0, ui.KeyEnter)
-	if s.Selected != "composer" || s.NavOpen {
-		t.Fatalf("compact result selected %q, navigation open=%v", s.Selected, s.NavOpen)
+	if s.Selected.Get() != "composer" || s.NavOpen.Get() {
+		t.Fatalf("compact result selected %q, navigation open=%v", s.Selected.Get(), s.NavOpen.Get())
 	}
-	tt.SetSize(1180, 900)
+	tt.Resize(1180, 900)
 	tt.Key(ui.Cmd, ui.KeyK)
-	if !tt.Focused("Search components") || s.Search != "composer" {
-		t.Fatalf("desktop search lost focus or text: %q", s.Search)
+	if !tt.Focused("Search components") || s.Search.Get() != "composer" {
+		t.Fatalf("desktop search lost focus or text: %q", s.Search.Get())
 	}
 	tt.Frame()
 	tt.Frame()
@@ -130,8 +131,8 @@ func TestSearchSurvivesWindowResizing(t *testing.T) {
 func TestDesktopSidebarKeyboard(t *testing.T) {
 	s := New()
 	// The sidebar belongs to component pages; the landing page has none.
-	s.Selected = "theming"
-	tt := ui.NewTester(func(c *ui.Context) { View(c, s) }, 1180, 900)
+	s.Selected.Set("theming")
+	tt := ui.NewTester(func() { View(s) }, 1180, 900)
 	// The sidebar folds over time; reduced motion settles it at once.
 	tt.SetPreferences(ui.Preferences{TextScale: 1, ReduceMotion: true})
 	tt.Frame()
@@ -141,7 +142,7 @@ func TestDesktopSidebarKeyboard(t *testing.T) {
 	if err := tt.Click("Button"); err != nil {
 		t.Fatal(err)
 	}
-	if s.Selected != "button" {
+	if s.Selected.Get() != "button" {
 		t.Fatal("clicking a page did not select it")
 	}
 	var next string
@@ -154,22 +155,22 @@ func TestDesktopSidebarKeyboard(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyTab)
 	tt.Key(0, ui.KeyEnter)
-	if s.Selected != next {
-		t.Fatalf("Tab and Enter selected %q, want the next page %q", s.Selected, next)
+	if s.Selected.Get() != next {
+		t.Fatalf("Tab and Enter selected %q, want the next page %q", s.Selected.Get(), next)
 	}
 	if err := tt.Click("Toggle navigation"); err != nil {
 		t.Fatal(err)
 	}
-	if !s.SidebarClosed || tt.HasText("Search components") {
+	if _, hasSearch := tt.Find("Search components"); !s.SidebarClosed.Get() || hasSearch {
 		t.Fatal("desktop sidebar did not collapse")
 	}
 	tt.Key(0, ui.KeySpace)
-	if s.SidebarClosed || !tt.HasText("Search components") {
+	if _, hasSearch := tt.Find("Search components"); s.SidebarClosed.Get() || !hasSearch {
 		t.Fatal("Space did not reopen the sidebar")
 	}
 	tt.Key(0, ui.KeySpace)
 	tt.Key(ui.Cmd, ui.KeyK)
-	if s.SidebarClosed || !tt.Focused("Search components") {
+	if s.SidebarClosed.Get() || !tt.Focused("Search components") {
 		t.Fatal("search shortcut did not reopen and focus the sidebar")
 	}
 }
@@ -178,14 +179,14 @@ func TestAppearanceControlsAreKeyboardAccessible(t *testing.T) {
 	for _, width := range []int{1180, 360} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			s := New()
-			s.Selected = "button"
-			tt := ui.NewTester(func(c *ui.Context) { View(c, s) }, width, 900)
+			s.Selected.Set("button")
+			tt := ui.NewTester(func() { View(s) }, float32(width), 900)
 			tt.SetPreferences(ui.Preferences{TextScale: 1, ReduceMotion: true})
 			view, _ := tt.Find("Copy Markdown")
 			if err := tt.Click("Appearance"); err != nil {
 				t.Fatal(err)
 			}
-			if !s.AppearanceOpen {
+			if !s.AppearanceOpen.Get() {
 				t.Fatal("appearance controls did not open")
 			}
 			if moved, _ := tt.Find("Copy Markdown"); moved != view || view.W == 0 {
@@ -195,18 +196,18 @@ func TestAppearanceControlsAreKeyboardAccessible(t *testing.T) {
 				t.Fatal(err)
 			}
 			tt.Key(0, ui.KeyRight)
-			if !s.Dark {
+			if !s.Dark.Get() {
 				t.Fatal("arrow keys did not choose Dark")
 			}
 			tt.Key(0, ui.KeyTab)
 			tt.Key(0, ui.KeyRight)
-			if !s.SystemFont {
+			if !s.SystemFont.Get() {
 				t.Fatal("Tab and arrow keys did not reach the font choice")
 			}
 			tt.Key(0, ui.KeyTab)
 			tt.Key(0, ui.KeyLeft)
 			prefs := theme.PreferencesSnapshot()
-			if s.Radius != 4 || prefs.FontFamily != "" || prefs.Radius != 4 {
+			if s.Radius.Get() != 4 || prefs.FontFamily != "" || prefs.Radius != 4 {
 				t.Fatalf("appearance did not apply: state=%+v preferences=%+v", s, prefs)
 			}
 			if err := tt.Click("Cal Sans"); err != nil {
@@ -216,7 +217,7 @@ func TestAppearanceControlsAreKeyboardAccessible(t *testing.T) {
 				t.Fatal("Cal Sans did not return")
 			}
 			tt.Key(0, ui.KeyEscape)
-			if s.AppearanceOpen {
+			if s.AppearanceOpen.Get() {
 				t.Fatal("Escape did not close appearance controls")
 			}
 		})
@@ -225,8 +226,9 @@ func TestAppearanceControlsAreKeyboardAccessible(t *testing.T) {
 
 func TestAppearanceHidesUnavailableFont(t *testing.T) {
 	s := New()
-	s.SystemFontOnly, s.AppearanceOpen = true, true
-	tt := ui.NewTester(func(c *ui.Context) { View(c, s) }, 1180, 900)
+	s.SystemFontOnly = true
+	s.AppearanceOpen.Set(true)
+	tt := ui.NewTester(func() { View(s) }, 1180, 900)
 	tt.SetPreferences(ui.Preferences{TextScale: 1, ReduceMotion: true})
 	if tt.HasText("Cal Sans") || theme.PreferencesSnapshot().FontFamily != "" {
 		t.Fatal("an unregistered font is offered or applied")
@@ -255,8 +257,8 @@ func TestNativeTitleBarInsetsClearControls(t *testing.T) {
 			} {
 				t.Run(fmt.Sprintf("%d-scale-%g-%v", width, scale, bar), func(t *testing.T) {
 					s := New()
-					s.Selected = "button"
-					tt := ui.NewTester(func(c *ui.Context) { View(c, s) }, width, 900)
+					s.Selected.Set("button")
+					tt := ui.NewTester(func() { View(s) }, float32(width), 900)
 					tt.SetPreferences(ui.Preferences{TextScale: scale, ReduceMotion: true})
 					tt.SetTitleBar(bar)
 					title, ok := tt.Find("Gallery title bar")
@@ -325,7 +327,7 @@ func TestNativeTitleBarInsetsClearControls(t *testing.T) {
 
 func TestTitleBarUpdatesOnFullscreenAndResize(t *testing.T) {
 	s := New()
-	tt := ui.NewTester(func(c *ui.Context) { View(c, s) }, 1180, 900)
+	tt := ui.NewTester(func() { View(s) }, 1180, 900)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 	windowed, _ := tt.Find("MyGo UI")
@@ -334,7 +336,7 @@ func TestTitleBarUpdatesOnFullscreenAndResize(t *testing.T) {
 	if windowed.W == 0 || fullscreen.X >= windowed.X {
 		t.Fatalf("fullscreen did not release the native inset: windowed=%+v fullscreen=%+v", windowed, fullscreen)
 	}
-	tt.SetSize(360, 900)
+	tt.Resize(360, 900)
 	tt.SetTitleBar(ui.TitleBar{Height: 52, Right: 138})
 	appearance, ok := tt.Find("Appearance")
 	if !ok || appearance.X+appearance.W > 360-138 {
@@ -348,8 +350,8 @@ func TestTitleBarUpdatesOnFullscreenAndResize(t *testing.T) {
 
 func TestTitleBarGrowsForVeryLargeText(t *testing.T) {
 	s := New()
-	s.Selected = "button"
-	tt := ui.NewTester(func(c *ui.Context) { View(c, s) }, 360, 900)
+	s.Selected.Set("button")
+	tt := ui.NewTester(func() { View(s) }, 360, 900)
 	tt.SetPreferences(ui.Preferences{TextScale: 2.5, ReduceMotion: true})
 	bar := ui.TitleBar{Height: 52, Left: 80, Right: 138}
 	tt.SetTitleBar(bar)
@@ -368,16 +370,20 @@ func TestCompactWorkbenchWithEnlargedText(t *testing.T) {
 	for _, scale := range []float32{1.75, 2.5} {
 		t.Run(fmt.Sprint(scale), func(t *testing.T) {
 			s := New()
-			s.Selected = "button"
+			s.Selected.Set("button")
 			textWidths := make(map[string]float32)
-			tt := ui.NewTester(func(c *ui.Context) {
-				View(c, s)
-				for _, label := range labels {
-					textWidths[label], _ = c.MeasureText(0, ui.Span{
-						Text: label, Font: theme.FontFamily(c),
-						Size: theme.Scale(c, theme.SM().Size), Weight: theme.WeightMedium,
-					})
-				}
+			tt := ui.NewTester(func() {
+				c := ui.Current()
+				View(s)
+				ui.Effect(func() {
+					for _, label := range labels {
+						textWidths[label] = c.ShapeText(label, style.Of(
+							style.Font(theme.FontFamily()),
+							style.FontSize(theme.Scale(theme.SM().Size)),
+							style.FontWeight(style.Weight(theme.WeightMedium)),
+						), 0).Width
+					}
+				})
 			}, width, 900)
 			tt.SetPreferences(ui.Preferences{TextScale: scale, ReduceMotion: true})
 			tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80, Right: 138})
@@ -397,7 +403,7 @@ func TestCompactWorkbenchWithEnlargedText(t *testing.T) {
 				if err := tt.Click(label); err != nil {
 					t.Fatal(err)
 				}
-				if leadView(s).Tab != i {
+				if leadView(s).tab().Get() != i {
 					t.Fatalf("%s did not select its view", label)
 				}
 			}
@@ -405,7 +411,7 @@ func TestCompactWorkbenchWithEnlargedText(t *testing.T) {
 				t.Fatal(err)
 			}
 			tt.Key(0, ui.KeyRight)
-			if leadView(s).Tab != 1 {
+			if leadView(s).tab().Get() != 1 {
 				t.Fatal("keyboard did not move from Preview to Code")
 			}
 		})

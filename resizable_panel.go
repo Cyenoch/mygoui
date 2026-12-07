@@ -1,9 +1,9 @@
 package mygoui
 
 import (
-	"github.com/Cyenoch/mygoui/internal/motion"
 	"github.com/Cyenoch/mygoui/locale"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -24,21 +24,22 @@ const (
 // A nil Size is kept by the panel. A non-nil Collapsed makes the panel
 // collapsible. Label names the handle and defaults to the locale's Resize.
 //
-// Shown, when set, receives the size the panel has in this build, in DIPs
-// after the text scale: it runs behind Size while the panel collapses or
-// expands, for layout beside the panel that follows the motion.
+// Shown, when set, tracks the panel's animated pixel size along the resized
+// axis (after text scale), for layout beside the panel that follows the motion.
 type ResizablePanelOptions struct {
 	Label            string
 	Side             PanelSide
-	Size             *float32
+	Size             *ui.Signal[float32]
 	Min, Max         float32
-	Collapsed        *bool
+	MaxFunc          func() float32
+	Collapsed        *ui.Signal[bool]
 	OnResize         func(size float32)
 	OnCollapseChange func(collapsed bool)
-	Shown            *float32
+	Shown            *ui.Signal[float32]
 	// Border colours the hairline on the edge at rest; zero uses the
 	// theme's Border.
-	Border ui.Color
+	Border     s.Color
+	BorderFunc func() s.Color
 }
 
 const (
@@ -47,93 +48,97 @@ const (
 	resizablePanelPage = 4 * resizablePanelStep
 )
 
-type resizablePanelKey struct{}
-
-// resizablePanelState is the transient drag and the size shown last frame.
-type resizablePanelState struct {
-	size     float32 // used when the caller passes no Size
-	dragging bool
-	raw      float32 // unclamped size under the pointer
-	start    float32 // size when the drag began
-	shown    float32
-}
-
-// resizablePanel resolves the options for one build.
+// resizablePanel resolves the panel options and reactive state.
 type resizablePanel struct {
-	o    ResizablePanelOptions
-	st   *resizablePanelState
-	size *float32
+	o        ResizablePanelOptions
+	size     *ui.Signal[float32]
+	dragging *ui.Signal[bool]
+	held     bool
+	start    float32
+	raw      float32
+	lastWin  ui.Point
 }
 
-func (p resizablePanel) clamp(v float32) float32 {
+func (p *resizablePanel) maxBound() float32 {
+	if p.o.MaxFunc != nil {
+		return p.o.MaxFunc()
+	}
+	return p.o.Max
+}
+
+func (p *resizablePanel) clamp(v float32) float32 {
 	v = max(v, p.o.Min)
-	if p.o.Max > 0 {
-		v = min(v, max(p.o.Max, p.o.Min))
+	if m := p.maxBound(); m > 0 {
+		v = min(v, max(m, p.o.Min))
 	}
 	return v
 }
 
-func (p resizablePanel) collapsed() bool { return p.o.Collapsed != nil && *p.o.Collapsed }
+func (p *resizablePanel) collapsed() bool {
+	return p.o.Collapsed != nil && p.o.Collapsed.Get()
+}
 
-func (p resizablePanel) resize(v float32) {
+func (p *resizablePanel) collapsedPeek() bool {
+	return p.o.Collapsed != nil && p.o.Collapsed.Peek()
+}
+
+func (p *resizablePanel) resize(v float32) {
 	v = p.clamp(v)
-	if v == *p.size {
+	if v == p.size.Peek() {
 		return
 	}
-	*p.size = v
+	p.size.Set(v)
 	if p.o.OnResize != nil {
 		p.o.OnResize(v)
 	}
 }
 
-func (p resizablePanel) collapse(collapsed bool) {
-	if p.o.Collapsed == nil || *p.o.Collapsed == collapsed {
+func (p *resizablePanel) collapse(collapsed bool) {
+	if p.o.Collapsed == nil || p.o.Collapsed.Peek() == collapsed {
 		return
 	}
-	*p.o.Collapsed = collapsed
+	p.o.Collapsed.Set(collapsed)
 	if p.o.OnCollapseChange != nil {
 		p.o.OnCollapseChange(collapsed)
 	}
 }
 
 // step moves the edge from the keyboard; growing a collapsed panel expands it.
-func (p resizablePanel) step(delta float32) {
-	if p.collapsed() {
+func (p *resizablePanel) step(delta float32) {
+	if p.collapsedPeek() {
 		if delta > 0 {
 			p.collapse(false)
 		}
 		return
 	}
-	p.resize(p.clamp(*p.size) + delta)
+	p.resize(p.clamp(p.size.Peek()) + delta)
 }
 
 // drag follows the pointer by delta. Below half of Min a collapsible panel
 // collapses and keeps the size it had before the drag.
-func (p resizablePanel) drag(delta float32, held bool) {
-	st := p.st
-	if !held {
-		st.dragging = false
+func (p *resizablePanel) drag(delta float32) {
+	if !p.held {
 		return
 	}
-	if !st.dragging {
-		// Start from the size shown, which may be clamped above the stored one.
-		shown := p.clamp(*p.size)
-		st.dragging, st.start, st.raw = true, shown, shown
-		if p.collapsed() {
-			st.raw = 0
+	if !p.dragging.Peek() {
+		shown := p.clamp(p.size.Peek())
+		p.dragging.Set(true)
+		p.start, p.raw = shown, shown
+		if p.collapsedPeek() {
+			p.raw = 0
 		}
 	}
 	if delta == 0 {
 		return
 	}
-	st.raw += delta
-	if p.o.Collapsed != nil && st.raw < p.o.Min/2 {
+	p.raw += delta
+	if p.o.Collapsed != nil && p.raw < p.o.Min/2 {
 		p.collapse(true)
-		p.resize(st.start)
+		p.resize(p.start)
 		return
 	}
 	p.collapse(false)
-	p.resize(st.raw)
+	p.resize(p.raw)
 }
 
 // ResizablePanel sizes body along one axis and lets the user move the edge
@@ -141,146 +146,254 @@ func (p resizablePanel) drag(delta float32, held bool) {
 // 64, Home goes to Min and End to Max, if there is one; on a collapsible
 // panel Enter or a double click toggles it. The cross axis stretches to the
 // parent.
-func ResizablePanel(c *ui.Context, o ResizablePanelOptions, body func()) ui.Element {
-	root := ui.Box(c).Shrink(0).AlignSelf(ui.Stretch).ZIndex(1)
-	st := ui.Local(root, resizablePanelKey{}, func() resizablePanelState { return resizablePanelState{} })
-	p := resizablePanel{o: o, st: st, size: o.Size}
-	if p.size == nil {
-		p.size = &st.size
+func ResizablePanel(o ResizablePanelOptions, body func()) ui.Element {
+	c := ui.Current()
+	size := o.Size
+	if size == nil {
+		size = ui.NewSignal[float32](0)
 	}
+	dragging := ui.NewSignal(false)
+	p := &resizablePanel{o: o, size: size, dragging: dragging}
+
 	vertical := o.Side == PanelTop || o.Side == PanelBottom
-	// far is whether the handle sits on the right or bottom edge, where
-	// moving it along the axis grows the panel.
-	far := o.Side == PanelBottom
-	if !vertical {
-		far = (o.Side == PanelEnd) != (c.Direction() == ui.RightToLeft)
+	isFar := func() bool {
+		if vertical {
+			return o.Side == PanelBottom
+		}
+		return (o.Side == PanelEnd) != (c.Direction() == ui.RightToLeft)
 	}
-	// On the edge the content starts from, the handle comes first in the
-	// flow, and so in Tab order.
 	leading := o.Side == PanelStart || o.Side == PanelTop
-	if leading && !vertical {
-		root.Row()
+
+	m := theme.Motion()
+	anim := ui.Animation{Duration: m.Reveal, Ease: m.Ease}
+	initial := theme.Scale(p.clamp(size.Peek()))
+	if p.collapsedPeek() {
+		initial = 0
 	}
-	root.Children(func() {
-		if leading {
-			p.handle(c, vertical, far, true)
+	shown := ui.NewAnimated(initial, anim)
+	type panelTarget struct {
+		size float32
+		drag bool
+	}
+	first := true
+	ui.Watch(func() panelTarget {
+		sz := size.Get()
+		col := p.collapsed()
+		drag := dragging.Get()
+		_ = p.maxBound()
+		target := theme.Scale(p.clamp(sz))
+		if col {
+			target = 0
 		}
-		content := ui.Column(c).Fill().MinWidth(0).MinHeight(0).Clip()
-		if !p.collapsed() || st.shown > 0 {
-			content.Children(body)
+		return panelTarget{size: target, drag: drag}
+	}, func(next, _ panelTarget) {
+		if first {
+			first = false
+			shown.Jump(next.size)
+			return
 		}
-		if !leading {
-			p.handle(c, vertical, far, false)
+		if next.drag {
+			shown.Jump(next.size)
+		} else {
+			shown.Animate(next.size, anim)
 		}
 	})
-	target := theme.Scale(c, p.clamp(*p.size))
-	if p.collapsed() {
-		target = 0
-	}
-	if st.dragging {
-		st.shown = root.Jump(resizablePanelKey{}, target)
-	} else {
-		m := theme.Motion()
-		st.shown = root.AnimateTo(resizablePanelKey{}, target, ui.Animation{Duration: m.Reveal, Ease: m.Ease})
-	}
 	if o.Shown != nil {
-		*o.Shown = st.shown
+		ui.Watch(shown.Get, func(next, _ float32) { o.Shown.Set(next) })
+	}
+
+	attrs := []s.Attr{s.NoShrink(true), s.AlignSelf(s.Stretch), s.ZIndex(1)}
+	if leading && !vertical {
+		attrs = append(attrs, s.Direction(s.Horizontal))
 	}
 	if vertical {
-		return root.Height(st.shown)
+		attrs = append(attrs, s.Height(shown.Get))
+	} else {
+		attrs = append(attrs, s.Width(shown.Get))
 	}
-	return root.Width(st.shown)
+	root := ui.Box().Style(attrs...)
+
+	root.Children(func() {
+		if leading {
+			p.handle(vertical, isFar, true)
+		}
+		content := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0), s.Overflow(s.Clip))
+		content.Children(func() {
+			ui.Show(func() bool { return !p.collapsed() || shown.Get() > 0 }, body)
+		})
+		if !leading {
+			p.handle(vertical, isFar, false)
+		}
+	})
+	return root
 }
 
 // handle builds the splitter straddling the panel's edge and applies its
 // pointer and keyboard input. A leading handle is in the flow before the
 // content, taking no room and painting above it; another is absolute.
-func (p resizablePanel) handle(c *ui.Context, vertical, far, leading bool) {
-	t := theme.Colors(c)
+func (p *resizablePanel) handle(vertical bool, isFar func() bool, leading bool) {
+	c := ui.Current()
 	label := p.o.Label
 	if label == "" {
 		label = locale.M().Resize
 	}
-	h := ui.Box(c).Focusable().FocusRing(false).
-		Role(ui.RoleSplitter).Label(label).
-		Range(float64(p.o.Min), float64(max(p.o.Max, *p.size)), float64(*p.size)).
-		Step(resizablePanelStep)
 	const out = -resizablePanelHit / 2
-	grow, shrink := ui.KeyRight, ui.KeyLeft
+	hovered := ui.NewSignal(false)
+
+	h := ui.Box().Focusable().FocusRing(false).
+		Role(ui.RoleSplitter).Label(label).
+		Range(float64(p.o.Min), float64(max(p.maxBound(), p.size.Peek())), func() float64 { return float64(p.size.Get()) }).
+		Step(resizablePanelStep)
+	if p.o.MaxFunc != nil {
+		ui.Effect(func() {
+			m := p.o.MaxFunc()
+			h.Range(float64(p.o.Min), float64(max(m, p.size.Get())), func() float64 { return float64(p.size.Get()) })
+		})
+	}
+
+	var base []s.Attr
 	if vertical {
-		h.Height(resizablePanelHit).Cursor(ui.CursorResizeNS).Orientation(ui.Horizontal)
-		grow, shrink = ui.KeyDown, ui.KeyUp
+		h.Orientation(ui.Horizontal)
+		base = append(base, s.Height(resizablePanelHit), s.Cursor(s.CursorResizeNS))
 	} else {
-		h.Width(resizablePanelHit).Cursor(ui.CursorResizeEW).Orientation(ui.Vertical)
+		h.Orientation(ui.Vertical)
+		base = append(base, s.Width(resizablePanelHit), s.Cursor(s.CursorResizeEW))
 	}
 	switch {
 	case leading && vertical:
-		h.Sticky().Shrink(0).FillWidth().Margin(out, 0)
+		base = append(base, s.Position(s.Sticky), s.NoShrink(true), s.Width(s.Fill), s.Margin(out, 0))
 	case leading:
-		h.Sticky().Shrink(0).AlignSelf(ui.Stretch).Margin(0, out)
-	case vertical && far:
-		h.Absolute().Left(0).Right(0).Bottom(out)
+		base = append(base, s.Position(s.Sticky), s.NoShrink(true), s.AlignSelf(s.Stretch), s.Margin(0, out))
 	case vertical:
-		h.Absolute().Left(0).Right(0).Top(out)
-	case far:
-		h.Absolute().Top(0).Bottom(0).Right(out)
+		base = append(base, s.Dynamic(func() s.Attr {
+			if isFar() {
+				return s.Of(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(out))
+			}
+			return s.Of(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(out))
+		}))
 	default:
-		h.Absolute().Top(0).Bottom(0).Left(out)
+		base = append(base, s.Dynamic(func() s.Attr {
+			if isFar() {
+				return s.Of(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Right(out))
+			}
+			return s.Of(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(out))
+		}))
 	}
-	if !far {
-		grow, shrink = shrink, grow
+	h = h.Style(base...)
+
+	if p.o.Collapsed != nil {
+		h.Expanded(func() bool { return !p.collapsed() })
 	}
 
-	dx, dy, held := h.Dragged()
-	delta := dx
+	h.OnHover(func(in bool) { hovered.Set(in) })
+	h.OnPointer(func(ev ui.PointerEvent) {
+		switch ev.Kind {
+		case ui.PointerPress:
+			if ev.Button != 0 {
+				return
+			}
+			if ev.Clicks == 2 && p.o.Collapsed != nil {
+				p.collapse(!p.collapsedPeek())
+				p.held = false
+				p.dragging.Set(false)
+				return
+			}
+			p.held = true
+			p.lastWin = ev.Window
+			shown := p.clamp(p.size.Peek())
+			p.dragging.Set(true)
+			p.start, p.raw = shown, shown
+			if p.collapsedPeek() {
+				p.raw = 0
+			}
+		case ui.PointerMove:
+			if !p.held {
+				return
+			}
+			delta := ev.Window.X - p.lastWin.X
+			if vertical {
+				delta = ev.Window.Y - p.lastWin.Y
+			}
+			p.lastWin = ev.Window
+			if !isFar() {
+				delta = -delta
+			}
+			p.drag(delta / theme.TextScaleFor(c))
+		case ui.PointerRelease, ui.PointerCancel:
+			p.held = false
+			p.dragging.Set(false)
+		}
+	})
+
+	stepForKey := func(positive bool) {
+		d := float32(resizablePanelStep)
+		if !positive {
+			d = -d
+		}
+		if !isFar() {
+			d = -d
+		}
+		p.step(d)
+	}
 	if vertical {
-		delta = dy
+		h.OnShortcut(0, ui.KeyDown, func() { stepForKey(true) })
+		h.OnShortcut(0, ui.KeyUp, func() { stepForKey(false) })
+	} else {
+		h.OnShortcut(0, ui.KeyRight, func() { stepForKey(true) })
+		h.OnShortcut(0, ui.KeyLeft, func() { stepForKey(false) })
 	}
-	if !far {
-		delta = -delta
-	}
-	p.drag(delta/theme.TextScale(c), held)
-	if h.DoubleClicked() {
-		p.collapse(!p.collapsed())
-		// The press still held starts over from the toggled state.
-		p.st.dragging = false
-	}
-	h.OnShortcut(0, grow, func() { p.step(resizablePanelStep) })
-	h.OnShortcut(0, shrink, func() { p.step(-resizablePanelStep) })
 	h.OnShortcut(0, ui.KeyPageUp, func() { p.step(resizablePanelPage) })
 	h.OnShortcut(0, ui.KeyPageDown, func() { p.step(-resizablePanelPage) })
-	h.OnShortcut(0, ui.KeyHome, func() { p.step(p.o.Min - *p.size) })
-	if p.o.Max > 0 {
-		h.OnShortcut(0, ui.KeyEnd, func() { p.step(p.o.Max - *p.size) })
-	}
+	h.OnShortcut(0, ui.KeyHome, func() { p.step(p.o.Min - p.size.Peek()) })
+	h.OnShortcut(0, ui.KeyEnd, func() {
+		if m := p.maxBound(); m > 0 {
+			p.step(m - p.size.Peek())
+		}
+	})
 	if p.o.Collapsed != nil {
-		h.Expanded(!p.collapsed())
-		h.OnShortcut(0, ui.KeyEnter, func() { p.collapse(!p.collapsed()) })
+		h.OnShortcut(0, ui.KeyEnter, func() { p.collapse(!p.collapsedPeek()) })
 	}
 
-	// A hairline on the edge; it thickens in the ring color while in use.
-	// The pointer shows it at once; the keyboard focus fades it in.
-	rest := p.o.Border
-	if rest.A == 0 {
-		rest = t.Border
-	}
-	pointer := held || h.Hovered()
-	color, thick, at := rest, float32(theme.Hairline), float32(0)
-	if h.FocusVisible() {
-		color = t.Ring
-	}
-	color = motion.Color(h, resizablePanelKey{}, color)
-	switch {
-	case pointer || h.FocusVisible():
-		thick, at = 2, -1
-		if pointer {
-			color = t.Ring
+	lineColor := ui.AnimateColorTo(func() s.Color {
+		t := theme.ColorsFor(c)
+		rest := p.o.Border
+		if p.o.BorderFunc != nil {
+			rest = p.o.BorderFunc()
 		}
-	case far:
-		at = -theme.Hairline
-	}
-	// At rest the line lies inside the panel; in use it centers on the edge.
+		if rest.A == 0 {
+			rest = t.Border
+		}
+		if hovered.Get() || p.dragging.Get() || h.FocusVisible() {
+			return t.Ring
+		}
+		return rest
+	}, ui.Animation{Duration: theme.Motion().State, Ease: theme.Motion().Ease})
+
+	ui.Effect(func() {
+		_ = lineColor.Get()
+		_ = isFar()
+		_ = hovered.Get()
+		_ = p.dragging.Get()
+		_ = h.FocusVisible()
+		h.Repaint()
+	})
+
 	h.Draw(func(pt *ui.Painter, r ui.Rect) {
+		pointer := p.dragging.Peek() || hovered.Peek()
+		focusVis := h.FocusVisible()
+		color := lineColor.Peek()
+		thick, at := float32(theme.Hairline), float32(0)
+		switch {
+		case pointer || focusVis:
+			thick, at = 2, -1
+			if pointer {
+				// Show ring at once for active pointer feedback.
+				t := theme.ColorsFor(c)
+				color = t.Ring
+			}
+		case isFar():
+			at = -theme.Hairline
+		}
 		if vertical {
 			pt.Fill(ui.Rect{X: r.X, Y: r.Y + r.H/2 + at, W: r.W, H: thick}, color, 0)
 			return

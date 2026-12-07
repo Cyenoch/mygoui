@@ -4,15 +4,15 @@ import (
 	"github.com/Cyenoch/mygoui/internal/formstyle"
 	"github.com/Cyenoch/mygoui/internal/style"
 	"github.com/Cyenoch/mygoui/theme"
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // CheckboxGroupState is the caller-owned aggregate of a group's check boxes.
-// Items holds the same bools the group's CheckboxOptions.Checked point at;
+// Items holds the same signals the group's CheckboxOptions.Checked bind to;
 // the group derives its optional select-all check box from them.
 type CheckboxGroupState struct {
-	Items []*bool
-	all   bool
+	Items []*ui.Signal[bool]
 }
 
 // Checked reports whether the group has items and every one is checked.
@@ -23,7 +23,7 @@ func (s *CheckboxGroupState) Checked() bool {
 			continue
 		}
 		any = true
-		if !*item {
+		if !item.Get() {
 			return false
 		}
 	}
@@ -37,7 +37,7 @@ func (s *CheckboxGroupState) Indeterminate() bool {
 		if item == nil {
 			continue
 		}
-		if *item {
+		if item.Get() {
 			on = true
 		} else {
 			off = true
@@ -50,7 +50,7 @@ func (s *CheckboxGroupState) Indeterminate() bool {
 func (s *CheckboxGroupState) Set(checked bool) {
 	for _, item := range s.Items {
 		if item != nil {
-			*item = checked
+			item.Set(checked)
 		}
 	}
 }
@@ -77,13 +77,13 @@ type CheckboxGroupOptions struct {
 
 // CheckboxGroup renders a labelled group of check boxes built by body, in a
 // vertical or horizontal layout.
-func CheckboxGroup(c *ui.Context, o CheckboxGroupOptions, body func()) ui.Element {
+func CheckboxGroup(o CheckboxGroupOptions, body func()) ui.Element {
 	// An error message implies the invalid state.
 	o.Invalid = o.Invalid || o.Error != ""
 	errText := formstyle.ErrorText(o.Invalid, o.Error)
 	disabled := o.Disabled
 
-	root := ui.Column(c).MinWidth(0).FillWidth().Gap(theme.Space(1)).
+	root := ui.Column().Style(mygostyle.MinWidth(0), mygostyle.Width(mygostyle.Fill), mygostyle.Gap(theme.Space(1))).
 		Role(ui.RoleGroup).Label(o.Label)
 	if o.Description != "" {
 		root.Description(o.Description)
@@ -93,22 +93,30 @@ func CheckboxGroup(c *ui.Context, o CheckboxGroupOptions, body func()) ui.Elemen
 	}
 	root.Children(func() {
 		if o.Label != "" {
-			Label(c, o.Label, LabelOptions{
+			Label(o.Label, LabelOptions{
 				Required: o.Required, Invalid: o.Invalid,
 			})
 		}
 		if o.Description != "" {
-			Description(c, o.Description)
+			Description(o.Description)
 		}
-		items := choiceItems(c, o.Orientation)
+		items := choiceItems(o.Orientation)
 		items.Children(func() {
 			if o.State != nil && o.SelectAllLabel != "" {
 				st := o.State
-				st.all = st.Checked() && !st.Indeterminate()
-				mixed := st.Indeterminate()
-				Checkbox(c, CheckboxOptions{
-					Checked:       &st.all,
-					Indeterminate: &mixed,
+				mixedVal := st.Indeterminate()
+				all := ui.NewSignal(st.Checked() && !mixedVal)
+				mixed := ui.NewSignal(mixedVal)
+				ui.Watch(func() [2]bool {
+					m := st.Indeterminate()
+					return [2]bool{st.Checked() && !m, m}
+				}, func(next, _ [2]bool) {
+					all.Set(next[0])
+					mixed.Set(next[1])
+				})
+				Checkbox(CheckboxOptions{
+					Checked:       all,
+					Indeterminate: mixed,
 					Label:         o.SelectAllLabel,
 					Invalid:       o.Invalid,
 					Disabled:      disabled,
@@ -119,16 +127,16 @@ func CheckboxGroup(c *ui.Context, o CheckboxGroupOptions, body func()) ui.Elemen
 			body()
 		})
 		if errText != "" {
-			FieldError(c, errText)
+			FieldError(errText)
 		}
 	})
 	return style.Disabled(root, disabled)
 }
 
 // choiceItems builds the container a choice group's options flow in.
-func choiceItems(c *ui.Context, orientation GroupOrientation) ui.Element {
+func choiceItems(orientation GroupOrientation) ui.Element {
 	if orientation == GroupHorizontal {
-		return ui.Row(c).MinWidth(0).FillWidth().Wrap().AlignItems(ui.Start).Gap(theme.Space(3))
+		return ui.Row().Style(mygostyle.MinWidth(0), mygostyle.Width(mygostyle.Fill), mygostyle.Wrap(true), mygostyle.Align(mygostyle.Start), mygostyle.Gap(theme.Space(3)))
 	}
-	return ui.Column(c).MinWidth(0).FillWidth().Gap(theme.Space(3))
+	return ui.Column().Style(mygostyle.MinWidth(0), mygostyle.Width(mygostyle.Fill), mygostyle.Gap(theme.Space(3)))
 }

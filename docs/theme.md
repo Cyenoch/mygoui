@@ -1,8 +1,8 @@
 # Theme customization
 
-Call `theme.Apply(c)` before constructing a view's children. Components read
-`theme.Colors(c)` for the current appearance. `ApplyMode(c, dark)` selects
-an explicit appearance for previews.
+Call `theme.Apply()` before constructing a view's children. Components read
+`theme.Colors()` (or `theme.ColorsFor(c)` inside reactive closures) for the current
+appearance. `ApplyMode(dark)` selects an explicit appearance for previews.
 
 `theme.Configure` publishes process-wide preferences and both palettes.
 It replaces the whole preference value. Use `theme.UpdatePreferences` to
@@ -48,11 +48,11 @@ those existing component families. It is not a second design authority.
 ## Override each appearance
 
 ```go
-primary := ui.RGB(30, 90, 180)
-onPrimary := ui.RGB(255, 255, 255)
-darkPrimary := ui.RGB(150, 190, 255)
-onDarkPrimary := ui.RGB(15, 30, 55)
-transparent := ui.Transparent
+primary := style.RGB(30, 90, 180)
+onPrimary := style.RGB(255, 255, 255)
+darkPrimary := style.RGB(150, 190, 255)
+onDarkPrimary := style.RGB(15, 30, 55)
+transparent := style.Transparent
 
 theme.Configure(theme.Preferences{
     Palette: theme.PaletteOverrides{
@@ -109,7 +109,7 @@ screens; that branch was not carried over.)
 
 `FontFamily`, `HeadingFontFamily` and `MonoFontFamily` are independent host
 preferences. Heading falls back to body when omitted, and each appends native
-fallbacks. `theme.Scale(c, dip)` incorporates OS text scale and `FontSize`.
+fallbacks. `theme.Scale(dip)` (or `theme.ScaleFor(c, dip)`) incorporates OS text scale and `FontSize`.
 Font family configuration does not download or register font data.
 [fonts.md](fonts.md) records the independent OFL sources and registration
 boundary.
@@ -137,8 +137,8 @@ value.
 
 ```go
 custom := theme.Default()
-custom.Light.Primary = ui.RGB(30, 90, 180)
-custom.Light.PrimaryForeground = ui.RGB(255, 255, 255)
+custom.Light.Primary = style.RGB(30, 90, 180)
+custom.Light.PrimaryForeground = style.RGB(255, 255, 255)
 custom.Radius = 6
 custom.Spacing.Unit = 5
 custom.Motion.Dialog = 260 * time.Millisecond

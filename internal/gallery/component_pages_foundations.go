@@ -1,9 +1,5 @@
 package gallery
 
-import (
-	"github.com/egoist/mygo/ui"
-)
-
 // foundationsStateOf keeps the shared specimen state for the foundations
 // demos, so pages that show interactive rows keep their selection.
 func foundationsStateOf(s *State) *foundationsState {
@@ -18,23 +14,23 @@ func init() {
 			{
 				Title:       "Headings",
 				Description: "Six semibold heading levels share one type scale and tight tracking.",
-				Demo:        func(c *ui.Context, s *State) { typographyHeadingsBody(c) },
+				Demo:        func(s *State) { typographyHeadingsBody() },
 			},
 			{
 				Title:       "Body roles",
 				Description: "Body, body SM and body XS cover prose, support and captions.",
-				Demo:        func(c *ui.Context, s *State) { typographyBodyBody(c) },
+				Demo:        func(s *State) { typographyBodyBody() },
 			},
 			{
 				Title:       "Code and prose",
 				Description: "The code role is an inline chip that stays selectable in Prose.",
-				Demo:        func(c *ui.Context, s *State) { typographyCodeProseBody(c) },
+				Demo:        func(s *State) { typographyCodeProseBody() },
 			},
 		},
-		Code: `mygoui.Typography(c, "Account settings", mygoui.TypographyOptions{
+		Code: `mygoui.Typography("Account settings", mygoui.TypographyOptions{
     Type: theme.TypeH4,
 })
-mygoui.Typography(c, "Changes apply immediately.", mygoui.TypographyOptions{
+mygoui.Typography("Changes apply immediately.", mygoui.TypographyOptions{
     Type: theme.TypeBodySM, Muted: true,
 })`,
 		Params: []ComponentParam{
@@ -56,18 +52,18 @@ mygoui.Typography(c, "Changes apply immediately.", mygoui.TypographyOptions{
 			{
 				Title:       "Variants",
 				Description: "All four elevation tokens with matching foreground colors.",
-				Demo:        func(c *ui.Context, s *State) { surfaceVariantsBody(c) },
+				Demo:        func(s *State) { surfaceVariantsBody() },
 			},
 			{
 				Title:       "Padding and radius",
 				Description: "The same surface at three insets and corner radii.",
-				Demo:        func(c *ui.Context, s *State) { surfacePaddingBody(c) },
+				Demo:        func(s *State) { surfacePaddingBody() },
 			},
 		},
-		Code: `mygoui.Surface(c, mygoui.SurfaceOptions{
+		Code: `mygoui.Surface(mygoui.SurfaceOptions{
     Variant: mygoui.SurfaceSecondary, FillWidth: true, Padding: theme.Space16,
 }, func() {
-    mygoui.Typography(c, "Surface content", mygoui.TypographyOptions{
+    mygoui.Typography("Surface content", mygoui.TypographyOptions{
         Type: theme.TypeBodySM,
     })
 })`,
@@ -88,15 +84,15 @@ mygoui.Typography(c, "Changes apply immediately.", mygoui.TypographyOptions{
 			{
 				Title:       "Horizontal",
 				Description: "Horizontal rules at every emphasis.",
-				Demo:        func(c *ui.Context, s *State) { separatorHorizontalBody(c) },
+				Demo:        func(s *State) { separatorHorizontalBody() },
 			},
 			{
 				Title:       "Vertical",
 				Description: "Vertical rules divide inline labels in one row.",
-				Demo:        func(c *ui.Context, s *State) { separatorVerticalBody(c) },
+				Demo:        func(s *State) { separatorVerticalBody() },
 			},
 		},
-		Code: `mygoui.Separator(c, mygoui.SeparatorOptions{
+		Code: `mygoui.Separator(mygoui.SeparatorOptions{
     Orientation: mygoui.Horizontal,
 })`,
 		Params: []ComponentParam{
@@ -113,15 +109,15 @@ mygoui.Typography(c, "Changes apply immediately.", mygoui.TypographyOptions{
 			{
 				Title:       "Chords",
 				Description: "Each chord draws its keys as separate caps.",
-				Demo:        func(c *ui.Context, s *State) { kbdChordsBody(c) },
+				Demo:        func(s *State) { kbdChordsBody() },
 			},
 			{
 				Title:       "Light",
 				Description: "The light keycap drops its background for inline text.",
-				Demo:        func(c *ui.Context, s *State) { kbdLightBody(c) },
+				Demo:        func(s *State) { kbdLightBody() },
 			},
 		},
-		Code: `mygoui.Kbd(c, mygoui.KbdOptions{
+		Code: `mygoui.Kbd(mygoui.KbdOptions{
     Keys: []string{"Cmd", "K"},
 })`,
 		Params: []ComponentParam{
@@ -138,34 +134,33 @@ mygoui.Typography(c, "Changes apply immediately.", mygoui.TypographyOptions{
 			{
 				Title:       "Variants",
 				Description: "Four card variants built from the same parts.",
-				Demo:        func(c *ui.Context, s *State) { cardVariantsBody(c) },
+				Demo:        func(s *State) { cardVariantsBody() },
 			},
 			{
 				Title:       "With sections",
 				Description: "Header, content and footer keep their own rhythm.",
-				Demo:        func(c *ui.Context, s *State) { cardSectionsBody(c) },
+				Demo:        func(s *State) { cardSectionsBody() },
 			},
 			{
 				Title:       "Interactive",
 				Description: "OnClick turns the whole card into one native action.",
-				Demo: func(c *ui.Context, s *State) {
-					cardInteractiveBody(c, foundationsStateOf(s))
+				Demo: func(s *State) {
+					cardInteractiveBody(foundationsStateOf(s))
 				},
 			},
 		},
-		Code: `mygoui.Card(c, mygoui.CardOptions{Variant: mygoui.CardSecondary}, func() {
-    mygoui.CardHeader(c, func() {
-        mygoui.CardTitle(c, "Deploy preview")
-        mygoui.CardDescription(c, "Ships in about two minutes.")
+		Code: `mygoui.Card(mygoui.CardOptions{Variant: mygoui.CardSecondary}, func() {
+    mygoui.CardHeader(func() {
+        mygoui.CardTitle("Deploy preview")
+        mygoui.CardDescription("Ships in about two minutes.")
     })
-    mygoui.CardContent(c, func() { /* rows, charts, media */ })
-    mygoui.CardFooter(c, func() { /* actions */ })
+    mygoui.CardContent(func() { /* rows, charts, media */ })
+    mygoui.CardFooter(func() { /* actions */ })
 })`,
 		Params: []ComponentParam{
 			{"Variant", "mygoui.CardVariant", "CardDefault", "Default, secondary, tertiary or transparent surface."},
 			{"Label", "string", "", "Accessible name for an interactive card."},
 			{"OnClick", "func()", "nil", "Turns the whole card into one native action."},
-			{"Handle", "*ui.Handle", "nil", "Receives focus and activation handles."},
 		},
 		Tokens: []string{"Surface", "SurfaceSecondary", "SurfaceSecondaryForeground", "SurfaceShadows"},
 	})
@@ -177,22 +172,22 @@ mygoui.Typography(c, "Changes apply immediately.", mygoui.TypographyOptions{
 			{
 				Title:       "With icon",
 				Description: "A leading icon points at the destination.",
-				Demo: func(c *ui.Context, s *State) {
-					linkIconBody(c, foundationsStateOf(s))
+				Demo: func(s *State) {
+					linkIconBody(foundationsStateOf(s))
 				},
 			},
 			{
 				Title:       "With tooltip",
 				Description: "The tooltip explains where the link goes on hover.",
-				Demo:        func(c *ui.Context, s *State) { linkTooltipBody(c) },
+				Demo:        func(s *State) { linkTooltipBody() },
 			},
 			{
 				Title:       "Disabled",
 				Description: "The link dims and stops accepting activation.",
-				Demo:        func(c *ui.Context, s *State) { linkDisabledBody(c) },
+				Demo:        func(s *State) { linkDisabledBody() },
 			},
 		},
-		Code: `mygoui.Link(c, mygoui.LinkOptions{
+		Code: `mygoui.Link(mygoui.LinkOptions{
     Label: "Documentation", Icon: lucide.ArrowRight(),
     OnClick: func() { openDocs() },
 })`,
@@ -213,22 +208,22 @@ mygoui.Typography(c, "Changes apply immediately.", mygoui.TypographyOptions{
 			{
 				Title:       "Basic",
 				Description: "Inline navigation without a button surface.",
-				Demo: func(c *ui.Context, s *State) {
-					linkButtonBasicBody(c, foundationsStateOf(s))
+				Demo: func(s *State) {
+					linkButtonBasicBody(foundationsStateOf(s))
 				},
 			},
 			{
 				Title:       "With icon",
 				Description: "A trailing chevron marks the continuation.",
-				Demo:        func(c *ui.Context, s *State) { linkButtonIconBody(c) },
+				Demo:        func(s *State) { linkButtonIconBody() },
 			},
 			{
 				Title:       "Disabled",
 				Description: "The action dims and stops accepting activation.",
-				Demo:        func(c *ui.Context, s *State) { linkButtonDisabledBody(c) },
+				Demo:        func(s *State) { linkButtonDisabledBody() },
 			},
 		},
-		Code: `mygoui.LinkButton(c, mygoui.LinkButtonOptions{
+		Code: `mygoui.LinkButton(mygoui.LinkButtonOptions{
     Label: "View all", Icon: lucide.ChevronRight(),
     OnClick: func() { showAll() },
 })`,
@@ -248,28 +243,28 @@ mygoui.Typography(c, "Changes apply immediately.", mygoui.TypographyOptions{
 			{
 				Title:       "Rows",
 				Description: "Title, description and a disclosure chevron.",
-				Demo: func(c *ui.Context, s *State) {
-					listRowsBody(c, foundationsStateOf(s))
+				Demo: func(s *State) {
+					listRowsBody(foundationsStateOf(s))
 				},
 			},
 			{
 				Title:       "With prefixes",
 				Description: "A leading icon names the row's subject.",
-				Demo:        func(c *ui.Context, s *State) { listPrefixBody(c) },
+				Demo:        func(s *State) { listPrefixBody() },
 			},
 			{
 				Title:       "With suffixes",
 				Description: "A trailing chip carries the row's count.",
-				Demo:        func(c *ui.Context, s *State) { listSuffixBody(c) },
+				Demo:        func(s *State) { listSuffixBody() },
 			},
 			{
 				Title:       "Disabled row",
 				Description: "A disabled row keeps its layout but cannot activate.",
-				Demo:        func(c *ui.Context, s *State) { listDisabledBody(c) },
+				Demo:        func(s *State) { listDisabledBody() },
 			},
 		},
-		Code: `mygoui.ListGroup(c, mygoui.ListGroupOptions{}, func() {
-    mygoui.ListGroupItem(c, mygoui.ListGroupItemOptions{
+		Code: `mygoui.ListGroup(mygoui.ListGroupOptions{}, func() {
+    mygoui.ListGroupItem(mygoui.ListGroupItemOptions{
         Title: "Ada Lovelace", Description: "Owner", Chevron: true,
         OnClick: func() { open("Ada Lovelace") },
     })
@@ -295,22 +290,22 @@ mygoui.Typography(c, "Changes apply immediately.", mygoui.TypographyOptions{
 			{
 				Title:       "Default copy",
 				Description: "With no content it shows the localized empty placeholder.",
-				Demo:        func(c *ui.Context, s *State) { emptyTextBody(c) },
+				Demo:        func(s *State) { emptyTextBody() },
 			},
 			{
 				Title:       "Default",
 				Description: "An icon, title and one line explain what is missing.",
-				Demo:        func(c *ui.Context, s *State) { emptyDefaultBody(c) },
+				Demo:        func(s *State) { emptyDefaultBody() },
 			},
 			{
 				Title:       "With action",
 				Description: "The Action slot gives the reader a way forward.",
-				Demo: func(c *ui.Context, s *State) {
-					emptyActionBody(c, foundationsStateOf(s))
+				Demo: func(s *State) {
+					emptyActionBody(foundationsStateOf(s))
 				},
 			},
 		},
-		Code: `mygoui.EmptyState(c, mygoui.EmptyStateOptions{
+		Code: `mygoui.EmptyState(mygoui.EmptyStateOptions{
     Title: "No saved searches",
     Description: "Searches you save appear here.",
     Icon: lucide.Search(),
@@ -331,22 +326,22 @@ mygoui.Typography(c, "Changes apply immediately.", mygoui.TypographyOptions{
 			{
 				Title:       "Vertical",
 				Description: "A fading viewport over a tall list of activity rows.",
-				Demo: func(c *ui.Context, s *State) {
-					scrollShadowVerticalBody(c, foundationsStateOf(s))
+				Demo: func(s *State) {
+					scrollShadowVerticalBody(foundationsStateOf(s))
 				},
 			},
 			{
 				Title:       "Horizontal",
 				Description: "The same edge fade along a wide row of cards.",
-				Demo: func(c *ui.Context, s *State) {
-					scrollShadowHorizontalBody(c, foundationsStateOf(s))
+				Demo: func(s *State) {
+					scrollShadowHorizontalBody(foundationsStateOf(s))
 				},
 			},
 		},
-		Code: `mygoui.ScrollShadow(c, &state.Feed, mygoui.ScrollShadowOptions{
+		Code: `mygoui.ScrollShadow(&state.Feed, mygoui.ScrollShadowOptions{
     Orientation: mygoui.ScrollShadowVertical,
-    Surface:     theme.Colors(c).SurfaceSecondary,
-    Height:      theme.Scale(c, 180),
+    Surface:     theme.Colors().SurfaceSecondary,
+    Height:      theme.Scale(180),
     Label:       "Scrollable activity",
 }, func() { /* rows */ })`,
 		Params: []ComponentParam{
@@ -366,15 +361,15 @@ mygoui.Typography(c, "Changes apply immediately.", mygoui.TypographyOptions{
 			{
 				Title:       "Section label",
 				Description: "A quiet label above a grouped set of rows.",
-				Demo:        func(c *ui.Context, s *State) { headerListBody(c) },
+				Demo:        func(s *State) { headerListBody() },
 			},
 			{
 				Title:       "Multiple sections",
 				Description: "Several labelled groups stack with a wider section gap.",
-				Demo:        func(c *ui.Context, s *State) { headerSectionsBody(c) },
+				Demo:        func(s *State) { headerSectionsBody() },
 			},
 		},
-		Code: `mygoui.Header(c, mygoui.HeaderOptions{Text: "Workspace"})`,
+		Code: `mygoui.Header(mygoui.HeaderOptions{Text: "Workspace"})`,
 		Params: []ComponentParam{
 			{"Text", "string", "required", "Label shown above the group."},
 		},

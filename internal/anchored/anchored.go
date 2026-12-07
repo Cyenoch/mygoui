@@ -4,6 +4,7 @@ package anchored
 
 import (
 	"github.com/Cyenoch/mygoui"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -18,51 +19,34 @@ func Side(p mygoui.Placement, fallback mygoui.Side) mygoui.Side {
 	return p.Side
 }
 
-// Apply attaches panel to anchor for a typed placement, falling back to the
-// component-appropriate side when the caller leaves it unset.
-func Apply(panel, anchor ui.Element, p mygoui.Placement, fallback mygoui.Side) ui.Element {
+// Placement converts a typed Placement onto MyGo's native ui.Placement,
+// falling back to the component-appropriate side when the caller leaves it unset.
+func Placement(p mygoui.Placement, fallback mygoui.Side) ui.Placement {
 	side := Side(p, fallback)
 	offset := p.Offset
 	if offset == 0 {
 		offset = defaultOffset
 	}
-	at, self := ui.AnchorBottom, ui.AnchorTop
+	align := s.Center
+	switch p.Align {
+	case mygoui.AlignStart:
+		align = s.Start
+	case mygoui.AlignEnd:
+		align = s.End
+	}
+	uiSide := ui.SideBottom
 	switch side {
 	case mygoui.SideTop:
-		at, self = ui.AnchorTop, ui.AnchorBottom
-		switch p.Align {
-		case mygoui.AlignStart:
-			at, self = ui.AnchorTopStart, ui.AnchorBottomStart
-		case mygoui.AlignEnd:
-			at, self = ui.AnchorTopEnd, ui.AnchorBottomEnd
-		}
-		panel.Margin(0, 0, offset, 0)
+		uiSide = ui.SideTop
 	case mygoui.SideRight:
-		at, self = ui.AnchorRight, ui.AnchorLeft
-		switch p.Align {
-		case mygoui.AlignStart:
-			at, self = ui.AnchorTopRight, ui.AnchorTopLeft
-		case mygoui.AlignEnd:
-			at, self = ui.AnchorBottomRight, ui.AnchorBottomLeft
-		}
-		panel.Margin(0, 0, 0, offset)
+		uiSide = ui.SideRight
 	case mygoui.SideLeft:
-		at, self = ui.AnchorLeft, ui.AnchorRight
-		switch p.Align {
-		case mygoui.AlignStart:
-			at, self = ui.AnchorTopLeft, ui.AnchorTopRight
-		case mygoui.AlignEnd:
-			at, self = ui.AnchorBottomLeft, ui.AnchorBottomRight
-		}
-		panel.Margin(0, offset, 0, 0)
-	default:
-		switch p.Align {
-		case mygoui.AlignStart:
-			at, self = ui.AnchorBottomStart, ui.AnchorTopStart
-		case mygoui.AlignEnd:
-			at, self = ui.AnchorBottomEnd, ui.AnchorTopEnd
-		}
-		panel.Margin(offset, 0, 0, 0)
+		uiSide = ui.SideLeft
 	}
-	return panel.AttachTo(anchor, at, self)
+	return ui.Placement{Side: uiSide, Align: align, Offset: offset}
+}
+
+// Attach places a panel beside anchor using p and fallback.
+func Attach(anchor ui.Element, p mygoui.Placement, fallback mygoui.Side, fn func(panel ui.Element)) {
+	ui.AttachTo(anchor, Placement(p, fallback), fn)
 }

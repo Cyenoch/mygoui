@@ -7,7 +7,7 @@ This is a native capability mapping, **not full Bklit React/export parity**.
 See [reference provenance](references.md) for pinned source and licensing.
 
 Chart constructors return `(ui.Element, error)`; render or propagate errors.
-Call `theme.Apply(c)` before charts. Imports do not register fonts, download
+Call `theme.Apply()` before charts. Imports do not register fonts, download
 geography or start timers. Rendering never mutates caller data.
 
 ## Ownership and inspection
@@ -30,14 +30,14 @@ type dashboard struct {
     samples []chart.Point
 }
 
-func (s *dashboard) view(c *ui.Context) {
-    theme.Apply(c)
-    _, err := chart.Line(c, chart.CartesianOptions{
+func (s *dashboard) view() {
+    theme.Apply()
+    _, err := chart.Line(chart.CartesianOptions{
         Options: chart.Options{Label: "Revenue", State: &s.selection},
         Series: []chart.Series{{ID: "revenue", Label: "Revenue", Points: s.samples}},
     })
     if err != nil {
-        ui.Text(c, err.Error())
+        ui.Text(err.Error())
     }
 }
 ```

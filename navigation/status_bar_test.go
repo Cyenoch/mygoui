@@ -10,13 +10,13 @@ import (
 )
 
 func TestStatusBarAnnouncesMessageChanges(t *testing.T) {
-	message := ""
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		StatusBar(c, StatusBarOptions{Label: "Status", Message: message})
+	message := ui.NewSignal("")
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		StatusBar(StatusBarOptions{Label: "Status", MessageFunc: message.Get})
 	}, 480, 60)
 	tt.UseScreenReader()
-	message = "Saved 2 files"
+	message.Set("Saved 2 files")
 	tt.Frame()
 	if got := tt.Announcements(); !slices.Equal(got, []string{"Saved 2 files"}) {
 		t.Fatalf("read out %q", got)
@@ -28,9 +28,9 @@ func TestStatusBarAnnouncesMessageChanges(t *testing.T) {
 
 func TestStatusBarItemsPressOnlyWithAnAction(t *testing.T) {
 	presses := 0
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		StatusBar(c, StatusBarOptions{Message: "Ready", Items: []StatusBarItemOptions{
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		StatusBar(StatusBarOptions{Message: "Ready", Items: []StatusBarItemOptions{
 			{Text: "UTF-8"},
 			{Separator: true},
 			{Icon: lucide.GitBranch(), Text: "main", Tooltip: "Switch branch", OnClick: func() { presses++ }},
@@ -57,9 +57,9 @@ func TestStatusBarItemsPressOnlyWithAnAction(t *testing.T) {
 // A narrow bar keeps its message readable and gives up the items of the
 // lowest priority first, leaving no rule beside a missing item.
 func TestStatusBarDropsLowPriorityItemsAndKeepsTheMessage(t *testing.T) {
-	view := func(c *ui.Context) {
-		theme.Apply(c)
-		StatusBar(c, StatusBarOptions{Message: "Saved 2 files", Items: []StatusBarItemOptions{
+	view := func() {
+		theme.Apply()
+		StatusBar(StatusBarOptions{Message: "Saved 2 files", Items: []StatusBarItemOptions{
 			{Text: "Ln 12, Col 4"},
 			{Text: "UTF-8"},
 			{Separator: true},
@@ -94,19 +94,19 @@ func TestStatusBarDropsLowPriorityItemsAndKeepsTheMessage(t *testing.T) {
 
 // A item that leaves the bar must not hand its focus to the one after it.
 func TestStatusBarFocusStaysWithItsItemWhenAnEarlierOneLeaves(t *testing.T) {
-	items := []StatusBarItemOptions{
+	items := ui.NewSignalFunc([]StatusBarItemOptions{
 		{Label: "Branch", Text: "main", OnClick: func() {}},
 		{Label: "Encoding", Text: "UTF-8", OnClick: func() {}},
 		{Label: "Alerts", Text: "3", OnClick: func() {}},
-	}
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		StatusBar(c, StatusBarOptions{Items: items})
+	}, nil)
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		StatusBar(StatusBarOptions{ItemsFunc: items.Get})
 	}, 480, 60)
 	if err := tt.Click("Encoding, UTF-8"); err != nil {
 		t.Fatal(err)
 	}
-	items = items[1:]
+	items.Set(items.Peek()[1:])
 	tt.Frame()
 	if !tt.Focused("Encoding, UTF-8") {
 		t.Fatal("the focus left its item when an earlier one was removed")

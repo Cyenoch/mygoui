@@ -4,6 +4,7 @@ import (
 	"github.com/Cyenoch/mygoui/internal/busy"
 	"github.com/Cyenoch/mygoui/internal/formstyle"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -21,6 +22,7 @@ type InputOptions struct {
 	// Loading shows a spinner at the field's end. The field stays editable;
 	// the caller owns the flag and the work behind it.
 	Loading            bool
+	LoadingFunc        func() bool
 	OnChange, OnSubmit func()
 }
 
@@ -43,14 +45,13 @@ type inputCoreOptions struct {
 // close to the width a browser gives an input.
 const inputDefaultWidth = 200
 
-// inputTextAnchor returns the value an editor edits, tolerating a nil pointer
-// by binding a throwaway empty string.
-func inputTextAnchor(value *string) *string {
+// inputTextAnchor returns the value an editor edits, tolerating a nil signal
+// by binding a throwaway empty signal.
+func inputTextAnchor(value *ui.Signal[string]) *ui.Signal[string] {
 	if value != nil {
 		return value
 	}
-	var empty string
-	return &empty
+	return ui.NewSignal("")
 }
 
 // inputAccessibleName is the name assistive technology reads for a control
@@ -67,65 +68,83 @@ func inputAccessibleName(label, ariaLabel, placeholder string) string {
 
 // inputEditor builds the input surface around one native single-line
 // editor. Hover, focus and invalid paint stay live through fieldSurface.
-func inputEditor(c *ui.Context, value *string, o inputCoreOptions) ui.Element {
-	e := ui.TextInputBase(c, value)
-	e = fieldText(e, c)
+func inputEditor(value *ui.Signal[string], o inputCoreOptions) ui.Element {
+	ed := ui.TextInputBase(value)
 	if o.Placeholder != "" {
-		e.Placeholder(o.Placeholder)
+		ed.Placeholder(o.Placeholder)
 	}
+	if o.Password {
+		ed.Password(true)
+	}
+	if o.ReadOnly {
+		ed.ReadOnly(true)
+	}
+	if o.OnChange != nil {
+		ed.OnChange(o.OnChange)
+	}
+	if o.OnSubmit != nil {
+		ed.OnSubmit(o.OnSubmit)
+	}
+	e := ed.Element
 	if o.Name != "" {
 		e.Label(o.Name)
 	}
-	if o.Password {
-		e.Password()
-	}
-	if o.ReadOnly {
-		e.ReadOnly(true)
+	attrs := []s.Attr{
+		s.Padding(theme.Scale(5), theme.Space(3), theme.Scale(5), theme.Space(3)),
+		s.MinHeight(theme.Scale(32)),
+		s.Shrink(0),
 	}
 	if o.FullWidth {
-		e.FillWidth()
+		attrs = append(attrs, s.Width(s.Fill))
 	} else {
-		e.MinWidth(theme.Scale(c, inputDefaultWidth))
+		attrs = append(attrs, s.MinWidth(theme.Scale(inputDefaultWidth)))
 	}
-	e = e.PaddingX(theme.Space(3)).PaddingY(theme.Scale(c, 5)).
-		MinHeight(theme.Scale(c, 32)).Shrink(0)
-	e = fieldSurface(e, c, o.Variant, o.Invalid, o.Disabled)
-	if o.OnChange != nil {
-		e.OnChange(o.OnChange)
-	}
-	if o.OnSubmit != nil {
-		e.OnSubmit(o.OnSubmit)
-	}
-	return e
+	e = fieldText(e).Style(attrs...)
+	return fieldSurface(e, o.Variant, o.Invalid, o.Disabled)
 }
 
 // loadingInput is inputEditor with a trailing spinner while loading. The
 // spinner is painted on the editor, which stays the one element callers size
 // and focus; the end padding lasts from the flag to the end of the fade, so
 // typed text never runs under the spinner.
-func loadingInput(c *ui.Context, value *string, o inputCoreOptions, loading bool) ui.Element {
-	editor := inputEditor(c, value, o).Busy(loading)
-	shown := busy.Swap(editor, loading)
-	if !loading && shown == 0 {
+func loadingInput(value *ui.Signal[string], o inputCoreOptions, isLoading func() bool) ui.Element {
+	c := ui.Current()
+	editor := inputEditor(value, o)
+	if isLoading == nil {
 		return editor
 	}
-	size, inset := theme.Scale(c, busySize), theme.Scale(c, theme.Space(3))
-	editor.PaddingEnd(inset + size + theme.Scale(c, theme.Space(2)))
-	ink := theme.Colors(c).MutedForeground.Alpha(shown)
-	still := theme.ReduceMotion(c)
-	rtl := c.Direction() == ui.RightToLeft
-	// DrawOver also carries the focus ring, which this replaces.
-	focused := editor.FocusWithin() && !o.Disabled
-	ring := formstyle.FieldFace(c, focused, o.Invalid).Ring
-	return editor.DrawOver(func(p *ui.Painter, r ui.Rect) {
-		if focused {
-			formstyle.FieldRing(p, r, theme.RadiusScale().Field, ring)
+	editor.Busy(isLoading)
+	shown := busy.Swap(isLoading)
+	size, inset, gap := theme.Scale(busySize), theme.Scale(theme.Space(3)), theme.Scale(theme.Space(2))
+	editor.Style(s.PaddingEnd(func() float32 {
+		if isLoading() || shown.Get() > 0 {
+			return inset + size + gap
 		}
+		return inset
+	}))
+	ui.Effect(func() {
+		_ = shown.Get()
+		_ = editor.FocusWithin()
+		_ = theme.ColorsFor(c)
+		editor.Repaint()
+	})
+	return editor.DrawOver(func(p *ui.Painter, r ui.Rect) {
+		focused := editor.FocusWithin() && !o.Disabled
+		if focused {
+			face := formstyle.FieldFaceMode(c.Theme().Dark, true, o.Invalid)
+			formstyle.FieldRing(p, r, theme.RadiusScale().Field, face.Ring)
+		}
+		alpha := shown.Peek()
+		if alpha <= 0 {
+			return
+		}
+		ink := theme.ColorsFor(c).MutedForeground.Alpha(alpha)
+		rtl := c.Direction() == ui.RightToLeft
 		x := r.X + r.W - inset - size/2
 		if rtl {
 			x = r.X + inset + size/2
 		}
-		busy.PaintSpinner(p, x, r.Y+r.H/2, size, ink, still)
+		busy.PaintSpinner(p, x, r.Y+r.H/2, size, ink, p.ReduceMotion())
 	})
 }
 
@@ -134,12 +153,12 @@ const busySize = 14
 
 // inputField composes label, description and error around an input. The
 // description is hidden while invalid.
-func inputField(c *ui.Context, o InputOptions, hideDescriptionOnInvalid bool, body func()) ui.Element {
+func inputField(o InputOptions, hideDescriptionOnInvalid bool, body func()) ui.Element {
 	description := o.Description
 	if hideDescriptionOnInvalid && o.Invalid {
 		description = ""
 	}
-	return Field(c, FieldOptions{
+	return Field(FieldOptions{
 		Label:       o.Label,
 		Description: description,
 		Error:       o.Error,
@@ -157,12 +176,18 @@ func inputNeedsField(o InputOptions) bool {
 
 // Input renders a single-line native editor: typing commits
 // to value, and Enter submits without a fabricated action.
-func Input(c *ui.Context, value *string, o InputOptions) ui.Element {
+func Input(value *ui.Signal[string], o InputOptions) ui.Element {
 	// An error message implies the invalid state.
 	o.Invalid = o.Invalid || o.Error != ""
 	value = inputTextAnchor(value)
+	var isLoading func() bool
+	if o.LoadingFunc != nil {
+		isLoading = o.LoadingFunc
+	} else if o.Loading {
+		isLoading = func() bool { return true }
+	}
 	build := func() ui.Element {
-		return loadingInput(c, value, inputCoreOptions{
+		return loadingInput(value, inputCoreOptions{
 			Placeholder: o.Placeholder,
 			Name:        inputAccessibleName(o.Label, o.AriaLabel, o.Placeholder),
 			Variant:     o.Variant,
@@ -173,10 +198,10 @@ func Input(c *ui.Context, value *string, o InputOptions) ui.Element {
 			FullWidth:   o.FullWidth,
 			OnChange:    o.OnChange,
 			OnSubmit:    o.OnSubmit,
-		}, o.Loading)
+		}, isLoading)
 	}
 	if !inputNeedsField(o) {
 		return build()
 	}
-	return inputField(c, o, true, func() { build() })
+	return inputField(o, true, func() { build() })
 }

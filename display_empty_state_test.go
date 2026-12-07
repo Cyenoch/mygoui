@@ -16,9 +16,9 @@ import (
 // empty state with nothing to say still names what is missing, while caller
 // content replaces it.
 func TestEmptyStateDefaultsToTheLocalePlaceholder(t *testing.T) {
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		mygoui.EmptyState(c, mygoui.EmptyStateOptions{})
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		mygoui.EmptyState(mygoui.EmptyStateOptions{})
 	}, 240, 80)
 	placeholder := locale.M().Empty
 	if placeholder == "" {
@@ -28,9 +28,9 @@ func TestEmptyStateDefaultsToTheLocalePlaceholder(t *testing.T) {
 		t.Fatalf("empty state shows %v, want %q", tt.Texts(), placeholder)
 	}
 
-	tt = ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		mygoui.EmptyState(c, mygoui.EmptyStateOptions{
+	tt = ui.NewTester(func() {
+		theme.ApplyMode(false)
+		mygoui.EmptyState(mygoui.EmptyStateOptions{
 			Title: "No saved searches", Description: "Save one to see it here.",
 		})
 	}, 240, 80)
@@ -47,20 +47,20 @@ func TestEmptyStateCentersRecoveryButton(t *testing.T) {
 		for _, scale := range []float32{1, 1.3} {
 			t.Run(fmt.Sprintf("%d/%.1f", width, scale), func(t *testing.T) {
 				clicks := 0
-				tt := ui.NewTester(func(c *ui.Context) {
-					theme.ApplyMode(c, false)
-					mygoui.EmptyState(c, mygoui.EmptyStateOptions{
+				tt := ui.NewTester(func() {
+					theme.ApplyMode(false)
+					mygoui.EmptyState(mygoui.EmptyStateOptions{
 						Title: "No saved searches", Icon: lucide.Search(),
 						Description: "Searches you save appear here.",
 						Action: func() {
-							mygoui.Button(c, mygoui.ButtonOptions{
+							mygoui.Button(mygoui.ButtonOptions{
 								Label: "Create search", Icon: lucide.Plus(),
 								Variant: mygoui.ButtonSecondary, Size: theme.ButtonSmall,
 								OnClick: func() { clicks++ },
 							})
 						},
 					}).Label("Empty result")
-				}, width, 500)
+				}, float32(width), 500)
 				tt.SetPreferences(ui.Preferences{TextScale: scale, ReduceMotion: true})
 				tt.Frame()
 				root, ok := tt.Find("Empty result")

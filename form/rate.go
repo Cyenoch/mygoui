@@ -6,6 +6,7 @@ import (
 
 	"github.com/Cyenoch/mygoui/internal/style"
 	"github.com/Cyenoch/mygoui/theme"
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -27,11 +28,11 @@ const (
 	rateStarGap  = 4
 )
 
-// Rate is a star rating of *value out of Count. The pointer previews and a
+// Rate is a star rating of value out of Count. The pointer previews and a
 // click sets the rating; the arrows step it, Page Up and Page Down move it a
 // whole star, and Home and End take it to none and all.
-func Rate(c *ui.Context, value *float64, o RateOptions) ui.Element {
-	t := theme.Colors(c)
+func Rate(value *ui.Signal[float64], o RateOptions) ui.Element {
+	c := ui.Current()
 	count := o.Count
 	if count <= 0 {
 		count = 5
@@ -42,123 +43,164 @@ func Rate(c *ui.Context, value *float64, o RateOptions) ui.Element {
 	}
 	disabled := o.Disabled || value == nil
 	if value == nil {
-		var none float64
-		value = &none
+		value = ui.NewSignal(0.0)
 	}
-	rtl := c.Direction() == ui.RightToLeft
-	size, gap := theme.Scale(c, rateStarSize), theme.Scale(c, rateStarGap)
+	rtl := func() bool { return c.Direction() == ui.RightToLeft }
+	size, gap := theme.Scale(rateStarSize), theme.Scale(rateStarGap)
 	width := float32(count)*(size+gap) - gap
 
 	var root ui.Element
 	if o.ReadOnly {
-		root = ui.Box(c)
+		root = ui.Box()
 	} else {
-		root = ui.ButtonBase(c).FocusRing(false).Cursor(ui.CursorPointer)
+		root = ui.ButtonBase().FocusRing(false).Style(mygostyle.Cursor(mygostyle.CursorPointer))
 	}
-	root = style.Disabled(root.Size(width, size).Shrink(0).Role(ui.RoleSlider).Label(o.AriaLabel), disabled)
+	root = style.Disabled(
+		root.Style(mygostyle.Width(width), mygostyle.Height(size), mygostyle.Shrink(0)).
+			Role(ui.RoleSlider).Label(o.AriaLabel),
+		disabled,
+	)
 
-	shown, previewing := *value, false
+	hoverX := ui.NewSignal(float32(-1))
+	preview := func() (float64, bool) {
+		x := hoverX.Get()
+		if x < 0 {
+			return 0, false
+		}
+		return rateAt(x, size, gap, count, o.AllowHalf), true
+	}
+
 	if !o.ReadOnly && !disabled {
 		set := func(v float64) {
 			v = math.Min(math.Max(v, 0), float64(count))
-			if v == *value {
+			if v == value.Peek() {
 				return
 			}
-			*value = v
+			value.Set(v)
 			if o.OnChange != nil {
 				o.OnChange()
 			}
 		}
-		x, _, over := root.PointerPosition()
-		if rtl {
-			x = width - x
-		}
-		pointed := rateAt(x, size, gap, count, o.AllowHalf)
-		if over {
-			shown, previewing = pointed, true
-		}
-		root.OnClick(func() {
-			switch {
-			case !over: // Enter and Space click too, without a star to choose.
-			case o.AllowClear && pointed == *value:
-				set(0)
-			default:
-				set(pointed)
+		root.OnPointerMove(func(x, _ float32) {
+			if rtl() {
+				x = width - x
+			}
+			hoverX.Set(x)
+		})
+		root.OnHover(func(in bool) {
+			if !in {
+				hoverX.Set(-1)
 			}
 		})
-		forward, back := ui.KeyRight, ui.KeyLeft
-		if rtl {
-			forward, back = back, forward
-		}
+		root.OnClick(func() {
+			p, ok := preview()
+			switch {
+			case !ok: // Enter and Space click too, without a star to choose.
+			case o.AllowClear && p == value.Peek():
+				set(0)
+			default:
+				set(p)
+			}
+		})
 		// Snap a value off the grid before stepping from it.
-		at := math.Round(*value/step) * step
-		for _, k := range [...]struct {
-			key ui.Key
-			to  float64
-		}{
-			{forward, at + step}, {ui.KeyUp, at + step},
-			{back, at - step}, {ui.KeyDown, at - step},
-			{ui.KeyPageUp, at + 1}, {ui.KeyPageDown, at - 1},
-			{ui.KeyHome, 0}, {ui.KeyEnd, float64(count)},
-		} {
-			root.OnShortcut(0, k.key, func() { set(k.to) })
-		}
+		at := func() float64 { return math.Round(value.Peek()/step) * step }
+		root.OnShortcut(0, ui.KeyRight, func() {
+			if rtl() {
+				set(at() - step)
+			} else {
+				set(at() + step)
+			}
+		})
+		root.OnShortcut(0, ui.KeyUp, func() { set(at() + step) })
+		root.OnShortcut(0, ui.KeyLeft, func() {
+			if rtl() {
+				set(at() + step)
+			} else {
+				set(at() - step)
+			}
+		})
+		root.OnShortcut(0, ui.KeyDown, func() { set(at() - step) })
+		root.OnShortcut(0, ui.KeyPageUp, func() { set(at() + 1) })
+		root.OnShortcut(0, ui.KeyPageDown, func() { set(at() - 1) })
+		root.OnShortcut(0, ui.KeyHome, func() { set(0) })
+		root.OnShortcut(0, ui.KeyEnd, func() { set(float64(count)) })
 		// Enter and Space would click the star under a resting pointer.
 		root.OnShortcut(0, ui.KeyEnter, func() {})
 		root.OnShortcut(0, ui.KeySpace, func() {})
 	}
-	shown = math.Min(math.Max(shown, 0), float64(count))
-	root.Range(0, float64(count), *value).Step(step).
-		Value(strconv.FormatFloat(*value, 'f', -1, 64) + " / " + strconv.Itoa(count))
 
-	focused := root.FocusVisible()
-	// Stars fill as the rating is set; the pointer's preview follows it at once.
-	stars := ui.Local(root, rateStarsKey{}, func() rateStars { return rateStars{} })
-	fills := stars.fills[:0]
-	for i := range count {
-		fill := float32(math.Min(math.Max(shown-float64(i), 0), 1))
+	root.Range(0, float64(count), value.Get).Step(step).
+		Value(func() string {
+			return strconv.FormatFloat(value.Get(), 'f', -1, 64) + " / " + strconv.Itoa(count)
+		})
+
+	stars := &rateStars{}
+	anim := ui.Animation{Duration: theme.Motion().State, Ease: theme.Motion().Ease}
+	starFills := make([]*ui.Animated, count)
+	starTarget := func(i int) (float32, bool) {
+		shown := value.Get()
+		p, previewing := preview()
 		if previewing {
-			fill = root.Jump(rateStarKey(i), fill)
-		} else {
-			fill = root.AnimateTo(rateStarKey(i), fill, ui.Animation{Duration: theme.Motion().State, Ease: theme.Motion().Ease})
+			shown = p
 		}
-		fills = append(fills, fill)
+		shown = math.Min(math.Max(shown, 0), float64(count))
+		return float32(math.Min(math.Max(shown-float64(i), 0), 1)), previewing
 	}
-	stars.fills = fills
+	for i := range count {
+		initFill, _ := starTarget(i)
+		starFills[i] = ui.NewAnimated(initFill, anim)
+		type targetKey struct {
+			fill       float32
+			previewing bool
+		}
+		ui.Watch(func() targetKey {
+			f, p := starTarget(i)
+			return targetKey{f, p}
+		}, func(next, _ targetKey) {
+			if next.previewing {
+				starFills[i].Jump(next.fill)
+				return
+			}
+			starFills[i].Animate(next.fill, anim)
+		})
+	}
+	ui.Effect(func() {
+		for _, a := range starFills {
+			_ = a.Get()
+		}
+		_ = c.Direction()
+		_ = root.FocusVisible()
+		_ = theme.ColorsFor(c)
+		root.Repaint()
+	})
 	root.Draw(func(p *ui.Painter, r ui.Rect) {
-		paths := stars.at(r, count, size, gap, rtl)
+		t := theme.ColorsFor(c)
+		isRTL := rtl()
+		paths := stars.at(r, count, size, gap, isRTL)
 		for i := range count {
 			box := paths[i].box
 			star := paths[i].path
-			fill := fills[i]
+			fill := starFills[i].Peek()
 			if fill < 1 {
 				rateFillStar(p, star, t.Input)
 			}
 			if fill > 0 {
 				part := box
 				part.W = size * fill
-				if rtl {
+				if isRTL {
 					part.X = box.X + size - part.W
 				}
 				p.Clip(part, 0, func() { rateFillStar(p, star, t.Warning) })
 			}
 		}
-		if focused {
-			p.FocusRing(r, choiceRadii(theme.RadiusScale().SM))
+		if root.FocusVisible() {
+			p.FocusRing(r, theme.RadiusScale().SM)
 		}
 	})
 	return root
 }
 
-// rateStarKey names the animated fill of one star.
-type rateStarKey int
-
-// rateStarsKey keeps a rating's star fills and paths across frames, which
-// paint the same stars until the rating moves or resizes.
-type rateStarsKey struct{}
-
 type rateStars struct {
-	fills []float32
 	r     ui.Rect
 	rtl   bool
 	paths []rateStar
@@ -197,7 +239,7 @@ func rateAt(x, size, gap float32, count int, half bool) float64 {
 }
 
 // rateFillStar fills a star and strokes it for rounded points.
-func rateFillStar(p *ui.Painter, star *ui.Path, ink ui.Color) {
+func rateFillStar(p *ui.Painter, star *ui.Path, ink mygostyle.Color) {
 	p.FillPath(star, ink)
 	p.StrokePath(star, 1.5, ink)
 }

@@ -10,6 +10,7 @@ import (
 	"github.com/Cyenoch/mygoui/internal/style"
 	"github.com/Cyenoch/mygoui/locale"
 	"github.com/Cyenoch/mygoui/theme"
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -42,10 +43,17 @@ type ShortcutGroup struct {
 // it shows and the search text, which each opening clears. Keep one per
 // window.
 type ShortcutsDialogState struct {
-	Open  bool
-	Query string
+	Open  *ui.Signal[bool]
+	Query *ui.Signal[string]
+}
 
-	shown bool
+func (s *ShortcutsDialogState) ensure() {
+	if s.Open == nil {
+		s.Open = ui.NewSignal(false)
+	}
+	if s.Query == nil {
+		s.Query = ui.NewSignal("")
+	}
 }
 
 // ShortcutsDialogOptions configures a shortcut sheet.
@@ -53,6 +61,7 @@ type ShortcutsDialogOptions struct {
 	Title     string
 	Groups    []ShortcutGroup
 	OnDismiss func()
+	Ref       *ui.Element
 }
 
 // shortcutsTwoColumns is the window width from which the groups sit in two
@@ -64,42 +73,51 @@ const shortcutsTwoColumns = 800
 // takes the focus and narrows the rows to those whose label or keys contain
 // every word typed, whatever the case ("ctrl k", "cmd"), marking the match in
 // the labels; the title and the field stay in place while the rows scroll.
-// The rows are built whole, which suits the few hundred a shortcut sheet
-// holds.
-func ShortcutsDialog(c *ui.Context, state *ShortcutsDialogState, o ShortcutsDialogOptions) ui.Element {
+func ShortcutsDialog(state *ShortcutsDialogState, o ShortcutsDialogOptions) ui.Element {
 	if state == nil {
 		panic("overlay: ShortcutsDialog requires a caller-owned state")
 	}
-	if state.Open && !state.shown {
-		state.Query = ""
-	}
-	state.shown = state.Open
-	w, _ := c.Size()
-	columns := 1
-	var width float32
-	if w >= shortcutsTwoColumns {
-		columns, width = 2, 720
-	}
-	return Dialog(c, &state.Open, DialogOptions{
+	state.ensure()
+	c := ui.Current()
+	size := c.Size()
+	ui.Watch(state.Open.Get, func(on, prev bool) {
+		if on && !prev && state.Query.Peek() != "" {
+			state.Query.Set("")
+		}
+	})
+	return dialog(state.Open, DialogOptions{
 		Title:     o.Title,
-		Width:     width,
 		OnDismiss: o.OnDismiss,
-		Header:    func() { shortcutsHeader(c, state, o.Title) },
-		Body:      func() { shortcutsBody(c, o.Groups, strings.Fields(strings.ToLower(state.Query)), columns) },
+		Header:    func() { shortcutsHeader(state, o.Title) },
+		Body:      func() { shortcutsBody(c, size, state.Query, o.Groups) },
+		Ref:       o.Ref,
+	}, sheetMode{
+		widthFunc: func() float32 {
+			if size.Get().Width >= shortcutsTwoColumns {
+				return 720
+			}
+			return 0
+		},
 	})
 }
 
-func shortcutsHeader(c *ui.Context, state *ShortcutsDialogState, title string) {
+func shortcutsHeader(state *ShortcutsDialogState, title string) {
+	c := ui.Current()
 	if title != "" {
-		style.Text(ui.Text(c, title), c, theme.H4()).FontWeight(theme.WeightBold).
+		style.Text(ui.Text(title), theme.H4()).Style(mygostyle.FontWeight(theme.WeightBold)).
 			Role(ui.RoleHeading).Level(2)
 	}
 	// The header keeps clear of the close button beside the title; the
 	// field sits below the button and takes that room back.
-	overlap := theme.Space(2) + theme.Scale(c, closeButtonSize()) - theme.Space(6)
-	ui.Box(c).FillWidth().MinWidth(0).Margin(theme.Space(2), 0, 0, 0).MarginEnd(-max(overlap, 0)).Children(func() {
-		form.SearchField(c, &state.Query, form.SearchFieldOptions{
-			Placeholder: locale.M().Search, FullWidth: true,
+	overlap := theme.Space(2) + theme.ScaleFor(c, closeButtonSize()) - theme.Space(6)
+	ui.Box().Style(
+		mygostyle.Width(mygostyle.Fill),
+		mygostyle.MinWidth(0),
+		mygostyle.Margin(theme.Space(2), 0, 0, 0),
+		mygostyle.MarginEnd(-max(overlap, 0)),
+	).Children(func() {
+		form.SearchField(state.Query, form.SearchFieldOptions{
+			Placeholder: locale.M().Search, FullWidth: true, AutoFocus: true,
 		})
 	})
 }
@@ -116,80 +134,96 @@ type shortcutHits struct {
 
 func (h shortcutHits) weight() int { return len(h.items) + 1 }
 
-func shortcutsBody(c *ui.Context, groups []ShortcutGroup, words []string, columns int) {
-	var hits []shortcutHits
-	for i, group := range groups {
-		var items []int
-		for j := range group.Items {
-			if group.Items[j].matches(words) {
-				items = append(items, j)
+func shortcutsBody(c *ui.Context, size ui.Reader[ui.Size], query *ui.Signal[string], groups []ShortcutGroup) {
+	ui.Column().Style(
+		mygostyle.Width(mygostyle.Fill),
+		mygostyle.MinWidth(0),
+		mygostyle.MinHeight(theme.ScaleFor(c, shortcutsBodyHeight)),
+		mygostyle.Padding(theme.Space(2), 0, 0, 0),
+	).Children(func() {
+		ui.Dynamic(func() {
+			words := strings.Fields(strings.ToLower(query.Get()))
+			columns := 1
+			if size.Get().Width >= shortcutsTwoColumns {
+				columns = 2
 			}
-		}
-		if len(items) > 0 {
-			hits = append(hits, shortcutHits{group: i, items: items})
-		}
-	}
-	list := ui.Column(c).FillWidth().MinWidth(0).MinHeight(theme.Scale(c, shortcutsBodyHeight)).
-		Padding(theme.Space(2), 0, 0, 0)
-	list.Children(func() {
-		if len(hits) == 0 {
-			mygoui.EmptyState(c, mygoui.EmptyStateOptions{Description: locale.M().NoResults})
-			return
-		}
-		if columns < 2 {
-			shortcutColumn(c, groups, hits, words)
-			return
-		}
-		// Each group goes to the shorter column, so the two stay level.
-		var split [2][]shortcutHits
-		var weight [2]int
-		for _, h := range hits {
-			side := 0
-			if weight[1] < weight[0] {
-				side = 1
+			var hits []shortcutHits
+			for i, group := range groups {
+				var items []int
+				for j := range group.Items {
+					if group.Items[j].matches(words) {
+						items = append(items, j)
+					}
+				}
+				if len(items) > 0 {
+					hits = append(hits, shortcutHits{group: i, items: items})
+				}
 			}
-			split[side] = append(split[side], h)
-			weight[side] += h.weight()
-		}
-		ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Start).Gap(theme.Space(8)).Children(func() {
-			for i := range split {
-				ui.Column(c.Key(i)).Grow(1).Basis(0).MinWidth(0).Children(func() {
-					shortcutColumn(c, groups, split[i], words)
-				})
+			if len(hits) == 0 {
+				mygoui.EmptyState(mygoui.EmptyStateOptions{Description: locale.M().NoResults})
+				return
 			}
+			if columns < 2 {
+				shortcutColumn(c, groups, hits, words)
+				return
+			}
+			// Each group goes to the shorter column, so the two stay level.
+			var split [2][]shortcutHits
+			var weight [2]int
+			for _, h := range hits {
+				side := 0
+				if weight[1] < weight[0] {
+					side = 1
+				}
+				split[side] = append(split[side], h)
+				weight[side] += h.weight()
+			}
+			ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Align(mygostyle.Start), mygostyle.Gap(theme.Space(8))).Children(func() {
+				for i := range split {
+					ui.Column().Key(i).Style(mygostyle.Grow(1), mygostyle.Basis(0), mygostyle.MinWidth(0)).Children(func() {
+						shortcutColumn(c, groups, split[i], words)
+					})
+				}
+			})
 		})
 	})
 }
 
 func shortcutColumn(c *ui.Context, groups []ShortcutGroup, hits []shortcutHits, words []string) {
-	t := theme.Colors(c)
-	ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space(4)).Children(func() {
+	ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(theme.Space(4))).Children(func() {
 		for _, h := range hits {
 			group := groups[h.group]
-			section := ui.Column(c.Key(h.group)).FillWidth().MinWidth(0).Role(ui.RoleList).Label(group.Title)
+			section := ui.Column().Key(h.group).Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0)).Role(ui.RoleList).Label(group.Title)
 			section.Children(func() {
 				if group.Title != "" {
 					ts := theme.XS()
 					ts.Weight = theme.WeightMedium
-					style.Text(ui.Text(c, group.Title), c, ts).TextColor(t.MutedForeground).
-						Margin(0, 0, theme.Space(1), 0)
+					style.Text(ui.Text(group.Title), ts).Style(
+						mygostyle.TextColor(func() mygostyle.Color { return theme.ColorsFor(c).MutedForeground }),
+						mygostyle.Margin(0, 0, theme.Space(1), 0),
+					)
 				}
 				for _, j := range h.items {
-					shortcutRow(c.Key(j), group.Items[j], words)
+					shortcutRow(c, group.Items[j], words).Key(j)
 				}
 			})
 		}
 	})
 }
 
-func shortcutRow(c *ui.Context, item Shortcut, words []string) {
-	row := ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Gap(theme.Space(4)).
-		MinHeight(theme.Scale(c, theme.Space(8))).Role(ui.RoleListItem)
-	row.Children(func() {
-		mygoui.Highlight(c, mygoui.HighlightOptions{Text: item.Label, Queries: words, IgnoreCase: true}).
-			Grow(1).Basis(0).MinWidth(0)
+func shortcutRow(c *ui.Context, item Shortcut, words []string) ui.Element {
+	row := ui.Row().Style(
+		mygostyle.Width(mygostyle.Fill),
+		mygostyle.MinWidth(0),
+		mygostyle.Align(mygostyle.Center),
+		mygostyle.Gap(theme.Space(4)),
+		mygostyle.MinHeight(theme.ScaleFor(c, theme.Space(8))),
+	).Role(ui.RoleListItem)
+	return row.Children(func() {
+		mygoui.Highlight(mygoui.HighlightOptions{Text: item.Label, Queries: words, IgnoreCase: true}).
+			Style(mygostyle.Grow(1), mygostyle.Basis(0), mygostyle.MinWidth(0))
 		if caps := item.caps(); len(caps) > 0 {
-			mygoui.KbdGroup(c, mygoui.KbdOptions{Keys: caps}).AlignSelf(ui.Center)
+			mygoui.KbdGroup(mygoui.KbdOptions{Keys: caps}).Style(mygostyle.AlignSelf(mygostyle.Center))
 		}
 	})
 }

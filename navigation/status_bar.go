@@ -7,6 +7,7 @@ import (
 	"github.com/Cyenoch/mygoui"
 	"github.com/Cyenoch/mygoui/internal/style"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -22,12 +23,15 @@ const (
 
 // StatusBarOptions configures a window's status strip. Message is the
 // transient text at the leading edge: the caller sets it, and clears it when
-// it no longer applies. Items are the permanent trailing items.
+// it no longer applies. MessageFunc and ItemsFunc supply reactive updates when
+// set. Items are the permanent trailing items.
 type StatusBarOptions struct {
-	Message string
-	Label   string
-	Tone    StatusBarTone
-	Items   []StatusBarItemOptions
+	Message     string
+	MessageFunc func() string
+	Label       string
+	Tone        StatusBarTone
+	Items       []StatusBarItemOptions
+	ItemsFunc   func() []StatusBarItemOptions
 }
 
 // StatusBarProgress is a small progress track in an item: Value runs from 0
@@ -66,54 +70,120 @@ const statusBarMessageMin = 96
 // the pressable ones. The row measures itself from the layout of the frame
 // before, so a resize settles in the next frame; meanwhile it clips what
 // does not fit.
-func StatusBar(c *ui.Context, o StatusBarOptions) ui.Element {
-	t := theme.Colors(c)
-	face, ink := t.MutedBackground, legibleInk(t.MutedForeground, t.Foreground, t.MutedBackground.Over(t.Background))
-	switch o.Tone {
-	case StatusBarWarning:
-		face = t.Warning
-		ink = readableOn(face)
-	case StatusBarError:
-		face = t.Destructive
-		ink = readableOn(face)
+func StatusBar(o StatusBarOptions) ui.Element {
+	c := ui.Current()
+	faceOf := func() (face, ink s.Color, pal theme.Palette) {
+		pal = theme.ColorsFor(c)
+		face = pal.MutedBackground
+		ink = legibleInk(pal.MutedForeground, pal.Foreground, pal.MutedBackground.Over(pal.Background))
+		switch o.Tone {
+		case StatusBarWarning:
+			face = pal.Warning
+			ink = readableOn(face)
+		case StatusBarError:
+			face = pal.Destructive
+			ink = readableOn(face)
+		}
+		return face, ink, pal
 	}
-	pad, gap := scale(c, theme.Space(2)), scale(c, theme.Space(2))
-	root := ui.Row(c).FillWidth().MinWidth(0).Shrink(0).AlignItems(ui.Center).Clip().
-		Height(scale(c, theme.Space(6))).PaddingX(pad).Gap(gap).
-		Background(face).TextColor(ink).
-		BorderWidth(hairline, 0, 0, 0).BorderColor(t.Border).Role(ui.RoleGroup)
+	pad, gap := scale(theme.Space(2)), scale(theme.Space(2))
+	root := ui.Row().Style(
+		s.Width(s.Fill),
+		s.MinWidth(0),
+		s.NoShrink(true),
+		s.Align(s.Center),
+		s.Overflow(s.Clip),
+		s.Height(scale(theme.Space(6))),
+		s.Padding(0, pad, 0, pad),
+		s.Gap(gap),
+		s.Background(func() s.Color { face, _, _ := faceOf(); return face }),
+		s.TextColor(func() s.Color { _, ink, _ := faceOf(); return ink }),
+		s.BorderColor(func() s.Color { return theme.ColorsFor(c).Border }),
+		s.BorderWidth(hairline, 0, 0, 0),
+	).Role(ui.RoleGroup)
 	if o.Label != "" {
 		root.Label(o.Label)
 	}
-	avail := root.LayoutBounds().W - 2*pad
-	root.DrawOver(func(_ *ui.Painter, r ui.Rect) { invalidateOnResize(c, avail+2*pad, r.W) })
+	rootSize := root.Size()
+	msgOf := func() string {
+		if o.MessageFunc != nil {
+			return o.MessageFunc()
+		}
+		return o.Message
+	}
+	itemsOf := func() []StatusBarItemOptions {
+		if o.ItemsFunc != nil {
+			return o.ItemsFunc()
+		}
+		return o.Items
+	}
+	var keys []string
+	byKey := make(map[string]StatusBarItemOptions)
+	keyed := ui.NewMemoFunc(func() []string {
+		items := itemsOf()
+		ks := statusBarKeys(items)
+		byKey = make(map[string]StatusBarItemOptions, len(items))
+		for i, k := range ks {
+			byKey[k] = items[i]
+		}
+		keys = ks
+		return ks
+	}, slices.Equal[[]string])
+	itemSizes := make(map[string]ui.Reader[ui.Size])
+	lastWidths := make(map[string]float32)
+	shownMemo := ui.NewMemoFunc(func() []bool {
+		ks := keyed.Get()
+		items := make([]StatusBarItemOptions, len(ks))
+		widths := make([]float32, len(ks))
+		for i, k := range ks {
+			items[i] = byKey[k]
+			if sz, ok := itemSizes[k]; ok {
+				if w := sz.Get().Width; w > 0 {
+					lastWidths[k] = w
+				}
+			}
+			widths[i] = lastWidths[k]
+		}
+		room := rootSize.Get().Width - 2*pad - gap - theme.ScaleFor(c, statusBarMessageMin)
+		return statusBarFit(items, widths, room, theme.ScaleFor(c, theme.Space(0.5)))
+	}, slices.Equal[[]bool])
+
 	root.Children(func() {
 		// The region is built while empty too: a live region reads the
 		// changes of an element that was already there.
-		style.Text(ui.Text(c, o.Message), c, theme.XS()).SingleLine().
-			Grow(1).Basis(0).MinWidth(scale(c, statusBarMessageMin)).Role(ui.RoleStatus).
-			ContentTransition(ui.ContentTransition{})
-		if len(o.Items) == 0 {
+		style.Text(ui.Text(msgOf), theme.XS()).Style(
+			s.SingleLine(true),
+			s.Grow(1),
+			s.Basis(0),
+			s.MinWidth(scale(statusBarMessageMin)),
+		).Role(ui.RoleStatus).ContentTransition(ui.ContentTransition{})
+		if o.ItemsFunc == nil && len(o.Items) == 0 {
 			return
 		}
-		row := ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(scale(c, theme.Space(0.5))).FocusGroup(ui.Horizontal)
+		row := ui.Row().Style(s.NoShrink(true), s.Align(s.Center), s.Gap(scale(theme.Space(0.5)))).FocusGroup(ui.Horizontal)
 		row.Children(func() {
-			items := make([]ui.Element, len(o.Items))
-			widths := make([]float32, len(o.Items))
-			keys := statusBarKeys(o.Items)
-			for i := range o.Items {
-				items[i] = buildStatusBarItem(c.Key(keys[i]), o.Items[i], t, ink, o.Tone)
-				widths[i] = items[i].LayoutBounds().W
-				w := widths[i]
-				items[i].DrawOver(func(_ *ui.Painter, r ui.Rect) { invalidateOnResize(c, w, r.W) })
-			}
-			room := avail - gap - scale(c, statusBarMessageMin)
-			shown := statusBarFit(o.Items, widths, room, scale(c, theme.Space(0.5)))
-			for i, show := range shown {
-				if !show {
-					items[i].Absolute().Invisible()
+			ui.For(keyed, func(k string) string { return k }, func(k string) {
+				it := byKey[k]
+				el := buildStatusBarItem(it, faceOf, o.Tone).Key(k)
+				itemSizes[k] = el.Size()
+				ui.OnCleanup(func() {
+					if _, exists := byKey[k]; !exists {
+						delete(itemSizes, k)
+						delete(lastWidths, k)
+					}
+				})
+				hiddenFn := func() bool {
+					ks := keys
+					shown := shownMemo.Get()
+					for idx, key := range ks {
+						if key == k && idx < len(shown) && !shown[idx] {
+							return true
+						}
+					}
+					return false
 				}
-			}
+				el.Hidden(hiddenFn).AccessHidden(hiddenFn)
+			})
 		})
 	})
 	return root
@@ -142,11 +212,16 @@ func statusBarKeys(items []StatusBarItemOptions) []string {
 // show. Every item shows while a width is still unknown.
 func statusBarFit(items []StatusBarItemOptions, widths []float32, room, gap float32) []bool {
 	shown := make([]bool, len(items))
-	for i, w := range widths {
-		shown[i] = true
+	for _, w := range widths {
 		if w <= 0 || room <= 0 {
+			for j := range shown {
+				shown[j] = true
+			}
 			return shown
 		}
+	}
+	for i := range shown {
+		shown[i] = true
 	}
 	separator := make([]bool, len(items))
 	for i := range items {
@@ -206,28 +281,53 @@ func settleSeparators(separator, shown []bool) {
 }
 
 // buildStatusBarItem builds one trailing item.
-func buildStatusBarItem(c *ui.Context, o StatusBarItemOptions, t theme.Palette, ink ui.Color, tone StatusBarTone) ui.Element {
+func buildStatusBarItem(o StatusBarItemOptions, faceOf func() (face, ink s.Color, pal theme.Palette), tone StatusBarTone) ui.Element {
+	c := ui.Current()
 	if o.Separator {
-		return ui.Box(c).Width(hairline).Height(scale(c, theme.Space(3))).Shrink(0).
-			Margin(0, scale(c, theme.Space(1))).Background(ink.Alpha(0.32)).Role(ui.RoleNone)
+		return ui.Box().Style(
+			s.Width(hairline),
+			s.Height(scale(theme.Space(3))),
+			s.NoShrink(true),
+			s.Margin(0, scale(theme.Space(1))),
+			s.Background(func() s.Color { _, ink, _ := faceOf(); return ink.Alpha(0.32) }),
+		).Role(ui.RoleNone)
 	}
 	var item ui.Element
+	itemAttrs := []s.Attr{
+		s.Direction(s.Horizontal),
+		s.Align(s.Center),
+		s.Shrink(0),
+		s.Gap(scale(theme.Space(1))),
+		s.Height(scale(theme.Space(5))),
+		s.Padding(0, scale(theme.Space(1.5))),
+	}
 	if o.OnClick != nil {
-		item = ui.ButtonBase(c).FocusRing(true)
-		hover := t.Accent
-		if tone != StatusBarNeutral {
-			hover = ink.Alpha(0.18)
+		item = ui.ButtonBase().FocusRing(true)
+		hover := func() s.Color {
+			_, ink, pal := faceOf()
+			if tone != StatusBarNeutral {
+				return ink.Alpha(0.18)
+			}
+			return pal.Accent
 		}
-		item = style.Background(item, theme.RadiusScale().SM, ui.Transparent, hover, hover)
-		if item.Hovered() && tone == StatusBarNeutral {
-			item.TextColor(t.Foreground)
+		item.Style(
+			s.Radius(theme.RadiusScale().SM),
+			s.Overflow(s.Clip),
+			style.DynamicBackgroundAttr(func() (s.Color, s.Color, s.Color) {
+				hv := hover()
+				return s.Transparent, hv, hv
+			}),
+		)
+		if tone == StatusBarNeutral {
+			item.Style(s.Dynamic(func() s.Attr {
+				return s.Hover(s.TextColor(theme.ColorsFor(c).Foreground))
+			}))
 		}
 		item.OnClick(o.OnClick)
 	} else {
-		item = ui.Box(c)
+		item = ui.Box()
 	}
-	item.Row().AlignItems(ui.Center).Shrink(0).Gap(scale(c, theme.Space(1))).
-		Height(scale(c, theme.Space(5))).PaddingX(scale(c, theme.Space(1.5)))
+	item.Style(itemAttrs...)
 	// A text item is read as its text; a name is for the button, and for
 	// an icon standing alone.
 	switch {
@@ -246,19 +346,22 @@ func buildStatusBarItem(c *ui.Context, o StatusBarItemOptions, t theme.Palette, 
 	}
 	item.Children(func() {
 		if o.Icon != nil {
-			glyph := scale(c, theme.IconXS)
-			ui.Icon(c, o.Icon).Size(glyph, glyph).Shrink(0)
+			glyph := scale(theme.IconXS)
+			ui.Icon(o.Icon).Style(s.Width(glyph), s.Height(glyph), s.NoShrink(true))
 		}
 		if o.Text != "" {
-			style.Text(ui.Text(c, o.Text), c, theme.XS()).SingleLine().FontFeatures("tnum")
+			style.Text(ui.Text(o.Text), theme.XS()).Style(s.SingleLine(true), s.FontFeatures("tnum"))
 		}
 		if p := o.Progress; p != nil {
 			// A toned face keeps one ink in both appearances, so the track
 			// follows the ink, not the window's appearance.
 			onFace := *c.Theme()
-			onFace.Dark = ink == ui.RGB(255, 255, 255) || (tone == StatusBarNeutral && onFace.Dark)
-			ui.Themed(c, &onFace).Background(ui.Transparent).Width(scale(c, 64)).Shrink(0).Children(func() {
-				mygoui.ProgressBar(c, mygoui.ProgressOptions{
+			_, ink, _ := faceOf()
+			onFace.Dark = ink == s.RGB(255, 255, 255) || (tone == StatusBarNeutral && onFace.Dark)
+			ui.Themed(&onFace).Style(
+				s.Background(s.Transparent), s.Width(scale(64)), s.NoShrink(true),
+			).Children(func() {
+				mygoui.ProgressBar(mygoui.ProgressOptions{
 					Value: p.Value, Max: 1, Indeterminate: p.Indeterminate, Size: mygoui.ProgressSmall,
 					Color: mygoui.IndicatorDefault,
 				}).Label(statusBarProgressName(o))

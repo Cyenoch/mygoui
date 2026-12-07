@@ -6,6 +6,7 @@ import (
 
 	"github.com/Cyenoch/mygoui"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -21,13 +22,14 @@ func near(got uint8, want uint8) bool {
 
 func TestCardPaintsSurfaceAndRadius(t *testing.T) {
 	var colors theme.Palette
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		colors = theme.Colors(c)
-		ui.Column(c).Padding(20).Background(colors.Background).Children(func() {
-			mygoui.Card(c, mygoui.CardOptions{}, func() {
-				mygoui.CardHeader(c, func() {
-					mygoui.CardTitle(c, "Surface")
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		theme.ApplyMode(false)
+		colors = theme.Colors()
+		ui.Column().Style(s.Padding(20), s.Background(func() s.Color { return theme.ColorsFor(c).Background })).Children(func() {
+			mygoui.Card(mygoui.CardOptions{}, func() {
+				mygoui.CardHeader(func() {
+					mygoui.CardTitle("Surface")
 				})
 			})
 		})
@@ -51,19 +53,19 @@ func TestCardPaintsSurfaceAndRadius(t *testing.T) {
 }
 
 func TestCardSectionsOwnTheirPadding(t *testing.T) {
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		ui.Column(c).Fill().Padding(20).Children(func() {
-			mygoui.Card(c, mygoui.CardOptions{Label: "Card"}, func() {
-				mygoui.CardHeader(c, func() {
-					mygoui.CardTitle(c, "Title")
-					mygoui.CardDescription(c, "Description")
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20)).Children(func() {
+			mygoui.Card(mygoui.CardOptions{Label: "Card"}, func() {
+				mygoui.CardHeader(func() {
+					mygoui.CardTitle("Title")
+					mygoui.CardDescription("Description")
 				}).Label("Header")
-				mygoui.CardContent(c, func() {
-					ui.Text(c, "Body")
+				mygoui.CardContent(func() {
+					ui.Text("Body")
 				}).Label("Content")
-				mygoui.CardFooter(c, func() {
-					mygoui.Button(c, mygoui.ButtonOptions{Label: "Action"})
+				mygoui.CardFooter(func() {
+					mygoui.Button(mygoui.ButtonOptions{Label: "Action"})
 				}).Label("Footer")
 			})
 		})

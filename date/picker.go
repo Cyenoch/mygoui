@@ -9,6 +9,7 @@ import (
 	"github.com/Cyenoch/mygoui/internal/style"
 	"github.com/Cyenoch/mygoui/locale"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -44,7 +45,7 @@ type DatePickerOptions struct {
 	// picker keeps its Value in step with Value.
 	State *CalendarState
 	// Open is the popup state. Nil keeps it in the component.
-	Open *bool
+	Open *ui.Signal[bool]
 	// OpenLabel names the calendar trigger. Empty uses "Open calendar".
 	OpenLabel string
 	// Placement places the popup. The zero value uses bottom-center.
@@ -52,44 +53,45 @@ type DatePickerOptions struct {
 	// Flyout opens the calendar as a native flyout of the host's window.
 	Flyout *mygoui.FlyoutHost
 
-	Handle       *ui.Handle
+	Ref          *ui.Element
 	OnChange     func(time.Time)
 	OnOpenChange func(bool)
 }
 
 // DatePicker renders a date field with a COSS-style popup calendar. Choosing a day
 // commits it to Value, reports OnChange and closes the popup.
-func DatePicker(c *ui.Context, o DatePickerOptions) ui.Element {
+func DatePicker(o DatePickerOptions) ui.Element {
 	// An error message implies the invalid state.
+	c := ui.Current()
 	o.Invalid = o.Invalid || o.Error != ""
 	if c == nil {
 		return ui.Element{}
 	}
-	root := ui.Box(c).MinWidth(0)
+	rootAttrs := []s.Attr{s.MinWidth(0)}
 	if o.FullWidth {
-		root.FillWidth()
+		rootAttrs = append(rootAttrs, s.Width(s.Fill))
 	}
-	anchored.Warm(c)
+	root := ui.Box().Style(rootAttrs...)
 	value := o.Value
 	if value == nil {
-		value = ui.Local(root, datePickerValueKey{}, func() time.Time { return time.Time{} })
+		value = new(time.Time)
 	}
 	open := o.Open
 	if open == nil {
-		open = ui.Local(root, datePickerOpenKey{}, func() bool { return false })
+		open = ui.NewSignal(false)
 	}
 	state := o.State
 	if state == nil {
-		state = ui.Local(root, datePickerStateKey{}, func() CalendarState { return CalendarState{} })
+		state = &CalendarState{}
 	}
-	refocus := ui.Local(root, datePickerFocusKey{}, func() bool { return false })
+	state.ensure()
 	syncCalendar(state, *value)
 
 	width := o.Width
 	if width == 0 {
 		width = 200
 	}
-	width = theme.Scale(c, width)
+	width = theme.Scale(width)
 	spec := dateFieldSpec{
 		field: fieldSpec{
 			label:       o.Label,
@@ -105,21 +107,36 @@ func DatePicker(c *ui.Context, o DatePickerOptions) ui.Element {
 		max:           o.Max,
 		disabledDates: o.DisabledDates,
 		placeholder:   o.Placeholder,
-		loc:           locationOf(*value, c),
+		loc:           locationOf(*value),
 		width:         width,
+		onCommit:      func(d time.Time) { syncCalendar(state, d) },
 		onChange:      o.OnChange,
 	}
-	buf := newDateBuffer(root, spec)
+	buf := newDateBuffer(spec)
 
 	var field, group, trigger ui.Element
-	closePopup := func(notify bool) {
-		if *open {
-			*open = false
-			if notify && o.OnOpenChange != nil {
-				o.OnOpenChange(false)
+	var inPanel bool
+	mounted := false
+	ui.Watch(open.Get, func(isOpen, wasOpen bool) {
+		if !mounted {
+			mounted = true
+			return
+		}
+		if !isOpen && wasOpen && inPanel {
+			inPanel = false
+			if trigger.Valid() {
+				trigger.Focus()
+				c.Post(func() {
+					if trigger.Valid() && !open.Peek() {
+						trigger.Focus()
+					}
+				})
 			}
 		}
-	}
+		if o.OnOpenChange != nil && isOpen != wasOpen {
+			o.OnOpenChange(isOpen)
+		}
+	})
 
 	openLabel := o.OpenLabel
 	if openLabel == "" {
@@ -128,27 +145,19 @@ func DatePicker(c *ui.Context, o DatePickerOptions) ui.Element {
 
 	root.Children(func() {
 		spec.suffix = func() {
-			trigger = triggerButton(c, openLabel, *open, func() {
-				if *open {
+			trigger = triggerButton(openLabel, open.Get, func() {
+				if open.Peek() {
 					return
 				}
-				*open = true
-				if o.OnOpenChange != nil {
-					o.OnOpenChange(true)
-				}
+				open.Set(true)
 			})
 		}
-		field, group = dateField(c, spec, buf)
-		if *refocus && trigger.Valid() {
-			trigger.Focus()
-			*refocus = false
-		}
-
+		field, group = dateField(spec, buf)
 		if !group.Valid() {
 			return
 		}
-		calendar := func(c *ui.Context) {
-			Calendar(c, CalendarOptions{
+		calendar := func() {
+			Calendar(CalendarOptions{
 				Label:           o.Label,
 				Today:           o.Today,
 				Min:             o.Min,
@@ -165,42 +174,34 @@ func DatePicker(c *ui.Context, o DatePickerOptions) ui.Element {
 				DayLabel:        o.DayLabel,
 				OnChange: func(d time.Time) {
 					*value = d
+					buf.refresh(d)
 					if o.OnChange != nil {
 						o.OnChange(d)
 					}
-					closePopup(true)
-					*refocus = true
+					open.Set(false)
 				},
 				autofocus: true,
 			}, state)
 		}
-		dismissed := func() {
-			*refocus = true
-			if o.OnOpenChange != nil {
-				o.OnOpenChange(false)
-			}
-		}
-		if anchored.Flyout(c, o.Flyout, group, open, flyoutCalendar(o.Label, o.Placement, calendar, dismissed)) {
+		if anchored.Flyout(o.Flyout, group, open, flyoutCalendar(o.Label, o.Placement, calendar)) {
 			return
 		}
-		panel := ui.PopoverBase(c, group, open, func(panel ui.Element) {
-			popoverPanel(c, panel, group, o.Placement).Children(func() { calendar(c) })
-		})
-		if panel.Valid() && panel.Dismissed() {
-			dismissed()
-		}
+		anchoredPlacement := anchored.Placement(o.Placement, mygoui.SideBottom)
+		ui.PopoverBase(group, open, func(panel ui.Element) {
+			popoverPanel(panel, o.Placement).Children(func() { calendar() })
+			ui.Effect(func() {
+				if panel.FocusWithin() {
+					inPanel = true
+				}
+			})
+		}, anchoredPlacement)
 	})
 
-	if o.Handle != nil {
-		field.Bind(o.Handle)
+	if o.Ref != nil {
+		field.Ref(o.Ref)
 	}
 	return root
 }
-
-type datePickerValueKey struct{}
-type datePickerOpenKey struct{}
-type datePickerStateKey struct{}
-type datePickerFocusKey struct{}
 
 // syncCalendar makes the calendar show the field's value without discarding a
 // month the user navigated to for the same value.
@@ -213,40 +214,58 @@ func syncCalendar(state *CalendarState, value time.Time) {
 		state.Cursor = dayStart(value)
 		state.Month = monthStart(value)
 	}
+	state.Bump()
 }
 
 // triggerButton is the calendar icon that opens a picker's popup; it is
 // expanded while the popup shows.
-func triggerButton(c *ui.Context, label string, open bool, onClick func()) ui.Element {
-	t := theme.Colors(c)
-	size := theme.Scale(c, 24)
-	e := ui.ButtonBase(c).Size(size, size).Center().Shrink(0).
-		Radius(theme.RadiusScale().Field).FocusRing(true).Label(label).
-		Expanded(open).Cursor(ui.CursorPointer)
-	e = style.Background(e, theme.RadiusScale().Field, ui.Transparent, t.Accent, t.Accent)
+func triggerButton(label string, expanded func() bool, onClick func()) ui.Element {
+	c := ui.Current()
+	size := theme.Scale(24)
+	e := ui.ButtonBase().Style(
+		s.Width(size),
+		s.Height(size),
+		s.Align(s.Center),
+		s.Justify(s.Center),
+		s.NoShrink(true),
+		s.Radius(func() float32 { return theme.RadiusScale().Field }),
+		s.Overflow(s.Clip),
+		s.Cursor(s.CursorPointer),
+		style.DynamicBackgroundAttr(func() (normal, hover, pressed s.Color) {
+			acc := theme.ColorsFor(c).Accent
+			return s.Transparent, acc, acc
+		}),
+	).FocusRing(true).Label(label).Expanded(expanded)
 	if onClick != nil {
 		e = e.OnClick(onClick)
 	}
 	e.Children(func() {
-		ui.Icon(c, lucide.Calendar()).Size(theme.Scale(c, 16), theme.Scale(c, 16)).
-			TextColor(t.Foreground)
+		iconSz := theme.Scale(16)
+		ui.Icon(lucide.Calendar()).Style(
+			s.Width(iconSz),
+			s.Height(iconSz),
+			s.TextColor(func() s.Color { return theme.ColorsFor(c).Foreground }),
+		)
 	})
 	return e
 }
 
 // flyoutCalendar is the flyout form of a picker's calendar popup.
-func flyoutCalendar(label string, place mygoui.Placement, body func(*ui.Context), dismissed func()) anchored.FlyoutSpec {
+func flyoutCalendar(label string, place mygoui.Placement, body func()) anchored.FlyoutSpec {
 	return anchored.FlyoutSpec{
-		Placement: place, Fallback: mygoui.SideBottom, Label: label, OnDismiss: dismissed,
-		Body: func(c *ui.Context) {
-			ui.Column(c).Padding(theme.Space(2)).Children(func() { body(c) })
+		Placement: place, Fallback: mygoui.SideBottom, Label: label,
+		Body: func() {
+			ui.Column().Style(s.Padding(theme.Space(2))).Children(func() { body() })
 		},
 	}
 }
 
 // popoverPanel gives the calendar the coss popover surface and motion.
-func popoverPanel(c *ui.Context, panel, anchor ui.Element, place mygoui.Placement) ui.Element {
-	p := anchored.Surface(c, panel.Padding(theme.Space(2)).Clip(), theme.RadiusScale().LG)
-	p = anchored.Apply(p, anchor, place, mygoui.SideBottom)
-	return anchored.Motion(c, p, anchored.Side(place, mygoui.SideBottom), false)
+func popoverPanel(panel ui.Element, place mygoui.Placement) ui.Element {
+	anchored.Surface(panel, theme.RadiusScale().LG)
+	return panel.Style(
+		s.Padding(theme.Space(2)),
+		s.Overflow(s.Clip),
+		anchored.MotionAttr(anchored.Side(place, mygoui.SideBottom), false),
+	)
 }

@@ -6,6 +6,7 @@ import (
 	"github.com/Cyenoch/mygoui/locale"
 	"github.com/Cyenoch/mygoui/overlay"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -27,17 +28,20 @@ const (
 	CompactAlways
 )
 
-// Compact reports whether mode is compact in c's window. Content that
+// Compact reports whether mode is compact in the current window. Content that
 // adapts with a SplitView or Scaffold reads the same decision here.
-func Compact(c *ui.Context, mode CompactMode) bool {
+func Compact(mode CompactMode) bool {
+	return compactFor(ui.Current(), mode)
+}
+
+func compactFor(c *ui.Context, mode CompactMode) bool {
 	switch mode {
 	case CompactNever:
 		return false
 	case CompactAlways:
 		return true
 	}
-	width, _ := c.Size()
-	return width < theme.Scale(c, CompactWidth)
+	return c.Size().Get().Width < theme.ScaleFor(c, CompactWidth)
 }
 
 // PaneOptions configures a side pane. Label names the pane and its divider
@@ -45,24 +49,23 @@ func Compact(c *ui.Context, mode CompactMode) bool {
 // the pane.
 //
 // Width, Min and Max are DIPs before the text scale; nonpositive values use
-// 256 and 160, and no maximum. Size is the caller-owned width: zero shows
-// Width. A nil Size is kept by the view under its own identity: key the view
-// (Context.Key) or pass Size when elements before it come and go.
-// Fixed keeps the pane at Width behind a hairline, with no divider.
+// 256 and 160, and no maximum. Size is the caller-owned width signal: zero
+// shows Width. A nil Size is kept by the view. Fixed keeps the pane at Width
+// behind a hairline, with no divider.
 //
-// Collapsed hides the docked pane while set; nil makes it permanent. Open
+// Collapsed hides the docked pane while true; nil makes it permanent. Open
 // shows the pane over the content while the view is compact; with a nil
 // Open a compact view has no way to show it. The view clears Open whenever
 // it is not compact.
 type PaneOptions struct {
 	Label     string
 	Body      func()
-	Size      *float32
+	Size      *ui.Signal[float32]
 	Width     float32
 	Min, Max  float32
 	Fixed     bool
-	Collapsed *bool
-	Open      *bool
+	Collapsed *ui.Signal[bool]
+	Open      *ui.Signal[bool]
 }
 
 // SplitViewOptions configures a split view. Start and End are the side
@@ -83,47 +86,55 @@ const (
 	contentMinimum = 240
 )
 
-type (
-	paneKey      struct{ end bool }
-	paneSizeKey  struct{ end bool }
-	paneFoldKey  struct{}
-	splitBodyKey struct{}
-)
-
-// pane is one side pane resolved for a build. shown is the width it is
-// docked at in this build, after the text scale; border is its hairline.
+// pane is one side pane resolved for a split view.
 type pane struct {
-	o        *PaneOptions
-	end      bool
-	size     *float32
-	min, max float32
-	shown    float32
-	border   ui.Color
+	o          *PaneOptions
+	end        bool
+	size       *ui.Signal[float32]
+	min, max   float32
+	maxLimit   func() float32
+	borderFunc func() s.Color
+	shownOut   *ui.Signal[float32]
 }
 
 // startDock is what a scaffold needs of its start pane: the sidebar's own
-// hairline, and the width the pane is docked at in this build.
-type startDock struct{ shown float32 }
+// hairline, and a reader returning the width the pane is currently docked at.
+type startDock struct {
+	shown func() float32
+}
 
-func (p pane) collapsed() bool { return p.o.Collapsed != nil && *p.o.Collapsed }
+func (p pane) collapsed() bool { return p.o.Collapsed != nil && p.o.Collapsed.Get() }
 
-// width is the size the pane shows at, before the text scale.
-func (p pane) width() float32 {
-	w := *p.size
+// requested is the caller-requested pane width before clamping, in DIPs.
+func (p pane) requested() float32 {
+	w := p.size.Get()
 	if w <= 0 || p.o.Fixed {
 		w = p.o.Width
 		if w <= 0 {
 			w = paneWidth
 		}
 	}
+	return w
+}
+
+// width is the size the pane shows at, before the text scale.
+func (p pane) width() float32 {
+	w := p.requested()
 	if p.o.Fixed {
 		return w
 	}
 	w = max(w, p.min)
-	if p.max > 0 {
-		w = min(w, max(p.max, p.min))
+	if mx := p.effectiveMax(); mx > 0 {
+		w = min(w, max(mx, p.min))
 	}
 	return w
+}
+
+func (p pane) effectiveMax() float32 {
+	if p.maxLimit != nil {
+		return p.maxLimit()
+	}
+	return p.max
 }
 
 // docked is the room the pane takes in the row, before the text scale.
@@ -144,44 +155,86 @@ func (p *pane) docked() float32 {
 //
 // A compact view shows the content alone and each pane with an Open flag as
 // a modal sheet from the pane's edge while the flag is set.
-func SplitView(c *ui.Context, o SplitViewOptions) ui.Element {
-	return splitView(c, o, nil).Fill()
+func SplitView(o SplitViewOptions) ui.Element {
+	return splitView(o, nil, nil).Style(s.Width(s.Fill), s.Height(s.Fill))
 }
 
-func splitView(c *ui.Context, o SplitViewOptions, sidebar *startDock) ui.Element {
-	root := ui.Row(c).MinWidth(0).MinHeight(0).AlignItems(ui.Stretch)
-	compact := Compact(c, o.Compact)
-	start, end := resolvePane(c, root, o.Start, false), resolvePane(c, root, o.End, true)
-	if !compact {
-		fitPanes(c, root, o, start, end)
+func splitView(o SplitViewOptions, sidebar *startDock, contentMinFunc func() float32) ui.Element {
+	c := ui.Current()
+	root := ui.Row().Style(s.MinWidth(0), s.MinHeight(0), s.Align(s.Stretch))
+	rootSize := root.Size()
+	compact := func() bool { return compactFor(c, o.Compact) }
+	start, end := resolvePane(o.Start, false), resolvePane(o.End, true)
+	fitPanes(c, rootSize, o, start, end, contentMinFunc)
+
+	var dockShown *ui.Signal[float32]
+	var startFold *ui.Animated
+	if start != nil && start.o.Fixed {
+		m := theme.Motion()
+		startFold = ui.AnimateTo(func() float32 {
+			if start.collapsed() {
+				return 1
+			}
+			return 0
+		}, ui.Animation{Duration: m.Reveal, Ease: m.Ease})
 	}
 	if sidebar != nil && start != nil {
-		start.border = theme.Colors(c).SidebarBorder
-	}
-	root.Children(func() {
-		if !compact {
-			start.dock(c)
-			if sidebar != nil && start != nil {
-				sidebar.shown = start.shown
+		start.borderFunc = func() s.Color { return theme.ColorsFor(c).SidebarBorder }
+		if start.o.Fixed {
+			fixedShown := ui.NewMemo(func() float32 {
+				if compact() {
+					return 0
+				}
+				return theme.ScaleFor(c, start.width()) * (1 - startFold.Get())
+			})
+			sidebar.shown = fixedShown.Get
+			start.shownOut = nil
+		} else {
+			dockShown = ui.NewSignal[float32](0)
+			start.shownOut = dockShown
+			sidebar.shown = func() float32 {
+				if compact() {
+					return 0
+				}
+				return dockShown.Get()
 			}
 		}
-		ui.Column(c.Key(splitBodyKey{})).Grow(1).Basis(0).MinWidth(0).FillHeight().Children(o.Content)
-		if !compact {
-			end.dock(c)
+	}
+
+	root.Children(func() {
+		if start != nil {
+			ui.Show(func() bool { return !compact() }, func() {
+				start.dock(startFold)
+			})
+		}
+		ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Height(s.Fill)).Children(o.Content)
+		if end != nil {
+			ui.Show(func() bool { return !compact() }, func() {
+				end.dock(nil)
+			})
 		}
 	})
-	start.overlay(c, compact)
-	end.overlay(c, compact)
+	start.overlay(compact)
+	end.overlay(compact)
 	return root
 }
 
-func resolvePane(c *ui.Context, root ui.Element, o *PaneOptions, end bool) *pane {
+func resolvePane(o *PaneOptions, end bool) *pane {
 	if o == nil {
 		return nil
 	}
-	p := &pane{o: o, end: end, size: o.Size, min: o.Min, max: o.Max, border: theme.Colors(c).Border}
-	if p.size == nil {
-		p.size = ui.Local(root, paneSizeKey{end}, func() float32 { return 0 })
+	c := ui.Current()
+	size := o.Size
+	if size == nil {
+		size = ui.NewSignal[float32](0)
+	}
+	p := &pane{
+		o:          o,
+		end:        end,
+		size:       size,
+		min:        o.Min,
+		max:        o.Max,
+		borderFunc: func() s.Color { return theme.ColorsFor(c).Border },
 	}
 	if p.min <= 0 {
 		p.min = paneMin
@@ -189,46 +242,69 @@ func resolvePane(c *ui.Context, root ui.Element, o *PaneOptions, end bool) *pane
 	return p
 }
 
-// fitPanes lowers each resizable pane's maximum so the content keeps its
-// minimum in the width the view was last laid out at, the window's before
-// its first layout. The start pane is served first; neither goes below its
-// own minimum.
-func fitPanes(c *ui.Context, root ui.Element, o SplitViewOptions, start, end *pane) {
-	width := root.LayoutBounds().W
-	if width <= 0 {
-		width, _ = c.Size()
+// fitPanes binds reactive maxima for each resizable pane so the content keeps
+// its minimum in the view's width (or the window's before its first layout).
+func fitPanes(c *ui.Context, rootSize ui.Reader[ui.Size], o SplitViewOptions, start, end *pane, contentMinFunc func() float32) {
+	winSize := c.Size()
+	roomOf := func() float32 {
+		width := rootSize.Get().Width
+		if width <= 0 {
+			width = winSize.Get().Width
+		}
+		width /= theme.TextScaleFor(c)
+		if width <= 0 {
+			return 0
+		}
+		cmin := o.ContentMin
+		if contentMinFunc != nil {
+			cmin = contentMinFunc()
+		} else if cmin <= 0 {
+			cmin = contentMinimum
+		}
+		return width - cmin
 	}
-	width /= theme.TextScale(c)
-	if width <= 0 {
-		return
-	}
-	room := width - o.ContentMin
-	if o.ContentMin <= 0 {
-		room = width - contentMinimum
-	}
-	limit := func(p *pane, room float32) {
+	clampLimit := func(p *pane, avail func() float32) {
 		if p == nil || p.o.Fixed {
 			return
 		}
-		room = max(room, p.min)
-		if p.max <= 0 || p.max > room {
-			p.max = room
+		p.maxLimit = func() float32 {
+			room := avail()
+			if room <= 0 {
+				return p.max
+			}
+			room = max(room, p.min)
+			if p.max <= 0 || p.max > room {
+				return room
+			}
+			return p.max
 		}
 	}
-	other := float32(0)
-	if end != nil && !end.collapsed() {
-		other = end.min
-		if end.o.Fixed {
-			other = end.width()
+	clampLimit(start, func() float32 {
+		room := roomOf()
+		if room <= 0 {
+			return 0
 		}
-	}
-	limit(start, room-other)
-	limit(end, room-start.docked())
+		other := float32(0)
+		if end != nil && !end.collapsed() {
+			other = end.min
+			if end.o.Fixed {
+				other = end.width()
+			}
+		}
+		return room - other
+	})
+	clampLimit(end, func() float32 {
+		room := roomOf()
+		if room <= 0 {
+			return 0
+		}
+		return room - start.docked()
+	})
 }
 
 // body builds the pane's content, named as a group.
-func (p *pane) body(c *ui.Context) {
-	e := ui.Column(c).Fill().MinWidth(0).MinHeight(0).Role(ui.RoleGroup)
+func (p *pane) body() {
+	e := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0)).Role(ui.RoleGroup)
 	if p.o.Label != "" {
 		e.Label(p.o.Label)
 	}
@@ -236,78 +312,116 @@ func (p *pane) body(c *ui.Context) {
 }
 
 // dock builds the pane in the row.
-func (p *pane) dock(c *ui.Context) {
+func (p *pane) dock(fold *ui.Animated) {
 	if p == nil {
 		return
 	}
 	if p.o.Fixed {
-		p.dockFixed(c)
+		p.dockFixed(fold)
 		return
 	}
 	side := mygoui.PanelEnd
 	if p.end {
 		side = mygoui.PanelStart
 	}
-	// The panel resizes a copy, so a zero caller size keeps meaning the
-	// default width until the user moves the divider.
-	size := p.width()
-	mygoui.ResizablePanel(c.Key(paneKey{p.end}), mygoui.ResizablePanelOptions{
-		Label: p.o.Label, Side: side, Size: &size, Min: p.min, Max: p.max,
-		Collapsed: p.o.Collapsed, Shown: &p.shown, Border: p.border,
-		OnResize: func(v float32) { *p.size = v },
-	}, func() { p.body(c) })
+	// The panel keeps the requested size untracked by transient window clamps,
+	// so widening a window later restores the caller's requested width.
+	panelSize := ui.NewSignal(p.requested())
+	ui.Watch(p.requested, func(next, _ float32) {
+		if panelSize.Peek() != next {
+			panelSize.Set(next)
+		}
+	})
+	mygoui.ResizablePanel(mygoui.ResizablePanelOptions{
+		Label:      p.o.Label,
+		Side:       side,
+		Size:       panelSize,
+		Min:        p.min,
+		Max:        p.effectiveMax(),
+		MaxFunc:    p.effectiveMax,
+		Collapsed:  p.o.Collapsed,
+		Shown:      p.shownOut,
+		BorderFunc: p.borderFunc,
+		OnResize:   func(v float32) { p.size.Set(v) },
+	}, func() { p.body() })
 }
 
 // dockFixed builds a pane of constant width behind a hairline. Collapsing
 // moves between the width and nothing; a text scale change resizes at once.
-func (p *pane) dockFixed(c *ui.Context) {
-	root := ui.Box(c.Key(paneKey{p.end})).Shrink(0).AlignSelf(ui.Stretch).BorderColor(p.border)
-	target := float32(0)
-	if p.collapsed() {
-		target = 1
+func (p *pane) dockFixed(fold *ui.Animated) {
+	c := ui.Current()
+	if fold == nil {
+		m := theme.Motion()
+		fold = ui.AnimateTo(func() float32 {
+			if p.collapsed() {
+				return 1
+			}
+			return 0
+		}, ui.Animation{Duration: m.Reveal, Ease: m.Ease})
 	}
-	m := theme.Motion()
-	fold := root.AnimateTo(paneFoldKey{}, target, ui.Animation{Duration: m.Reveal, Ease: m.Ease})
-	full := theme.Scale(c, p.width())
-	p.shown = full * (1 - fold)
-	root.Width(p.shown)
-	if fold == 1 {
-		return
+
+	shown := func() float32 {
+		return theme.ScaleFor(c, p.width()) * (1 - fold.Get())
 	}
-	// The hairline never makes the pane wider than it shows.
-	if hairline := min(theme.Hairline, p.shown); p.end {
-		root.BorderStartWidth(hairline)
-	} else {
-		root.BorderEndWidth(hairline)
-	}
-	if fold > 0 {
-		root.Clip()
-	}
+
+	root := ui.Box().Style(
+		s.NoShrink(true),
+		s.AlignSelf(s.Stretch),
+		s.Width(shown),
+		s.Dynamic(func() s.Attr {
+			w := shown()
+			hairline := min(theme.Hairline, w)
+			var bw s.Attr
+			if p.end {
+				bw = s.BorderWidth(s.Pad(0, 0, 0, hairline).Logical())
+			} else {
+				bw = s.BorderWidth(s.Pad(0, hairline, 0, 0).Logical())
+			}
+			attrs := []s.Attr{bw, s.BorderColor(p.borderFunc())}
+			if fold.Get() > 0 {
+				attrs = append(attrs, s.Overflow(s.Clip))
+			}
+			return s.Of(attrs...)
+		}),
+	)
 	root.Children(func() {
-		// The body keeps its width while the pane folds, so it does not
-		// reflow in every frame of the motion.
-		ui.Column(c).Width(full - theme.Hairline).FillHeight().Shrink(0).Children(func() { p.body(c) })
+		ui.Show(func() bool { return fold.Get() < 1 }, func() {
+			// The body keeps its width while the pane folds, so it does not
+			// reflow in every frame of the motion.
+			ui.Column().Style(
+				s.Width(func() float32 { return theme.ScaleFor(c, p.width()) - theme.Hairline }),
+				s.Height(s.Fill),
+				s.NoShrink(true),
+			).Children(func() { p.body() })
+		})
 	})
 }
 
 // overlay shows the pane as a sheet from its edge while the view is compact
 // and its Open flag is set, and clears the flag otherwise.
-func (p *pane) overlay(c *ui.Context, compact bool) {
+func (p *pane) overlay(compact func() bool) {
 	if p == nil || p.o.Open == nil {
 		return
 	}
-	if !compact {
-		*p.o.Open = false
-		return
-	}
+	c := ui.Current()
+	ui.Watch(compact, func(isCompact, _ bool) {
+		if !isCompact && p.o.Open.Peek() {
+			p.o.Open.Set(false)
+		}
+	})
 	// A sheet's side follows the layout direction, as the row does.
 	side := mygoui.SideLeft
 	if p.end {
 		side = mygoui.SideRight
 	}
-	overlay.Sheet(c, p.o.Open, overlay.SheetOptions{
-		Side: side, Width: theme.Scale(c, p.width()), Title: p.o.Label,
-		Flush: true, Body: p.o.Body,
+	ui.Show(compact, func() {
+		overlay.Sheet(p.o.Open, overlay.SheetOptions{
+			Side:  side,
+			Width: theme.ScaleFor(c, p.width()),
+			Title: p.o.Label,
+			Flush: true,
+			Body:  p.o.Body,
+		})
 	})
 }
 
@@ -316,8 +430,8 @@ func (p *pane) overlay(c *ui.Context, compact bool) {
 // the end pane's icon and default name. Label names the button and defaults
 // to the locale's ToggleSidebar or ToggleInspector.
 type PaneToggleOptions struct {
-	Collapsed *bool
-	Open      *bool
+	Collapsed *ui.Signal[bool]
+	Open      *ui.Signal[bool]
 	End       bool
 	Compact   CompactMode
 	Label     string
@@ -327,24 +441,51 @@ type PaneToggleOptions struct {
 // pane's Collapsed flag while the view docks its panes and its Open flag
 // while the view is compact. It is a toggle button, checked while the pane
 // shows, and disabled when the flag it would flip is nil.
-func PaneToggle(c *ui.Context, o PaneToggleOptions) ui.Element {
-	flag, shown := o.Collapsed, o.Collapsed != nil && !*o.Collapsed
-	if Compact(c, o.Compact) {
-		flag, shown = o.Open, o.Open != nil && *o.Open
-	}
-	label, icon := o.Label, lucide.PanelLeft()
+func PaneToggle(o PaneToggleOptions) ui.Element {
+	c := ui.Current()
+	compact := func() bool { return compactFor(c, o.Compact) }
+	label := o.Label
 	if label == "" {
 		label = locale.M().ToggleSidebar
 		if o.End {
 			label = locale.M().ToggleInspector
 		}
 	}
-	if o.End != (c.Direction() == ui.RightToLeft) {
-		icon = lucide.PanelRight()
-	}
-	return mygoui.Button(c, mygoui.ButtonOptions{
-		Label: label, Icon: icon, IconOnly: true,
-		Variant: mygoui.ButtonGhost, Size: theme.ButtonSmall, Disabled: flag == nil,
-		OnClick: func() { *flag = !*flag },
-	}).Role(ui.RoleToggleButton).Checked(shown).Shrink(0)
+	glyph := func() float32 { return theme.ScaleFor(c, theme.IconSM) }
+	return mygoui.Button(mygoui.ButtonOptions{
+		Label:    label,
+		IconOnly: true,
+		Variant:  mygoui.ButtonGhost,
+		Size:     theme.ButtonSmall,
+		DisabledFunc: func() bool {
+			if compact() {
+				return o.Open == nil
+			}
+			return o.Collapsed == nil
+		},
+		OnClick: func() {
+			if compact() {
+				if o.Open != nil {
+					o.Open.Set(!o.Open.Peek())
+				}
+				return
+			}
+			if o.Collapsed != nil {
+				o.Collapsed.Set(!o.Collapsed.Peek())
+			}
+		},
+		Content: func() {
+			ui.Icon(func() *ui.SVG {
+				if o.End != (c.Direction() == ui.RightToLeft) {
+					return lucide.PanelRight()
+				}
+				return lucide.PanelLeft()
+			}).Style(s.Width(glyph), s.Height(glyph), s.NoShrink(true))
+		},
+	}).Role(ui.RoleToggleButton).Checked(func() bool {
+		if compact() {
+			return o.Open != nil && o.Open.Get()
+		}
+		return o.Collapsed != nil && !o.Collapsed.Get()
+	}).Style(s.NoShrink(true))
 }

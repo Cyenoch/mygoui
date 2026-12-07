@@ -18,7 +18,7 @@ func TestAPILongValuesWrapInsteadOfClipping(t *testing.T) {
 	params := []ComponentParam{
 		{"LongOption", longType, longDefault, "A value longer than its column."},
 	}
-	tt := ui.NewTester(func(c *ui.Context) { apiTable(c, New(), params) }, 1200, 900)
+	tt := ui.NewTester(func() { apiTable(New(), params) }, 1200, 900)
 	tt.Frame()
 	for _, value := range []string{longType, longDefault} {
 		r, ok := tt.Find(value)
@@ -44,7 +44,7 @@ func TestAPILongValuesWrapInStackedLayout(t *testing.T) {
 	params := []ComponentParam{
 		{"LongOption", longType, "nil", "A value longer than its column."},
 	}
-	tt := ui.NewTester(func(c *ui.Context) { apiTable(c, New(), params) }, 500, 900)
+	tt := ui.NewTester(func() { apiTable(New(), params) }, 500, 900)
 	tt.Frame()
 	r, ok := tt.Find(longType)
 	if !ok || r.W <= 0 || r.H <= 0 || r.X < 0 || r.X+r.W > 500 {
@@ -60,12 +60,12 @@ func TestThemeTokenCardsShowValuesAndRoles(t *testing.T) {
 	tokens := cp.Tokens
 	for _, size := range []struct{ width, height int }{{1100, 900}, {640, 900}} {
 		state := New()
-		state.Selected = "button"
+		state.Selected.Set("button")
 		var page float32
-		tt := ui.NewTester(func(c *ui.Context) {
-			page = pageWidth(c, state)
-			View(c, state)
-		}, size.width, size.height)
+		tt := ui.NewTester(func() {
+			page = pageWidth(state)
+			View(state)
+		}, float32(size.width), float32(size.height))
 		tt.Frame()
 		// View publishes the gallery's preferences; read the palettes it shows.
 		light := theme.ColorsForMode(false)
@@ -143,8 +143,8 @@ func TestThemeTokenCardsShowValuesAndRoles(t *testing.T) {
 // render a name, a role and "custom token" rather than a made-up color.
 func TestThemeTokenCardsMarkCustomTokens(t *testing.T) {
 	state := New()
-	state.Selected = "card"
-	tt := ui.NewTester(func(c *ui.Context) { View(c, state) }, 1100, 900)
+	state.Selected.Set("card")
+	tt := ui.NewTester(func() { View(state) }, 1100, 900)
 	tt.Frame()
 	light := theme.ColorsForMode(false)
 	if _, ok := paletteColor(&light, "SurfaceShadows"); ok {

@@ -2,7 +2,6 @@ package gallery
 
 import (
 	"github.com/Cyenoch/mygoui"
-	"github.com/egoist/mygo/ui"
 )
 
 // displayStateOf keeps the shared specimen state for the display demos.
@@ -20,25 +19,25 @@ func init() {
 			{
 				Title:       "Variants",
 				Description: "Primary, secondary, soft and tertiary surface treatments.",
-				Demo:        func(c *ui.Context, s *State) { chipVariantsBody(c) },
+				Demo:        func(s *State) { chipVariantsBody() },
 			},
 			{
 				Title:       "Status colors",
 				Description: "Error, info, success and warning.",
-				Demo:        func(c *ui.Context, s *State) { chipColorsBody(c) },
+				Demo:        func(s *State) { chipColorsBody() },
 			},
 			{
 				Title:       "Sizes",
 				Description: "Small, medium and large chip densities.",
-				Demo:        func(c *ui.Context, s *State) { chipSizesBody(c) },
+				Demo:        func(s *State) { chipSizesBody() },
 			},
 			{
 				Title:       "With icons",
 				Description: "A leading icon pairs with the status color.",
-				Demo:        func(c *ui.Context, s *State) { chipIconsBody(c) },
+				Demo:        func(s *State) { chipIconsBody() },
 			},
 		},
-		Code: `mygoui.Chip(c, mygoui.ChipOptions{
+		Code: `mygoui.Chip(mygoui.ChipOptions{
     Label: "Beta", Color: mygoui.ColorAccent,
     Variant: mygoui.ChipSoft, Size: mygoui.ChipSmall,
 })`,
@@ -59,24 +58,24 @@ func init() {
 			{
 				Title:       "Variants",
 				Description: "Eight semantic variants.",
-				Demo:        func(c *ui.Context, s *State) { badgeVariantsBody(c) },
+				Demo:        func(s *State) { badgeVariantsBody() },
 			},
 			{
 				Title:       "Status colors",
 				Description: "Error, info, success and warning.",
-				Demo:        func(c *ui.Context, s *State) { badgeColorsBody(c) },
+				Demo:        func(s *State) { badgeColorsBody() },
 			},
 			{
 				Title:       "Sizes",
 				Description: "Small, medium and large labels.",
-				Demo:        func(c *ui.Context, s *State) { badgeSizesBody(c) },
+				Demo:        func(s *State) { badgeSizesBody() },
 			},
 			{
 				Title: "Native anchors",
-				Demo:  func(c *ui.Context, s *State) { badgeAnchorsBody(c) },
+				Demo:  func(s *State) { badgeAnchorsBody() },
 			},
 		},
-		Code: `mygoui.Badge(c, mygoui.BadgeOptions{
+		Code: `mygoui.Badge(mygoui.BadgeOptions{
     Label: "9", Variant: mygoui.BadgePrimary,
 })`,
 		Params: []ComponentParam{
@@ -94,20 +93,20 @@ func init() {
 			{
 				Title:       "Sizes",
 				Description: "Small, medium and large portraits from generated initials.",
-				Demo:        func(c *ui.Context, s *State) { avatarSizesBody(c) },
+				Demo:        func(s *State) { avatarSizesBody() },
 			},
 			{
 				Title:       "Soft colors",
 				Description: "Soft status fills replace the neutral surface.",
-				Demo:        func(c *ui.Context, s *State) { avatarSoftBody(c) },
+				Demo:        func(s *State) { avatarSoftBody() },
 			},
 			{
 				Title:       "Rings",
 				Description: "A background-colored ring separates overlapping portraits.",
-				Demo:        func(c *ui.Context, s *State) { avatarRingsBody(c) },
+				Demo:        func(s *State) { avatarRingsBody() },
 			},
 		},
-		Code: `mygoui.Avatar(c, mygoui.AvatarOptions{
+		Code: `mygoui.Avatar(mygoui.AvatarOptions{
     Name: "Ada Lovelace", Size: mygoui.AvatarMedium,
     Soft: true, Color: mygoui.ColorAccent, Ring: true,
 })`,
@@ -131,20 +130,20 @@ func init() {
 			{
 				Title:       "Overlap",
 				Description: "Portraits overlap by 8 DIPs with separating rings.",
-				Demo:        func(c *ui.Context, s *State) { avatarGroupOverlapBody(c) },
+				Demo:        func(s *State) { avatarGroupOverlapBody() },
 			},
 			{
 				Title:       "Overflow count",
 				Description: "A positive Total adds a remainder count after the visible avatars.",
-				Demo:        func(c *ui.Context, s *State) { avatarGroupOverflowBody(c) },
+				Demo:        func(s *State) { avatarGroupOverflowBody() },
 			},
 			{
 				Title:       "Grid",
 				Description: "Grid lays the portraits out without overlap.",
-				Demo:        func(c *ui.Context, s *State) { avatarGroupGridBody(c) },
+				Demo:        func(s *State) { avatarGroupGridBody() },
 			},
 		},
-		Code: `mygoui.AvatarGroup(c, mygoui.AvatarGroupOptions{
+		Code: `mygoui.AvatarGroup(mygoui.AvatarGroupOptions{
     Size: mygoui.AvatarSmall, Ring: true, Total: 7,
     Avatars: []mygoui.AvatarOptions{
         {Name: "Ada Lovelace"}, {Name: "Grace Hopper"},
@@ -168,20 +167,20 @@ func init() {
 			{
 				Title:       "With icons",
 				Description: "A leading icon labels the tag's subject.",
-				Demo:        func(c *ui.Context, s *State) { tagIconsBody(c) },
+				Demo:        func(s *State) { tagIconsBody() },
 			},
 			{
 				Title:       "Removable",
 				Description: "A removed tag fades out where it stood while the caller drops it.",
-				Demo:        func(c *ui.Context, s *State) { tagRemovableBody(c) },
+				Demo:        func(s *State) { tagRemovableBody() },
 			},
 			{
 				Title:       "Disabled",
 				Description: "A disabled tag dims, keeps no hover face and stops removing.",
-				Demo:        func(c *ui.Context, s *State) { tagDisabledBody(c) },
+				Demo:        func(s *State) { tagDisabledBody() },
 			},
 		},
-		Code: `mygoui.Tag(c, mygoui.TagOptions{
+		Code: `mygoui.Tag(mygoui.TagOptions{
     Key: "engineering", Label: "Engineering", Removable: true,
     OnRemove: func() { remove("engineering") },
 })`,
@@ -203,26 +202,26 @@ func init() {
 			{
 				Title:       "Single selection",
 				Description: "Choosing a tag clears the previous choice.",
-				Demo: func(c *ui.Context, s *State) {
-					tagGroupSingleBody(c, displayStateOf(s))
+				Demo: func(s *State) {
+					tagGroupSingleBody(displayStateOf(s))
 				},
 			},
 			{
 				Title:       "Multiple selection",
 				Description: "Each tag toggles independently and the count follows.",
-				Demo: func(c *ui.Context, s *State) {
-					tagGroupMultiBody(c, displayStateOf(s))
+				Demo: func(s *State) {
+					tagGroupMultiBody(displayStateOf(s))
 				},
 			},
 			{
 				Title:       "Removable",
 				Description: "Removal updates the caller's list and can be restored.",
-				Demo: func(c *ui.Context, s *State) {
-					tagGroupRemovableBody(c, displayStateOf(s))
+				Demo: func(s *State) {
+					tagGroupRemovableBody(displayStateOf(s))
 				},
 			},
 		},
-		Code: `mygoui.TagGroup(c, mygoui.TagGroupOptions{
+		Code: `mygoui.TagGroup(mygoui.TagGroupOptions{
     Label: "Languages", Selection: mygoui.TagSelectMultiple,
     State: &state.Tags,
 }, []mygoui.TagOptions{
@@ -247,27 +246,27 @@ func init() {
 			{
 				Title:       "Status colors",
 				Description: "Status callouts without icons.",
-				Demo:        func(c *ui.Context, s *State) { alertStatusBody(c) },
+				Demo:        func(s *State) { alertStatusBody() },
 			},
 			{
 				Title:       "With action",
 				Description: "The Action slot carries a real recovery control.",
-				Demo: func(c *ui.Context, s *State) {
-					alertActionBody(c, displayStateOf(s))
+				Demo: func(s *State) {
+					alertActionBody(displayStateOf(s))
 				},
 			},
 			{
 				Title:       "Status icon",
 				Description: "Opt into the status glyph.",
-				Demo:        func(c *ui.Context, s *State) { alertStatusIconBody(c) },
+				Demo:        func(s *State) { alertStatusIconBody() },
 			},
 			{
 				Title:       "Custom icon",
 				Description: "An explicit icon is shown even without ShowIcon.",
-				Demo:        func(c *ui.Context, s *State) { alertIconBody(c) },
+				Demo:        func(s *State) { alertIconBody() },
 			},
 		},
-		Code: `mygoui.Alert(c, mygoui.AlertOptions{
+		Code: `mygoui.Alert(mygoui.AlertOptions{
     Title: "Deploy finished",
     Description: "The new build is live.",
     Status: mygoui.ColorSuccess,
@@ -291,15 +290,15 @@ func init() {
 			{
 				Title:       "Sizes",
 				Description: "Small through extra large arcs.",
-				Demo:        func(c *ui.Context, s *State) { spinnerSizesBody(c) },
+				Demo:        func(s *State) { spinnerSizesBody() },
 			},
 			{
 				Title:       "Colors",
 				Description: "The status color vocabulary applied to the arc.",
-				Demo:        func(c *ui.Context, s *State) { spinnerColorsBody(c) },
+				Demo:        func(s *State) { spinnerColorsBody() },
 			},
 		},
-		Code: `mygoui.Spinner(c, mygoui.SpinnerOptions{
+		Code: `mygoui.Spinner(mygoui.SpinnerOptions{
     Size: mygoui.SpinnerMedium, Color: mygoui.ColorAccent, Label: "Loading",
 })`,
 		Params: []ComponentParam{
@@ -317,15 +316,15 @@ func init() {
 			{
 				Title:       "Shapes",
 				Description: "A circle and two bars hold the eventual layout.",
-				Demo:        func(c *ui.Context, s *State) { skeletonShapesBody(c) },
+				Demo:        func(s *State) { skeletonShapesBody() },
 			},
 			{
 				Title:       "Animations",
 				Description: "A 2 s shimmer sweep, a 2 s pulse, or no animation at all.",
-				Demo:        func(c *ui.Context, s *State) { skeletonAnimationsBody(c) },
+				Demo:        func(s *State) { skeletonAnimationsBody() },
 			},
 		},
-		Code: `mygoui.Skeleton(c, mygoui.SkeletonOptions{
+		Code: `mygoui.Skeleton(mygoui.SkeletonOptions{
     Width: 180, Height: 12, Animation: mygoui.SkeletonShimmer,
 })`,
 		Params: []ComponentParam{
@@ -345,22 +344,22 @@ func init() {
 			{
 				Title:       "Shimmer",
 				Description: "One moving band crosses every shape in the group.",
-				Demo: func(c *ui.Context, s *State) {
-					skeletonGroupBody(c, mygoui.SkeletonShimmer)
+				Demo: func(s *State) {
+					skeletonGroupBody(mygoui.SkeletonShimmer)
 				},
 			},
 			{
 				Title:       "Pulse",
 				Description: "The group fades in place instead of sweeping.",
-				Demo: func(c *ui.Context, s *State) {
-					skeletonGroupBody(c, mygoui.SkeletonPulse)
+				Demo: func(s *State) {
+					skeletonGroupBody(mygoui.SkeletonPulse)
 				},
 			},
 		},
-		Code: `mygoui.SkeletonGroup(c, mygoui.SkeletonGroupOptions{
+		Code: `mygoui.SkeletonGroup(mygoui.SkeletonGroupOptions{
     Animation: mygoui.SkeletonPulse,
 }, func() {
-    mygoui.Skeleton(c, mygoui.SkeletonOptions{
+    mygoui.Skeleton(mygoui.SkeletonOptions{
         Height: 12, Animation: mygoui.SkeletonNone,
     })
 })`,
@@ -377,22 +376,22 @@ func init() {
 			{
 				Title:       "Determinate",
 				Description: "A value between its bounds; each change eases the fill over 300 ms.",
-				Demo: func(c *ui.Context, s *State) {
-					progressBarBody(c, displayStateOf(s))
+				Demo: func(s *State) {
+					progressBarBody(displayStateOf(s))
 				},
 			},
 			{
 				Title:       "Sizes",
 				Description: "The three track heights with their indicator colors.",
-				Demo:        func(c *ui.Context, s *State) { progressSizesBody(c) },
+				Demo:        func(s *State) { progressSizesBody() },
 			},
 			{
 				Title:       "Indeterminate",
 				Description: "A looping 2/5 band while the total is unknown.",
-				Demo:        func(c *ui.Context, s *State) { progressIndeterminateBody(c) },
+				Demo:        func(s *State) { progressIndeterminateBody() },
 			},
 		},
-		Code: `mygoui.ProgressBar(c, mygoui.ProgressOptions{
+		Code: `mygoui.ProgressBar(mygoui.ProgressOptions{
     Label: "Upload", Value: 65, Max: 100, ShowOutput: true,
 })`,
 		Params: []ComponentParam{
@@ -416,22 +415,22 @@ func init() {
 			{
 				Title:       "Determinate",
 				Description: "The ring eases to its value over 300 ms and can print it at its center.",
-				Demo: func(c *ui.Context, s *State) {
-					progressCircleDeterminateBody(c, displayStateOf(s))
+				Demo: func(s *State) {
+					progressCircleDeterminateBody(displayStateOf(s))
 				},
 			},
 			{
 				Title:       "Sizes",
 				Description: "Small, medium and large rings.",
-				Demo:        func(c *ui.Context, s *State) { progressCircleSizesBody(c) },
+				Demo:        func(s *State) { progressCircleSizesBody() },
 			},
 			{
 				Title:       "Indeterminate",
 				Description: "A spinning ring while the total is unknown.",
-				Demo:        func(c *ui.Context, s *State) { progressCircleIndeterminateBody(c) },
+				Demo:        func(s *State) { progressCircleIndeterminateBody() },
 			},
 		},
-		Code: `mygoui.ProgressCircle(c, mygoui.ProgressCircleOptions{
+		Code: `mygoui.ProgressCircle(mygoui.ProgressCircleOptions{
     Label: "Download", Value: 65, Max: 100, ShowOutput: true,
 })`,
 		Params: []ComponentParam{
@@ -454,22 +453,22 @@ func init() {
 			{
 				Title:       "Quantities",
 				Description: "Each meter measures a different range; changes ease over 300 ms.",
-				Demo: func(c *ui.Context, s *State) {
-					meterQuantitiesBody(c, displayStateOf(s))
+				Demo: func(s *State) {
+					meterQuantitiesBody(displayStateOf(s))
 				},
 			},
 			{
 				Title:       "Status colors",
 				Description: "The indicator color separates healthy from critical ranges.",
-				Demo:        func(c *ui.Context, s *State) { meterColorsBody(c) },
+				Demo:        func(s *State) { meterColorsBody() },
 			},
 			{
 				Title:       "Custom output",
 				Description: "OutputText replaces the computed percentage.",
-				Demo:        func(c *ui.Context, s *State) { meterOutputBody(c) },
+				Demo:        func(s *State) { meterOutputBody() },
 			},
 		},
-		Code: `mygoui.Meter(c, mygoui.MeterOptions{
+		Code: `mygoui.Meter(mygoui.MeterOptions{
     Label: "Storage", Value: 65, Max: 100, ShowOutput: true,
 })`,
 		Params: []ComponentParam{

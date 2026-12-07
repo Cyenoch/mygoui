@@ -3,6 +3,7 @@ package form
 import (
 	"github.com/Cyenoch/mygoui/internal/style"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -17,100 +18,131 @@ type EditableTextOptions struct {
 }
 
 // editableState is the transient edit of one EditableText: the draft, and
-// the handle that returns the focus to the text after a keyboard commit.
+// the element that returns the focus to the text after a keyboard commit.
 type editableState struct {
-	draft   string
-	editing bool
-	focused bool
-	text    ui.Handle
+	draft        *ui.Signal[string]
+	editing      *ui.Signal[bool]
+	text         ui.Element
+	focusDisplay bool
 }
 
-type editableStateKey struct{}
-
-// EditableText shows *value as text. A click, Enter, Space or F2 turns it
+// EditableText shows value as text. A click, Enter, Space or F2 turns it
 // into an input of the same size; Enter or moving the focus away commits the
-// draft to *value, and Escape drops it.
-func EditableText(c *ui.Context, value *string, o EditableTextOptions) ui.Element {
+// draft to value, and Escape drops it.
+func EditableText(value *ui.Signal[string], o EditableTextOptions) ui.Element {
 	value = inputTextAnchor(value)
-	root := ui.Row(c).MinWidth(0).Shrink(0)
+	attrs := []s.Attr{s.MinWidth(0), s.NoShrink(true)}
 	if o.FullWidth {
-		root.FillWidth()
+		attrs = append(attrs, s.Width(s.Fill))
 	} else {
-		root.Width(theme.Scale(c, inputDefaultWidth))
+		attrs = append(attrs, s.Width(theme.Scale(inputDefaultWidth)))
 	}
-	st := ui.Local(root, editableStateKey{}, func() editableState { return editableState{} })
-	if o.Disabled {
-		st.editing = false
+	root := ui.Row().Style(attrs...)
+	st := &editableState{
+		draft:   ui.NewSignal(value.Peek()),
+		editing: ui.NewSignal(false),
 	}
 	root.Children(func() {
-		if st.editing {
-			editableEditor(c, value, st, o)
-			return
-		}
-		editableDisplay(c, value, st, o)
+		ui.Show(func() bool { return !o.Disabled && st.editing.Get() }, func() {
+			editableEditor(value, st, o)
+		}, func() {
+			editableDisplay(value, st, o)
+		})
 	})
 	return root
 }
 
 // editableDisplay is the resting text: a button with the input's box, so the
 // text stays in place when editing starts.
-func editableDisplay(c *ui.Context, value *string, st *editableState, o EditableTextOptions) {
-	t := theme.Colors(c)
+func editableDisplay(value *ui.Signal[string], st *editableState, o EditableTextOptions) {
+	c := ui.Current()
 	radius := theme.RadiusScale().Field
-	b := ui.ButtonBase(c).Bind(&st.text).FillWidth().MinWidth(0).Justify(ui.Start).
-		PaddingX(theme.Space(3)).PaddingY(theme.Scale(c, 5)).MinHeight(theme.Scale(c, 32)).
-		Cursor(ui.CursorText).Label(inputAccessibleName("", o.AriaLabel, *value)).Value(*value)
+	b := ui.ButtonBase().Ref(&st.text).Style(
+		s.Width(s.Fill),
+		s.MinWidth(0),
+		s.Justify(s.Start),
+		s.Padding(theme.Scale(5), theme.Space(3), theme.Scale(5), theme.Space(3)),
+		s.MinHeight(theme.Scale(32)),
+		s.Cursor(s.CursorText),
+	).Label(func() string {
+		return inputAccessibleName("", o.AriaLabel, value.Get())
+	}).Value(value.Get)
 	b = style.Disabled(b, o.Disabled)
-	b = style.Background(b, radius, ui.Transparent, t.Accent, t.Accent)
+	b = b.Style(s.Radius(radius), s.Overflow(s.Clip), style.DynamicBackgroundAttr(func() (normal, hover, pressed s.Color) {
+		acc := theme.ColorsFor(c).Accent
+		return s.Transparent, acc, acc
+	}))
 	start := func() {
-		st.draft, st.editing, st.focused = *value, true, false
+		st.draft.Set(value.Peek())
+		st.editing.Set(true)
 	}
 	b.OnClick(start).OnShortcut(0, ui.KeyF2, start)
+	if st.focusDisplay {
+		st.focusDisplay = false
+		b.AutoFocus()
+	}
 	b.Children(func() {
-		text, ink := *value, t.Foreground
-		if text == "" {
-			text, ink = o.Placeholder, t.FieldPlaceholder
+		text := func() string {
+			if v := value.Get(); v != "" {
+				return v
+			}
+			return o.Placeholder
 		}
-		fieldText(ui.Text(c, text), c).TextColor(ink).SingleLine().MinWidth(0)
+		ink := func() s.Color {
+			t := theme.ColorsFor(c)
+			if value.Get() == "" {
+				return t.FieldPlaceholder
+			}
+			return t.Foreground
+		}
+		fieldText(ui.Text(text)).Style(s.TextColor(ink), s.SingleLine(true), s.MinWidth(0))
 	})
 }
 
 // editableEditor is the input holding the draft.
-func editableEditor(c *ui.Context, value *string, st *editableState, o EditableTextOptions) {
-	finish := func(commit bool) {
-		st.editing = false
-		if !commit || st.draft == *value {
+func editableEditor(value *ui.Signal[string], st *editableState, o EditableTextOptions) {
+	finish := func(commit, refocus bool) {
+		if !st.editing.Peek() {
 			return
 		}
-		*value = st.draft
+		if refocus {
+			st.focusDisplay = true
+		}
+		st.editing.Set(false)
+		next := st.draft.Peek()
+		if !commit || next == value.Peek() {
+			return
+		}
+		value.Set(next)
 		if o.OnChange != nil {
 			o.OnChange()
 		}
 	}
-	e := inputEditor(c, &st.draft, inputCoreOptions{
-		Placeholder: o.Placeholder,
-		Name:        inputAccessibleName("", o.AriaLabel, o.Placeholder),
-		FullWidth:   true,
-		OnSubmit: func() {
-			finish(true)
-			st.text.Focus(c)
-		},
-	}).AutoFocus()
-	e.OnTextKey(func(k ui.TextKey) bool {
+	ed := ui.TextInputBase(st.draft)
+	if o.Placeholder != "" {
+		ed.Placeholder(o.Placeholder)
+	}
+	// Commit happens on finish; keep OnSubmit for Enter.
+	ed.OnSubmit(func() {
+		finish(true, true)
+	})
+	ed.OnTextKey(func(k ui.TextKey) bool {
 		if k.Key != ui.KeyEscape {
 			return false
 		}
-		finish(false)
-		st.text.Focus(c)
+		finish(false, true)
 		return true
 	})
-	// The focus arrives a frame after the input appears; only its loss
-	// afterwards is a blur.
-	switch focused := e.Focused(); {
-	case focused:
-		st.focused = true
-	case st.focused:
-		finish(true)
-		c.Invalidate()
+	e := ed.Element
+	if name := inputAccessibleName("", o.AriaLabel, o.Placeholder); name != "" {
+		e.Label(name)
 	}
+	e = fieldText(e).Style(
+		s.Width(s.Fill),
+		s.Padding(theme.Scale(5), theme.Space(3), theme.Scale(5), theme.Space(3)),
+		s.MinHeight(theme.Scale(32)),
+		s.Shrink(0),
+	)
+	e = fieldSurface(e, ControlPrimary, false, false).AutoFocus()
+	e.OnFocusLeave(func() { finish(true, false) })
 }

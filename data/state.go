@@ -6,98 +6,91 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// keyRow returns caller row index's identity.
-func (s *TableState) keyRow(rowKey func(int) any, row int) any {
+// noSelection distinguishes an unset single-row key from any valid caller key,
+// including numeric 0.
+type noSelection struct{}
+
+// tableRowEntry is the internal item passed to ui.Table.
+type tableRowEntry struct {
+	pos      int
+	under    int
+	key      any
+	disabled bool
+	rev      uint64
+}
+
+func rowEntryKey(r tableRowEntry) any { return r.key }
+
+// init initializes the reactive signals and collections backing TableState
+// once per state instance.
+func (s *TableState) init() {
+	s.Selection.ensure()
+	if s.Cells == nil {
+		s.Cells = ui.NewSignal(ui.ColumnRange{})
+	}
+	if s.Columns == nil {
+		s.Columns = ui.NewSignalFunc(ui.TableLayout{}, ui.TableLayout.Equal)
+	}
+	if s.sortSig == nil {
+		s.sortSig = ui.NewSignal(ui.SortOrder{Column: s.Sort.Column, Descending: s.Sort.Descending})
+		s.lastSort = s.Sort
+	}
+	if s.revSig == nil {
+		s.revSig = ui.NewSignal(s.Revision)
+	}
+	if s.hiddenRev == nil {
+		s.hiddenRev = ui.NewSignal[uint64](0)
+	}
+	if s.modeSig == nil {
+		s.modeSig = ui.NewSignal(s.Selection.Mode)
+	}
+	if s.cellsStyleSig == nil {
+		s.cellsStyleSig = ui.NewSignal(s.CellsStyle)
+	}
+}
+
+// syncPublic writes back public signals when the caller mutated CellsStyle or
+// Selection.Mode on the struct directly between callbacks/builds.
+func (s *TableState) syncPublic() {
+	if s.cellsStyleSig != nil && s.cellsStyleSig.Peek() != s.CellsStyle {
+		s.cellsStyleSig.Set(s.CellsStyle)
+	}
+	if s.modeSig != nil && s.modeSig.Peek() != s.Selection.Mode {
+		s.modeSig.Set(s.Selection.Mode)
+	}
+	if s.sortSig != nil && s.Sort != s.lastSort {
+		s.lastSort = s.Sort
+		s.sortSig.Set(ui.SortOrder{Column: s.Sort.Column, Descending: s.Sort.Descending})
+	}
+}
+
+func keyRow(rowKey func(int) any, row int) any {
 	if rowKey != nil {
 		return rowKey(row)
 	}
 	return row
 }
 
-// syncSort reconciles TableState.Sort with the native sort the user changed,
-// and reports whether the user changed it.
-func (s *TableState) syncSort() bool {
-	native := TableSort{Column: s.nativeSort.Column, Descending: s.nativeSort.Descending}
-	switch {
-	case s.Sort != s.lastSort:
-		// The app changed the sort, or set it for the first time.
-		s.nativeSort = ui.SortOrder{Column: s.Sort.Column, Descending: s.Sort.Descending}
-		s.lastSort = s.Sort
-		return false
-	case native != s.lastSort:
-		// A header click changed the native sort.
-		s.Sort = native
-		s.lastSort = native
-		return true
-	}
-	return false
-}
-
-// syncDisabled rebuilds the disabled rows and their keys when the row count,
-// the revision or the presence of RowDisabled or RowKey changed.
-func (s *TableState) syncDisabled(o *TableOptions) {
-	has, keyed := o.RowDisabled != nil, o.RowKey != nil
-	if s.disabledDone && s.disabledHas == has && s.disabledKeyed == keyed &&
-		s.disabledRows == o.Rows && s.disabledRev == s.Revision {
-		return
-	}
-	if s.disabledSet == nil {
-		s.disabledSet = map[int]struct{}{}
-		s.disabledKeys = map[any]struct{}{}
-	} else {
-		clear(s.disabledSet)
-		clear(s.disabledKeys)
-	}
-	if has {
-		for i := range o.Rows {
-			if o.RowDisabled(i) {
-				s.disabledSet[i] = struct{}{}
-				s.disabledKeys[s.keyRow(o.RowKey, i)] = struct{}{}
-			}
+// buildEntries builds the sorted, keyed row slice for n caller rows.
+func buildEntries(o *TableOptions, n int, sort TableSort, rev uint64) ([]tableRowEntry, map[int]struct{}, map[any]struct{}) {
+	disabledSet := map[int]struct{}{}
+	disabledKeys := map[any]struct{}{}
+	order := make([]int, n)
+	for i := range order {
+		order[i] = i
+		if o.RowDisabled != nil && o.RowDisabled(i) {
+			disabledSet[i] = struct{}{}
+			disabledKeys[keyRow(o.RowKey, i)] = struct{}{}
 		}
 	}
-	s.disabledRows = o.Rows
-	s.disabledRev = s.Revision
-	s.disabledHas = has
-	s.disabledKeyed = keyed
-	s.disabledDone = true
-}
-
-func (s *TableState) isDisabled(row int) bool {
-	if s.disabledSet == nil {
-		return false
-	}
-	_, ok := s.disabledSet[row]
-	return ok
-}
-
-// syncOrder rebuilds the displayed row order when rows, the revision or the
-// sort changed. A single selection follows its row through the reordering.
-func (s *TableState) syncOrder(o *TableOptions) {
-	dirty := !s.ordered || s.orderRows != o.Rows || s.orderRev != s.Revision || s.orderSort != s.Sort
-	if !dirty {
-		return
-	}
-	under := -1
-	if s.Selection.Row >= 0 && s.Selection.Row < len(s.order) {
-		under = s.order[s.Selection.Row]
-	}
-	if cap(s.order) < o.Rows {
-		s.order = make([]int, o.Rows)
-	} else {
-		s.order = s.order[:o.Rows]
-	}
-	for i := range s.order {
-		s.order[i] = i
-	}
-	if o.Compare != nil && s.Sort.Column != "" {
-		// Resolve each row once: the comparator runs O(n log n) times.
-		rows := make([]TableRow, o.Rows)
+	if o.Compare != nil && sort.Column != "" {
+		rows := make([]TableRow, n)
 		for i := range rows {
-			rows[i] = TableRow{Index: i, Key: s.keyRow(o.RowKey, i), Disabled: s.isDisabled(i)}
+			_, dis := disabledSet[i]
+			rows[i] = TableRow{Index: i, Key: keyRow(o.RowKey, i), Disabled: dis}
 		}
-		descending := s.Sort.Descending
-		slices.SortStableFunc(s.order, func(a, b int) int {
+		descending := sort.Descending
+		slices.SortStableFunc(order, func(a, b int) int {
 			cmp := o.Compare(rows[a], rows[b])
 			if descending {
 				return -cmp
@@ -105,139 +98,149 @@ func (s *TableState) syncOrder(o *TableOptions) {
 			return cmp
 		})
 	}
-	s.orderRows = o.Rows
-	s.orderRev = s.Revision
-	s.orderSort = s.Sort
-	s.ordered = true
-	if under >= 0 {
-		s.Selection.Row = s.position(under)
+	entries := make([]tableRowEntry, n)
+	for pos, under := range order {
+		_, dis := disabledSet[under]
+		entries[pos] = tableRowEntry{
+			pos:      pos,
+			under:    under,
+			key:      keyRow(o.RowKey, under),
+			disabled: dis,
+			rev:      rev,
+		}
 	}
+	return entries, disabledSet, disabledKeys
 }
 
-// position returns the displayed position of caller row under, or -1.
-func (s *TableState) position(under int) int {
-	for i, row := range s.order {
-		if row == under {
+func (s *TableState) isDisabled(under int) bool {
+	if s.disabledSet == nil {
+		return false
+	}
+	_, ok := s.disabledSet[under]
+	return ok
+}
+
+func (s *TableState) positionOfUnder(under int) int {
+	for i, e := range s.order {
+		if e.under == under {
 			return i
 		}
 	}
 	return -1
 }
 
-// underlying returns the caller row index at displayed position pos, or -1.
+func (s *TableState) positionOfKey(k any) int {
+	if _, none := k.(noSelection); none {
+		return -1
+	}
+	for i, e := range s.order {
+		if e.key == k {
+			return i
+		}
+	}
+	return -1
+}
+
 func (s *TableState) underlying(pos int) int {
 	if pos < 0 || pos >= len(s.order) {
 		return -1
 	}
-	return s.order[pos]
+	return s.order[pos].under
 }
 
-// rowAt returns the metadata of the row at displayed position pos.
-func (s *TableState) rowAt(o *TableOptions, pos int) TableRow {
-	under := s.underlying(pos)
-	if under < 0 {
-		return TableRow{Index: -1}
+func (s *TableState) keyAt(pos int) any {
+	if pos < 0 || pos >= len(s.order) {
+		return noSelection{}
 	}
-	key := s.keyRow(o.RowKey, under)
-	selected := false
-	switch s.Selection.Mode {
-	case TableSelectionSingle:
-		selected = s.Selection.Row == pos
-	case TableSelectionMultiple:
-		selected = s.Selection.Rows.Has(key)
-	}
-	return TableRow{Index: under, Key: key, Selected: selected, Disabled: s.isDisabled(under)}
+	return s.order[pos].key
 }
 
-// wire points the native table state at this table's selection, sort and keys.
-func (s *TableState) wire(o *TableOptions) {
-	s.List.Selected = nil
-	s.List.Selection = nil
+func (s *TableState) keySelected(k any) bool {
+	if _, none := k.(noSelection); none {
+		return false
+	}
 	switch s.Selection.Mode {
 	case TableSelectionSingle:
-		s.List.Selected = &s.Selection.Row
+		return s.selKey != nil && s.selKey.Peek() == k
 	case TableSelectionMultiple:
-		s.List.Selected = &s.Selection.Row
-		s.List.Selection = &s.Selection.Rows
+		return s.Selection.Rows != nil && s.Selection.Rows.PeekHas(k)
 	}
-	s.List.Sort = &s.nativeSort
-	s.List.Key = func(pos int) any {
-		return s.keyRow(o.RowKey, s.underlying(pos))
+	return false
+}
+
+// removeDisabledKeys takes disabled rows out of a multiple selection, walking
+// the smaller of the selection and the disabled keys.
+func (s *TableState) removeDisabledKeys() {
+	if s.Selection.Rows == nil || len(s.disabledKeys) == 0 {
+		return
 	}
-	if o.RowMenu != nil {
-		s.List.CellMenu = func(m *ui.Menu, row, _ int) {
-			o.RowMenu(m, s.rowAt(o, row))
+	if s.Selection.Rows.PeekLen() > len(s.disabledKeys) {
+		for key := range s.disabledKeys {
+			s.Selection.Rows.Delete(key)
 		}
-	} else {
-		s.List.CellMenu = nil
+		return
 	}
-	if o.Variant == TableSecondary {
-		s.List.CellsStyle = ui.CellsStyle{}
-	} else {
-		s.List.CellsStyle = s.CellsStyle
+	for _, key := range s.Selection.Rows.PeekKeys() {
+		if _, ok := s.disabledKeys[key]; ok {
+			s.Selection.Rows.Delete(key)
+		}
 	}
 }
 
-// afterBuild corrects a selection that landed on a disabled row and reports
-// whether the user changed the selection. nativeChanged is the toolkit's
-// change flag; it is also set by a sort click, which sortChanged identifies.
-// keys says the pointer took no part in this build's choice: the toolkit's
-// keys stop on a disabled row, which is passed in the direction they moved.
-// extend says Shift held them, extending the range rather than replacing it.
-// It updates the restore snapshot.
-func (s *TableState) afterBuild(o *TableOptions, nativeChanged, sortChanged, keys, extend bool) bool {
+// afterUserChange corrects a selection that landed on a disabled row, keeps
+// TableSelection.Row synchronized with the displayed row position, and reports
+// whether the user-visible selection changed compared to the last snapshot.
+func (s *TableState) afterUserChange(o *TableOptions, navKeys, extend bool) bool {
 	if !s.snapshotOK {
 		s.takeSnapshot()
 		s.leadUnder = s.underlying(s.Selection.Row)
 		s.rememberLead(o, s.leadUnder)
 	}
+
+	pos := s.positionOfKey(s.selKey.Peek())
 	restored := false
-	if pos, from := s.Selection.Row, s.savedPosition(); keys && pos >= 0 && pos < len(s.order) && s.isDisabled(s.order[pos]) {
+	if navKeys && pos >= 0 && pos < len(s.order) && s.order[pos].disabled {
+		from := s.savedPosition()
 		dir := 1
 		if from > pos {
 			dir = -1
 		}
-		// Home and End land on a disabled end row: the way back is on. A
-		// range extended to a disabled end stays as it was, restored below.
-		if !s.passDisabled(o, pos, dir, extend) && !extend {
-			s.passDisabled(o, pos, -dir, false)
+		if !s.passDisabled(pos, dir, extend) && !extend {
+			s.passDisabled(pos, -dir, false)
 		}
+		pos = s.positionOfKey(s.selKey.Peek())
 	}
-	if pos := s.Selection.Row; pos >= 0 && pos < len(s.order) && s.isDisabled(s.order[pos]) {
+
+	if pos >= 0 && pos < len(s.order) && s.order[pos].disabled {
 		switch s.Selection.Mode {
 		case TableSelectionMultiple:
 			s.restoreSnapshot()
 		default:
-			s.Selection.Row = s.savedPosition()
+			prev := s.savedPosition()
+			s.Selection.Row = prev
+			s.selKey.Set(s.keyAt(prev))
 		}
 		restored = true
-	} else if s.Selection.Mode == TableSelectionMultiple {
-		s.removeDisabledKeys()
+	} else {
+		s.Selection.Row = pos
+		if s.Selection.Mode == TableSelectionMultiple {
+			s.removeDisabledKeys()
+		}
 	}
 
 	under := s.underlying(s.Selection.Row)
 	changed := false
 	if !restored {
-		// With a stable identity, the chosen row is its key: inserting or
-		// sorting rows changes its position, not the selection, so no
-		// callback reports it. Without one, the position is the identity.
 		if o.RowKey != nil {
 			changed = s.leadKeyDiffers(o, under)
 		} else {
 			changed = under != s.leadUnder
 		}
 		if s.Selection.Mode == TableSelectionMultiple {
-			changed = changed || s.Selection.Rows.Len() != s.snapshotLen
-		}
-		// A multiple selection can change to another of the same size, as a
-		// Shift range moving, which neither the lead row nor the count
-		// shows. Compare the chosen keys then. A sort click sets the
-		// toolkit's change flag too, but sortChanged identifies it, and its
-		// intermediate pass changes no keys.
-		if !changed && nativeChanged && !sortChanged && s.Selection.Mode == TableSelectionMultiple {
-			changed = s.selectionSetChanged()
+			changed = changed || s.Selection.Rows.PeekLen() != s.snapshotLen || s.selectionSetChanged()
 		}
 	}
+
 	s.leadUnder = under
 	s.rememberLead(o, under)
 	if changed {
@@ -247,53 +250,41 @@ func (s *TableState) afterBuild(o *TableOptions, nativeChanged, sortChanged, key
 }
 
 // passDisabled moves the choice from disabled position pos to the next
-// enabled row in dir, choosing it alone as an arrow does, or adding it to the
-// range when extend is set, and reports whether there was one.
-func (s *TableState) passDisabled(o *TableOptions, pos, dir int, extend bool) bool {
+// enabled row in dir, choosing it alone or extending the range when extend is set.
+func (s *TableState) passDisabled(pos, dir int, extend bool) bool {
 	for pos += dir; pos >= 0 && pos < len(s.order); pos += dir {
-		if s.isDisabled(s.order[pos]) {
+		if s.order[pos].disabled {
 			continue
 		}
+		k := s.order[pos].key
 		s.Selection.Row = pos
+		s.selKey.Set(k)
 		if s.Selection.Mode == TableSelectionMultiple {
 			if !extend {
-				s.Selection.Rows.Clear()
+				s.Selection.Rows.Replace(k)
+			} else {
+				// Restore snapshot keys first so skipped disabled rows aren't kept,
+				// then include everything up to the passed enabled row.
+				s.restoreSnapshotKeysOnly()
+				s.Selection.Rows.Add(k)
 			}
-			s.Selection.Rows.Add(s.keyRow(o.RowKey, s.order[pos]))
 		}
-		s.List.ScrollIntoView(pos)
+		if s.rows != nil {
+			s.rows.ScrollTo(pos, 0)
+		}
 		return true
 	}
 	return false
 }
 
-// removeDisabledKeys takes disabled rows out of a multiple selection, walking
-// the smaller of the selection and the disabled keys.
-func (s *TableState) removeDisabledKeys() {
-	if s.Selection.Rows.Len() > len(s.disabledKeys) {
-		for key := range s.disabledKeys {
-			s.Selection.Rows.Remove(key)
-		}
-		return
-	}
-	for key := range s.Selection.Rows.All() {
-		if _, ok := s.disabledKeys[key]; ok {
-			s.Selection.Rows.Remove(key)
-		}
-	}
-}
-
-// rememberLead records the identity of the row the selection is on.
 func (s *TableState) rememberLead(o *TableOptions, under int) {
 	s.leadHas = under >= 0
 	s.leadKey = nil
 	if s.leadHas {
-		s.leadKey = s.keyRow(o.RowKey, under)
+		s.leadKey = keyRow(o.RowKey, under)
 	}
 }
 
-// leadKeyDiffers reports whether the row of the last frame's selection is not
-// the row of under. RowKey must not be nil.
 func (s *TableState) leadKeyDiffers(o *TableOptions, under int) bool {
 	if under < 0 {
 		return s.leadHas
@@ -301,71 +292,64 @@ func (s *TableState) leadKeyDiffers(o *TableOptions, under int) bool {
 	if !s.leadHas {
 		return true
 	}
-	return s.keyRow(o.RowKey, under) != s.leadKey
+	return keyRow(o.RowKey, under) != s.leadKey
 }
 
-// savedPosition returns the displayed position of the row the selection is
-// restored to, or -1 when it is gone or disabled.
 func (s *TableState) savedPosition() int {
 	if s.leadUnder < 0 || s.isDisabled(s.leadUnder) {
 		return -1
 	}
-	return s.position(s.leadUnder)
+	return s.positionOfUnder(s.leadUnder)
+}
+
+func (s *TableState) restoreSnapshotKeysOnly() {
+	if s.Selection.Rows == nil {
+		return
+	}
+	s.Selection.Rows.Replace(s.snapshot...)
 }
 
 func (s *TableState) restoreSnapshot() {
-	s.Selection.Rows.Clear()
-	for _, key := range s.snapshot {
-		s.Selection.Rows.Add(key)
-	}
-	s.Selection.Row = s.savedPosition()
+	s.restoreSnapshotKeysOnly()
+	prev := s.savedPosition()
+	s.Selection.Row = prev
+	s.selKey.Set(s.keyAt(prev))
 }
 
 func (s *TableState) takeSnapshot() {
 	s.snapshot = s.snapshot[:0]
 	s.snapshotLen = 0
 	s.snapshotOK = true
-	if s.Selection.Mode != TableSelectionMultiple {
+	if s.Selection.Mode != TableSelectionMultiple || s.Selection.Rows == nil {
 		if s.snapshotSet != nil {
 			clear(s.snapshotSet)
 		}
 		return
 	}
+	keys := s.Selection.Rows.PeekKeys()
 	if s.snapshotSet == nil {
-		s.snapshotSet = make(map[any]struct{}, s.Selection.Rows.Len())
+		s.snapshotSet = make(map[any]struct{}, len(keys))
 	} else {
 		clear(s.snapshotSet)
 	}
-	for key := range s.Selection.Rows.All() {
+	for _, key := range keys {
 		s.snapshot = append(s.snapshot, key)
 		s.snapshotSet[key] = struct{}{}
 	}
-	s.snapshotLen = s.Selection.Rows.Len()
+	s.snapshotLen = len(keys)
 }
 
-// selectionSetChanged reports whether a multiple selection no longer holds the
-// keys of the last snapshot, at the same size.
 func (s *TableState) selectionSetChanged() bool {
-	if s.Selection.Rows.Len() != len(s.snapshotSet) {
+	if s.Selection.Rows == nil {
+		return len(s.snapshotSet) > 0
+	}
+	if s.Selection.Rows.PeekLen() != len(s.snapshotSet) {
 		return true
 	}
-	for key := range s.Selection.Rows.All() {
+	for _, key := range s.Selection.Rows.PeekKeys() {
 		if _, ok := s.snapshotSet[key]; !ok {
 			return true
 		}
 	}
 	return false
-}
-
-// activeRow returns the row Enter or a double click activated.
-func (s *TableState) activeRow(o *TableOptions) (TableRow, bool) {
-	pos := s.Selection.Row
-	if pos < 0 || pos >= len(s.order) {
-		return TableRow{}, false
-	}
-	under := s.order[pos]
-	if s.isDisabled(under) {
-		return TableRow{}, false
-	}
-	return s.rowAt(o, pos), true
 }

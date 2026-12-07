@@ -1,8 +1,11 @@
 package navigation
 
 import (
+	"slices"
+
 	"github.com/Cyenoch/mygoui/internal/style"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -22,7 +25,7 @@ const (
 type AccordionOptions struct {
 	Variant       AccordionVariant
 	Multiple      bool
-	Expanded      *[]string
+	Expanded      *ui.Signal[[]string]
 	HideSeparator bool
 	Label         string
 	// Items declares the sections in order.
@@ -48,140 +51,152 @@ type AccordionItemOptions struct {
 // into its actions and its open panel. The panel grows and fades, its height and
 // opacity both over the shared collapsible animation, and its indicator turns
 // with the same progress; reduced motion settles all of them at once.
-func Accordion(c *ui.Context, o AccordionOptions) ui.Element {
-	t := theme.Colors(c)
-	root := ui.Column(c).FillWidth().MinWidth(0).Shrink(0).Role(ui.RoleGroup)
-	if o.Label != "" {
-		root.Label(o.Label)
-	}
+func Accordion(o AccordionOptions) ui.Element {
+	c := ui.Current()
+	attrs := []s.Attr{s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true)}
 	if o.Variant == AccordionSurface {
 		// The surface variant is one rounded panel: its radius rounds the
 		// first and last headers and clips its children, as upstream's
 		// per-corner trigger rules do. The default variant draws on the page
 		// with square header faces, so it is not clipped.
-		radius := min(scale(c, theme.Space(8)), theme.RadiusScale().XXXL)
-		root.Background(t.Surface).TextColor(t.SurfaceForeground).Radius(radius).Clip()
+		radius := min(scale(theme.Space(8)), theme.RadiusScale().XXXL)
+		attrs = append(attrs,
+			s.Background(func() s.Color { return theme.ColorsFor(c).Surface }),
+			s.TextColor(func() s.Color { return theme.ColorsFor(c).SurfaceForeground }),
+			s.Radius(radius),
+			s.Overflow(s.Clip),
+		)
+	}
+	root := ui.Column().Style(attrs...).Role(ui.RoleGroup)
+	if o.Label != "" {
+		root.Label(o.Label)
 	}
 	expanded := o.Expanded
 	if expanded == nil {
-		expanded = ui.Local(root, "accordion-expanded", func() []string { return nil })
+		expanded = ui.NewSignalFunc[[]string](nil, slices.Equal[[]string])
 	}
-	sc := &accordionScope{
-		variant:       o.Variant,
-		multiple:      o.Multiple,
-		expanded:      expanded,
-		hideSeparator: o.HideSeparator,
-		onChange:      o.OnChange,
-		focus:         ui.Local(root, "accordion-focus", func() int { return -1 }),
-		enabled:       func(i int) bool { return !o.Items[i].Disabled },
-	}
+	headers := make([]ui.Element, len(o.Items))
+	enabled := func(i int) bool { return !o.Items[i].Disabled }
 	root.Children(func() {
 		for i := range o.Items {
-			accordionItem(c, sc, i, len(o.Items), o.Items[i])
+			headers[i] = accordionItem(o, expanded, i, len(o.Items), o.Items[i], headers, enabled)
 		}
 	})
 	return root
 }
 
-// accordionItem builds one section. Upstream draws its separator as an
-// ::after rule on the item's bottom edge: an absolute child sits there, exact
-// while the panel animates, the last section has none, and the surface
-// variant insets it by 3% on each side. The header face is square: the
-// root's clip rounds the outer corners, as upstream rounds only the first
-// and last headers.
-func accordionItem(c *ui.Context, sc *accordionScope, index, count int, o AccordionItemOptions) ui.Element {
-	t := theme.Colors(c)
-	key := o.Key
+// accordionItem builds one section and returns its trigger element.
+func accordionItem(o AccordionOptions, expanded *ui.Signal[[]string], index, count int, itemOpts AccordionItemOptions, headers []ui.Element, enabled func(int) bool) ui.Element {
+	c := ui.Current()
+	key := itemOpts.Key
 	if key == "" {
-		key = o.Title
+		key = itemOpts.Title
 	}
-	if key != "" {
-		c.Key(key)
-	}
-	item := ui.Column(c).Shrink(0).MinWidth(0)
-	expanded := sc.expanded
-	open := false
-	for _, k := range *expanded {
-		if k == key {
-			open = true
-			break
+	item := ui.Column().Style(s.NoShrink(true), s.MinWidth(0)).Key(key)
+	variant := o.Variant
+	hide := itemOpts.HideSeparator || o.HideSeparator
+
+	open := ui.NewSignal(slices.Contains(expanded.Peek(), key))
+	ui.WatchFunc(expanded.Get, func(keys, _ []string) {
+		want := slices.Contains(keys, key)
+		if open.Peek() != want {
+			open.Set(want)
 		}
-	}
-	variant := sc.variant
-	hide := o.HideSeparator || sc.hideSeparator
-	item.Children(func() {
-		if index < count-1 && !hide {
-			sep := ui.Box(c).Absolute().Bottom(0).Height(hairline).Radius(2).Role(ui.RoleNone)
-			if variant == AccordionSurface {
-				sep.StartPercent(3).WidthPercent(94).Background(t.SurfaceForeground.Alpha(0.06))
-			} else {
-				sep.Start(0).End(0).Background(t.Separator)
-			}
+	}, slices.Equal[[]string])
+	ui.Watch(open.Get, func(on, _ bool) {
+		cur := expanded.Peek()
+		if slices.Contains(cur, key) == on {
+			return
 		}
-		var parts ui.CollapsibleParts
-		var tr ui.Element
-		glyph := &ui.Path{}
-		header := ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Center).
-			PaddingX(0)
-		hover := ui.Transparent
-		if variant == AccordionSurface {
-			hover = ui.Transparent
-		}
-		header.Children(func() {
-			parts = ui.CollapsibleBase(c, &open)
-			tr = parts.Trigger.Grow(1).AlignItems(ui.Center).Gap(scale(c, theme.Space(2))).
-				PaddingY(scale(c, theme.Space(4))).FocusRing(false).Label(o.Title)
-			// Snapshot the trigger's states in the build: a retained copy
-			// of a leaving element paints in later passes, where tr has
-			// expired.
-			trHovered, trPressed, trFocused := tr.Hovered(), tr.Pressed(), tr.FocusVisible()
-			header.Draw(func(p *ui.Painter, r ui.Rect) {
-				if open || o.Disabled {
-					return
-				}
-				if trPressed || trHovered {
-					p.Fill(r, hover, 0)
-				}
-			})
-			tr.DrawOver(func(p *ui.Painter, r ui.Rect) {
-				if trFocused {
-					inset := [4]float32{theme.RadiusScale().MD, theme.RadiusScale().MD, theme.RadiusScale().MD, theme.RadiusScale().MD}
-					p.FocusRing(ui.Rect{X: r.X + 4, Y: r.Y + 4, W: r.W - 8, H: r.H - 8}, inset)
-				}
-			})
-			progress := parts.Progress()
-			tr.Children(func() {
-				style.Text(ui.Text(c, o.Title), c, theme.SM()).TextColor(t.Foreground).
-					FontWeight(theme.WeightMedium).Grow(1).SingleLine()
-				ind := ui.Box(c).Size(scale(c, theme.IconMD), scale(c, theme.IconMD)).Shrink(0)
-				ind.Draw(func(p *ui.Painter, r ui.Rect) {
-					drawChevronDown(p, glyph, r, 180*progress, 1.5, t.Muted)
-				})
-			})
-			tr = style.Disabled(tr, o.Disabled)
-			if !o.Disabled {
-				rove(tr, sc.focus, index, count, sc.enabled, ui.KeyUp, ui.KeyDown)
-			}
-			if o.Actions != nil {
-				ui.Row(c).AlignItems(ui.Center).Shrink(0).Children(o.Actions)
-			}
-		})
-		// Clicked applies the collapsible's value input, which toggles open
-		// and marks the trigger changed, so the scope sees the new value in
-		// this frame.
-		_ = tr.Clicked()
-		if tr.Changed() {
-			sc.set(key, open)
-			if sc.onChange != nil {
-				sc.onChange(key, open)
-			}
-		}
-		if panel := parts.Panel(o.Body); panel.Valid() {
-			panel.FillWidth().MinWidth(0).Gap(scale(c, theme.Space(2))).
-				Padding(0, 0, scale(c, theme.Space(4)), 0).
-				TextColor(t.Muted)
-			fadePanel(panel, parts.Progress())
+		expanded.Set(updateExpandedKey(cur, key, on, o.Multiple))
+		if o.OnChange != nil {
+			o.OnChange(key, on)
 		}
 	})
-	return item
+
+	var tr ui.Element
+	var parts *ui.CollapsibleParts
+	item.Children(func() {
+		if index < count-1 && !hide {
+			var sepAttrs []s.Attr
+			if variant == AccordionSurface {
+				sepAttrs = []s.Attr{
+					s.Position(s.Absolute), s.Bottom(0), s.Height(hairline), s.Radius(2),
+					s.InsetStart(s.Percent(3)), s.Width(s.Percent(94)),
+					s.Background(func() s.Color { return theme.ColorsFor(c).SurfaceForeground.Alpha(0.06) }),
+				}
+			} else {
+				sepAttrs = []s.Attr{
+					s.Position(s.Absolute), s.Bottom(0), s.Height(hairline), s.Radius(2),
+					s.InsetStart(0), s.InsetEnd(0),
+					s.Background(func() s.Color { return theme.ColorsFor(c).Separator }),
+				}
+			}
+			ui.Box().Style(sepAttrs...).Role(ui.RoleNone)
+		}
+		glyph := &ui.Path{}
+		header := ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Align(s.Center), s.Padding(0))
+		header.Children(func() {
+			parts = ui.CollapsibleBase(open)
+			tr = parts.Trigger.Style(
+				s.Grow(1),
+				s.Align(s.Center),
+				s.Gap(scale(theme.Space(2))),
+				s.Padding(scale(theme.Space(4)), 0),
+			).FocusRing(false).Label(itemOpts.Title)
+			tr.DrawOver(func(p *ui.Painter, r ui.Rect) {
+				if tr.FocusVisible() {
+					p.FocusRing(ui.Rect{X: r.X + 4, Y: r.Y + 4, W: r.W - 8, H: r.H - 8}, theme.RadiusScale().MD)
+				}
+			})
+			ui.Effect(func() {
+				_ = tr.FocusVisible()
+				tr.Repaint()
+			})
+			chevron := ui.AnimateTo(func() float32 {
+				if open.Get() {
+					return 1
+				}
+				return 0
+			}, ui.Animation{Duration: theme.Motion().Reveal, Ease: theme.Motion().Ease})
+			tr.Children(func() {
+				style.Text(ui.Text(itemOpts.Title), theme.SM()).Style(
+					s.TextColor(func() s.Color { return theme.ColorsFor(c).Foreground }),
+					s.FontWeight(theme.WeightMedium),
+					s.Grow(1),
+					s.SingleLine(true),
+				)
+				ind := ui.Box().Style(s.Width(scale(theme.IconMD)), s.Height(scale(theme.IconMD)), s.NoShrink(true))
+				ui.Effect(func() {
+					_ = chevron.Get()
+					_ = theme.ColorsFor(c)
+					ind.Repaint()
+				})
+				ind.Draw(func(p *ui.Painter, r ui.Rect) {
+					drawChevronDown(p, glyph, r, 180*chevron.Peek(), 1.5, theme.ColorsFor(c).Muted)
+				})
+			})
+			tr = style.Disabled(tr, itemOpts.Disabled)
+			if !itemOpts.Disabled {
+				rove(tr, headers, index, enabled, ui.KeyUp, ui.KeyDown)
+			}
+			if itemOpts.Actions != nil {
+				ui.Row().Style(s.Align(s.Center), s.NoShrink(true)).Children(itemOpts.Actions)
+			}
+		})
+		parts.Panel(func(panel ui.Element) {
+			panel.Style(
+				s.Width(s.Fill),
+				s.MinWidth(0),
+				s.Gap(scale(theme.Space(2))),
+				s.Padding(0, 0, scale(theme.Space(4)), 0),
+				s.TextColor(func() s.Color { return theme.ColorsFor(c).Muted }),
+				panelTransition(),
+			)
+			if itemOpts.Body != nil {
+				itemOpts.Body()
+			}
+		})
+	})
+	return tr
 }

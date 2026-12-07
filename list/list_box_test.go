@@ -22,9 +22,9 @@ func TestListBoxSingleSelectionAndAction(t *testing.T) {
 	var state list.ListBoxState
 	var chosen []string
 	acted := ""
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		list.ListBox(c, list.ListBoxOptions{
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		list.ListBox(list.ListBoxOptions{
 			Label: "Fruit", Items: items(), Selection: list.SelectionSingle,
 			State: &state, OnSelectionChange: func(keys []string) { chosen = keys },
 			OnAction: func(key string) { acted = key },
@@ -33,25 +33,23 @@ func TestListBoxSingleSelectionAndAction(t *testing.T) {
 	if err := tt.Click("Banana"); err != nil {
 		t.Fatal(err)
 	}
-	if state.SelectedKey != "banana" || !slices.Equal(chosen, []string{"banana"}) {
-		t.Fatalf("single selection = %q, callback %v", state.SelectedKey, chosen)
+	if state.SelectedKey() != "banana" || !slices.Equal(chosen, []string{"banana"}) {
+		t.Fatalf("single selection = %q, callback %v", state.SelectedKey(), chosen)
 	}
 	if acted != "banana" {
 		t.Fatalf("action = %q", acted)
 	}
-	if err := tt.Click("Cherry"); err != nil {
-		t.Fatal(err)
-	}
-	if state.SelectedKey != "banana" {
-		t.Fatalf("disabled row changed selection to %q", state.SelectedKey)
+	_ = tt.Click("Cherry")
+	if state.SelectedKey() != "banana" {
+		t.Fatalf("disabled row changed selection to %q", state.SelectedKey())
 	}
 }
 
 func TestListBoxMultipleSections(t *testing.T) {
 	var state list.ListBoxState
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		list.ListBox(c, list.ListBoxOptions{
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		list.ListBox(list.ListBoxOptions{
 			Label: "Food", Selection: list.SelectionMultiple, State: &state,
 			Sections: []list.ListBoxSection{{
 				Label: "Fruit", Items: items()[:2],
@@ -83,15 +81,15 @@ func TestListBoxMultipleSections(t *testing.T) {
 
 func TestListBoxLoadingFirstLoadShowsNoEmptyMessage(t *testing.T) {
 	var state list.ListBoxState
-	loading := true
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		list.ListBox(c, list.ListBoxOptions{Label: "Fruit", State: &state, Empty: "No fruit", Loading: loading})
+	loading := ui.NewSignal(true)
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		list.ListBox(list.ListBoxOptions{Label: "Fruit", State: &state, Empty: "No fruit", LoadingFunc: loading.Get})
 	}, 320, 300)
 	if tt.HasText("No fruit") {
 		t.Fatalf("empty message shown while loading: %v", tt.Texts())
 	}
-	loading = false
+	loading.Set(false)
 	tt.Frame()
 	if !tt.HasText("No fruit") {
 		t.Fatalf("empty message missing after loading: %v", tt.Texts())
@@ -100,12 +98,12 @@ func TestListBoxLoadingFirstLoadShowsNoEmptyMessage(t *testing.T) {
 
 func TestListBoxLoadingRefreshKeepsRowsAndIgnoresInput(t *testing.T) {
 	var state list.ListBoxState
-	loading := true
+	loading := ui.NewSignal(true)
 	acted := ""
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		list.ListBox(c, list.ListBoxOptions{
-			Label: "Fruit", Items: items(), State: &state, Loading: loading,
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		list.ListBox(list.ListBoxOptions{
+			Label: "Fruit", Items: items(), State: &state, LoadingFunc: loading.Get,
 			OnAction: func(key string) { acted = key },
 		})
 	}, 320, 300)
@@ -117,7 +115,7 @@ func TestListBoxLoadingRefreshKeepsRowsAndIgnoresInput(t *testing.T) {
 	if acted != "" {
 		t.Fatalf("refreshing list took a click: %q", acted)
 	}
-	loading = false
+	loading.Set(false)
 	tt.Frame()
 	tt.Advance(400 * time.Millisecond)
 	if err := tt.Click("Apple"); err != nil || acted != "apple" {

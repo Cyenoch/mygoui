@@ -14,9 +14,9 @@ func TestSettingsExpanderKeepsItsStateWhenARowIsInsertedAbove(t *testing.T) {
 	rows := []mygoui.SettingsRow{
 		{Title: "More", Rows: []mygoui.SettingsRow{{Title: "Inner"}}},
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		mygoui.SettingsGroup(c, mygoui.SettingsGroupOptions{Rows: rows})
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		mygoui.SettingsGroup(mygoui.SettingsGroupOptions{Rows: rows})
 	}, 480, 480)
 	if err := tt.Click("More"); err != nil {
 		t.Fatal(err)

@@ -14,14 +14,14 @@ import (
 // as items of a named list, each with its time beside the title and its
 // description below.
 func TestTimelineListsEventsInOrder(t *testing.T) {
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		mygoui.Timeline(c, mygoui.TimelineOptions{Label: "Release", Items: []mygoui.TimelineItem{
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		mygoui.Timeline(mygoui.TimelineOptions{Label: "Release", Items: []mygoui.TimelineItem{
 			{Title: "Build passed", Time: "09:12", Description: "All checks are green.", Status: mygoui.ColorSuccess},
 			{Title: "Deployed", Time: "09:20"},
 		}})
 	}, 360, 240)
-	if tt.FramePending() {
+	if tt.FrameRequested() {
 		t.Fatal("a timeline without a pending item asks for frames")
 	}
 	first, time, detail := findRect(t, tt, "Build passed"), findRect(t, tt, "09:12"), findRect(t, tt, "All checks are green.")
@@ -41,19 +41,19 @@ func TestTimelineListsEventsInOrder(t *testing.T) {
 // TestTimelinePendingMarksOnlyTheLastItem pins the pending state: the last
 // event alone is busy and shows a loading marker.
 func TestTimelinePendingMarksOnlyTheLastItem(t *testing.T) {
-	pending := false
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		mygoui.Timeline(c, mygoui.TimelineOptions{Pending: pending, Items: []mygoui.TimelineItem{
+	pending := ui.NewSignal(false)
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		mygoui.Timeline(mygoui.TimelineOptions{PendingFunc: pending.Get, Items: []mygoui.TimelineItem{
 			{Title: "Queued"}, {Title: "Running"},
 		}})
 	}, 360, 200)
-	if _, ok := tt.Access(locale.M().Loading); ok {
+	if _, ok := tt.AccessNamed(locale.M().Loading); ok {
 		t.Fatal("a settled timeline shows a loading marker")
 	}
-	pending = true
+	pending.Set(true)
 	tt.Frame()
-	if _, ok := tt.Access(locale.M().Loading); !ok {
+	if _, ok := tt.AccessNamed(locale.M().Loading); !ok {
 		t.Fatal("the pending item shows no loading marker")
 	}
 	first, _ := tt.AccessByRole(ui.RoleListItem, "Queued")
@@ -66,9 +66,9 @@ func TestTimelinePendingMarksOnlyTheLastItem(t *testing.T) {
 // TestTimelineFoldsEarlierItemsBehindAControl pins Recent: older events are
 // not shown until the control opens them, and the control opens by keyboard.
 func TestTimelineFoldsEarlierItemsBehindAControl(t *testing.T) {
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		mygoui.Timeline(c, mygoui.TimelineOptions{
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		mygoui.Timeline(mygoui.TimelineOptions{
 			Recent: 1, EarlierLabel: "2 earlier",
 			Items: []mygoui.TimelineItem{{Title: "Created"}, {Title: "Reviewed"}, {Title: "Merged"}},
 		})

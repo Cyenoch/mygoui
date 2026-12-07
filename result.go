@@ -2,6 +2,7 @@ package mygoui
 
 import (
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -20,30 +21,46 @@ type ResultOptions struct {
 // Result centers a status icon, title, description, actions and optional
 // detail. Text and actions are an EmptyState; the icon carries the status,
 // which assistive technology reads as an image named by it.
-func Result(c *ui.Context, o ResultOptions) ui.Element {
-	t := theme.Colors(c)
-	status := statusColors(&t, o.Status)
+func Result(o ResultOptions) ui.Element {
+	c := ui.Current()
 	icon := o.Icon
 	if icon == nil {
 		icon = StatusIcon(o.Status)
 	}
-	e := ui.Column(c).Gap(theme.Space(6)).Padding(theme.Space(12), theme.Space(6)).
-		MinWidth(0).FillWidth().AlignItems(ui.Center).Justify(ui.Center)
+	e := ui.Column().Style(s.Gap(theme.Space(6)), s.Padding(theme.Space(12), theme.Space(6)), s.MinWidth(0), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center))
 	return e.Children(func() {
 		// EmptyState's icon tile, tinted with the status.
-		size, glyph := theme.Scale(c, 36), theme.Scale(c, 18)
-		statusMark(ui.Box(c), o.Status).Size(size, size).Shrink(0).Center().
-			Radius(theme.RadiusScale().MD).Border(theme.Hairline, t.Border).
-			Background(status.Soft.Over(t.Card)).Children(func() {
-			ui.Icon(c, icon).Size(glyph, glyph).TextColor(status.Foreground).Role(ui.RoleNone)
+		size, glyph := theme.Scale(36), theme.Scale(18)
+		statusMark(ui.Box(), o.Status).Style(
+			s.Width(size),
+			s.Height(size),
+			s.NoShrink(true),
+			s.Align(s.Center),
+			s.Justify(s.Center),
+			s.Radius(theme.RadiusScale().MD),
+			s.BorderWidth(theme.Hairline),
+			s.BorderColor(func() s.Color { return theme.ColorsFor(c).Border }),
+			s.Background(func() s.Color {
+				t := theme.ColorsFor(c)
+				return statusColors(&t, o.Status).Soft.Over(t.Card)
+			}),
+		).Children(func() {
+			ui.Icon(icon).Style(
+				s.Width(glyph),
+				s.Height(glyph),
+				s.TextColor(func() s.Color {
+					t := theme.ColorsFor(c)
+					return statusColors(&t, o.Status).Foreground
+				}),
+			).Role(ui.RoleNone)
 		})
 		if o.Title != "" || o.Description != "" || o.Actions != nil {
-			EmptyState(c, EmptyStateOptions{
+			EmptyState(EmptyStateOptions{
 				Title: o.Title, Description: o.Description, Action: o.Actions,
-			}).Padding(0)
+			}).Style(s.Padding(0))
 		}
 		if o.Content != nil {
-			ui.Column(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Children(o.Content)
+			ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Align(s.Center)).Children(o.Content)
 		}
 	})
 }

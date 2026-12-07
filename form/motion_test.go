@@ -6,6 +6,7 @@ import (
 
 	"github.com/Cyenoch/mygoui/list"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -13,13 +14,14 @@ import (
 // reduced motion is enabled.
 func TestChoiceFacesUsePrimary(t *testing.T) {
 	for _, reduce := range []bool{false, true} {
-		checked := false
+		checked := ui.NewSignal(false)
 		var colors theme.Palette
-		tt := ui.NewTester(func(c *ui.Context) {
-			theme.ApplyMode(c, false)
-			colors = theme.Colors(c)
-			ui.Column(c).Fill().Padding(24).Background(colors.Background).Children(func() {
-				Checkbox(c, CheckboxOptions{Checked: &checked, Label: "Accept"})
+		tt := ui.NewTester(func() {
+			c := ui.Current()
+			theme.ApplyMode(false)
+			colors = theme.Colors()
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Background(func() s.Color { return theme.ColorsFor(c).Background })).Children(func() {
+				Checkbox(CheckboxOptions{Checked: checked, Label: "Accept"})
 			})
 		}, 400, 140)
 		if reduce {
@@ -45,13 +47,13 @@ func TestSwitchThumbSlidesAndSettles(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			var colors theme.Palette
-			on := false
-			tt := ui.NewTester(func(c *ui.Context) {
-				theme.ApplyMode(c, false)
-				colors = theme.Colors(c)
-				ui.Column(c).FillWidth().FillHeight().Padding(24).
-					Background(colors.Background).Children(func() {
-					Switch(c, SwitchOptions{On: &on, Label: "Wifi"})
+			on := ui.NewSignal(false)
+			tt := ui.NewTester(func() {
+				c := ui.Current()
+				theme.ApplyMode(false)
+				colors = theme.Colors()
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Background(func() s.Color { return theme.ColorsFor(c).Background })).Children(func() {
+					Switch(SwitchOptions{On: on, Label: "Wifi"})
 				})
 			}, 400, 140)
 			if reduce {
@@ -62,21 +64,24 @@ func TestSwitchThumbSlidesAndSettles(t *testing.T) {
 			if !ok {
 				t.Fatal("switch missing")
 			}
-			// Inside the thumb's resting place at the track's start.
-			x, y := int(row.X)+5, int(row.Y+row.H/2)
-			wantFormHoverPixel(t, tt.Image(), x, y, ui.RGB(255, 255, 255),
+			// Inside the thumb's resting place, left of its settled track position.
+			x, y := int(row.X)+9, int(row.Y+row.H/2)
+			wantFormHoverPixel(t, tt.Image(), x, y, s.RGB(255, 255, 255),
 				"thumb at rest")
 
 			if err := tt.Click("Wifi"); err != nil {
 				t.Fatal(err)
 			}
-			tt.Frame()
 			if reduce {
+				// Reduced motion moves the thumb to the end at once; color fades settle after Motion().State.
+				wantFormHoverPixel(t, tt.Image(), int(row.X)+20, y, s.RGB(255, 255, 255),
+					"reduced motion thumb at end")
+				tt.Advance(theme.Motion().State)
 				wantFormHoverPixel(t, tt.Image(), x, y, colors.Primary,
 					"reduced motion track")
 				return
 			}
-			wantFormHoverPixel(t, tt.Image(), x, y, ui.RGB(255, 255, 255),
+			wantFormHoverPixel(t, tt.Image(), x, y, s.RGB(255, 255, 255),
 				"thumb before it slides")
 			tt.Advance(400 * time.Millisecond)
 			wantFormHoverPixel(t, tt.Image(), x, y, colors.Primary,
@@ -88,12 +93,13 @@ func TestSwitchThumbSlidesAndSettles(t *testing.T) {
 // The track's colour settles with the thumb, in the shared State duration.
 func TestSwitchTrackSettlesWithTheThumb(t *testing.T) {
 	var colors theme.Palette
-	on := false
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		colors = theme.Colors(c)
-		ui.Column(c).Fill().Padding(24).Background(colors.Background).Children(func() {
-			Switch(c, SwitchOptions{On: &on, Label: "Wifi"})
+	on := ui.NewSignal(false)
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		theme.ApplyMode(false)
+		colors = theme.Colors()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Background(func() s.Color { return theme.ColorsFor(c).Background })).Children(func() {
+			Switch(SwitchOptions{On: on, Label: "Wifi"})
 		})
 	}, 400, 140)
 	row, ok := tt.Find("Wifi")
@@ -119,30 +125,28 @@ func TestSelectKeyboardCommitReturnsFocus(t *testing.T) {
 		{Key: "a", Label: "Alpha"},
 		{Key: "b", Label: "Beta"},
 	}
-	focused := false
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		Select(c, SelectOptions{
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		Select(SelectOptions{
 			Label: "Fruit", Placeholder: "Pick a fruit",
 			Items: items, State: state,
 		})
-		focused = state.Trigger.Focused(c)
 	}, 360, 480)
 
 	if err := tt.Click("Pick a fruit"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !state.Open {
+	if !state.Open() {
 		t.Fatal("the trigger did not open the popup")
 	}
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	if state.List.SelectedKey != "a" || state.Open {
-		t.Fatalf("keyboard commit: key %q, open %v", state.List.SelectedKey, state.Open)
+	if state.List.SelectedKey() != "a" || state.Open() {
+		t.Fatalf("keyboard commit: key %q, open %v", state.List.SelectedKey(), state.Open())
 	}
 	tt.Frame()
-	if !focused {
+	if !state.Trigger.Focused() {
 		t.Fatal("focus did not return to the trigger after the choice")
 	}
 }
@@ -151,9 +155,9 @@ func TestSelectKeyboardCommitReturnsFocus(t *testing.T) {
 func TestSelectDisabledDoesNotOpen(t *testing.T) {
 	state := &SelectState{}
 	items := []list.ListBoxItem{{Key: "a", Label: "Alpha"}}
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		Select(c, SelectOptions{
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		Select(SelectOptions{
 			Label: "Fruit", Placeholder: "Pick a fruit",
 			Items: items, State: state, Disabled: true,
 		})
@@ -162,7 +166,7 @@ func TestSelectDisabledDoesNotOpen(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if state.Open {
+	if state.Open() {
 		t.Fatal("a disabled select opened its popup")
 	}
 }
@@ -171,16 +175,16 @@ func TestSelectDisabledDoesNotOpen(t *testing.T) {
 // case, handles a non-ASCII label, and picks up replaced options.
 func TestComboBoxFilterFoldsCaseAndNewOptions(t *testing.T) {
 	state := &ComboBoxState{}
-	items := []list.ListBoxItem{
+	items := ui.NewSignalFunc([]list.ListBoxItem{
 		{Key: "a", Label: "Alpha"},
 		{Key: "b", Label: "Beta"},
 		{Key: "c", Label: "Bogotá"},
-	}
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		ComboBox(c, ComboBoxOptions{
+	}, nil)
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		ComboBox(ComboBoxOptions{
 			Label: "Language", Placeholder: "Pick a language",
-			Items: items, State: state,
+			ItemsFunc: items.Get, State: state,
 		})
 	}, 360, 520)
 
@@ -210,11 +214,11 @@ func TestComboBoxFilterFoldsCaseAndNewOptions(t *testing.T) {
 		t.Fatalf("the old options did not match alp: %q", tt.Texts())
 	}
 
-	items = []list.ListBoxItem{
+	items.Set([]list.ListBoxItem{
 		{Key: "d", Label: "Alpaca"},
 		{Key: "e", Label: "Beaver"},
 		{Key: "f", Label: "Bison"},
-	}
+	})
 	tt.Frame()
 	if !tt.HasText("Alpaca") {
 		t.Fatalf("replaced options were not filtered: %q", tt.Texts())

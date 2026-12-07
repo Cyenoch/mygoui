@@ -10,20 +10,62 @@ import (
 	"github.com/Cyenoch/mygoui/internal/style"
 	"github.com/Cyenoch/mygoui/locale"
 	"github.com/Cyenoch/mygoui/theme"
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-// NumberFieldState is the caller-owned value of a number field. Value is the
-// committed number; Text is the editor's locale-independent text ("." decimal
-// separator, no grouping). Change Value between builds to update the field.
+// NumberFieldState is the caller-owned value of a number field.
+// Value and Text return the live signal-backed value and text; SetValue
+// updates Value reactively. Zero values are valid before first use.
 type NumberFieldState struct {
-	Value float64
-	Text  string
+	Initial float64
 
-	handle      ui.Handle
-	focused     bool
+	val         *ui.Signal[float64]
+	text        *ui.Signal[string]
+	handle      ui.Element
 	initialized bool
-	lastValue   float64
+}
+
+func (s *NumberFieldState) init() {
+	if s.val == nil {
+		s.val = ui.NewSignal(s.Initial)
+	}
+	if s.text == nil {
+		s.text = ui.NewSignal("")
+	}
+}
+
+// Value returns the committed number.
+func (s *NumberFieldState) Value() float64 {
+	s.init()
+	return s.val.Get()
+}
+
+// SetValue updates the committed number.
+func (s *NumberFieldState) SetValue(v float64) {
+	s.init()
+	s.val.Set(v)
+}
+
+// ValueSignal returns the signal backing the committed number.
+func (s *NumberFieldState) ValueSignal() *ui.Signal[float64] {
+	s.init()
+	return s.val
+}
+
+// Text returns the editor's current text.
+func (s *NumberFieldState) Text() string {
+	s.init()
+	return s.text.Get()
+}
+
+// Focus gives keyboard focus to the number editor.
+func (s *NumberFieldState) Focus() bool {
+	if !s.handle.Valid() {
+		return false
+	}
+	s.handle.Focus()
+	return true
 }
 
 // NumberFieldOptions configures a number field. Min and Max are nil when
@@ -113,10 +155,9 @@ func numberParse(text string) (float64, bool) {
 	return v, err == nil && !math.IsNaN(v) && !math.IsInf(v, 0)
 }
 
-// numberHold is a stepper's press: when it began and how many steps it took.
+// numberHold tracks whether a stepper press is held and whether it already stepped.
 type numberHold struct {
 	start   time.Time
-	steps   int
 	holding bool
 	// stepped marks a press that stepped, so its click does not step again.
 	stepped bool
@@ -133,8 +174,9 @@ const (
 // buttons. Typing reports each finite in-range number; Enter and leaving the
 // field commit the text, clamping out-of-range numbers and returning invalid
 // text to the last value.
-func NumberField(c *ui.Context, state *NumberFieldState, o NumberFieldOptions) ui.Element {
+func NumberField(state *NumberFieldState, o NumberFieldOptions) ui.Element {
 	// An error message implies the invalid state.
+	c := ui.Current()
 	o.Invalid = o.Invalid || o.Error != ""
 	if state == nil {
 		state = &NumberFieldState{}
@@ -142,104 +184,146 @@ func NumberField(c *ui.Context, state *NumberFieldState, o NumberFieldOptions) u
 	step := numberStep(o.Step)
 	lo, hi := numberBounds(o)
 	format := func(v float64) string { return numberFormatValue(v, step, o.Format) }
+	if !state.initialized {
+		initial := state.Initial
+		if state.val != nil {
+			initial = state.val.Peek()
+		}
+		v := numberRound(numberClamp(initial, lo, hi), step)
+		if state.val == nil {
+			state.val = ui.NewSignal(v)
+		}
+		if state.text == nil {
+			state.text = ui.NewSignal(format(v))
+		}
+		state.initialized = true
+	}
+	state.init()
 
 	apply := func(v float64) {
 		v = numberRound(numberClamp(v, lo, hi), step)
-		changed := v != state.Value
-		state.Value = v
-		state.Text = format(v)
-		state.lastValue = v
+		changed := v != state.val.Peek()
+		state.val.Set(v)
+		state.text.Set(format(v))
 		if changed && o.OnChange != nil {
 			o.OnChange()
 		}
 	}
 	commit := func() {
-		if v, ok := numberParse(state.Text); ok {
+		if v, ok := numberParse(state.text.Peek()); ok {
 			apply(v)
 		} else {
-			state.Text = format(state.Value)
+			state.text.Set(format(state.val.Peek()))
 		}
 	}
 	// Steps start from the typed number, so typing and stepping compose.
 	stepBy := func(delta float64) {
-		from := state.Value
-		if v, ok := numberParse(state.Text); ok {
+		from := state.val.Peek()
+		if v, ok := numberParse(state.text.Peek()); ok {
 			from = v
 		}
 		apply(from + delta)
 	}
 
-	// Settle the text before the editor reads it, so blur and programmatic
-	// values format in the frame that builds them.
-	focused := state.handle.Focused(c)
-	if !state.initialized {
-		state.Value = numberRound(numberClamp(state.Value, lo, hi), step)
-		state.Text = format(state.Value)
-		state.lastValue = state.Value
-		state.initialized = true
-	} else if state.Value != state.lastValue {
-		// The application set a value: it replaces the text, focused or not.
-		state.Value = numberRound(numberClamp(state.Value, lo, hi), step)
-		state.Text = format(state.Value)
-		state.lastValue = state.Value
-	} else if focused != state.focused && !focused && !o.Disabled && !o.ReadOnly {
-		commit()
-	}
-	state.focused = focused
+	ui.Watch(state.val.Get, func(next, _ float64) {
+		clamped := numberRound(numberClamp(next, lo, hi), step)
+		if clamped != next {
+			state.val.Set(clamped)
+		}
+		formatted := format(clamped)
+		if state.text.Peek() != formatted {
+			state.text.Set(formatted)
+		}
+	})
 
-	t := theme.Colors(c)
-	height := theme.Scale(c, 32)
-	buttonWidth := theme.Scale(c, 36)
+	height := theme.Scale(32)
+	buttonWidth := theme.Scale(36)
 
 	build := func() ui.Element {
-		row := ui.Grid(c).ColumnTracks(ui.Fixed(buttonWidth), ui.Fr(1), ui.Fixed(buttonWidth)).
-			AlignItems(ui.Center).MinHeight(height).Shrink(0)
-		if o.FullWidth {
-			row.FillWidth()
-		} else {
-			row.MinWidth(theme.Scale(c, inputDefaultWidth))
+		attrs := []mygostyle.Attr{
+			mygostyle.Columns(mygostyle.Tracks(mygostyle.Fixed(buttonWidth), mygostyle.Fr(1), mygostyle.Fixed(buttonWidth))),
+			mygostyle.Align(mygostyle.Center),
+			mygostyle.MinHeight(height),
+			mygostyle.NoShrink(true),
 		}
-		row = fieldSurface(row, c, o.Variant, o.Invalid, o.Disabled)
+		if o.FullWidth {
+			attrs = append(attrs, mygostyle.Width(mygostyle.Fill))
+		} else {
+			attrs = append(attrs, mygostyle.MinWidth(theme.Scale(inputDefaultWidth)))
+		}
+		row := ui.Box().Style(attrs...)
+		row = fieldSurface(row, o.Variant, o.Invalid, o.Disabled)
 
-		var editor ui.Element
 		row.Children(func() {
-			// The steppers are pointer targets beside the editor, which keeps
-			// the keyboard focus and steps with the arrow and page keys.
-			button := func(label string, icon *ui.SVG, delta float64, atBound bool) {
-				b := ui.ButtonBase(c).Width(buttonWidth).Height(height).Center().Shrink(0).
-					Padding(0).Radius(0).FocusRing(false).Label(label).Tooltip(label).
+			// Grid children keep visual columns via ColumnStart while building the
+			// editor first so Field labels name and focus the editor instead of
+			// the decrement stepper.
+			button := func(label string, icon *ui.SVG, col int, delta float64, atBound func() bool) {
+				b := ui.ButtonBase().Style(
+					mygostyle.ColumnStart(col),
+					mygostyle.RowStart(1),
+					mygostyle.Width(buttonWidth),
+					mygostyle.Height(height),
+					mygostyle.Align(mygostyle.Center),
+					mygostyle.Justify(mygostyle.Center),
+					mygostyle.NoShrink(true),
+					mygostyle.Padding(0),
+					mygostyle.Radius(0),
+					mygostyle.TextColor(func() mygostyle.Color { return theme.ColorsFor(c).FieldForeground }),
+				).FocusRing(false).Label(label).Tooltip(label).
 					TabStop(false).KeepFocus()
-				b.TextColor(t.FieldForeground)
-				blocked := o.Disabled || o.ReadOnly || atBound
-				b = style.Disabled(b, blocked)
-				b = style.Background(b, 0, ui.Transparent, t.Accent, t.Accent)
-
+				blocked := func() bool { return o.Disabled || o.ReadOnly || atBound() }
+				b = b.Disabled(blocked).Style(style.DynamicBackgroundAttr(func() (normal, hover, pressed mygostyle.Color) {
+					acc := theme.ColorsFor(c).Accent
+					return mygostyle.Transparent, acc, acc
+				}))
 				b.Children(func() {
-					ui.Icon(c, icon).Size(theme.Scale(c, theme.IconMD), theme.Scale(c, theme.IconMD)).Shrink(0)
+					glyph := theme.Scale(theme.IconMD)
+					ui.Icon(icon).Style(mygostyle.Width(glyph), mygostyle.Height(glyph), mygostyle.NoShrink(true))
 				})
-				if blocked {
-					return
-				}
-				hold := ui.Local(b, "number-hold", func() numberHold { return numberHold{} })
-				if b.Pressed() {
-					now := c.Now()
-					if !hold.holding {
-						*hold = numberHold{start: now, holding: true, stepped: true}
-						state.handle.Focus(c)
-					}
-					due := 1
-					if held := now.Sub(hold.start); held > numberRepeatDelay {
-						due += int((held - numberRepeatDelay) / numberRepeat)
-					}
-					for ; hold.steps < due; hold.steps++ {
-						stepBy(delta)
-					}
-					c.After(numberRepeat)
-				} else {
+				var hold numberHold
+				var cancel func()
+				stopHold := func() {
 					hold.holding = false
+					if cancel != nil {
+						cancel()
+						cancel = nil
+					}
 				}
+				ui.OnCleanup(stopHold)
+				var schedule func(time.Duration)
+				schedule = func(delay time.Duration) {
+					cancel = c.After(delay, func() {
+						if !hold.holding || blocked() {
+							stopHold()
+							return
+						}
+						stepBy(delta)
+						schedule(numberRepeat)
+					})
+				}
+				b.OnPointer(func(ev ui.PointerEvent) {
+					switch ev.Kind {
+					case ui.PointerPress:
+						if ev.Button != 0 || blocked() {
+							return
+						}
+						stopHold()
+						hold = numberHold{start: c.Now(), holding: true, stepped: true}
+						if !state.handle.Focused() {
+							state.handle.Focus()
+						}
+						stepBy(delta)
+						schedule(numberRepeatDelay)
+					case ui.PointerRelease, ui.PointerCancel:
+						stopHold()
+					}
+				})
 				// A click without a press comes from assistive technology.
 				b.OnClick(func() {
+					if blocked() {
+						return
+					}
 					if hold.stepped {
 						hold.stepped = false
 						return
@@ -247,39 +331,26 @@ func NumberField(c *ui.Context, state *NumberFieldState, o NumberFieldOptions) u
 					stepBy(delta)
 				})
 			}
-			// Grid children must be built in visual column order.
-			button(locale.M().Decrease, lucide.Minus(), -step, state.Value <= lo)
-			editor = ui.TextInputBase(c, &state.Text).MinWidth(0).TextAlign(ui.Center).
-				PaddingX(theme.Space(3)).PaddingY(theme.Scale(c, 5)).FontFeatures("tnum")
-			editor = fieldText(editor, c)
+
+			ed := ui.TextInputBase(state.text)
 			if o.Placeholder != "" {
-				editor.Placeholder(o.Placeholder)
-			}
-			if name := inputAccessibleName(o.Label, o.AriaLabel, o.Placeholder); name != "" {
-				editor.Label(name)
-			}
-			if o.ReadOnly {
-				editor.ReadOnly(true)
-			}
-			if o.Min != nil || o.Max != nil {
-				editor.Range(lo, hi, state.Value)
+				ed.Placeholder(o.Placeholder)
 			}
 			if !o.Disabled && !o.ReadOnly {
-				editor.OnChange(func() {
-					v, ok := numberParse(state.Text)
+				ed.OnChange(func() {
+					v, ok := numberParse(state.text.Peek())
 					if !ok || v < lo || v > hi {
 						return
 					}
-					if v = numberRound(v, step); v != state.Value {
-						state.Value = v
-						state.lastValue = v
+					if v = numberRound(v, step); v != state.val.Peek() {
+						state.val.Set(v)
 						if o.OnChange != nil {
 							o.OnChange()
 						}
 					}
 				})
-				editor.OnSubmit(commit)
-				editor.OnTextKey(func(k ui.TextKey) bool {
+				ed.OnSubmit(commit)
+				ed.OnTextKey(func(k ui.TextKey) bool {
 					switch k.Key {
 					case ui.KeyUp:
 						stepBy(step)
@@ -292,17 +363,35 @@ func NumberField(c *ui.Context, state *NumberFieldState, o NumberFieldOptions) u
 					default:
 						return false
 					}
-					k.SetText(state.Text)
+					k.SetText(state.text.Peek())
 					return true
 				})
 			}
+			editor := fieldText(ed.Element).Ref(&state.handle).Style(
+				mygostyle.ColumnStart(2),
+				mygostyle.RowStart(1),
+				mygostyle.MinWidth(0),
+				mygostyle.TextAlign(mygostyle.Center),
+				mygostyle.Padding(theme.Scale(5), theme.Space(3), theme.Scale(5), theme.Space(3)),
+				mygostyle.FontFeatures("tnum"),
+			)
+			if name := inputAccessibleName(o.Label, o.AriaLabel, o.Placeholder); name != "" {
+				editor.Label(name)
+			}
+			if o.ReadOnly {
+				ed.ReadOnly(true)
+			}
+			if o.Min != nil || o.Max != nil {
+				editor.Range(lo, hi, state.val.Get)
+			}
+			if !o.Disabled && !o.ReadOnly {
+				editor.OnFocusLeave(commit)
+			}
 
-			button(locale.M().Increase, lucide.Plus(), step, state.Value >= hi)
+			button(locale.M().Decrease, lucide.Minus(), 1, -step, func() bool { return state.val.Get() <= lo })
+			button(locale.M().Increase, lucide.Plus(), 3, step, func() bool { return state.val.Get() >= hi })
 		})
 
-		if editor.Valid() {
-			editor.Bind(&state.handle)
-		}
 		return row
 	}
 
@@ -318,5 +407,5 @@ func NumberField(c *ui.Context, state *NumberFieldState, o NumberFieldOptions) u
 	if !inputNeedsField(fieldOptions) {
 		return build()
 	}
-	return inputField(c, fieldOptions, true, func() { build() })
+	return inputField(fieldOptions, true, func() { build() })
 }

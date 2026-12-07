@@ -3,6 +3,7 @@ package data
 import (
 	"github.com/Cyenoch/mygoui"
 	"github.com/Cyenoch/mygoui/theme"
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -26,37 +27,62 @@ func tableCorner(o TableOptions) float32 {
 	return 0
 }
 
-// wireSkeleton detaches the native table from the caller's selection and
-// sort while it shows placeholders.
-func (s *TableState) wireSkeleton() {
-	s.List.Selected, s.List.Selection = nil, nil
-	s.List.Sort = &s.nativeSort
-	s.List.Key, s.List.CellMenu = nil, nil
-	s.List.CellsStyle = ui.CellsStyle{}
-}
-
 // buildSkeletonCell builds a placeholder cell with the real cell's box, so
 // rows and columns keep the table's metrics.
-func (tl *tableLayout) buildSkeletonCell(c *ui.Context, row, col int) {
-	cell := ui.Box(c).FillWidth().FillHeight().MinWidth(0).
-		FixedLineHeight(theme.Scale(c, theme.Space(5))).
-		PaddingY(theme.Scale(c, theme.Space(1))).Justify(ui.Center)
-	switch cellColumn(tl, col).Align {
-	case ui.Center:
-		cell.AlignItems(ui.Center)
-	case ui.End:
-		cell.AlignItems(ui.End)
+func (tl *tableLayout) buildSkeletonCell(row, col int) {
+	c := ui.Current()
+	attrs := []mygostyle.Attr{
+		mygostyle.Width(mygostyle.Fill),
+		mygostyle.Height(mygostyle.Fill),
+		mygostyle.MinWidth(0),
+		mygostyle.FixedLineHeight(theme.ScaleFor(c, theme.Space(5))),
+		mygostyle.Padding(theme.ScaleFor(c, theme.Space(1)), 0, theme.ScaleFor(c, theme.Space(1)), 0),
+		mygostyle.Justify(mygostyle.Center),
 	}
+	switch cellColumn(tl, col).Align {
+	case mygostyle.Center:
+		attrs = append(attrs, mygostyle.Align(mygostyle.Center))
+	case mygostyle.End:
+		attrs = append(attrs, mygostyle.Align(mygostyle.End))
+	}
+	cell := ui.Box().Style(attrs...)
 	switch {
 	case row > 0:
-		cell.Draw(tl.paintRow)
+		cell.Draw(tl.cellPaint(row, col, mygostyle.Color{}, mygostyle.Color{}, tl.colors.Border, false))
 	case tl.o.Variant == TableSecondary:
-		cell.Draw(tl.paintFirst)
+		cell.Draw(tl.cellPaint(row, col, mygostyle.Color{}, mygostyle.Color{}, mygostyle.Color{}, false))
 	}
 	cell.Children(func() {
-		bar := ui.Box(c).WidthPercent(skeletonWidths[(row+2*col)%len(skeletonWidths)]).MinWidth(0)
+		w := skeletonWidths[(row+2*col)%len(skeletonWidths)]
+		bar := ui.Box().Style(mygostyle.Width(mygostyle.Percent(w)), mygostyle.MinWidth(0))
 		bar.Children(func() {
-			mygoui.Skeleton(c, mygoui.SkeletonOptions{Height: theme.Scale(c, 12), Animation: mygoui.SkeletonNone})
+			mygoui.Skeleton(mygoui.SkeletonOptions{Height: theme.ScaleFor(c, 12), Animation: mygoui.SkeletonNone})
 		})
 	})
 }
+
+func secondaryRowTheme(original *ui.Theme, cellSelection bool) *ui.Theme {
+	rowTheme := *original
+	rowTheme.SurfaceHover = mygostyle.Transparent
+	rowTheme.SurfacePressed = mygostyle.Transparent
+	rowTheme.Accent = mygostyle.Transparent
+	rowTheme.InactiveAccent = mygostyle.Transparent
+	// The card already owns its top edge; the native header divider would
+	// draw a second square rule immediately above its corners.
+	rowTheme.Border = mygostyle.Transparent
+	if cellSelection {
+		rowTheme.AccentText = mygostyle.Transparent
+	}
+	return &rowTheme
+}
+
+// buildSkeletonEntries returns placeholder row entries for first-load skeletons.
+func buildSkeletonEntries(n int) []tableRowEntry {
+	entries := make([]tableRowEntry, n)
+	for i := range n {
+		entries[i] = tableRowEntry{pos: i, under: i, key: skeletonKey(i)}
+	}
+	return entries
+}
+
+type skeletonKey int

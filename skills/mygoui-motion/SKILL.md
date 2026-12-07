@@ -7,7 +7,7 @@ description: "State motion in mygoui UI. Use when adding, reviewing or testing a
 
 For work on the mygoui repository itself, also read [MAINTAINING.md](MAINTAINING.md).
 
-mygoui components already move as these rules say; build them as they are and keep transitions for custom controls and layout. `DESIGN.md` owns the rules in its state motion section; read it when a case is missing below. Durations and curves are theme tokens: read them with `theme.Motion()` so custom controls keep pace with the library under any theme (`docs/theme.md` lists them). It ships with the module version your application uses (`go list -m -f '{{.Dir}}' github.com/Cyenoch/mygoui`; when vendored, the repository at that version). MyGo API details: `go doc github.com/egoist/mygo/ui Animation` (and `ElementTransition`, `Element.AnimateTo`).
+mygoui components already move as these rules say; build them as they are and keep transitions for custom controls and layout. `DESIGN.md` owns the rules in its state motion section; read it when a case is missing below. Durations and curves are theme tokens: read them with `theme.Motion()` so custom controls keep pace with the library under any theme (`docs/theme.md` lists them). It ships with the module version your application uses (`go list -m -f '{{.Dir}}' github.com/Cyenoch/mygoui`; when vendored, the repository at that version). MyGo API details: `go doc github.com/egoist/mygo/ui Animation` (and `Transition`, `AnimateTo`, `Animate`).
 
 ## What moves
 
@@ -34,52 +34,59 @@ Hover and focus rings, menu, select and combo box popups and their row highlight
 
 ## Reduced motion and rest
 
-- Under the OS reduced-motion request (`theme.ReduceMotion(c)`), fades and color changes still play; sizes and positions settle at once. MyGo applies this for you when each value says what it is (below).
+- Under the OS reduced-motion request (`theme.ReduceMotion()`), fades and color changes still play; sizes and positions settle at once. MyGo applies this for you when each value says what it is (below).
 - At rest, nothing requests frames. A decorative loop (shimmer) runs only while its state lasts and stays still under reduced motion, as mygoui's skeletons do.
 
 ## MyGo APIs
 
 - Read `m := theme.Motion()` in the build that animates; a package-level variable would miss a theme published later.
-- **Color**: `e.AnimateColor(key, target, ui.Animation{Duration: m.State, Ease: m.Ease})`. Colors change smoothly under reduced motion.
-- **Opacity, mark drawing, crossfade**: `e.AnimateTo(key, target, ui.Animation{Duration: ..., NonMotion: true})`. `NonMotion` keeps it playing under reduced motion.
-- **Position, size, scale, scroll**: `e.AnimateTo` without `NonMotion`; under reduced motion it jumps to the target.
-- **Layout change, enter and exit**: `.Transition(ui.ElementTransition{...})` on an element with a stable `c.Key`. Elements the change moves need a transition too. Name what animates (`Position`, `Size` or `Width`/`Height`, `Colors`, `Shadows`); naming none animates all of them, including colors you already animate.
-- `ui.Animation` and `ElementTransition` without an `Ease` use `ui.EaseOut`, whatever the theme says; pass `m.Ease`, or `m.EaseTravel` for an indicator moving between items.
-- A value starts at its first target and an `Enter` plays only in a parent the previous frame showed, so first-frame values arrive without motion. For a change that should not show as motion (restoring a window, jumping to a result), call `c.DisableAnimations()` before building it.
+- **Color**: `ui.AnimateColorTo(targetFn, ui.Animation{Duration: m.State, Ease: m.Ease})` (capture `c := ui.Current()` outside closures if reading `theme.ColorsFor(c)`). Colors change smoothly under reduced motion.
+- **Opacity, mark drawing, crossfade**: `ui.AnimateTo(targetFn, ui.Animation{Duration: ..., NonMotion: true})`. `NonMotion` keeps it playing under reduced motion.
+- **Position, size, scale, scroll**: `ui.AnimateTo` without `NonMotion`; under reduced motion it jumps to the target.
+- **Layout change, enter and exit**: `ui.Animate(&ui.Transition{...})` inside `.Style(...)` alongside `s.Enter(...)` / `s.Exit(...)` on an element with a stable `.Key(id)` (where `s` is `github.com/egoist/mygo/style`). Elements the change moves need a transition too. Name what animates (`Position`, `Size` or `Width`/`Height`, `Colors`, `Shadows`); naming none animates every painting property.
+- `ui.Animation` and `ui.Transition` without an `Ease` use `ui.EaseOut`, whatever the theme says; pass `m.Ease`, or `m.EaseTravel` for an indicator moving between items.
+- A value starts at its first target and an `Enter` plays only in a parent the previous frame showed, so first-frame values arrive without motion. For a change that should not show as motion (restoring a window, jumping to a result), call `c.DisableAnimations()` before updating it.
 
 ```go
 // pin is a custom control: its fill follows the state, its mark fades in.
-func pin(c *ui.Context, pinned bool) ui.Element {
-	t := theme.Colors(c)
-	size := theme.Scale(c, theme.IconMD)
-	e := ui.Box(c).Width(size).Height(size).Radius(theme.RadiusScale().SM)
+func pin(pinned *ui.Signal[bool]) ui.Element {
+	c := ui.Current()
+	size := theme.ScaleFor(c, theme.IconMD)
 	m := theme.Motion()
-	shown, fill := float32(0), t.MutedBackground
-	if pinned {
-		shown, fill = 1, t.Primary
-	}
-	mark := e.AnimateTo(markKey{}, shown, ui.Animation{Duration: m.State, Ease: m.Ease, NonMotion: true})
-	e.Background(e.AnimateColor(fillKey{}, fill, ui.Animation{Duration: m.State, Ease: m.Ease}))
-	e.Draw(func(p *ui.Painter, r ui.Rect) {
-		p.Fill(ui.Rect{X: r.X + r.W/4, Y: r.Y + r.H/4, W: r.W / 2, H: r.H / 2}, t.PrimaryForeground.Alpha(mark), 2)
+	mark := ui.AnimateTo(func() float32 {
+		if pinned.Get() {
+			return 1
+		}
+		return 0
+	}, ui.Animation{Duration: m.State, Ease: m.Ease, NonMotion: true})
+	fill := ui.AnimateColorTo(func() s.Color {
+		t := theme.ColorsFor(c)
+		if pinned.Get() {
+			return t.Primary
+		}
+		return t.MutedBackground
+	}, ui.Animation{Duration: m.State, Ease: m.Ease})
+	return ui.Box().Style(s.Width(size), s.Height(size), s.Radius(theme.RadiusScale().SM), s.Background(fill.Get)).
+		Draw(func(p *ui.Painter, r ui.Rect) {
+			t := theme.ColorsFor(c)
+			p.Fill(ui.Rect{X: r.X + r.W/4, Y: r.Y + r.H/4, W: r.W / 2, H: r.H / 2}, t.PrimaryForeground.Alpha(mark.Get()), 2)
+		})
+}
+
+// reveal opens and closes content: height and fade together.
+func reveal() s.Attr {
+	m := theme.Motion()
+	return s.Of(
+		s.Enter(s.Collapse(true), s.Opacity(0)),
+		s.Exit(s.Collapse(true), s.Opacity(0)),
+		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: m.Reveal, Ease: m.Ease}, Opacity: true}),
+	)
+}
+
+func details(open *ui.Signal[bool], body func()) {
+	ui.Show(open.Get, func() {
+		ui.Column().Key("details").Style(reveal()).Children(body)
 	})
-	return e
-}
-
-// reveal opens and closes content: height and fade together. It names
-// Height alone, so position and colors change at once.
-func reveal() ui.ElementTransition {
-	m := theme.Motion()
-	return ui.ElementTransition{
-		Duration: m.Reveal, Ease: m.Ease, Height: true,
-		Enter: &ui.Motion{Collapse: true}, Exit: &ui.Motion{Collapse: true},
-	}
-}
-
-func details(c *ui.Context, open bool, body func()) {
-	if open {
-		ui.Column(c.Key("details")).Transition(reveal()).Children(body)
-	}
 }
 ```
 

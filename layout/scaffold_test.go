@@ -2,7 +2,6 @@ package layout_test
 
 import (
 	"testing"
-	"time"
 
 	"github.com/Cyenoch/mygoui/layout"
 	"github.com/Cyenoch/mygoui/navigation"
@@ -12,42 +11,57 @@ import (
 
 // app is the caller-owned state of a scaffold under test.
 type app struct {
-	nav, inspector                   float32
-	navCollapsed, navOpen, inspectOn bool
-	inspectorCollapsed               bool
+	nav, inspector                   *ui.Signal[float32]
+	navCollapsed, navOpen, inspectOn *ui.Signal[bool]
+	inspectorCollapsed               *ui.Signal[bool]
 	fixed, fixedInspector            bool
 }
 
-func (a *app) view(c *ui.Context) {
-	layout.Scaffold(c, layout.ScaffoldOptions{
+func newApp(opts ...func(*app)) *app {
+	a := &app{
+		nav:                ui.NewSignal[float32](0),
+		inspector:          ui.NewSignal[float32](0),
+		navCollapsed:       ui.NewSignal(false),
+		navOpen:            ui.NewSignal(false),
+		inspectOn:          ui.NewSignal(false),
+		inspectorCollapsed: ui.NewSignal(false),
+	}
+	for _, fn := range opts {
+		fn(a)
+	}
+	return a
+}
+
+func (a *app) view() {
+	layout.Scaffold(layout.ScaffoldOptions{
 		TitleBar: layout.TitleBarOptions{
 			Title: "Inbox", Label: "Window bar", MinHeight: 52,
 			Leading: func() {
-				layout.PaneToggle(c, layout.PaneToggleOptions{
-					Collapsed: &a.navCollapsed, Open: &a.navOpen, Label: "Toggle mailboxes",
+				layout.PaneToggle(layout.PaneToggleOptions{
+					Collapsed: a.navCollapsed, Open: a.navOpen, Label: "Toggle mailboxes",
 				})
 			},
-			Trailing: func() { button(c, "Compose message", nil) },
+			Trailing: func() { button("Compose message", nil) },
 		},
 		StartBar: layout.TitleBarOptions{Title: "Mail", Label: "Mailboxes bar"},
 		Start: &layout.PaneOptions{
-			Label: "Mailboxes", Size: &a.nav, Width: 220, Fixed: a.fixed,
-			Collapsed: &a.navCollapsed, Open: &a.navOpen,
-			Body: func() { ui.Text(c, "Archive") },
+			Label: "Mailboxes", Size: a.nav, Width: 220, Fixed: a.fixed,
+			Collapsed: a.navCollapsed, Open: a.navOpen,
+			Body: func() { ui.Text("Archive") },
 		},
 		End: &layout.PaneOptions{
-			Label: "Details", Size: &a.inspector, Width: 240, Fixed: a.fixedInspector,
-			Collapsed: &a.inspectorCollapsed, Open: &a.inspectOn,
-			Body: func() { ui.Text(c, "Sender") },
+			Label: "Details", Size: a.inspector, Width: 240, Fixed: a.fixedInspector,
+			Collapsed: a.inspectorCollapsed, Open: a.inspectOn,
+			Body: func() { ui.Text("Sender") },
 		},
-		Content:   func() { ui.Text(c, "Message body") },
-		StatusBar: func() { navigation.StatusBar(c, navigation.StatusBarOptions{Message: "Synced", Label: "Status"}) },
+		Content:   func() { ui.Text("Message body") },
+		StatusBar: func() { navigation.StatusBar(navigation.StatusBarOptions{Message: "Synced", Label: "Status"}) },
 	})
 }
 
 func TestScaffoldSharesTheTitleBandBetweenPaneAndBar(t *testing.T) {
 	const width, height = 1000, 600
-	a := &app{}
+	a := newApp()
 	tt := newTester(a.view, width, height)
 	tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80, Right: 138})
 	pad := float32(theme.Space12)
@@ -79,7 +93,7 @@ func TestScaffoldSharesTheTitleBandBetweenPaneAndBar(t *testing.T) {
 	}
 
 	// With the pane gone the bar reaches the start edge and its controls.
-	a.navCollapsed = true
+	a.navCollapsed.Set(true)
 	tt.Frame()
 	if r := rect(t, tt, "Toggle mailboxes"); !near(r.X, 80+pad) {
 		t.Fatalf("leading control at %v with the pane collapsed, want after the start window controls", r.X)
@@ -87,11 +101,11 @@ func TestScaffoldSharesTheTitleBandBetweenPaneAndBar(t *testing.T) {
 }
 
 func TestScaffoldBandGrowsWithAStackedBar(t *testing.T) {
-	a := &app{}
+	a := newApp()
 	tt := newTester(a.view, 600, 600)
 	tt.SetPreferences(ui.Preferences{TextScale: 2.5, ReduceMotion: true})
 	tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80, Right: 138})
-	a.navOpen = true
+	a.navOpen.Set(true)
 	tt.Frame()
 	bar := rect(t, tt, "Window bar")
 	if r := rect(t, tt, "Compose message"); r.Y < 52 || r.Y+r.H > bar.H {
@@ -121,11 +135,14 @@ func TestScaffoldStartDividerLeavesTheContentItsMinimumBesideTheEndPane(t *testi
 		{"collapsed end pane", false, true, width - 240},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			a := &app{fixedInspector: tc.fixed, inspectorCollapsed: tc.without}
+			a := newApp(func(a *app) {
+				a.fixedInspector = tc.fixed
+				a.inspectorCollapsed.Set(tc.without)
+			})
 			tt := newTester(a.view, width, 600)
 			drag(t, tt, "Mailboxes", 2000)
-			if a.nav != tc.start {
-				t.Fatalf("start pane = %v, want %v: the window less the content minimum and the end pane", a.nav, tc.start)
+			if a.nav.Peek() != tc.start {
+				t.Fatalf("start pane = %v, want %v: the window less the content minimum and the end pane", a.nav.Peek(), tc.start)
 			}
 			body := rect(t, tt, "Message body")
 			if body.X < tc.start || (!tc.without && rect(t, tt, "Sender").X < tc.start+240) {
@@ -145,7 +162,7 @@ func TestScaffoldTitleBarClearsTheWindowControlsWhileThePaneFolds(t *testing.T) 
 			name = "fixed pane"
 		}
 		t.Run(name, func(t *testing.T) {
-			a := &app{fixed: fixed}
+			a := newApp(func(a *app) { a.fixed = fixed })
 			tt := newTester(a.view, 1000, 600)
 			tt.SetPreferences(ui.Preferences{TextScale: 1})
 			tt.SetTitleBar(ui.TitleBar{Height: 52, Left: inset})
@@ -153,10 +170,9 @@ func TestScaffoldTitleBarClearsTheWindowControlsWhileThePaneFolds(t *testing.T) 
 			docked := rect(t, tt, "Toggle mailboxes").X
 			for _, collapse := range []bool{true, false} {
 				last := rect(t, tt, "Toggle mailboxes").X
-				a.navCollapsed = collapse
-				tt.Frame()
+				a.navCollapsed.Set(collapse)
 				for range 20 {
-					tt.Advance(16 * time.Millisecond)
+					tt.Frame()
 					x := rect(t, tt, "Toggle mailboxes").X
 					if x < clear-0.5 {
 						t.Fatalf("collapse=%v: the toggle is at %v, under the window controls (%v)", collapse, x, clear)

@@ -2,6 +2,7 @@ package form
 
 import (
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -20,28 +21,18 @@ type TextAreaOptions struct {
 }
 
 // TextArea renders a multiline native editor on a field surface.
-func TextArea(c *ui.Context, value *string, o TextAreaOptions) ui.Element {
+func TextArea(value *ui.Signal[string], o TextAreaOptions) ui.Element {
 	// An error message implies the invalid state.
 	o.Invalid = o.Invalid || o.Error != ""
 	value = inputTextAnchor(value)
 	build := func() ui.Element {
-		e := ui.TextAreaBase(c, value)
-		e = fieldText(e, c)
+		ed := ui.TextAreaBase(value)
 		if o.Placeholder != "" {
-			e.Placeholder(o.Placeholder)
-		}
-		if name := inputAccessibleName(o.Label, o.AriaLabel, o.Placeholder); name != "" {
-			e.Label(name)
+			ed.Placeholder(o.Placeholder)
 		}
 		if o.ReadOnly {
-			e.ReadOnly(true)
+			ed.ReadOnly(true)
 		}
-		if o.FullWidth {
-			e.FillWidth()
-		} else {
-			e.MinWidth(theme.Scale(c, inputDefaultWidth))
-		}
-		e = e.PaddingX(theme.Space(3)).PaddingY(theme.Scale(c, 5)).Shrink(0)
 		if o.MinLines > 0 || o.MaxLines > 0 {
 			minLines := o.MinLines
 			if minLines <= 0 {
@@ -51,15 +42,29 @@ func TextArea(c *ui.Context, value *string, o TextAreaOptions) ui.Element {
 			if maxLines < minLines {
 				maxLines = minLines
 			}
-			e.Lines(minLines, maxLines)
-		} else {
-			e.MinHeight(theme.Scale(c, 70))
+			ed.Lines(minLines, maxLines)
 		}
-		e = fieldSurface(e, c, o.Variant, o.Invalid, o.Disabled)
 		if o.OnChange != nil {
-			e.OnChange(o.OnChange)
+			ed.OnChange(o.OnChange)
 		}
-		return e
+		e := ed.Element
+		if name := inputAccessibleName(o.Label, o.AriaLabel, o.Placeholder); name != "" {
+			e.Label(name)
+		}
+		attrs := []s.Attr{
+			s.Padding(theme.Scale(5), theme.Space(3), theme.Scale(5), theme.Space(3)),
+			s.Shrink(0),
+		}
+		if o.FullWidth {
+			attrs = append(attrs, s.Width(s.Fill))
+		} else {
+			attrs = append(attrs, s.MinWidth(theme.Scale(inputDefaultWidth)))
+		}
+		if o.MinLines <= 0 && o.MaxLines <= 0 {
+			attrs = append(attrs, s.MinHeight(theme.Scale(70)))
+		}
+		e = fieldText(e).Style(attrs...)
+		return fieldSurface(e, o.Variant, o.Invalid, o.Disabled)
 	}
 
 	fieldOptions := InputOptions{
@@ -74,5 +79,5 @@ func TextArea(c *ui.Context, value *string, o TextAreaOptions) ui.Element {
 	if !inputNeedsField(fieldOptions) {
 		return build()
 	}
-	return inputField(c, fieldOptions, true, func() { build() })
+	return inputField(fieldOptions, true, func() { build() })
 }

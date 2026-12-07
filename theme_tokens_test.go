@@ -14,16 +14,16 @@ import (
 // the built-in state duration and at rest under a 40 ms one.
 func TestStateMotionFollowsTheThemeDuration(t *testing.T) {
 	moving := func() bool {
-		on := false
-		tt := ui.NewTester(func(c *ui.Context) {
-			theme.Apply(c)
-			mygoui.ToggleButton(c, mygoui.ToggleButtonOptions{Label: "Bold", Selected: &on})
+		on := ui.NewSignal(false)
+		tt := ui.NewTester(func() {
+			theme.Apply()
+			mygoui.ToggleButton(mygoui.ToggleButtonOptions{Label: "Bold", Selected: on})
 		}, 200, 80)
 		tt.Advance(time.Second)
-		on = true
+		on.Set(true)
 		tt.Frame()
 		tt.Advance(60 * time.Millisecond)
-		return tt.FramePending()
+		return tt.FrameRequested()
 	}
 	if !moving() {
 		t.Fatal("under the built-in theme the toggle is at rest 60 ms into its change")
@@ -58,16 +58,16 @@ func TestZeroStateDurationSettlesAtOnce(t *testing.T) {
 	th.Motion.State = 0
 	useTheme(t, th)
 
-	on := false
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		mygoui.ToggleButton(c, mygoui.ToggleButtonOptions{Label: "Bold", Selected: &on})
+	on := ui.NewSignal(false)
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		mygoui.ToggleButton(mygoui.ToggleButtonOptions{Label: "Bold", Selected: on})
 	}, 200, 80)
 	tt.Advance(time.Second)
-	on = true
+	on.Set(true)
 	tt.Frame()
 	tt.Advance(20 * time.Millisecond)
-	if tt.FramePending() {
+	if tt.FrameRequested() {
 		t.Fatal("with a zero state duration the toggle still moves a frame after its change")
 	}
 }
@@ -79,13 +79,13 @@ func TestStatusSolidsHoverAtTheThemeOpacity(t *testing.T) {
 	th.Effects.HoverOpacity = 0.5
 	useTheme(t, th)
 
-	ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
+	ui.NewTester(func() {
+		theme.Apply()
 		for _, status := range []mygoui.StatusColor{
 			mygoui.ColorDefault, mygoui.ColorAccent, mygoui.ColorSuccess,
 			mygoui.ColorWarning, mygoui.ColorDanger, mygoui.ColorInfo,
 		} {
-			p := mygoui.StatusColors(c, status)
+			p := mygoui.StatusColors(status)
 			if want := p.Solid.Alpha(0.5); p.Hover != want {
 				t.Errorf("status %v hovers at %v, want its solid at the theme opacity %v", status, p.Hover, want)
 			}

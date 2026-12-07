@@ -62,11 +62,20 @@ type RangeCalendarState struct {
 	replaced DateRange
 }
 
+// Selected returns the chosen range reactively.
+func (s *RangeCalendarState) Selected() DateRange {
+	if s == nil {
+		return DateRange{}
+	}
+	s.watch()
+	return s.Value
+}
+
 // RangeCalendarOptions configures a RangeCalendar. Its labels follow
 // CalendarOptions.
 type RangeCalendarOptions struct {
-	Label  string
-	Handle *ui.Handle
+	Label string
+	Ref   *ui.Element
 
 	Today         time.Time
 	Min, Max      time.Time
@@ -95,15 +104,16 @@ type RangeCalendarOptions struct {
 // RangeCalendar renders a COSS-style range calendar. Choosing a day starts a
 // range; choosing another completes it, swapping the endpoints when the second
 // is earlier. A nil state uses a component-local copy.
-func RangeCalendar(c *ui.Context, o RangeCalendarOptions, st *RangeCalendarState) ui.Element {
+func RangeCalendar(o RangeCalendarOptions, st *RangeCalendarState) ui.Element {
+	c := ui.Current()
 	if c == nil {
 		return ui.Element{}
 	}
-	root := ui.Box(c).MinWidth(0).Shrink(0)
 	state := st
 	if state == nil {
-		state = ui.Local(root, rangeStateKey{}, func() RangeCalendarState { return RangeCalendarState{} })
+		state = &RangeCalendarState{}
 	}
+	state.ensure()
 	spec := calendarSpec{
 		label:          o.Label,
 		today:          o.Today,
@@ -122,39 +132,42 @@ func RangeCalendar(c *ui.Context, o RangeCalendarOptions, st *RangeCalendarState
 		dayLabel:       o.DayLabel,
 	}
 
-	cal := buildCalendar(c, spec, &state.CalendarViewState, state.Value.Start, cellSelection{
-		inRange: func(d time.Time) bool { return state.Value.Contains(d) },
-		start:   func(d time.Time) bool { return sameDay(d, state.Value.Start) },
-		end:     func(d time.Time) bool { return !state.Value.End.IsZero() && sameDay(d, state.Value.End) },
-		pending: state.Anchor,
+	cal := buildCalendar(spec, &state.CalendarViewState, func() time.Time { return state.Value.Start }, cellSelection{
+		inRange:    func(d time.Time) bool { return state.Value.Contains(d) },
+		start:      func(d time.Time) bool { return sameDay(d, state.Value.Start) },
+		end:        func(d time.Time) bool { return !state.Value.End.IsZero() && sameDay(d, state.Value.End) },
+		pending:    func() time.Time { return state.Anchor },
+		hasPending: func() bool { return !state.Anchor.IsZero() },
 		cancel: func() {
 			state.Value, state.Anchor = state.replaced, time.Time{}
+			state.Bump()
 		},
 		activate: func(d time.Time) {
 			if state.Anchor.IsZero() {
 				state.replaced = state.Value
 				state.Value = DateRange{Start: d}
 				state.Anchor = d
+				state.Bump()
 				return
 			}
 			state.Anchor = time.Time{}
 			state.Value = DateRange{Start: state.Value.Start, End: d}.Ordered()
+			state.Bump()
 			if o.OnChange != nil {
 				o.OnChange(state.Value)
 			}
 		},
 	})
-	if o.Handle != nil {
-		cal.Bind(o.Handle)
+	if o.Ref != nil {
+		cal.Ref(o.Ref)
 	}
 	return cal
 }
-
-type rangeStateKey struct{}
 
 // Clear drops the selection and any pending endpoint.
 func (s *RangeCalendarState) Clear() {
 	s.Value = DateRange{}
 	s.Anchor = time.Time{}
 	s.replaced = DateRange{}
+	s.Bump()
 }

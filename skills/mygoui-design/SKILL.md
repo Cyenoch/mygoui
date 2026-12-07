@@ -12,7 +12,7 @@ For work on the mygoui repository itself, also read [MAINTAINING.md](MAINTAINING
 ## Visual rules
 
 - **Hierarchy** comes from type roles, tone and position: headings through `mygoui.Heading`/`Typography`, secondary text in `MutedForeground`, compact neutral surfaces with thin borders. Color carries meaning: `Primary` marks the action, status roles mark state.
-- **Density** is the desktop scale: the default control sizes, `theme.Space*` gaps on the 4-DIP rhythm, and explicit alignment (MyGo's zero alignment is `ui.Start`, and rows center children by default).
+- **Density** is the desktop scale: the default control sizes, `theme.Space*` gaps on the 4-DIP rhythm, and explicit alignment (columns default `Align` to `style.Stretch`, rows center children, and explicit top/leading alignment uses `style.Start`).
 - **Composition** reuses the components: a Card, Frame or settings group for a section, a Dialog or Sheet for a task that interrupts. Transient controls open as overlays.
 - **State shows** in fill, ink, an indicator or an icon. Text keeps its weight in every state.
 - **Windows change size.** Check compact and wide windows, both appearances and enlarged text; actions stay reachable in each.
@@ -22,7 +22,7 @@ For work on the mygoui repository itself, also read [MAINTAINING.md](MAINTAINING
 - **Feedback.** Every state the user causes shows at once or moves into place; the `mygoui-motion` skill holds the timing.
 - **Disabled** controls are inert. **Read-only** editors keep selection and copying. **Invalid** fields set `Invalid` and an `Error` that says what to fix, on the field itself.
 - **Loading.** Use the component's caller-owned `Loading` flag: actions keep their size and swap content for a spinner, fields stay editable, data regions show skeletons on first load and dim under a refresh. Composed content without a flag goes in `mygoui.LoadingOverlay`. A region of your own uses `mygoui.SkeletonGroup` with `SkeletonNone` placeholders. The loading section of `DESIGN.md` holds the full treatment.
-- **Keyboard and focus.** Everything the pointer does, the keyboard does. Keep MyGo and mygoui controls in charge of focus, editing and selection; a pointer-only drawing loses them. Move focus deliberately with a `ui.Handle` (`.Bind(&h)`, `h.Focus(c)`), and declare commands with `h.OnShortcut` or `c.OnShortcut`.
+- **Keyboard and focus.** Everything the pointer does, the keyboard does. Keep MyGo and mygoui controls in charge of focus, editing and selection; a pointer-only drawing loses them. Move focus deliberately by keeping the built `ui.Element` (`target.Focus()`) or `AutoFocus()`, and declare commands with `el.OnShortcut(mods, key, fn)`.
 - **Accessible names.** Every control has one: `Label` on buttons (icon-only too), fields and lists; `AriaLabel` on a bare input; `Label` on `ScrollArea` and `LoadingOverlay`. Field help and errors stay attached through the field's `Description` and `Error`.
 - **Dismissal.** Dialogs and popovers own their focus and Escape handling; keep their constructors built while closed so the exit can play.
 
@@ -42,11 +42,11 @@ Labels name the thing or the action in a word or two. Each fact appears once. Se
 
 ```go
 func TestSaveShowsBusyThenSettles(t *testing.T) {
-	saving := false
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		mygoui.Button(c, mygoui.ButtonOptions{
-			Label: "Save", Loading: saving, OnClick: func() { saving = true },
+	saving := ui.NewSignal(false)
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		mygoui.Button(mygoui.ButtonOptions{
+			Label: "Save", LoadingFunc: saving.Get, OnClick: func() { saving.Set(true) },
 		})
 	}, 320, 200)
 	if err := tt.Click("Save"); err != nil {
@@ -56,7 +56,7 @@ func TestSaveShowsBusyThenSettles(t *testing.T) {
 	if info, ok := tt.Access("Save"); !ok || info.Role != ui.RoleButton || !info.Busy {
 		t.Fatalf("Save = %+v, want a busy button", info)
 	}
-	saving = false // the work finished
+	saving.Set(false) // the work finished
 	tt.Frame()
 	tt.Advance(time.Second)
 	if tt.FramePending() {

@@ -6,6 +6,7 @@ import (
 	"github.com/Cyenoch/mygoui/internal/formstyle"
 	"github.com/Cyenoch/mygoui/locale"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -13,33 +14,55 @@ import (
 // text bound to query, and a clear button while it holds text. Escape
 // clears it before a shortcut around the viewer sees the key, and clearing
 // leaves the focus in the field; onKey, when set, sees the other keys and
-// reports whether it took one. It is built here rather than by
-// form.SearchField because the viewer's shortcut must focus its editor,
-// which that field gives no handle to.
-func searchField(c *ui.Context, t theme.Palette, query *string, focus *ui.Handle, onKey func(ui.TextKey) bool) {
+// reports whether it took one.
+func searchField(query *ui.Signal[string], focus *ui.Element, onKey func(ui.TextKey) bool) {
+	c := ui.Current()
 	m := locale.M()
-	row := ui.Row(c).AlignItems(ui.Center).MinHeight(theme.Scale(c, theme.HeightButtonSM)).Grow(1).MinWidth(0)
-	row = formstyle.Surface(row, c, false, false, false)
-	row.Children(func() {
-		ui.Icon(c, lucide.Search()).Size(theme.Scale(c, theme.IconMD), theme.Scale(c, theme.IconMD)).
-			TextColor(t.FieldPlaceholder).Shrink(0).MarginStart(theme.Space(2))
-		editor := formstyle.Text(ui.TextInputBase(c, query), c).Bind(focus).Grow(1).MinWidth(0).
-			PaddingStart(theme.Space(2)).PaddingEnd(theme.Space(2)).PaddingY(theme.Scale(c, 3)).
-			Placeholder(m.Search).Label(m.Search)
-		if onKey != nil {
-			editor.OnTextKey(onKey)
-		}
-		if *query == "" {
+	row := ui.Row().Style(s.Align(s.Center), s.MinHeight(theme.Scale(theme.HeightButtonSM)), s.Grow(1), s.MinWidth(0))
+	row = formstyle.Surface(row, false, false, false)
+	iconSize := theme.Scale(theme.IconMD)
+	clear := func() {
+		if query.Peek() == "" {
 			return
 		}
-		clear := func() {
-			*query = ""
-			focus.Focus(c)
+		query.Set("")
+		if focus != nil && focus.Valid() {
+			focus.Focus()
 		}
-		editor.OnShortcut(0, ui.KeyEscape, clear)
-		mygoui.Button(c, mygoui.ButtonOptions{
-			Label: m.Clear, Icon: lucide.X(), IconOnly: true, Variant: mygoui.ButtonGhost,
-			Size: theme.ButtonSmall, OnClick: clear,
-		}).Shrink(0).MarginEnd(theme.Space(1))
+	}
+	row.Children(func() {
+		ui.Icon(lucide.Search()).Style(
+			s.Width(iconSize),
+			s.Height(iconSize),
+			s.TextColor(func() s.Color { return theme.ColorsFor(c).FieldPlaceholder }),
+			s.NoShrink(true),
+			s.MarginStart(theme.Space(2)),
+		)
+		in := ui.TextInputBase(query).Placeholder(m.Search).OnTextKey(func(k ui.TextKey) bool {
+			if k.Key == ui.KeyEscape && k.Mods == 0 && query.Peek() != "" {
+				clear()
+				return true
+			}
+			if onKey != nil {
+				return onKey(k)
+			}
+			return false
+		})
+		formstyle.Text(in.Element).
+			Ref(focus).
+			Label(m.Search).
+			Style(
+				s.Grow(1),
+				s.MinWidth(0),
+				s.PaddingStart(theme.Space(2)),
+				s.PaddingEnd(theme.Space(2)),
+				s.PaddingY(theme.Scale(3)),
+			)
+		ui.Show(func() bool { return query.Get() != "" }, func() {
+			mygoui.Button(mygoui.ButtonOptions{
+				Label: m.Clear, Icon: lucide.X(), IconOnly: true, Variant: mygoui.ButtonGhost,
+				Size: theme.ButtonSmall, OnClick: clear,
+			}).Style(s.NoShrink(true), s.MarginEnd(theme.Space(1)))
+		})
 	})
 }

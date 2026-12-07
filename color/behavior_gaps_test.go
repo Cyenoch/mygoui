@@ -6,6 +6,7 @@ import (
 
 	"github.com/Cyenoch/mygoui/locale"
 	"github.com/Cyenoch/mygoui/theme"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -13,12 +14,12 @@ import (
 // keys and that right to left the saturation axis, keys and pointer included,
 // runs from the right.
 func TestColorAreaPagesBrightnessAndMirrorsRightToLeft(t *testing.T) {
-	s := NewColorState(ui.Hex("#ff0000"))
+	s := NewColorState(style.Hex("#ff0000"))
 	s.SetSaturation(0.5)
 	s.SetBrightness(0.5)
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ColorArea(c, ColorAreaOptions{Label: "Fill", State: s, Size: 200})
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ColorArea(ColorAreaOptions{Label: "Fill", State: s, Size: 200})
 	}, 320, 320)
 	tt.SetDirection(ui.RightToLeft)
 	tt.Frame()
@@ -39,8 +40,8 @@ func TestColorAreaPagesBrightnessAndMirrorsRightToLeft(t *testing.T) {
 				st.key, s.Saturation(), s.Brightness(), st.sat, st.value)
 		}
 	}
-	tt.Press(area.X+area.W*0.25, area.Y+area.H/2)
-	tt.Release(area.X+area.W*0.25, area.Y+area.H/2)
+	tt.Press(ui.Point{X: area.X + area.W*0.25, Y: area.Y + area.H/2}, 0)
+	tt.Release(ui.Point{X: area.X + area.W*0.25, Y: area.Y + area.H/2})
 	if !near(s.Saturation(), 0.75, 0.02) {
 		t.Fatalf("a press a quarter from the left set saturation %.3f, want 0.75 right to left", s.Saturation())
 	}
@@ -49,11 +50,11 @@ func TestColorAreaPagesBrightnessAndMirrorsRightToLeft(t *testing.T) {
 // TestColorSliderUpAndDownStepAHorizontalSlider checks that Up raises and
 // Down lowers a horizontal slider, as on every slider.
 func TestColorSliderUpAndDownStepAHorizontalSlider(t *testing.T) {
-	s := NewColorState(ui.Hex("#ff0000"))
+	s := NewColorState(style.Hex("#ff0000"))
 	s.SetHue(180)
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ColorSlider(c, ColorSliderOptions{Label: "Hue", State: s, Channel: ChannelHue})
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ColorSlider(ColorSliderOptions{Label: "Hue", State: s, Channel: ChannelHue})
 	}, 320, 120)
 	tt.Key(0, ui.KeyTab)
 	tt.Key(0, ui.KeyUp)
@@ -69,15 +70,15 @@ func TestColorSliderUpAndDownStepAHorizontalSlider(t *testing.T) {
 // TestColorSwatchSaysWhenItIsSelected checks that a selected swatch tells
 // assistive technology so.
 func TestColorSwatchSaysWhenItIsSelected(t *testing.T) {
-	selected := true
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ColorSwatch(c, ColorSwatchOptions{Color: ui.Hex("#e0010f"), Label: "Crimson", Selected: selected})
+	selected := ui.NewSignal(true)
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ColorSwatch(ColorSwatchOptions{Color: style.Hex("#e0010f"), Label: "Crimson", SelectedFunc: selected.Get})
 	}, 120, 120)
 	if a, _ := tt.AccessByRole(ui.RoleImage, "Crimson"); a.Description != locale.M().Selected {
 		t.Fatalf("a selected swatch is described %q", a.Description)
 	}
-	selected = false
+	selected.Set(false)
 	tt.Frame()
 	if a, _ := tt.AccessByRole(ui.RoleImage, "Crimson"); a.Description != "" {
 		t.Fatalf("an unselected swatch is described %q", a.Description)
@@ -88,10 +89,10 @@ func TestColorSwatchSaysWhenItIsSelected(t *testing.T) {
 // Value keeps the choice itself and reports it.
 func TestColorSwatchPickerChoosesWithoutAValue(t *testing.T) {
 	changes := 0
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ColorSwatchPicker(c, ColorSwatchPickerOptions{
-			Label: "Palette", Colors: []ui.Color{ui.Hex("#ff0000"), ui.Hex("#00ff00")},
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ColorSwatchPicker(ColorSwatchPickerOptions{
+			Label: "Palette", Colors: []style.Color{style.Hex("#ff0000"), style.Hex("#00ff00")},
 			Names: []string{"Red", "Green"}, OnChange: func() { changes++ },
 		})
 	}, 240, 120)
@@ -107,15 +108,15 @@ func TestColorSwatchPickerChoosesWithoutAValue(t *testing.T) {
 // the pointer arrives, and the scale leaves as soon as the pointer does.
 func TestSwatchHoverGrowsAtOnce(t *testing.T) {
 	var colors theme.Palette
-	red := ui.RGB(255, 0, 0)
-	var chosen ui.Color
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		colors = theme.Colors(c)
-		ui.Column(c).Fill().Padding(24).Background(colors.Background).Children(func() {
-			ColorSwatchPicker(c, ColorSwatchPickerOptions{
-				Label: "Palette", Value: &chosen,
-				Colors: []ui.Color{red, ui.RGB(0, 255, 0)}, Names: []string{"Red", "Green"},
+	red := style.RGB(255, 0, 0)
+	chosen := ui.NewSignal(style.Color{})
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		colors = theme.Colors()
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(24), style.Background(colors.Background)).Children(func() {
+			ColorSwatchPicker(ColorSwatchPickerOptions{
+				Label: "Palette", Value: chosen,
+				Colors: []style.Color{red, style.RGB(0, 255, 0)}, Names: []string{"Red", "Green"},
 			})
 		})
 	}, 400, 140)
@@ -124,10 +125,10 @@ func TestSwatchHoverGrowsAtOnce(t *testing.T) {
 	// swatch grows.
 	x, y := int(item.X)+1, int(item.Y+item.H/2)
 	wantColorHoverPixel(t, tt.Image(), x, y, colors.Background, "swatch at rest")
-	tt.Move(item.X+item.W/2, item.Y+item.H/2)
+	tt.MoveTo(ui.Point{X: item.X + item.W/2, Y: item.Y + item.H/2})
 	tt.Frame()
 	wantColorHoverPixel(t, tt.Image(), x, y, red, "hovered swatch")
-	tt.Move(2, 2)
+	tt.MoveTo(ui.Point{X: 2, Y: 2})
 	tt.Frame()
 	wantColorHoverPixel(t, tt.Image(), x, y, colors.Background, "swatch after leaving")
 }
@@ -136,12 +137,12 @@ func TestSwatchHoverGrowsAtOnce(t *testing.T) {
 // the panel puts focus on its first control, and that opening and every way
 // of closing are reported.
 func TestColorPickerMovesFocusIntoThePanelAndReportsOpening(t *testing.T) {
-	s := NewColorState(ui.Hex("#ff0000"))
-	open := false
+	s := NewColorState(style.Hex("#ff0000"))
+	open := ui.NewSignal(false)
 	var events []bool
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ColorPicker(c, ColorPickerOptions{Label: "Fill", State: s, Open: &open,
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ColorPicker(ColorPickerOptions{Label: "Fill", State: s, Open: open,
 			OnOpenChange: func(v bool) { events = append(events, v) }})
 	}, 520, 760)
 	if err := tt.Click("Fill"); err != nil {
@@ -156,9 +157,9 @@ func TestColorPickerMovesFocusIntoThePanelAndReportsOpening(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Advance(300 * time.Millisecond)
-	tt.ClickAt(510, 750)
+	tt.ClickAt(ui.Point{X: 510, Y: 750})
 	tt.Advance(300 * time.Millisecond)
-	if open || len(events) != 4 || !events[0] || events[1] || !events[2] || events[3] {
-		t.Fatalf("OnOpenChange reported %v, open %v", events, open)
+	if open.Peek() || len(events) != 4 || !events[0] || events[1] || !events[2] || events[3] {
+		t.Fatalf("OnOpenChange reported %v, open %v", events, open.Peek())
 	}
 }

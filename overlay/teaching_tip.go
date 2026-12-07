@@ -6,6 +6,7 @@ import (
 	"github.com/Cyenoch/mygoui/internal/style"
 	"github.com/Cyenoch/mygoui/locale"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -23,108 +24,143 @@ type TeachingTipOptions struct {
 	HideClose bool
 	// OnDismiss runs after the close button or Escape closed the tip.
 	OnDismiss func()
+	Ref       *ui.Element
 }
 
-type teachingTipKey struct{ open *bool }
-
-// TeachingTip points a note with an arrow at its anchor while *open is true.
-// Without a built anchor it floats at the bottom center of the window
-// instead, without an arrow. It is non-modal and takes no focus: the window
-// stays usable, an outside press leaves it open, and its controls follow the
-// anchor in the Tab order. Its close button, or Escape while the focus is
-// inside it, sets *open to false; closing with the focus inside returns it
-// to the anchor.
-func TeachingTip(c *ui.Context, anchor ui.Element, open *bool, o TeachingTipOptions) ui.Element {
+// TeachingTip points a note with an arrow at its anchor while open is true.
+// Without a built anchor it floats at the bottom center of the window instead,
+// without an arrow. It is non-modal and takes no focus: the window stays
+// usable, an outside press leaves it open, and its controls follow the anchor
+// in the Tab order. Its close button, or Escape while focus is inside it, sets
+// open to false; closing with focus inside returns it to the anchor.
+func TeachingTip(anchor ui.Element, open *ui.Signal[bool], o TeachingTipOptions) ui.Element {
 	if open == nil {
 		return ui.Element{}
 	}
-	focus := overlayFocusReturn(c, open)
-	if !*open {
-		if anchor.Valid() {
-			focus.closed(func() { anchor.Focus() })
-		}
-		return ui.Element{}
-	}
+	c := ui.Current()
+	size := c.Size()
+	var panel ui.Element
+
 	dismiss := func() {
-		*open = false
+		hadFocus := panel.Valid() && panel.FocusWithin()
+		open.Set(false)
 		if o.OnDismiss != nil {
 			o.OnDismiss()
 		}
+		if hadFocus && anchor.Valid() {
+			anchor.Focus()
+		}
 	}
-	t := theme.Colors(c)
-	w, _ := c.Size()
-	width := o.Width
-	if width <= 0 {
-		width = 320
+
+	ui.Watch(open.Get, func(on, was bool) {
+		if was && !on && panel.Valid() && panel.FocusWithin() && anchor.Valid() {
+			anchor.Focus()
+		}
+	})
+
+	baseW := o.Width
+	if baseW <= 0 {
+		baseW = 320
 	}
-	width = min(width, max(float32(0), w-2*theme.Space(2)))
-	var panel ui.Element
-	ui.Overlay(c, func() {
-		panel = ui.Column(c.Key(teachingTipKey{open})).Width(width).Gap(theme.Space(3)).
-			Padding(theme.Space(4)).Role(ui.RoleDialog)
+
+	buildPanel := func(el ui.Element, attached bool) {
+		panel = el
+		if o.Ref != nil {
+			el.Ref(o.Ref)
+		}
+		el.Style(
+			s.Direction(s.Vertical),
+			s.Gap(theme.Space(3)),
+			s.Padding(theme.Space(4)),
+			s.Dynamic(func() s.Attr {
+				w := min(baseW, max(float32(0), size.Get().Width-2*theme.Space(2)))
+				return s.Width(w)
+			}),
+		).Role(ui.RoleDialog)
 		switch {
 		case o.Title == "":
-			panel.Label(o.Body)
+			el.Label(o.Body)
 		case o.Body == "":
-			panel.Label(o.Title)
+			el.Label(o.Title)
 		default:
-			panel.Label(o.Title).Description(o.Body)
+			el.Label(o.Title).Description(o.Body)
 		}
-		if anchor.Valid() {
-			teachingTipAttach(c, panel, anchor, o.Placement)
+		anchored.Surface(el, theme.RadiusScale().LG)
+		el.OnShortcut(0, ui.KeyEscape, dismiss)
+		if attached {
+			want := resolveSide(o.Placement, mygoui.SideBottom)
+			side := func() mygoui.Side { return arrowSide(el, anchor, want) }
+			el.Style(s.Dynamic(func() s.Attr {
+				return anchored.MotionAttr(side(), false)
+			}))
+			el.Draw(func(p *ui.Painter, r ui.Rect) {
+				sd := side()
+				t := theme.ColorsFor(c)
+				paintOutlinedArrow(p, r, sd, t.Popover, t.Border, arrowAlong(el, anchor, sd))
+			})
 		} else {
-			panel.Absolute().Left((w - width) / 2).Bottom(theme.Space(4))
-			panel = anchored.Motion(c, panel, mygoui.SideTop, false)
+			el.Style(
+				s.Position(s.Absolute),
+				s.Bottom(theme.Space(4)),
+				s.Dynamic(func() s.Attr {
+					w := size.Get().Width
+					pw := min(baseW, max(float32(0), w-2*theme.Space(2)))
+					return s.Left((w - pw) / 2)
+				}),
+				anchored.MotionAttr(mygoui.SideTop, false),
+			)
 		}
-		panel = anchored.Surface(c, panel, theme.RadiusScale().LG)
-		if panel.Shortcut(0, ui.KeyEscape) {
-			dismiss()
-		}
-		panel.Children(func() {
-			teachingTipHeader(c, o, dismiss)
+		el.Children(func() {
+			teachingTipHeader(o, dismiss)
 			if o.Body != "" {
-				style.Text(ui.Text(c, o.Body), c, theme.SM()).TextColor(t.MutedForeground)
+				style.Text(ui.Text(o.Body), theme.SM()).Style(
+					s.TextColor(func() s.Color { return theme.ColorsFor(c).MutedForeground }),
+				)
 			}
 			if o.Footer != nil {
-				ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Justify(ui.End).
-					Gap(theme.Space(2)).Children(o.Footer)
+				ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Align(s.Center), s.Justify(s.End), s.Gap(theme.Space(2))).Children(o.Footer)
 			}
 		})
-		focus.note(panel)
+	}
+
+	ui.Show(open.Get, func() {
+		if anchor.Valid() {
+			place := o.Placement
+			if place.Offset == 0 {
+				place.Offset = arrowOffset
+			}
+			anchored.Attach(anchor, place, mygoui.SideBottom, func(p ui.Element) {
+				buildPanel(p, true)
+			})
+			return
+		}
+		ui.Overlay(func() {
+			buildPanel(ui.Column(), false)
+		})
 	})
 	return panel
 }
 
-// teachingTipAttach places the tip beside its anchor and draws its arrow on
-// the side the panel settled on.
-func teachingTipAttach(c *ui.Context, panel, anchor ui.Element, placement mygoui.Placement) {
-	if placement.Offset == 0 {
-		placement.Offset = arrowOffset
-	}
-	side := arrowSide(panel, anchor, resolveSide(placement, mygoui.SideBottom))
-	anchored.Motion(c, panel, side, false)
-	along := arrowAlong(panel, anchor, side)
-	t := theme.Colors(c)
-	panel.Draw(func(p *ui.Painter, r ui.Rect) {
-		paintOutlinedArrow(p, r, side, t.Popover, t.Border, along)
-	})
-	anchored.Apply(panel, anchor, placement, mygoui.SideBottom)
-}
-
-func teachingTipHeader(c *ui.Context, o TeachingTipOptions, dismiss func()) {
+func teachingTipHeader(o TeachingTipOptions, dismiss func()) {
 	if o.Title == "" && o.HideClose {
 		return
 	}
-	ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Start).Justify(ui.End).Gap(theme.Space(2)).Children(func() {
+	ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Align(s.Start), s.Justify(s.End), s.Gap(theme.Space(2))).Children(func() {
 		if o.Title != "" {
-			style.Text(ui.Text(c, o.Title), c, theme.SM()).FontWeight(theme.WeightSemibold).
-				Grow(1).Basis(0).MinWidth(0).Role(ui.RoleHeading).Level(3)
+			style.Text(ui.Text(o.Title), theme.SM()).Style(
+				s.FontWeight(theme.WeightSemibold),
+				s.Grow(1),
+				s.Basis(0),
+				s.MinWidth(0),
+			).Role(ui.RoleHeading).Level(3)
 		}
 		if !o.HideClose {
 			// Pull the button into the padding so its glyph lines up with
 			// the text edge.
-			mygoui.CloseButton(c, mygoui.CloseButtonOptions{Label: locale.M().Close, OnClick: dismiss}).
-				Margin(-theme.Space(1), 0, 0, 0).MarginEnd(-theme.Space(1))
+			mygoui.CloseButton(mygoui.CloseButtonOptions{Label: locale.M().Close, OnClick: dismiss}).Style(
+				s.Margin(-theme.Space(1), 0, 0, 0),
+				s.MarginEnd(-theme.Space(1)),
+			)
 		}
 	})
 }

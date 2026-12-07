@@ -10,13 +10,13 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func keyedMenubar(open, chosen *string) *ui.Tester {
+func keyedMenubar(open *ui.Signal[string], chosen *string) *ui.Tester {
 	menu := func(items ...MenuItemOptions) MenuOptions {
 		return MenuOptions{Sections: []MenuSectionOptions{{Items: items}}, OnSelect: func(key string) { *chosen = key }}
 	}
-	return ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		Menubar(c, MenubarOptions{Label: "Application", Open: open, Menus: []MenubarMenuOptions{
+	return ui.NewTester(func() {
+		theme.ApplyMode(false)
+		Menubar(MenubarOptions{Label: "Application", Open: open, Menus: []MenubarMenuOptions{
 			{Label: "File", Menu: menu(
 				MenuItemOptions{Label: "New", Accelerator: form.Hotkey{Mods: ui.Cmd, Key: ui.KeyN}},
 				MenuItemOptions{Label: "Locked", Disabled: true, Accelerator: form.Hotkey{Mods: ui.Cmd, Key: ui.KeyL}},
@@ -28,15 +28,16 @@ func keyedMenubar(open, chosen *string) *ui.Tester {
 }
 
 func TestMenubarAcceleratorActivatesItsItemWithTheMenuClosed(t *testing.T) {
-	var open, chosen string
-	tt := keyedMenubar(&open, &chosen)
+	open := ui.NewSignal("")
+	var chosen string
+	tt := keyedMenubar(open, &chosen)
 	tt.Key(ui.Cmd, ui.KeyL)
 	if chosen != "" {
 		t.Fatalf("a disabled item's accelerator chose %q", chosen)
 	}
 	tt.Key(ui.Cmd, ui.KeyN)
-	if chosen != "New" || open != "" {
-		t.Fatalf("chosen %q, open %q", chosen, open)
+	if chosen != "New" || open.Get() != "" {
+		t.Fatalf("chosen %q, open %q", chosen, open.Get())
 	}
 	if err := tt.Click("File"); err != nil {
 		t.Fatal(err)
@@ -51,25 +52,26 @@ func TestMenubarMnemonicsAndF10FollowWindowsConventions(t *testing.T) {
 	mnemonicsOn = true
 	defer func() { mnemonicsOn = was }()
 
-	var open, chosen string
-	tt := keyedMenubar(&open, &chosen)
+	open := ui.NewSignal("")
+	var chosen string
+	tt := keyedMenubar(open, &chosen)
 	// Format cannot have F, which File has: it takes the next free letter.
 	tt.Key(ui.Alt, ui.KeyE)
-	if open != "Edit" || !tt.Focused("Undo") {
-		t.Fatalf("Alt+E: open %q, Undo focused %v", open, tt.Focused("Undo"))
+	if open.Get() != "Edit" || !tt.Focused("Undo") {
+		t.Fatalf("Alt+E: open %q, Undo focused %v", open.Get(), tt.Focused("Undo"))
 	}
 	tt.Key(ui.Alt, ui.KeyO)
-	if open != "Format" {
-		t.Fatalf("Alt+O: open %q", open)
+	if open.Get() != "Format" {
+		t.Fatalf("Alt+O: open %q", open.Get())
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Key(0, ui.KeyEscape)
-	open = ""
+	open.Set("")
 	tt.Frame()
 
 	tt.Key(0, ui.KeyF10)
-	if !tt.Focused("File") || open != "" {
-		t.Fatalf("F10: File focused %v, open %q", tt.Focused("File"), open)
+	if !tt.Focused("File") || open.Get() != "" {
+		t.Fatalf("F10: File focused %v, open %q", tt.Focused("File"), open.Get())
 	}
 	tt.Key(0, ui.KeyRight)
 	if !tt.Focused("Edit") {
@@ -82,29 +84,30 @@ func TestMenubarAltTapFocusesTheBarButAltWithAKeyDoesNot(t *testing.T) {
 	mnemonicsOn = true
 	defer func() { mnemonicsOn = was }()
 
-	var open, chosen string
-	tt := keyedMenubar(&open, &chosen)
+	open := ui.NewSignal("")
+	var chosen string
+	tt := keyedMenubar(open, &chosen)
 	tt.HoldModifiers(ui.Alt)
 	tt.HoldModifiers(0)
 	if !tt.Focused("File") {
 		t.Fatal("a tap of Alt did not focus the bar")
 	}
-	open = ""
-	tt = keyedMenubar(&open, &chosen)
+	open = ui.NewSignal("")
+	tt = keyedMenubar(open, &chosen)
 	tt.HoldModifiers(ui.Alt)
 	tt.Key(ui.Alt, ui.KeyE)
 	tt.Key(0, ui.KeyEscape)
 	tt.HoldModifiers(0)
-	if open != "" || tt.Focused("File") {
-		t.Fatalf("Alt used with a key still focused the bar: open %q", open)
+	if open.Get() != "" || tt.Focused("File") {
+		t.Fatalf("Alt used with a key still focused the bar: open %q", open.Get())
 	}
 }
 
 func TestMenuTypeAheadFocusesTheItemTypedAndSkipsDisabledOnes(t *testing.T) {
-	var open string
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		Menubar(c, MenubarOptions{Open: &open, Menus: []MenubarMenuOptions{{Label: "File", Menu: MenuOptions{
+	open := ui.NewSignal("")
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		Menubar(MenubarOptions{Open: open, Menus: []MenubarMenuOptions{{Label: "File", Menu: MenuOptions{
 			Sections: []MenuSectionOptions{{Items: []MenuItemOptions{
 				{Label: "New"}, {Label: "Open"}, {Label: "Paste", Disabled: true}, {Label: "Print"}, {Label: "Quit"},
 			}}},
@@ -114,20 +117,20 @@ func TestMenuTypeAheadFocusesTheItemTypedAndSkipsDisabledOnes(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Advance(time.Second)
-	tt.TypeKey(0, ui.KeyP, "p")
+	tt.Key(0, ui.KeyP)
 	if !tt.Focused("Print") {
 		t.Fatal("p did not reach Print, past the disabled Paste")
 	}
-	tt.TypeKey(0, ui.KeyP, "p")
+	tt.Key(0, ui.KeyP)
 	if !tt.Focused("Print") {
 		t.Fatal("p again left the only enabled P item")
 	}
-	tt.TypeKey(0, ui.KeyQ, "q")
+	tt.Key(0, ui.KeyQ)
 	if !tt.Focused("Print") {
 		t.Fatal("a letter right after another took a new prefix: pq matches nothing, so the focus stays")
 	}
 	tt.Advance(2 * time.Second)
-	tt.TypeKey(0, ui.KeyQ, "q")
+	tt.Key(0, ui.KeyQ)
 	if !tt.Focused("Quit") {
 		t.Fatal("q after a pause did not reach Quit")
 	}
@@ -139,8 +142,9 @@ func TestMenubarAltWithAnotherModifierDoesNotFocusTheBar(t *testing.T) {
 	mnemonicsOn = true
 	defer func() { mnemonicsOn = was }()
 
-	var open, chosen string
-	tt := keyedMenubar(&open, &chosen)
+	open := ui.NewSignal("")
+	var chosen string
+	tt := keyedMenubar(open, &chosen)
 	tt.HoldModifiers(ui.Alt)
 	tt.HoldModifiers(ui.Alt | ui.Shift)
 	tt.HoldModifiers(ui.Alt)
@@ -159,10 +163,10 @@ func TestLongMenuTypeAheadReachesRowsNotYetBuilt(t *testing.T) {
 		items = append(items, MenuItemOptions{Label: fmt.Sprintf("Item %02d", i)})
 	}
 	items = append(items, MenuItemOptions{Label: "Zoom"})
-	open := true
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		Dropdown(c, DropdownOptions{Label: "Actions", Open: &open, Menu: MenuOptions{
+	open := ui.NewSignal(true)
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		Dropdown(DropdownOptions{Label: "Actions", Open: open, Menu: MenuOptions{
 			Sections: []MenuSectionOptions{{Items: items}},
 		}})
 	}, 480, 480)
@@ -170,7 +174,7 @@ func TestLongMenuTypeAheadReachesRowsNotYetBuilt(t *testing.T) {
 	if tt.HasText("Zoom") {
 		t.Fatal("the fixture builds every row: the menu is not long")
 	}
-	tt.TypeKey(0, ui.KeyZ, "z")
+	tt.Key(0, ui.KeyZ)
 	tt.Frame()
 	if !tt.Focused("Zoom") {
 		t.Fatal("z did not reach Zoom below the rows built")

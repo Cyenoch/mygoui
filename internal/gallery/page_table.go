@@ -11,6 +11,7 @@ import (
 	"github.com/Cyenoch/mygoui/data"
 	"github.com/Cyenoch/mygoui/navigation"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -35,15 +36,31 @@ type tableState struct {
 	SecondaryTable  data.TableState
 	VisibilityTable data.TableState
 	PageTable       data.TableState
-	Page            int
-	ShowEnvironment bool
-	ShowRequests    bool
-	Note            string
+	Page            *ui.Signal[int]
+	ShowEnvironment *ui.Signal[bool]
+	ShowRequests    *ui.Signal[bool]
+	Note            *ui.Signal[string]
+	selRev          *ui.Signal[uint64]
 }
 
 const tableLockedRow = 6
 
 func (st *tableState) ensure() {
+	if st.Page == nil {
+		st.Page = ui.NewSignal(1)
+	}
+	if st.ShowEnvironment == nil {
+		st.ShowEnvironment = ui.NewSignal(true)
+	}
+	if st.ShowRequests == nil {
+		st.ShowRequests = ui.NewSignal(true)
+	}
+	if st.Note == nil {
+		st.Note = ui.NewSignal("No row action yet")
+	}
+	if st.selRev == nil {
+		st.selRev = ui.NewSignal[uint64](0)
+	}
 	if st.ready {
 		return
 	}
@@ -71,9 +88,8 @@ func (st *tableState) ensure() {
 	st.Table.Selection = data.TableSelection{
 		Mode: data.TableSelectionMultiple,
 		Row:  -1,
+		Rows: ui.NewSet[any]("gateway", "search"),
 	}
-	st.Table.Selection.Rows.Add("gateway")
-	st.Table.Selection.Rows.Add("search")
 	st.Table.Revision = 1
 	st.SortTable.Sort = data.TableSort{Column: "service"}
 	st.SortTable.Selection = data.TableSelection{Mode: data.TableSelectionNone, Row: -1}
@@ -82,14 +98,10 @@ func (st *tableState) ensure() {
 	st.SecondaryTable.Selection = data.TableSelection{Mode: data.TableSelectionNone, Row: -1}
 	st.VisibilityTable.Selection = data.TableSelection{Mode: data.TableSelectionNone, Row: -1}
 	st.PageTable.Selection = data.TableSelection{Mode: data.TableSelectionNone, Row: -1}
-	st.Page = 1
-	st.ShowEnvironment = true
-	st.ShowRequests = true
-	st.Note = "No row action yet"
 }
 
-func (st *tableState) columns(c *ui.Context, narrow bool) []data.TableColumnOptions {
-	return tableColumns(c, narrow, st.Rows)
+func (st *tableState) columns(narrow bool) []data.TableColumnOptions {
+	return tableColumns(narrow, st.Rows)
 }
 
 // tableColumns declares the four demo columns plus the controls the examples
@@ -97,21 +109,21 @@ func (st *tableState) columns(c *ui.Context, narrow bool) []data.TableColumnOpti
 // text scale; the sum of MinWidth is the table's minimum width, so a narrower
 // panel scrolls the table sideways instead of squeezing the headers. Below the
 // gallery's compact breakpoint the optional columns are dropped instead.
-func tableColumns(c *ui.Context, narrow bool, rows []tableDeployment) []data.TableColumnOptions {
+func tableColumns(narrow bool, rows []tableDeployment) []data.TableColumnOptions {
 	columns := []data.TableColumnOptions{
 		{
 			ID: "service", Header: "Service", Sortable: true, Resizable: true,
-			MinWidth: theme.Scale(c, 140),
-			Cell: func(c *ui.Context, cell data.TableCell) ui.Element {
-				return ui.Text(c, rows[cell.Row.Index].Service)
+			MinWidth: theme.Scale(140),
+			Cell: func(cell data.TableCell) ui.Element {
+				return ui.Text(rows[cell.Row.Index].Service)
 			},
 		},
 		{
 			ID: "status", Header: "Status", Sortable: true, Resizable: true,
-			Width: theme.Scale(c, 104), MinWidth: theme.Scale(c, 104),
-			Cell: func(c *ui.Context, cell data.TableCell) ui.Element {
+			Width: theme.Scale(104), MinWidth: theme.Scale(104),
+			Cell: func(cell data.TableCell) ui.Element {
 				status := rows[cell.Row.Index].Status
-				return mygoui.Chip(c, mygoui.ChipOptions{
+				return mygoui.Chip(mygoui.ChipOptions{
 					Label: status, Color: tableStatusColor(status), Variant: mygoui.ChipSoft,
 					Size: mygoui.ChipSmall,
 				})
@@ -122,16 +134,16 @@ func tableColumns(c *ui.Context, narrow bool, rows []tableDeployment) []data.Tab
 		columns = append(columns,
 			data.TableColumnOptions{
 				ID: "environment", Header: "Environment", Sortable: true, Resizable: true, Hideable: true,
-				MinWidth: theme.Scale(c, 110),
-				Cell: func(c *ui.Context, cell data.TableCell) ui.Element {
-					return ui.Text(c, rows[cell.Row.Index].Environment)
+				MinWidth: theme.Scale(110),
+				Cell: func(cell data.TableCell) ui.Element {
+					return ui.Text(rows[cell.Row.Index].Environment)
 				},
 			},
 			data.TableColumnOptions{
-				ID: "requests", Header: "Requests", Sortable: true, Resizable: true, Hideable: true, Align: ui.End,
-				MinWidth: theme.Scale(c, 88),
-				Cell: func(c *ui.Context, cell data.TableCell) ui.Element {
-					return ui.Text(c, fmt.Sprint(rows[cell.Row.Index].Requests))
+				ID: "requests", Header: "Requests", Sortable: true, Resizable: true, Hideable: true, Align: s.End,
+				MinWidth: theme.Scale(88),
+				Cell: func(cell data.TableCell) ui.Element {
+					return ui.Text(fmt.Sprint(rows[cell.Row.Index].Requests))
 				},
 			},
 		)
@@ -140,20 +152,20 @@ func tableColumns(c *ui.Context, narrow bool, rows []tableDeployment) []data.Tab
 }
 
 // tableExampleOptions builds the shared fixture table for one example.
-func (st *tableState) tableExampleOptions(c *ui.Context, state *data.TableState, count int) data.TableOptions {
-	sort := state.Sort
-	width, _ := c.Size()
-	narrow := width < theme.Scale(c, 980)
+func (st *tableState) tableExampleOptions(state *data.TableState, count int) data.TableOptions {
+	c := ui.Current()
+	width := c.Size().Peek().Width
+	narrow := width < theme.Scale(980)
 	return data.TableOptions{
 		Label:   "Deployments",
 		Variant: data.TablePrimary,
-		Columns: st.columns(c, narrow),
+		Columns: st.columns(narrow),
 		Rows:    count,
 		State:   state,
 		RowKey:  func(row int) any { return st.Rows[row].ID },
 		Compare: func(a, b data.TableRow) int {
 			left, right := st.Rows[a.Index], st.Rows[b.Index]
-			switch sort.Column {
+			switch state.Sort.Column {
 			case "service":
 				return strings.Compare(left.Service, right.Service)
 			case "environment":
@@ -172,8 +184,8 @@ func (st *tableState) tableExampleOptions(c *ui.Context, state *data.TableState,
 // Six whole rows: the native library's 32 DIP header, six 44 DIP rows, and the 4 DIP
 // bottom frame. A fixed 320 DIP frame left part of a seventh row visible,
 // which cut the next status chip at the viewport edge.
-func tableExampleFrame(c *ui.Context, options data.TableOptions, caption func() string) {
-	tableExampleFrameHeight(c, options, tableRowsHeight(6), caption)
+func tableExampleFrame(options data.TableOptions, caption func() string) {
+	tableExampleFrameHeight(options, tableRowsHeight(6), caption)
 }
 
 // tableRowsHeight is the unscaled height of a primary table showing rows.
@@ -182,14 +194,16 @@ func tableRowsHeight(rows int) float32 {
 }
 
 // tableExampleFrameHeight sizes a table of a given height above its caption.
-func tableExampleFrameHeight(c *ui.Context, options data.TableOptions, height float32, caption func() string) {
-	ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space12).Children(func() {
-		ui.Column(c).Height(theme.Scale(c, height)).MinHeight(0).Children(func() {
-			data.Table(c, options).Grow(1)
+func tableExampleFrameHeight(options data.TableOptions, height float32, caption func() string) {
+	ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(theme.Space12)).Children(func() {
+		ui.Column().Style(s.Height(theme.Scale(height)), s.MinHeight(0)).Children(func() {
+			data.Table(options).Style(s.Grow(1))
 		})
-		if text := caption(); text != "" {
-			mygoui.Typography(c, text, mygoui.TypographyOptions{Type: theme.TypeBodyXS, Muted: true})
-		}
+		ui.DynamicOn(caption, func(text string) {
+			if text != "" {
+				mygoui.Typography(text, mygoui.TypographyOptions{Type: theme.TypeBodyXS, Muted: true})
+			}
+		})
 	})
 }
 
@@ -219,142 +233,178 @@ func tableDeploymentLess(sort data.TableSort) func(a, b tableDeployment) int {
 
 // tablePaginatedExample mirrors the native library's paginated table: four columns, four
 // rows a page, and the footer summary with previous, page and next controls.
-func tablePaginatedExample(c *ui.Context, st *tableState) {
-	all := st.Rows[:8]
-	sorted := append([]tableDeployment(nil), all...)
-	if st.PageTable.Sort.Column != "" {
-		slices.SortStableFunc(sorted, tableDeploymentLess(st.PageTable.Sort))
-	}
-	pages := (len(sorted) + tablePageSize - 1) / tablePageSize
-	st.Page = min(max(st.Page, 1), pages)
-	start := (st.Page - 1) * tablePageSize
-	end := min(start+tablePageSize, len(sorted))
-	pageRows := sorted[start:end]
-	width, _ := c.Size()
-	narrow := width < theme.Scale(c, 980)
-	options := data.TableOptions{
-		Label:   "Deployments",
-		Variant: data.TablePrimary,
-		Columns: tableColumns(c, narrow, pageRows),
-		Rows:    len(pageRows),
-		State:   &st.PageTable,
-		RowKey:  func(row int) any { return pageRows[row].ID },
-		OnSort:  func(data.TableSort) { st.Page = 1 },
-		Footer: func(c *ui.Context) ui.Element {
-			return navigation.Pagination(c, navigation.PaginationOptions{
-				Page:          &st.Page,
-				Pages:         pages,
-				Size:          navigation.PaginationSmall,
-				Label:         "Deployments pages",
-				PreviousLabel: "Prev",
-				Summary: func() {
-					ui.Text(c, fmt.Sprintf("%d to %d of %d results", start+1, end, len(sorted)))
-				},
-			})
-		},
-	}
-	tableExampleFrameHeight(c, options, 320, func() string {
-		return fmt.Sprintf("Page %d of %d; %d deployments in four-row pages.", st.Page, pages, len(sorted))
+func tablePaginatedExample(st *tableState) {
+	st.ensure()
+	c := ui.Current()
+	sortRev := ui.NewSignal(0)
+	ui.Dynamic(func() {
+		_ = sortRev.Get()
+		all := st.Rows[:8]
+		sorted := append([]tableDeployment(nil), all...)
+		if st.PageTable.Sort.Column != "" {
+			slices.SortStableFunc(sorted, tableDeploymentLess(st.PageTable.Sort))
+		}
+		pages := (len(sorted) + tablePageSize - 1) / tablePageSize
+		cur := min(max(st.Page.Get(), 1), pages)
+		start := (cur - 1) * tablePageSize
+		end := min(start+tablePageSize, len(sorted))
+		pageRows := sorted[start:end]
+		narrow := c.Size().Get().Width < theme.Scale(980)
+		options := data.TableOptions{
+			Label:   "Deployments",
+			Variant: data.TablePrimary,
+			Columns: tableColumns(narrow, pageRows),
+			Rows:    len(pageRows),
+			State:   &st.PageTable,
+			RowKey:  func(row int) any { return pageRows[row].ID },
+			OnSort: func(data.TableSort) {
+				st.Page.Set(1)
+				sortRev.Set(sortRev.Peek() + 1)
+			},
+			Footer: func() ui.Element {
+				return navigation.Pagination(navigation.PaginationOptions{
+					Page:          st.Page,
+					Pages:         pages,
+					Size:          navigation.PaginationSmall,
+					Label:         "Deployments pages",
+					PreviousLabel: "Prev",
+					Summary: func() {
+						ui.Textf("%d to %d of %d results", start+1, end, len(sorted))
+					},
+				})
+			},
+		}
+		tableExampleFrameHeight(options, 320, func() string {
+			return fmt.Sprintf("Page %d of %d; %d deployments in four-row pages.", cur, pages, len(sorted))
+		})
 	})
 }
 
 // tableSelectionExample chooses rows and runs a row action.
-func tableSelectionExample(c *ui.Context, st *tableState) {
-	options := st.tableExampleOptions(c, &st.Table, len(st.Rows))
-	options.OnRowActivate = func(row data.TableRow) {
-		st.Note = "Opened " + st.Rows[row.Index].Service
-	}
-	options.RowActions = func(c *ui.Context, row data.TableRow) ui.Element {
-		name := st.Rows[row.Index].Service
-		return mygoui.Button(c, mygoui.ButtonOptions{
-			Label: "Restart " + name, Icon: lucide.Play(), IconOnly: true,
-			Variant: mygoui.ButtonGhost, Size: theme.ButtonSmall,
-			OnClick: func() { st.Note = "Restarted " + name },
+func tableSelectionExample(st *tableState) {
+	st.ensure()
+	c := ui.Current()
+	ui.DynamicOn(func() bool { return c.Size().Get().Width < theme.Scale(980) }, func(bool) {
+		options := st.tableExampleOptions(&st.Table, len(st.Rows))
+		options.OnSelectionChange = func(data.TableSelection) {
+			st.selRev.Set(st.selRev.Peek() + 1)
+		}
+		options.OnRowActivate = func(row data.TableRow) {
+			st.Note.Set("Opened " + st.Rows[row.Index].Service)
+		}
+		options.RowActions = func(row data.TableRow) ui.Element {
+			name := st.Rows[row.Index].Service
+			return mygoui.Button(mygoui.ButtonOptions{
+				Label: "Restart " + name, Icon: lucide.Play(), IconOnly: true,
+				Variant: mygoui.ButtonGhost, Size: theme.ButtonSmall,
+				OnClick: func() { st.Note.Set("Restarted " + name) },
+			})
+		}
+		options.ActionsHeader = "Run"
+		options.ActionsWidth = theme.Scale(64)
+		tableExampleFrame(options, func() string {
+			_ = st.selRev.Get()
+			return "Selection: " + st.selectionSummary()
 		})
-	}
-	options.ActionsHeader = "Run"
-	options.ActionsWidth = theme.Scale(c, 64)
-	tableExampleFrame(c, options, func() string {
-		return "Selection: " + st.selectionSummary()
 	})
 }
 
 // tableSortingExample starts sorted by service.
-func tableSortingExample(c *ui.Context, st *tableState) {
-	options := st.tableExampleOptions(c, &st.SortTable, len(st.Rows))
-	tableExampleFrame(c, options, func() string {
-		if st.SortTable.Sort.Column == "" {
-			return "Unsorted; click a header to sort"
+func tableSortingExample(st *tableState) {
+	st.ensure()
+	c := ui.Current()
+	sortRev := ui.NewSignal(0)
+	ui.DynamicOn(func() bool { return c.Size().Get().Width < theme.Scale(980) }, func(bool) {
+		options := st.tableExampleOptions(&st.SortTable, len(st.Rows))
+		options.OnSort = func(data.TableSort) {
+			sortRev.Set(sortRev.Peek() + 1)
 		}
-		return "Sorted by " + st.SortTable.Sort.Column
+		tableExampleFrame(options, func() string {
+			_ = sortRev.Get()
+			if st.SortTable.Sort.Column == "" {
+				return "Unsorted; click a header to sort"
+			}
+			return "Sorted by " + st.SortTable.Sort.Column
+		})
 	})
 }
 
 // tableEmptyExample shows the empty state.
-func tableEmptyExample(c *ui.Context, st *tableState) {
-	options := st.tableExampleOptions(c, &st.EmptyTable, 0)
-	options.Empty = func(c *ui.Context) ui.Element {
-		return mygoui.EmptyState(c, mygoui.EmptyStateOptions{
-			Title:       "No deployments",
-			Description: "Deployments you create appear here.",
-			Icon:        lucide.Box(),
+func tableEmptyExample(st *tableState) {
+	c := ui.Current()
+	ui.DynamicOn(func() bool { return c.Size().Get().Width < theme.Scale(980) }, func(bool) {
+		options := st.tableExampleOptions(&st.EmptyTable, 0)
+		options.Empty = func() ui.Element {
+			return mygoui.EmptyState(mygoui.EmptyStateOptions{
+				Title:       "No deployments",
+				Description: "Deployments you create appear here.",
+				Icon:        lucide.Box(),
+			})
+		}
+		tableExampleFrame(options, func() string {
+			return "The empty builder replaces the row area."
 		})
-	}
-	tableExampleFrame(c, options, func() string {
-		return "The empty builder replaces the row area."
 	})
 }
 
 // tableDisabledExample disables one row.
-func tableDisabledExample(c *ui.Context, st *tableState) {
-	options := st.tableExampleOptions(c, &st.LockedTable, len(st.Rows))
-	options.RowDisabled = func(row int) bool { return row == tableLockedRow }
-	tableExampleFrame(c, options, func() string {
-		return fmt.Sprintf("Row %d is disabled and cannot be selected.", tableLockedRow+1)
+func tableDisabledExample(st *tableState) {
+	c := ui.Current()
+	ui.DynamicOn(func() bool { return c.Size().Get().Width < theme.Scale(980) }, func(bool) {
+		options := st.tableExampleOptions(&st.LockedTable, len(st.Rows))
+		options.RowDisabled = func(row int) bool { return row == tableLockedRow }
+		tableExampleFrame(options, func() string {
+			return fmt.Sprintf("Row %d is disabled and cannot be selected.", tableLockedRow+1)
+		})
 	})
 }
 
 // tableSecondaryExample keeps the header outside the rounded card body.
-func tableSecondaryExample(c *ui.Context, st *tableState) {
-	options := st.tableExampleOptions(c, &st.SecondaryTable, len(st.Rows))
-	options.Variant = data.TableSecondary
-	tableExampleFrame(c, options, func() string {
-		return ""
+func tableSecondaryExample(st *tableState) {
+	c := ui.Current()
+	ui.DynamicOn(func() bool { return c.Size().Get().Width < theme.Scale(980) }, func(bool) {
+		options := st.tableExampleOptions(&st.SecondaryTable, len(st.Rows))
+		options.Variant = data.TableSecondary
+		tableExampleFrame(options, func() string {
+			return ""
+		})
 	})
 }
 
 // tableVisibilityExample hides columns through the caller-owned state; the
 // hidden columns keep their widths and sort state while they are out of view.
-func tableVisibilityExample(c *ui.Context, st *tableState) {
-	if st.ShowEnvironment {
-		st.VisibilityTable.ShowColumn("environment")
-	} else {
-		st.VisibilityTable.HideColumn("environment")
+func tableVisibilityExample(st *tableState) {
+	st.ensure()
+	syncCol := func(id string, show bool) {
+		if show {
+			st.VisibilityTable.ShowColumn(id)
+		} else {
+			st.VisibilityTable.HideColumn(id)
+		}
 	}
-	if st.ShowRequests {
-		st.VisibilityTable.ShowColumn("requests")
-	} else {
-		st.VisibilityTable.HideColumn("requests")
-	}
-	options := st.tableExampleOptions(c, &st.VisibilityTable, len(st.Rows))
+	syncCol("environment", st.ShowEnvironment.Peek())
+	syncCol("requests", st.ShowRequests.Peek())
+	options := st.tableExampleOptions(&st.VisibilityTable, len(st.Rows))
 	// This example keeps every column so the toggles always have something
 	// to hide; a narrow window scrolls the table sideways instead.
-	options.Columns = st.columns(c, false)
-	ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space12).Children(func() {
-		ui.Row(c).Gap(theme.Space8).Children(func() {
-			mygoui.ToggleButton(c, mygoui.ToggleButtonOptions{
-				Label: "Environment", Size: theme.ButtonSmall, Selected: &st.ShowEnvironment,
+	options.Columns = st.columns(false)
+	ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(theme.Space12)).Children(func() {
+		ui.Row().Style(s.Gap(theme.Space8)).Children(func() {
+			mygoui.ToggleButton(mygoui.ToggleButtonOptions{
+				Label: "Environment", Size: theme.ButtonSmall, Selected: st.ShowEnvironment,
+				OnChange: func(on bool) { syncCol("environment", on) },
 			})
-			mygoui.ToggleButton(c, mygoui.ToggleButtonOptions{
-				Label: "Requests", Size: theme.ButtonSmall, Selected: &st.ShowRequests,
+			mygoui.ToggleButton(mygoui.ToggleButtonOptions{
+				Label: "Requests", Size: theme.ButtonSmall, Selected: st.ShowRequests,
+				OnChange: func(on bool) { syncCol("requests", on) },
 			})
 		})
-		tableExampleFrame(c, options, func() string {
+		tableExampleFrame(options, func() string {
 			var hidden []string
-			if !st.ShowEnvironment {
+			if !st.ShowEnvironment.Get() {
 				hidden = append(hidden, "Environment")
 			}
-			if !st.ShowRequests {
+			if !st.ShowRequests.Get() {
 				hidden = append(hidden, "Requests")
 			}
 			if len(hidden) == 0 {

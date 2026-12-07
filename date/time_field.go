@@ -4,8 +4,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Cyenoch/mygoui/internal/formstyle"
 	"github.com/Cyenoch/mygoui/theme"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -14,6 +14,37 @@ import (
 // stored back into a full timestamp, and is otherwise ignored.
 type TimeFieldState struct {
 	Value time.Time
+	ver   *ui.Signal[uint64]
+}
+
+func (s *TimeFieldState) ensure() {
+	if s != nil && s.ver == nil {
+		s.ver = ui.NewSignal[uint64](0)
+	}
+}
+
+func (s *TimeFieldState) watch() {
+	if s != nil {
+		s.ensure()
+		_ = s.ver.Get()
+	}
+}
+
+// Bump notifies reactive observers after a caller mutates Value directly.
+func (s *TimeFieldState) Bump() {
+	if s != nil {
+		s.ensure()
+		s.ver.Update(func(n uint64) uint64 { return n + 1 })
+	}
+}
+
+// Selected returns the time value reactively.
+func (s *TimeFieldState) Selected() time.Time {
+	if s == nil {
+		return time.Time{}
+	}
+	s.watch()
+	return s.Value
 }
 
 // TimeFieldOptions configures a time field. The editor is ISO 8601
@@ -24,54 +55,72 @@ type TimeFieldOptions struct {
 	Disabled, FullWidth       bool
 
 	// Width overrides the 104 DIP default. FullWidth wins over Width.
-	Width  float32
-	Hour12 bool
+	Width      float32
+	Hour12     bool
+	Hour12Func func() bool
 	// Placeholder shows while the field is empty. Empty uses "HH:MM", or
 	// "hh:mm AM" with Hour12.
 	Placeholder string
+	// PlaceholderFunc optionally resolves the placeholder dynamically.
+	PlaceholderFunc func() string
 	// Min and Max bound the time as offsets from midnight, inclusive; zero
 	// leaves that end open. Step is the interval a time must fall on, counted
 	// from Min (or midnight); zero accepts any minute. A time outside them is
 	// invalid and is not committed.
 	Min, Max, Step time.Duration
 
-	Handle   *ui.Handle
+	Ref      *ui.Element
 	OnChange func(time.Time)
 }
 
 // TimeField renders a COSS-style time field. A complete time commits as it is
 // typed, keeping the date of the state's value (or today's date when it holds
 // none). A nil state uses a component-local copy.
-func TimeField(c *ui.Context, o TimeFieldOptions, st *TimeFieldState) ui.Element {
+func TimeField(o TimeFieldOptions, st *TimeFieldState) ui.Element {
 	// An error message implies the invalid state.
+	c := ui.Current()
 	o.Invalid = o.Invalid || o.Error != ""
 	if c == nil {
 		return ui.Element{}
 	}
-	root := ui.Box(c).MinWidth(0)
+	rootAttrs := []style.Attr{style.MinWidth(0)}
 	if o.FullWidth {
-		root.FillWidth()
+		rootAttrs = append(rootAttrs, style.Width(style.Fill))
 	}
+	root := ui.Box().Style(rootAttrs...)
 	state := st
 	if state == nil {
-		state = ui.Local(root, timeStateKey{}, func() TimeFieldState { return TimeFieldState{} })
+		state = &TimeFieldState{}
 	}
+	state.ensure()
 	width := o.Width
 	if width == 0 {
 		width = 104
 	}
-	width = theme.Scale(c, width)
+	width = theme.Scale(width)
 	loc := c.Now().Location()
 	if !state.Value.IsZero() {
 		loc = state.Value.Location()
 	}
-	placeholder := o.Placeholder
-	if placeholder == "" {
-		if o.Hour12 {
-			placeholder = "hh:mm AM"
-		} else {
-			placeholder = "HH:MM"
+	hour12 := func() bool {
+		if o.Hour12Func != nil {
+			return o.Hour12Func()
 		}
+		return o.Hour12
+	}
+	placeholder := func() string {
+		if o.PlaceholderFunc != nil {
+			if p := o.PlaceholderFunc(); p != "" {
+				return p
+			}
+		}
+		if o.Placeholder != "" {
+			return o.Placeholder
+		}
+		if hour12() {
+			return "hh:mm AM"
+		}
+		return "HH:MM"
 	}
 	spec := timeFieldSpec{
 		field: fieldSpec{
@@ -84,7 +133,7 @@ func TimeField(c *ui.Context, o TimeFieldOptions, st *TimeFieldState) ui.Element
 			fullWidth:   o.FullWidth,
 		},
 		state:       state,
-		hour12:      o.Hour12,
+		hour12:      hour12,
 		placeholder: placeholder,
 		width:       width,
 		loc:         loc,
@@ -94,26 +143,23 @@ func TimeField(c *ui.Context, o TimeFieldOptions, st *TimeFieldState) ui.Element
 		step:        o.Step,
 		onChange:    o.OnChange,
 	}
-	buf := newTimeBuffer(root, spec)
+	buf := newTimeBuffer(spec)
 
 	var field ui.Element
 	root.Children(func() {
-		field = timeField(c, spec, buf)
+		field = timeField(spec, buf)
 	})
-	if o.Handle != nil {
-		field.Bind(o.Handle)
+	if o.Ref != nil {
+		field.Ref(o.Ref)
 	}
 	return root
 }
 
-type timeStateKey struct{}
-type timeBufferKey struct{}
-
 type timeFieldSpec struct {
 	field       fieldSpec
 	state       *TimeFieldState
-	hour12      bool
-	placeholder string
+	hour12      func() bool
+	placeholder func() string
 	width       float32
 	loc         *time.Location
 	now         time.Time
@@ -131,70 +177,74 @@ func (s timeFieldSpec) accepts(clock time.Duration) bool {
 	return s.step <= 0 || (clock-s.min)%s.step == 0
 }
 
-func timeField(c *ui.Context, spec timeFieldSpec, buf *timeBuffer) ui.Element {
-	buf.refresh(spec.state.Value, spec.hour12)
-	invalid := spec.field.invalid || buf.invalid
-	errorText := formstyle.ErrorText(invalid, spec.field.error)
-	return formField(c, spec.field, errorText, func() {
-		group := fieldGroup(c, invalid, spec.field.disabled)
-		if spec.width > 0 && !spec.field.fullWidth {
-			group = group.Width(spec.width)
-		}
-		if spec.field.fullWidth {
-			group = group.FillWidth()
-		}
+func timeField(spec timeFieldSpec, buf *timeBuffer) ui.Element {
+	field, _ := buildFormField(spec.field, buf.invalid.Get, func(invalid func() bool) ui.Element {
+		var input ui.Element
+		group := fieldGroupElement(spec.field, spec.width, false, invalid, func() bool {
+			return input.Valid() && input.Focused()
+		})
 		group.Children(func() {
-			input := fieldInput(c, &buf.text, spec.placeholder)
+			input = fieldInput(buf.text, spec.placeholder())
+			ui.Watch(spec.hour12, func(h12, prev bool) {
+				if h12 != prev {
+					buf.refresh(spec.state.Value, h12)
+				}
+			})
 			input.OnChange(func() { buf.commit(spec) })
 		})
+		return group
 	})
+	return field
 }
 
 type timeBuffer struct {
-	text      string
+	text      *ui.Signal[string]
 	committed time.Time
-	invalid   bool
+	invalid   *ui.Signal[bool]
 	hour12    bool
 }
 
-func newTimeBuffer(root ui.Element, spec timeFieldSpec) *timeBuffer {
-	return ui.Local(root, timeBufferKey{}, func() timeBuffer {
-		return timeBuffer{
-			text:      formatClock(spec.state.Value, spec.hour12),
-			committed: spec.state.Value,
-			hour12:    spec.hour12,
-		}
-	})
+func newTimeBuffer(spec timeFieldSpec) *timeBuffer {
+	h12 := spec.hour12()
+	return &timeBuffer{
+		text:      ui.NewSignal(formatClock(spec.state.Value, h12)),
+		committed: spec.state.Value,
+		invalid:   ui.NewSignal(false),
+		hour12:    h12,
+	}
 }
 
 func (b *timeBuffer) refresh(value time.Time, hour12 bool) {
 	if sameClock(value, b.committed) && hour12 == b.hour12 {
 		return
 	}
-	b.text = formatClock(value, hour12)
+	b.text.Set(formatClock(value, hour12))
 	b.committed = value
-	b.invalid = false
+	b.invalid.Set(false)
 	b.hour12 = hour12
 }
 
 func (b *timeBuffer) commit(spec timeFieldSpec) {
-	if b.text == "" {
-		b.invalid = false
+	h12 := spec.hour12()
+	txt := b.text.Peek()
+	if txt == "" {
+		b.invalid.Set(false)
 		if !b.committed.IsZero() {
 			b.committed = time.Time{}
 			spec.state.Value = time.Time{}
+			spec.state.Bump()
 			if spec.onChange != nil {
 				spec.onChange(time.Time{})
 			}
 		}
 		return
 	}
-	hour, minute, ok := parseClock(b.text, spec.hour12)
+	hour, minute, ok := parseClock(txt, h12)
 	if !ok || !spec.accepts(time.Duration(hour)*time.Hour+time.Duration(minute)*time.Minute) {
-		b.invalid = true
+		b.invalid.Set(true)
 		return
 	}
-	b.invalid = false
+	b.invalid.Set(false)
 	y, m, d := spec.state.Value.Date()
 	if spec.state.Value.IsZero() {
 		y, m, d = spec.now.Date()
@@ -205,6 +255,7 @@ func (b *timeBuffer) commit(spec timeFieldSpec) {
 	}
 	b.committed = next
 	spec.state.Value = next
+	spec.state.Bump()
 	if spec.onChange != nil {
 		spec.onChange(next)
 	}

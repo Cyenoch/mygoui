@@ -14,19 +14,21 @@ import (
 // with OnDismiss and reports the press to the caller.
 func TestBannerSpansItsPaneAndRunsItsControls(t *testing.T) {
 	restarts, dismissed := 0, 0
-	dismissible := false
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		o := mygoui.BannerOptions{
-			Text: "An update is ready.", Status: mygoui.ColorInfo, ShowIcon: true,
-			Action: func() {
-				mygoui.Button(c, mygoui.ButtonOptions{Label: "Restart", OnClick: func() { restarts++ }})
-			},
-		}
-		if dismissible {
-			o.OnDismiss = func() { dismissed++ }
-		}
-		mygoui.Banner(c, o)
+	dismissible := ui.NewSignal(false)
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		ui.Dynamic(func() {
+			o := mygoui.BannerOptions{
+				Text: "An update is ready.", Status: mygoui.ColorInfo, ShowIcon: true,
+				Action: func() {
+					mygoui.Button(mygoui.ButtonOptions{Label: "Restart", OnClick: func() { restarts++ }})
+				},
+			}
+			if dismissible.Get() {
+				o.OnDismiss = func() { dismissed++ }
+			}
+			mygoui.Banner(o)
+		})
 	}, 480, 120)
 	bar, ok := tt.AccessByRole(ui.RoleStatus, "An update is ready.")
 	if !ok || bar.Bounds.X != 0 || bar.Bounds.Y != 0 || bar.Bounds.W != 480 {
@@ -41,7 +43,7 @@ func TestBannerSpansItsPaneAndRunsItsControls(t *testing.T) {
 	if _, ok := tt.AccessByRole(ui.RoleButton, locale.M().Close); ok {
 		t.Fatal("a banner without OnDismiss shows a dismiss button")
 	}
-	dismissible = true
+	dismissible.Set(true)
 	tt.Frame()
 	if err := tt.Click(locale.M().Close); err != nil || dismissed != 1 {
 		t.Fatalf("dismiss: err=%v dismissed=%d", err, dismissed)
@@ -51,11 +53,11 @@ func TestBannerSpansItsPaneAndRunsItsControls(t *testing.T) {
 // TestBannerKeepsItsTextReadableWhenNarrow pins the narrow bar: the action
 // goes below the text instead of crushing it to a letter a line.
 func TestBannerKeepsItsTextReadableWhenNarrow(t *testing.T) {
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		mygoui.Banner(c, mygoui.BannerOptions{
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		mygoui.Banner(mygoui.BannerOptions{
 			Text: "Update ready", ShowIcon: true, OnDismiss: func() {},
-			Action: func() { mygoui.Button(c, mygoui.ButtonOptions{Label: "Restart now"}) },
+			Action: func() { mygoui.Button(mygoui.ButtonOptions{Label: "Restart now"}) },
 		})
 	}, 240, 200)
 	bar, _ := tt.AccessByRole(ui.RoleStatus, "Update ready")

@@ -9,6 +9,7 @@ import (
 	"github.com/Cyenoch/mygoui/internal/style"
 	"github.com/Cyenoch/mygoui/locale"
 	"github.com/Cyenoch/mygoui/theme"
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -26,14 +27,17 @@ type jsonMatches struct {
 // on, clamped to the new count, and leaves the selection and the scroll be.
 func (s *JSONViewerState) syncMatches() {
 	f := &s.found
-	query := strings.TrimSpace(s.Query)
+	query := strings.TrimSpace(s.querySig.Peek())
 	if s.doc == nil || f.doc == s.doc && f.query == query {
 		return
 	}
 	queryChanged := f.query != query
 	was := f.current
 	f.doc, f.query, f.nodes, f.current = s.doc, query, f.nodes[:0], -1
+	s.matchQrySig.Set(query)
 	if query == "" {
+		s.matchCntSig.Set(0)
+		s.matchIdxSig.Set(-1)
 		return
 	}
 	lower := strings.ToLower(query)
@@ -42,15 +46,19 @@ func (s *JSONViewerState) syncMatches() {
 			f.nodes = append(f.nodes, i)
 		}
 	}
+	s.matchCntSig.Set(len(f.nodes))
 	if len(f.nodes) == 0 {
+		s.matchIdxSig.Set(-1)
 		return
 	}
 	if queryChanged {
 		f.current = 0
+		s.matchIdxSig.Set(0)
 		s.reveal(f.nodes[0])
 		return
 	}
 	f.current = min(max(was, 0), len(f.nodes)-1)
+	s.matchIdxSig.Set(f.current)
 }
 
 // matches reports whether node i's key, or its text when it is a scalar,
@@ -70,6 +78,7 @@ func (s *JSONViewerState) step(d int) {
 		return
 	}
 	f.current = (f.current + d + len(f.nodes)) % len(f.nodes)
+	s.matchIdxSig.Set(f.current)
 	s.reveal(f.nodes[f.current])
 }
 
@@ -78,7 +87,7 @@ func (s *JSONViewerState) step(d int) {
 func (s *JSONViewerState) reveal(i int) {
 	nodes := s.doc.nodes
 	for p := nodes[i].parent; p >= 0; p = nodes[p].parent {
-		s.outline.Open.Add(p)
+		s.open.Add(jsonKey{doc: s.docGen, idx: p})
 	}
 	// Nodes are in document order, so the row of i is the number of nodes
 	// before it that show.
@@ -86,65 +95,78 @@ func (s *JSONViewerState) reveal(i int) {
 	row := 0
 	for j := 0; j <= i; j++ {
 		p := nodes[j].parent
-		shown[j] = p < 0 || shown[p] && s.outline.Open.Has(p)
+		shown[j] = p < 0 || shown[p] && s.open.PeekHas(jsonKey{doc: s.docGen, idx: p})
 		if shown[j] && j < i {
 			row++
 		}
 	}
-	s.selected = row
+	s.selectedSig.Set(jsonKey{doc: s.docGen, idx: i})
+	if s.treeEl == nil {
+		return
+	}
 	// A long string wraps over many lines once chosen: its top shows, with
 	// its key.
-	align := ui.Align(ui.Center)
+	align := mygostyle.Center
 	if n := &nodes[i]; n.kind == jsonString && n.to-n.from > 200 {
-		align = ui.Start
+		align = mygostyle.Start
 	}
-	s.outline.List.ScrollTo(row, align)
+	s.treeEl.ScrollTo(row, align)
 }
 
 // jsonToolbar is the search field, the number of matches and the buttons
 // stepping through them.
-func jsonToolbar(c *ui.Context, t theme.Palette, st *JSONViewerState) {
+func jsonToolbar(st *JSONViewerState) {
+	c := ui.Current()
 	m := locale.M()
-	f := &st.found
-	ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Gap(theme.Scale(c, theme.Space(2))).
-		Padding(theme.Scale(c, theme.Space(1.5)), theme.Scale(c, theme.Space(2))).
-		BorderWidth(0, 0, theme.Hairline, 0).BorderColor(t.Border).
-		Children(func() {
-			searchField(c, t, &st.Query, &st.search, func(k ui.TextKey) bool {
-				if k.Key != ui.KeyEnter {
-					return false
-				}
-				if k.Mods&ui.Shift != 0 {
-					st.step(-1)
-				} else {
-					st.step(1)
-				}
-				return true
-			})
-			// A button keeps its own alignment, so the row around them
-			// centers them against the field.
-			ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(theme.Scale(c, theme.Space(1))).Children(func() {
-				if f.query != "" {
-					ts := theme.Code()
-					ts.Size, ts.LineHeight = codeFontSize-1, codeLineHeight
+	ui.Row().Style(
+		mygostyle.Width(mygostyle.Fill),
+		mygostyle.MinWidth(0),
+		mygostyle.Align(mygostyle.Center),
+		mygostyle.Gap(theme.Scale(theme.Space(2))),
+		mygostyle.Padding(theme.Scale(theme.Space(1.5)), theme.Scale(theme.Space(2))),
+		mygostyle.BorderColor(func() mygostyle.Color { return theme.ColorsFor(c).Border }),
+		mygostyle.BorderWidth(0, 0, theme.Hairline, 0),
+	).Children(func() {
+		searchField(st.querySig, &st.searchEl, func(k ui.TextKey) bool {
+			if k.Key != ui.KeyEnter {
+				return false
+			}
+			if k.Mods&ui.Shift != 0 {
+				st.step(-1)
+			} else {
+				st.step(1)
+			}
+			return true
+		})
+		// A button keeps its own alignment, so the row around them
+		// centers them against the field.
+		ui.Row().Style(mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center), mygostyle.Gap(theme.Scale(theme.Space(1)))).Children(func() {
+			ui.Show(func() bool { return st.matchQrySig.Get() != "" }, func() {
+				ts := theme.Code()
+				ts.Size, ts.LineHeight = codeFontSize-1, codeLineHeight
+				style.Text(ui.Text(func() string {
 					at := 0
-					if f.current >= 0 {
-						at = f.current + 1
+					if cur := st.matchIdxSig.Get(); cur >= 0 {
+						at = cur + 1
 					}
-					style.Text(ui.Text(c.Key("count"), groupDigits(at)+" / "+groupDigits(len(f.nodes))), c, ts).
-						TextColor(t.Muted).Shrink(0).MarginEnd(theme.Scale(c, theme.Space(1))).Unselectable().
-						Role(ui.RoleStatus)
-				}
-				step := func(label string, icon *ui.SVG, d int) {
-					mygoui.Button(c.Key(label), mygoui.ButtonOptions{
-						Label: label, Icon: icon, IconOnly: true, Variant: mygoui.ButtonGhost,
-						Size: theme.ButtonSmall, Disabled: len(f.nodes) == 0, OnClick: func() { st.step(d) },
-					})
-				}
-				step(m.Previous, lucide.ChevronUp(), -1)
-				step(m.Next, lucide.ChevronDown(), 1)
+					return groupDigits(at) + " / " + groupDigits(st.matchCntSig.Get())
+				}), ts).Style(
+					mygostyle.TextColor(func() mygostyle.Color { return theme.ColorsFor(c).Muted }),
+					mygostyle.NoShrink(true),
+					mygostyle.MarginEnd(theme.Scale(theme.Space(1))),
+				).Key("count").Unselectable().Role(ui.RoleStatus)
+			})
+			noMatches := func() bool { return st.matchCntSig.Get() == 0 }
+			mygoui.Button(mygoui.ButtonOptions{
+				Label: m.Previous, Icon: lucide.ChevronUp(), IconOnly: true, Variant: mygoui.ButtonGhost,
+				Size: theme.ButtonSmall, DisabledFunc: noMatches, OnClick: func() { st.step(-1) },
+			})
+			mygoui.Button(mygoui.ButtonOptions{
+				Label: m.Next, Icon: lucide.ChevronDown(), IconOnly: true, Variant: mygoui.ButtonGhost,
+				Size: theme.ButtonSmall, DisabledFunc: noMatches, OnClick: func() { st.step(1) },
 			})
 		})
+	})
 }
 
 // jsonPreviewLimit is about how many bytes of members a closed container's

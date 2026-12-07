@@ -10,19 +10,19 @@ source provenance in [references.md](references.md).
 
 | CSS/Tailwind concept | Native mapping |
 | --- | --- |
-| Flex row | `ui.Row`; cross-axis default is Center, so set `AlignItems(ui.Start)` for top alignment |
+| Flex row | `ui.Row`; cross-axis default is Center, so set `style.Align(style.Start)` for top alignment |
 | Flex column stretch | `ui.Column` automatic cross-axis alignment resolves to Stretch |
-| Fit-content child in a stretched column | `AlignSelf(ui.Start)` and appropriate `Shrink(0)` |
-| `w-full` | `FillWidth()` |
-| `flex: 1 1 0` | `Grow(1).Basis(0).MinWidth(0)`; content basis otherwise affects allocation |
-| `flex-shrink: 1` | Opt into `Shrink(1)` and allow a suitable zero minimum |
-| `margin: auto` | `ui.Auto`, including `MarginStart(ui.Auto)` for a trailing row action |
-| Gap | `Gap` spaces children; padding supplies edge insets |
-| Absolute inset | `Absolute` and Top/Right/Bottom/Left; anchored overlays use native attachment/placement |
+| Fit-content child in a stretched column | `style.AlignSelf(style.Start)` and appropriate `style.Shrink(0)` |
+| `w-full` | `style.Width(style.Fill)` |
+| `flex: 1 1 0` | `style.Grow(1), style.Basis(0), style.MinWidth(0)`; content basis otherwise affects allocation |
+| `flex-shrink: 1` | Opt into `style.Shrink(1)` and allow a suitable zero minimum |
+| `margin: auto` | `style.AutoMargin`, including `style.MarginStart(style.AutoMargin)` for a trailing row action |
+| Gap | `style.Gap` spaces children; padding supplies edge insets |
+| Absolute inset | `style.Position(style.Absolute)` and `Top`/`Right`/`Bottom`/`Left`; anchored overlays use native attachment/placement |
 | CSS z-index | Creation/paint order and native overlay layer; no arbitrary stacking-context system |
-| DOM key/ref | Stable pre-construction `c.Key` and persistent `ui.Handle` |
+| DOM key/ref | Stable pre-construction `.Key(...)` and retained `ui.Element` |
 
-`ui.Start` is the real zero alignment value. Do not treat it as unset.
+`style.Start` (`iota + 1`) and `style.Stretch` are distinct alignment values (`Align` defaults to `Stretch`, `Justify` to `Start`).
 A public option whose zero value should center content needs its own enum.
 Native collections own virtualization, scroll, selection and column state;
 applications retain their state rather than maintaining parallel row caches.
@@ -65,7 +65,7 @@ does not require applying scale feedback to buttons.
 
 ## Text, controls and services
 
-- Native type metrics are DIP values. `theme.Scale(c, dip)` incorporates OS
+- Native type metrics are DIP values. `theme.Scale(dip)` (or `theme.ScaleFor(c, dip)`) incorporates OS
   text scale and the configured base size. Use explicit line boxes where a
   control needs stable vertical geometry.
 - Family names select registered/installed fonts. Body, heading and mono are
@@ -79,7 +79,7 @@ does not require applying scale feedback to buttons.
 - Native context menus use OS chrome. Ordinary Menu/Dropdown use native
   elements and typed menu data; they are separate presentation paths.
 - Tooltips retain MyGo's pointer-rest and warm-reuse timing. Clipboard and URL
-  opening use captured `ui.Services`, not browser hooks.
+  opening use `*ui.Context` methods (`c.WriteClipboard`, `c.OpenURL`), not browser hooks.
 
 ## Validation boundary
 

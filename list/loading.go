@@ -4,6 +4,7 @@ import (
 	"github.com/Cyenoch/mygoui"
 	"github.com/Cyenoch/mygoui/internal/busy"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -24,45 +25,39 @@ func treeSkeletonIndent(i int) float32 {
 // buildSkeletonRows builds n placeholder rows of the given height inside the
 // list being built, one shimmer sweep for all of them. indent gives a row's
 // extra start padding in DIPs before scaling.
-func buildSkeletonRows(c *ui.Context, n int, height, padX float32, indent func(i int) float32) {
+func buildSkeletonRows(n int, height, padX float32, indent func(i int) float32) {
 	if n <= 0 {
 		n = defaultLoadingRows
 	}
-	mygoui.SkeletonGroup(c, mygoui.SkeletonGroupOptions{}, func() {
+	mygoui.SkeletonGroup(mygoui.SkeletonGroupOptions{}, func() {
 		for i := range n {
-			row := ui.Row(c).FillWidth().Shrink(0).AlignItems(ui.Center).
-				Height(height).PaddingStart(padX + theme.Scale(c, indent(i))).PaddingEnd(padX)
+			row := ui.Row().Style(
+				s.Width(s.Fill),
+				s.NoShrink(true),
+				s.Align(s.Center),
+				s.Height(height),
+				s.PaddingStart(padX+theme.Scale(indent(i))),
+				s.PaddingEnd(padX),
+			)
 			row.Children(func() {
-				bar := ui.Box(c).WidthPercent(skeletonWidths[i%len(skeletonWidths)]).MinWidth(0)
+				bar := ui.Box().Style(s.Width(s.Percent(skeletonWidths[i%len(skeletonWidths)])), s.MinWidth(0))
 				bar.Children(func() {
-					mygoui.Skeleton(c, mygoui.SkeletonOptions{Height: theme.Scale(c, 12), Animation: mygoui.SkeletonNone})
+					mygoui.Skeleton(mygoui.SkeletonOptions{Height: theme.Scale(12), Animation: mygoui.SkeletonNone})
 				})
 			})
 		}
-	}).Gap(0)
+	}).Style(s.Gap(0))
 }
 
-// refreshing takes a list's input while it loads new content and draws the
-// progress line over its top edge. It returns the opacity its rows take, so
-// the line stays at full strength above them.
-func refreshing(c *ui.Context, list ui.Element, loading bool) float32 {
-	shown := busy.Show(list, loading)
-	list.IgnoreInput(loading)
-	list.Children(func() { busy.Line(c, shown, 0) })
-	return busy.Dimmed(shown)
-}
-
-// rowDim carries the rows' opacity from one build to the next: the list
-// builds its rows before the list element that owns the fade exists.
-type rowDim struct{ faded float32 }
-
-func (d *rowDim) value() float32 { return 1 - d.faded }
-
-// set asks for one more frame when the value moved, so the rows catch up
-// with the frame that settled it.
-func (d *rowDim) set(c *ui.Context, opacity float32) {
-	if faded := 1 - opacity; faded != d.faded {
-		d.faded = faded
-		c.AnimationFrame()
-	}
+// refreshing takes input while loading is true and paints the progress bar
+// along the top edge of host. It returns the animation progress for dimming rows.
+func refreshing(host, inputTarget ui.Element, loading func() bool) *ui.Animated {
+	shown := busy.Show(loading)
+	inputTarget.IgnoreInput(loading)
+	host.Children(func() {
+		ui.Show(func() bool { return loading() || shown.Get() > 0 }, func() {
+			busy.Line(shown, 0)
+		})
+	})
+	return shown
 }

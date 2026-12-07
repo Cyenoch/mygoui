@@ -9,6 +9,7 @@ import (
 	"github.com/Cyenoch/mygoui"
 	"github.com/Cyenoch/mygoui/overlay"
 	"github.com/Cyenoch/mygoui/theme"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -20,14 +21,14 @@ func TestDefaultPaginationIsCenteredAndIndependent(t *testing.T) {
 	for _, width := range []int{360, 1180} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			s := New()
-			tt := ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c)
-				ui.Column(c).Fill().Children(func() { page.Examples[0].Demo(c, s) })
-			}, width, 300)
+			tt := ui.NewTester(func() {
+				theme.Apply()
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { page.Examples[0].Demo(s) })
+			}, float32(width), 300)
 			tt.SetPreferences(ui.Preferences{TextScale: 1, ReduceMotion: true})
 			st := navigationStateOf(s)
-			if st.pageDefault != 2 || st.pageSummary != 2 {
-				t.Fatalf("initial pagination pages: default=%d summary=%d", st.pageDefault, st.pageSummary)
+			if st.pageDefault.Peek() != 2 || st.pageSummary.Peek() != 2 {
+				t.Fatalf("initial pagination pages: default=%d summary=%d", st.pageDefault.Peek(), st.pageSummary.Peek())
 			}
 			previous, prevOK := tt.Find("Previous")
 			next, nextOK := tt.Find("Next")
@@ -43,12 +44,12 @@ func TestDefaultPaginationIsCenteredAndIndependent(t *testing.T) {
 			if err := tt.Click("Next"); err != nil {
 				t.Fatal(err)
 			}
-			if st.pageDefault != 3 || st.pageSummary != 2 {
-				t.Fatalf("Next changed default=%d summary=%d", st.pageDefault, st.pageSummary)
+			if st.pageDefault.Peek() != 3 || st.pageSummary.Peek() != 2 {
+				t.Fatalf("Next changed default=%d summary=%d", st.pageDefault.Peek(), st.pageSummary.Peek())
 			}
 			tt.Key(0, ui.KeyEnter)
-			if st.pageDefault != 4 {
-				t.Fatalf("Enter on focused Next selected page %d", st.pageDefault)
+			if st.pageDefault.Peek() != 4 {
+				t.Fatalf("Enter on focused Next selected page %d", st.pageDefault.Peek())
 			}
 			if err := tt.Click("1"); err != nil {
 				t.Fatal(err)
@@ -56,8 +57,8 @@ func TestDefaultPaginationIsCenteredAndIndependent(t *testing.T) {
 			if err := tt.Click("Previous"); err != nil {
 				t.Fatal(err)
 			}
-			if st.pageDefault != 1 {
-				t.Fatalf("disabled Previous selected page %d", st.pageDefault)
+			if st.pageDefault.Peek() != 1 {
+				t.Fatalf("disabled Previous selected page %d", st.pageDefault.Peek())
 			}
 		})
 	}
@@ -81,8 +82,8 @@ func TestComplexPageDemosRenderLiveControls(t *testing.T) {
 		{"toast", "Default toast"},
 	} {
 		state := New()
-		state.Selected = tc.id
-		tt := ui.NewTester(func(c *ui.Context) { View(c, state) }, 1180, 900)
+		state.Selected.Set(tc.id)
+		tt := ui.NewTester(func() { View(state) }, 1180, 900)
 		tt.Frame()
 		if !tt.HasText(tc.control) {
 			t.Fatalf("%s page does not render its %q control", tc.id, tc.control)
@@ -92,14 +93,14 @@ func TestComplexPageDemosRenderLiveControls(t *testing.T) {
 
 func TestDrawerDemoCloseRestoresItsTrigger(t *testing.T) {
 	state := New()
-	state.Selected = "drawer"
-	tt := ui.NewTester(func(c *ui.Context) { View(c, state) }, 900, 900)
+	state.Selected.Set("drawer")
+	tt := ui.NewTester(func() { View(state) }, 900, 900)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
 	revealContent(t, tt, state, "Open Right drawer", 900, 900)
 	if err := tt.Click("Open Right drawer"); err != nil {
 		t.Fatal(err)
 	}
-	if !overlaysStateOf(state).drawerOpen {
+	if !overlaysStateOf(state).drawerOpen.Peek() {
 		t.Fatal("drawer did not open")
 	}
 	if err := tt.Click("Close"); err != nil {
@@ -107,7 +108,7 @@ func TestDrawerDemoCloseRestoresItsTrigger(t *testing.T) {
 	}
 	tt.Frame()
 	tt.Frame()
-	if overlaysStateOf(state).drawerOpen || overlaysStateOf(state).drawerNote != "Right drawer dismissed" {
+	if overlaysStateOf(state).drawerOpen.Peek() || overlaysStateOf(state).drawerNote.Peek() != "Right drawer dismissed" {
 		t.Fatal("close did not dismiss the drawer")
 	}
 	if !tt.Focused("Open Right drawer") {
@@ -123,13 +124,13 @@ func TestDrawerDemoCloseRestoresItsTrigger(t *testing.T) {
 func TestToastPageDismissesWithoutExpiredPaint(t *testing.T) {
 	skipInShort(t)
 	state := New()
-	state.Selected = "toast"
-	tt := ui.NewTester(func(c *ui.Context) { View(c, state) }, 1180, 900)
+	state.Selected.Set("toast")
+	tt := ui.NewTester(func() { View(state) }, 1180, 900)
 	tt.Frame()
 	// Anchor the region at the top: the toast stack then stays clear of the
 	// page controls, which sit below the fold in the Examples frames.
 	toastPageClick(t, tt, state, "Anchor toasts at top")
-	if !overlaysStateOf(state).toastTop {
+	if !overlaysStateOf(state).toastTop.Peek() {
 		t.Fatal("toast region did not anchor at the top")
 	}
 	toastPageClick(t, tt, state, "Action toast")
@@ -156,8 +157,9 @@ func TestToastKeepsItsRendererAcrossPageNavigation(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		t.Run(fmt.Sprint(dark), func(t *testing.T) {
 			state := New()
-			state.Selected, state.Dark = "toast", dark
-			tt := ui.NewTester(func(c *ui.Context) { View(c, state) }, 1180, 900)
+			state.Selected.Set("toast")
+			state.Dark.Set(dark)
+			tt := ui.NewTester(func() { View(state) }, 1180, 900)
 			tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
 			toastPageClick(t, tt, state, "Action toast")
 			before, ok := tt.Find("Invite sent")
@@ -178,7 +180,7 @@ func TestToastKeepsItsRendererAcrossPageNavigation(t *testing.T) {
 			if err := tt.Click("Undo"); err != nil {
 				t.Fatal(err)
 			}
-			if overlaysStateOf(state).toastNote != "undo pressed; invitation revoked" || !tt.HasText("Invitation revoked") {
+			if overlaysStateOf(state).toastNote.Peek() != "undo pressed; invitation revoked" || !tt.HasText("Invitation revoked") {
 				t.Fatal("navigation lost the toast action or its resulting notification")
 			}
 		})
@@ -187,12 +189,12 @@ func TestToastKeepsItsRendererAcrossPageNavigation(t *testing.T) {
 
 func TestToastExamplesRepeatedArrivalAndExplicitUpdate(t *testing.T) {
 	st := &overlaysState{}
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		st.toasts.View(c)
-		ui.Column(c).Children(func() {
-			toastVariantsExample(c, st)
-			toastActionsExample(c, st)
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		st.toasts.View()
+		ui.Column().Children(func() {
+			toastVariantsExample(st)
+			toastActionsExample(st)
 		})
 	}, 900, 600)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
@@ -232,18 +234,18 @@ func TestToastExamplesRepeatedArrivalAndExplicitUpdate(t *testing.T) {
 // The modal's retained exit paints the last built body after its native
 // dialog closes, without keeping its controls live or reading expired elements.
 func TestModalWithButtonClosesWithoutExpiredPaint(t *testing.T) {
-	var open bool
+	open := ui.NewSignal(false)
 	clicks := 0
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Padding(16).Children(func() {
-			mygoui.Button(c, mygoui.ButtonOptions{
-				Label: "Open modal", OnClick: func() { open = true },
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(style.Padding(16)).Children(func() {
+			mygoui.Button(mygoui.ButtonOptions{
+				Label: "Open modal", OnClick: func() { open.Set(true) },
 			})
-			overlay.Modal(c, &open, overlay.ModalOptions{
+			overlay.Modal(open, overlay.ModalOptions{
 				Title: "Settings",
 				Body: func() {
-					mygoui.Button(c, mygoui.ButtonOptions{
+					mygoui.Button(mygoui.ButtonOptions{
 						Label: "Inside", OnClick: func() { clicks++ },
 					})
 				},
@@ -262,34 +264,37 @@ func TestModalWithButtonClosesWithoutExpiredPaint(t *testing.T) {
 	tt.Key(0, ui.KeyEscape)
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
-	if open || tt.HasText("Inside") {
-		t.Fatalf("modal survived Escape: open=%v", open)
+	if open.Peek() || tt.HasText("Inside") {
+		t.Fatalf("modal survived Escape: open=%v", open.Peek())
 	}
 }
 
 // TestButtonPaintsThroughExitTransition is the regression for a component
-// inside an ElementTransition exit: MyGo paints the retained copy in later
-// build passes, where the Element captured by the component's state face has
-// expired. It used to panic in style.Background and style.CornerFill.
+// inside an exit transition: MyGo paints the retained copy in later build
+// passes, where the Element captured by the component's state face has expired.
+// It used to panic in style.Background and style.CornerFill.
 func TestButtonPaintsThroughExitTransition(t *testing.T) {
-	show := true
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Padding(16).Children(func() {
-			ui.Button(c, "Remove").OnClick(func() { show = false })
-			if show {
-				ui.Row(c.Key("leaving")).Transition(ui.ElementTransition{
-					Duration: 250 * time.Millisecond,
-					Exit:     &ui.Motion{Opacity: 0},
-				}).Children(func() {
-					mygoui.Button(c, mygoui.ButtonOptions{Label: "Leaving"})
-					mygoui.ToggleButton(c, mygoui.ToggleButtonOptions{Label: "Leaving toggle"})
-					mygoui.ButtonGroup(c, mygoui.ButtonGroupOptions{},
+	show := ui.NewSignal(true)
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(style.Padding(16)).Children(func() {
+			ui.Button("Remove").OnClick(func() { show.Set(false) })
+			ui.Show(show, func() {
+				ui.Row().Key("leaving").Style(
+					ui.Animate(&ui.Transition{
+						Opacity:   true,
+						Animation: ui.Animation{Duration: 250 * time.Millisecond},
+					}),
+					style.Exit(style.Opacity(0)),
+				).Children(func() {
+					mygoui.Button(mygoui.ButtonOptions{Label: "Leaving"})
+					mygoui.ToggleButton(mygoui.ToggleButtonOptions{Label: "Leaving toggle"})
+					mygoui.ButtonGroup(mygoui.ButtonGroupOptions{},
 						mygoui.ButtonOptions{Label: "Group A"},
 						mygoui.ButtonOptions{Label: "Group B"},
 					)
 				})
-			}
+			})
 		})
 	}, 640, 480)
 	tt.Frame()

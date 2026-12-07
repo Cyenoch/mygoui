@@ -4,6 +4,7 @@ import (
 	"github.com/Cyenoch/mygoui/locale"
 	"github.com/Cyenoch/mygoui/theme"
 	"github.com/egoist/mygo/plugins/loading"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -27,7 +28,8 @@ type SpinnerOptions struct {
 // Spinner uses MyGo's maintained arc indicator. The toolkit owns frame
 // scheduling and reduced-motion poses. The native arc approximates COSS's
 // rotating loading icon.
-func Spinner(c *ui.Context, o SpinnerOptions) ui.Element {
+func Spinner(o SpinnerOptions) ui.Element {
+	c := ui.Current()
 	size := float32(16)
 	switch o.Size {
 	case SpinnerSmall:
@@ -41,13 +43,13 @@ func Spinner(c *ui.Context, o SpinnerOptions) ui.Element {
 	if label == "" {
 		label = locale.M().Loading
 	}
-	return loading.Arc(c, loading.Options{
-		Size: theme.Scale(c, size), Color: statusForeground(theme.Colors(c), o.Color),
+	return loading.Arc(loading.Options{
+		Size: theme.ScaleFor(c, size), Color: statusForeground(theme.ColorsFor(c), o.Color),
 		Duration: theme.Effects().SpinnerPeriod,
 	}).Label(label)
 }
 
-func statusForeground(t theme.Palette, color StatusColor) ui.Color {
+func statusForeground(t theme.Palette, color StatusColor) s.Color {
 	switch color {
 	case ColorAccent:
 		return t.Primary

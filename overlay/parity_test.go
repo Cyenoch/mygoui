@@ -5,6 +5,7 @@ import (
 
 	"github.com/Cyenoch/mygoui"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -12,14 +13,14 @@ import (
 // its size and reaches its layout size over the popup duration,
 // without leaving a frame pending.
 func TestPopoverEntranceZoomsToFullSize(t *testing.T) {
-	var open bool
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Padding(16).Children(func() {
-			anchor := ui.Button(c, "Options").OnClick(func() { open = !open })
-			Popover(c, anchor, &open, PopoverOptions{
+	open := ui.NewSignal(false)
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Padding(16)).Children(func() {
+			anchor := ui.Button("Options").OnClick(func() { open.Set(!open.Peek()) })
+			Popover(anchor, open, PopoverOptions{
 				Title: "Details",
-				Body:  func(c *ui.Context) { ui.Button(c, "Inside") },
+				Body:  func() { ui.Button("Inside") },
 			})
 		})
 	}, 640, 480)
@@ -28,7 +29,7 @@ func TestPopoverEntranceZoomsToFullSize(t *testing.T) {
 		t.Fatal(err)
 	}
 	entering := motionLabel(t, tt, "Details")
-	if !tt.FramePending() {
+	if !tt.FrameRequested() {
 		t.Error("the popover arrival asks for no frames")
 	}
 	tt.Advance(popupMotionDuration)
@@ -41,7 +42,7 @@ func TestPopoverEntranceZoomsToFullSize(t *testing.T) {
 	if ratio < 0.96 || ratio > 1.0 {
 		t.Fatalf("entrance scale=%v, want Coss scale-98", ratio)
 	}
-	if tt.FramePending() {
+	if tt.FrameRequested() {
 		t.Error("the popover keeps asking for frames after it settled")
 	}
 }
@@ -51,22 +52,21 @@ func TestPopoverEntranceZoomsToFullSize(t *testing.T) {
 // belongs on the edge facing the anchor, not on the side the caller asked
 // for.
 func TestPopoverArrowFollowsFlippedPanel(t *testing.T) {
-	var open bool
-	var box ui.Rect
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		pal := theme.Colors(c)
-		ui.Column(c).Fill().Background(pal.MutedForeground).Children(func() {
-			ui.Box(c).Height(360).Shrink(0)
-			anchor := ui.Button(c, "Details").OnClick(func() { open = !open })
-			if p := Popover(c, anchor, &open, PopoverOptions{
+	open := ui.NewSignal(false)
+	var panelEl ui.Element
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		c := ui.Current()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(func() s.Color { return theme.ColorsFor(c).MutedForeground })).Children(func() {
+			ui.Box().Style(s.Height(360), s.NoShrink(true))
+			anchor := ui.Button("Details").OnClick(func() { open.Set(!open.Peek()) })
+			Popover(anchor, open, PopoverOptions{
 				Title:     "Information",
 				Arrow:     true,
 				Placement: mygoui.Placement{Side: mygoui.SideBottom},
-				Body:      func(c *ui.Context) { ui.Box(c).Height(120) },
-			}); p.Valid() {
-				box = p.Bounds()
-			}
+				Body:      func() { ui.Box().Style(s.Height(120)) },
+				Ref:       &panelEl,
+			})
 		})
 	}, 640, 480)
 
@@ -75,6 +75,7 @@ func TestPopoverArrowFollowsFlippedPanel(t *testing.T) {
 	}
 	tt.Advance(2 * popupMotionDuration)
 	tt.Frame()
+	box := panelEl.Bounds()
 	anchorRect, ok := tt.Find("Details")
 	if !ok {
 		t.Fatal("the trigger vanished")
@@ -102,21 +103,20 @@ func TestPopoverArrowFollowsFlippedPanel(t *testing.T) {
 // anchor: the arrow sits at the trigger's center, not at the
 // middle of the panel.
 func TestPopoverArrowPointsAtItsAnchor(t *testing.T) {
-	var open bool
-	var box ui.Rect
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		pal := theme.Colors(c)
-		ui.Column(c).Fill().AlignItems(ui.Start).Padding(40).Background(pal.MutedForeground).Children(func() {
-			anchor := ui.Button(c, "Few words").OnClick(func() { open = !open })
-			if p := Popover(c, anchor, &open, PopoverOptions{
+	open := ui.NewSignal(false)
+	var panelEl ui.Element
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		c := ui.Current()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Start), s.Padding(40), s.Background(func() s.Color { return theme.ColorsFor(c).MutedForeground })).Children(func() {
+			anchor := ui.Button("Few words").OnClick(func() { open.Set(!open.Peek()) })
+			Popover(anchor, open, PopoverOptions{
 				Title:     "Wide panel",
 				Arrow:     true,
 				Width:     300,
 				Placement: mygoui.Placement{Side: mygoui.SideBottom, Align: mygoui.AlignStart},
-			}); p.Valid() {
-				box = p.Bounds()
-			}
+				Ref:       &panelEl,
+			})
 		})
 	}, 640, 480)
 	if err := tt.Click("Few words"); err != nil {
@@ -124,6 +124,7 @@ func TestPopoverArrowPointsAtItsAnchor(t *testing.T) {
 	}
 	tt.Advance(2 * popupMotionDuration)
 	tt.Frame()
+	box := panelEl.Bounds()
 	anchorRect, ok := tt.Find("Few words")
 	if !ok || box.W <= 0 {
 		t.Fatalf("the popover did not open: anchor=%v box=%v", anchorRect, box)
@@ -153,20 +154,20 @@ func TestPopoverArrowPointsAtItsAnchor(t *testing.T) {
 // frame the modal is still fading in: the scrim is never scaled, so its whole
 // window stays pressable.
 func TestModalBackdropKeepsItsHitAreaWhileEntering(t *testing.T) {
-	var open bool
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Button(c, "Open").OnClick(func() { open = true })
-		Modal(c, &open, ModalOptions{Title: "Settings"})
+	open := ui.NewSignal(false)
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Button("Open").OnClick(func() { open.Set(true) })
+		Modal(open, ModalOptions{Title: "Settings"})
 	}, 640, 480)
 	if err := tt.Click("Open"); err != nil {
 		t.Fatal(err)
 	}
-	if !open || !tt.FramePending() {
-		t.Fatalf("the modal is not entering: open=%v", open)
+	if !open.Peek() || !tt.FrameRequested() {
+		t.Fatalf("the modal is not entering: open=%v", open.Peek())
 	}
-	tt.ClickAt(4, 4)
-	if open || tt.HasText("Settings") {
+	tt.ClickAt(ui.Point{X: 4, Y: 4})
+	if open.Peek() || tt.HasText("Settings") {
 		t.Fatal("the entering backdrop did not take the press")
 	}
 	if !tt.Focused("Open") {
@@ -178,15 +179,15 @@ func TestModalBackdropKeepsItsHitAreaWhileEntering(t *testing.T) {
 // still paints: the panel returns at its layout size, takes input, and does
 // not replay the entrance.
 func TestPopoverReopenDuringExitIsWhole(t *testing.T) {
-	var open bool
+	open := ui.NewSignal(false)
 	inside := 0
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Padding(16).Children(func() {
-			anchor := ui.Button(c, "Options").OnClick(func() { open = !open })
-			Popover(c, anchor, &open, PopoverOptions{
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Padding(16)).Children(func() {
+			anchor := ui.Button("Options").OnClick(func() { open.Set(!open.Peek()) })
+			Popover(anchor, open, PopoverOptions{
 				Title: "Details",
-				Body:  func(c *ui.Context) { ui.Button(c, "Inside").OnClick(func() { inside++ }) },
+				Body:  func() { ui.Button("Inside").OnClick(func() { inside++ }) },
 			})
 		})
 	}, 640, 480)
@@ -198,14 +199,14 @@ func TestPopoverReopenDuringExitIsWhole(t *testing.T) {
 	tt.Frame()
 	settled := motionLabel(t, tt, "Details")
 	tt.Key(0, ui.KeyEscape)
-	if open {
+	if open.Peek() {
 		t.Fatal("Escape did not close the popover")
 	}
 	tt.Advance(popupMotionDuration / 3)
 	if err := tt.Click("Options"); err != nil {
 		t.Fatal(err)
 	}
-	if !open || !tt.HasText("Details") {
+	if !open.Peek() || !tt.HasText("Details") {
 		t.Fatal("the popover did not reopen during its exit")
 	}
 	// The reopened panel returns from the exit copy without restarting.
@@ -238,16 +239,15 @@ func TestModalCoverAndExtraSmallGeometry(t *testing.T) {
 		{"cover", ModalCover, ui.Rect{X: pad, Y: pad, W: winW - 2*pad, H: winH - 2*pad}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			open := true
-			var panel ui.Rect
-			tt := ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c)
-				if p := Modal(c, &open, ModalOptions{Size: tc.size, Title: "Panel"}); p.Valid() {
-					panel = p.Bounds()
-				}
+			open := ui.NewSignal(true)
+			var panelEl ui.Element
+			tt := ui.NewTester(func() {
+				theme.Apply()
+				Modal(open, ModalOptions{Size: tc.size, Title: "Panel", Ref: &panelEl})
 			}, winW, winH)
 			tt.Frame()
 			tt.Frame()
+			panel := panelEl.Bounds()
 			if tc.size == ModalExtraSmall {
 				if panel.W != tc.want.W || panel.X != tc.want.X {
 					t.Fatalf("extra small panel = %+v, want width %v centered", panel, tc.want.W)
@@ -269,15 +269,14 @@ func TestDrawerHandleGutter(t *testing.T) {
 	skipInShort(t)
 	const winH = 480
 	for _, side := range []DrawerSide{DrawerTop, DrawerBottom} {
-		open := true
-		var panel ui.Rect
-		tt := ui.NewTester(func(c *ui.Context) {
-			theme.Apply(c)
-			if p := Drawer(c, &open, DrawerOptions{Side: side, Title: "Filters", Handle: true}); p.Valid() {
-				panel = p.Bounds()
-			}
+		open := ui.NewSignal(true)
+		var panelEl ui.Element
+		tt := ui.NewTester(func() {
+			theme.Apply()
+			Drawer(open, DrawerOptions{Side: side, Title: "Filters", Handle: true, Ref: &panelEl})
 		}, 640, winH)
 		motionSettle(tt, 2*drawerMotionDuration)
+		panel := panelEl.Bounds()
 		pal := theme.ColorsForMode(false)
 		img := tt.Image()
 		top, bottom := -1, -1

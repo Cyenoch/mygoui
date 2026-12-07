@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	native "github.com/egoist/mygo/ui/chart"
 )
@@ -24,7 +25,7 @@ type HeatmapOptions struct {
 	Thresholds []float64
 }
 
-func Heatmap(c *ui.Context, o HeatmapOptions) (ui.Element, error) {
+func Heatmap(o HeatmapOptions) (ui.Element, error) {
 	if err := checkOptions(o.Options); err != nil {
 		return ui.Element{}, err
 	}
@@ -55,8 +56,8 @@ func Heatmap(c *ui.Context, o HeatmapOptions) (ui.Element, error) {
 			}
 		}
 	}
-	t := theme.Colors(c)
-	levels := []ui.Color{t.MutedBackground, t.MutedBackground.Mix(t.Chart1, .25), t.MutedBackground.Mix(t.Chart1, .5), t.MutedBackground.Mix(t.Chart1, .75), t.Chart1}
+	t := theme.Colors()
+	levels := []s.Color{t.MutedBackground, t.MutedBackground.Mix(t.Chart1, .25), t.MutedBackground.Mix(t.Chart1, .5), t.MutedBackground.Mix(t.Chart1, .75), t.Chart1}
 	level := func(v float64) int {
 		if v == 0 {
 			return 0
@@ -88,17 +89,17 @@ func Heatmap(c *ui.Context, o HeatmapOptions) (ui.Element, error) {
 		v := o.Cells[i]
 		return fmt.Sprintf("%s · %s: %s", o.Columns[v.Column], o.Rows[v.Row], number(v.Value))
 	}
-	return plotFrame(c, o.Options, native.Axes{
-		Bottom: x.Ticks(), Left: y.Ticks(), Label: Axes(c, PlotContext{}, Axis{}, Axis{}).Label,
+	return plotFrame(o.Options, native.Axes{
+		Bottom: x.Ticks(), Left: y.Ticks(), Label: Axes(PlotContext{}, Axis{}, Axis{}).Label,
 	}, len(o.Cells), describe, func(area ui.Element, inner Options) {
 		area.Children(func() {
-			surface(c, inner, len(o.Cells), describe, func(p *ui.Painter, r ui.Rect, selected int) {
+			surface(inner, len(o.Cells), describe, func(p *ui.Painter, r ui.Rect, selected int) {
 				w, h := r.W/float32(max(1, len(o.Columns))), r.H/float32(max(1, len(o.Rows)))
 				for i, cell := range o.Cells {
 					box := ui.Rect{X: r.X + float32(cell.Column)*w + 2, Y: r.Y + r.H - float32(cell.Row+1)*h + 2, W: max(0, w-4), H: max(0, h-4)}
 					p.Fill(box, levels[level(cell.Value)], 2)
 					if i == selected {
-						p.Stroke(box, t.Ring, 2, 2)
+						p.Border(box, t.Ring, 2, 2)
 					}
 				}
 			}, func(px, py float32) int {

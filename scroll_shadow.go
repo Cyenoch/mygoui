@@ -2,6 +2,7 @@ package mygoui
 
 import (
 	"github.com/Cyenoch/mygoui/theme"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -18,7 +19,7 @@ const (
 // ScrollArea with MaskFade instead fades content to transparency.
 type ScrollShadowOptions struct {
 	Orientation ScrollShadowOrientation
-	Surface     ui.Color
+	Surface     style.Color
 	Size        float32
 	Height      float32
 	Label       string
@@ -26,28 +27,29 @@ type ScrollShadowOptions struct {
 
 // ScrollShadow wraps caller-owned content in a native scroll viewport and
 // fades both edges in proportion to the remaining scroll distance.
-func ScrollShadow(c *ui.Context, s *ui.ScrollState, o ScrollShadowOptions, body func()) ui.Element {
+func ScrollShadow(s *ui.ScrollState, o ScrollShadowOptions, body func()) ui.Element {
 	if s == nil {
 		panic("mygoui.ScrollShadow: nil scroll state")
 	}
 	surface := o.Surface
 	if surface.A == 0 {
-		surface = theme.Colors(c).Background
+		surface = theme.Colors().Background
 	}
 	depth := o.Size
 	if depth <= 0 {
 		depth = theme.Effects().FadeEdge
 	}
+	attrs := []style.Attr{style.MinHeight(0), style.Background(surface)}
+	if o.Height > 0 {
+		attrs = append(attrs, style.Height(o.Height))
+	}
 	var e ui.Element
 	if o.Orientation == ScrollShadowHorizontal {
-		e = ui.ScrollHorizontal(c).TrackScroll(s)
+		e = ui.ScrollView().Style(append([]style.Attr{style.Direction(style.Horizontal), style.Overflow(style.ScrollX)}, attrs...)...).TrackScroll(s)
 	} else {
-		e = ui.Scroll(c).TrackScroll(s)
+		e = ui.ScrollView().Style(attrs...).TrackScroll(s)
 	}
-	if o.Height > 0 {
-		e.Height(o.Height)
-	}
-	e.MinHeight(0).Label(o.Label).Background(surface)
+	e = e.Label(o.Label)
 	e.Children(body)
-	return ScrollFade(c, e, s, ScrollFadeOptions{Mode: SurfaceFade, Surface: surface, Size: depth})
+	return ScrollFade(e, s, ScrollFadeOptions{Mode: SurfaceFade, Surface: surface, Size: depth})
 }

@@ -1,9 +1,9 @@
 package mygoui
 
 import (
-	"github.com/Cyenoch/mygoui/internal/motion"
 	"github.com/Cyenoch/mygoui/internal/style"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -41,22 +41,23 @@ const (
 
 // ChipOptions configures a compact native chip.
 type ChipOptions struct {
-	Label   string
-	Color   StatusColor
-	Variant ChipVariant
-	Size    ChipSize
-	Icon    *ui.SVG
+	Label     string
+	Color     StatusColor
+	ColorFunc func() StatusColor
+	Variant   ChipVariant
+	Size      ChipSize
+	Icon      *ui.SVG
 }
 
-type (
-	chipFillKey   struct{}
-	chipInkKey    struct{}
-	chipBorderKey struct{}
-)
-
 // Chip renders a compact status label. Its icon follows the label size.
-func Chip(c *ui.Context, o ChipOptions) ui.Element {
-	bg, fg := chipColors(c, o.Color, o.Variant)
+func Chip(o ChipOptions) ui.Element {
+	c := ui.Current()
+	colorOf := func() StatusColor {
+		if o.ColorFunc != nil {
+			return o.ColorFunc()
+		}
+		return o.Color
+	}
 	paddingX, paddingY := float32(theme.Space(2)), float32(theme.Space(0.5))
 	ts := theme.XS()
 	ts.LineHeight, ts.Weight = 20, theme.WeightMedium
@@ -68,25 +69,33 @@ func Chip(c *ui.Context, o ChipOptions) ui.Element {
 		ts = theme.SM()
 		ts.Weight = theme.WeightMedium
 	}
-	iconSize := theme.Scale(c, ts.Size)
-	e := ui.Row(c).Shrink(0).Center().Gap(theme.Space(0.5)).AlignSelf(ui.Start).
-		Padding(paddingY, paddingX, paddingY, paddingX).Radius(theme.RadiusScale().SM).
-		Label(o.Label)
-	e.Background(motion.Color(e, chipFillKey{}, bg)).TextColor(motion.Color(e, chipInkKey{}, fg))
+	iconSize := theme.ScaleFor(c, ts.Size)
+	m := theme.Motion()
+	e := ui.Row().Style(
+		s.NoShrink(true),
+		s.Align(s.Center),
+		s.Justify(s.Center),
+		s.Gap(theme.Space(0.5)),
+		s.AlignSelf(s.Start),
+		s.Padding(paddingY, paddingX, paddingY, paddingX),
+		s.Radius(theme.RadiusScale().SM),
+		s.Background(func() s.Color { bg, _ := chipColors(c, colorOf(), o.Variant); return bg }),
+		s.TextColor(func() s.Color { _, fg := chipColors(c, colorOf(), o.Variant); return fg }),
+		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: m.State, Ease: m.Ease}, Colors: true}),
+	).Label(o.Label)
 	e.Children(func() {
 		if o.Icon != nil {
-			ui.Icon(c, o.Icon).Size(iconSize, iconSize).Shrink(0)
+			ui.Icon(o.Icon).Style(s.Width(iconSize), s.Height(iconSize), s.NoShrink(true))
 		}
-		label := style.Text(ui.Text(c, o.Label), c, ts)
-		label.PaddingX(theme.Space(0.5)).SingleLine()
+		style.Text(ui.Text(o.Label), ts).Style(s.Padding(0, theme.Space(0.5)), s.SingleLine(true))
 	})
 	return e
 }
 
 // chipColors resolves the native chip color matrix. A default chip keeps the
 // default foreground for its secondary and tertiary variants.
-func chipColors(c *ui.Context, color StatusColor, variant ChipVariant) (bg, fg ui.Color) {
-	t := theme.Colors(c)
+func chipColors(c *ui.Context, color StatusColor, variant ChipVariant) (bg, fg s.Color) {
+	t := theme.ColorsFor(c)
 	p := statusColors(&t, color)
 	switch variant {
 	case ChipPrimary:
@@ -95,9 +104,9 @@ func chipColors(c *ui.Context, color StatusColor, variant ChipVariant) (bg, fg u
 		return p.Soft, p.SoftForeground
 	case ChipTertiary:
 		if color == ColorDefault {
-			return ui.Transparent, t.DefaultForeground
+			return s.Transparent, t.DefaultForeground
 		}
-		return ui.Transparent, p.Foreground
+		return s.Transparent, p.Foreground
 	}
 	if color == ColorDefault {
 		return t.Default, t.DefaultForeground
@@ -140,14 +149,38 @@ const (
 
 // BadgeOptions configures a badge.
 type BadgeOptions struct {
-	Label   string
-	Variant BadgeVariant
-	Size    BadgeSize
-	Icon    *ui.SVG
+	Label       string
+	Variant     BadgeVariant
+	VariantFunc func() BadgeVariant
+	Size        BadgeSize
+	Icon        *ui.SVG
+}
+
+func badgeColors(c *ui.Context, v BadgeVariant) (bg, fg, border s.Color) {
+	t := theme.ColorsFor(c)
+	bg, fg, border = t.Primary, t.PrimaryForeground, s.Transparent
+	switch v {
+	case BadgeSecondary:
+		return t.Secondary, t.SecondaryForeground, s.Transparent
+	case BadgeOutline:
+		return t.Background, t.Foreground, t.Input
+	case BadgeError:
+		return t.DangerSoft, t.DestructiveForeground, s.Transparent
+	case BadgeInfo:
+		return t.InfoSoft, t.InfoForeground, s.Transparent
+	case BadgeSuccess:
+		return t.SuccessSoft, t.SuccessForeground, s.Transparent
+	case BadgeWarning:
+		return t.WarningSoft, t.WarningForeground, s.Transparent
+	case BadgeDestructive:
+		return t.Destructive, s.RGB(255, 255, 255), s.Transparent
+	}
+	return bg, fg, border
 }
 
 // Badge renders a compact COSS status label with a size-dependent minimum.
-func Badge(c *ui.Context, o BadgeOptions) ui.Element {
+func Badge(o BadgeOptions) ui.Element {
+	c := ui.Current()
 	minSize, radius := float32(theme.HeightBadgeMD), theme.RadiusScale().SM
 	ts := theme.XS()
 	ts.Weight = theme.WeightMedium
@@ -160,40 +193,38 @@ func Badge(c *ui.Context, o BadgeOptions) ui.Element {
 		ts = theme.SM()
 		ts.Weight = theme.WeightMedium
 	}
-	t := theme.Colors(c)
-	bg, fg := t.Primary, t.PrimaryForeground
-	border := ui.Transparent
-	switch o.Variant {
-	case BadgeSecondary:
-		bg, fg = t.Secondary, t.SecondaryForeground
-	case BadgeOutline:
-		bg, fg, border = t.Background, t.Foreground, t.Input
-	case BadgeError:
-		bg, fg = t.DangerSoft, t.DestructiveForeground
-	case BadgeInfo:
-		bg, fg = t.InfoSoft, t.InfoForeground
-	case BadgeSuccess:
-		bg, fg = t.SuccessSoft, t.SuccessForeground
-	case BadgeWarning:
-		bg, fg = t.WarningSoft, t.WarningForeground
-	case BadgeDestructive:
-		bg, fg = t.Destructive, ui.RGB(255, 255, 255)
-	}
 	padding := float32(3)
 	if o.Size == BadgeLarge {
 		padding = 5
 	}
-	e := ui.Row(c).Shrink(0).Center().AlignSelf(ui.Start).
-		MinHeight(theme.Scale(c, minSize)).MinWidth(theme.Scale(c, minSize)).
-		Radius(radius).Gap(theme.Space(1)).PaddingX(padding).Label(o.Label)
-	e.Background(motion.Color(e, chipFillKey{}, bg)).TextColor(motion.Color(e, chipInkKey{}, fg)).
-		Border(theme.Hairline, motion.Color(e, chipBorderKey{}, border))
+	m := theme.Motion()
+	variantOf := func() BadgeVariant {
+		if o.VariantFunc != nil {
+			return o.VariantFunc()
+		}
+		return o.Variant
+	}
+	e := ui.Row().Style(
+		s.NoShrink(true),
+		s.Align(s.Center),
+		s.Justify(s.Center),
+		s.AlignSelf(s.Start),
+		s.MinHeight(theme.ScaleFor(c, minSize)),
+		s.MinWidth(theme.ScaleFor(c, minSize)),
+		s.Radius(radius),
+		s.Gap(theme.Space(1)),
+		s.Padding(0, padding, 0, padding),
+		s.BorderWidth(theme.Hairline),
+		s.BorderColor(func() s.Color { _, _, b := badgeColors(c, variantOf()); return b }),
+		s.Background(func() s.Color { bg, _, _ := badgeColors(c, variantOf()); return bg }),
+		s.TextColor(func() s.Color { _, fg, _ := badgeColors(c, variantOf()); return fg }),
+		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: m.State, Ease: m.Ease}, Colors: true}),
+	).Label(o.Label)
 	e.Children(func() {
 		if o.Icon != nil {
-			ui.Icon(c, o.Icon).Size(theme.Scale(c, 12), theme.Scale(c, 12)).
-				Shrink(0).Opacity(0.8).PassThrough()
+			ui.Icon(o.Icon).Style(s.Width(theme.Scale(12)), s.Height(theme.Scale(12)), s.NoShrink(true), s.Opacity(0.8)).PassThrough(true)
 		}
-		style.Text(ui.Text(c, o.Label), c, ts).SingleLine().PassThrough()
+		style.Text(ui.Text(o.Label), ts).Style(s.SingleLine(true)).PassThrough(true)
 	})
 	return e
 }
@@ -206,8 +237,8 @@ type BadgeAnchorOptions struct {
 
 // BadgeAnchor places a badge at one corner without changing the content's
 // layout. The badge can extend beyond the box and follows ancestor clipping.
-func BadgeAnchor(c *ui.Context, o BadgeAnchorOptions, body func()) ui.Element {
-	content := ui.Box(c).Shrink(0).AlignSelf(ui.Start)
+func BadgeAnchor(o BadgeAnchorOptions, body func()) ui.Element {
+	content := ui.Box().Style(s.NoShrink(true), s.AlignSelf(s.Start))
 	content.Children(func() {
 		if body != nil {
 			body()
@@ -219,18 +250,19 @@ func BadgeAnchor(c *ui.Context, o BadgeAnchorOptions, body func()) ui.Element {
 		case BadgeLarge:
 			size = theme.HeightBadgeLG
 		}
-		over := theme.Scale(c, size) / 4
-		badge := Badge(c, o.Badge).Absolute().PassThrough()
+		over := theme.Scale(size) / 4
+		var pos []s.Attr
 		switch o.Placement {
 		case BadgeTopLeft:
-			badge.Top(-over).Left(-over)
+			pos = []s.Attr{s.Position(s.Absolute), s.Top(-over), s.Left(-over)}
 		case BadgeBottomRight:
-			badge.Bottom(-over).Right(-over)
+			pos = []s.Attr{s.Position(s.Absolute), s.Bottom(-over), s.Right(-over)}
 		case BadgeBottomLeft:
-			badge.Bottom(-over).Left(-over)
+			pos = []s.Attr{s.Position(s.Absolute), s.Bottom(-over), s.Left(-over)}
 		default:
-			badge.Top(-over).Right(-over)
+			pos = []s.Attr{s.Position(s.Absolute), s.Top(-over), s.Right(-over)}
 		}
+		Badge(o.Badge).Style(pos...).PassThrough(true)
 	})
 	return content
 }

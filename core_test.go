@@ -8,17 +8,18 @@ import (
 	"github.com/Cyenoch/mygoui"
 	"github.com/Cyenoch/mygoui/locale"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestButtonActivationAndPendingState(t *testing.T) {
 	calls := 0
-	loading, disabled := false, false
-	var handle ui.Handle
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		mygoui.Button(c, mygoui.ButtonOptions{
-			Label: "Save", Handle: &handle, Loading: loading, Disabled: disabled,
+	loading, disabled := ui.NewSignal(false), ui.NewSignal(false)
+	var el ui.Element
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		mygoui.Button(mygoui.ButtonOptions{
+			Label: "Save", Ref: &el, LoadingFunc: loading.Get, DisabledFunc: disabled.Get,
 			OnClick: func() { calls++ },
 		})
 	}, 320, 160)
@@ -33,7 +34,7 @@ func TestButtonActivationAndPendingState(t *testing.T) {
 	if calls != 3 {
 		t.Fatalf("keyboard activations=%d, want 3", calls)
 	}
-	loading = true
+	loading.Set(true)
 	tt.Frame()
 	if err := tt.Click("Save"); err != nil {
 		t.Fatal(err)
@@ -42,7 +43,8 @@ func TestButtonActivationAndPendingState(t *testing.T) {
 	if calls != 3 {
 		t.Fatalf("pending control activated: %d", calls)
 	}
-	loading, disabled = false, true
+	loading.Set(false)
+	disabled.Set(true)
 	tt.Frame()
 	if err := tt.Click("Save"); err != nil {
 		t.Fatal(err)
@@ -67,29 +69,29 @@ func TestButtonLoadingPreservesNaturalWidthAndSiblingPosition(t *testing.T) {
 		{name: "enlarged text", icons: true, textScale: 1.5},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			pending := false
+			pending := ui.NewSignal(false)
 			calls := 0
-			tt := ui.NewTester(func(c *ui.Context) {
-				theme.ApplyMode(c, false)
-				ui.Row(c).Padding(20).Gap(12).Children(func() {
+			tt := ui.NewTester(func() {
+				theme.ApplyMode(false)
+				ui.Row().Style(s.Padding(20), s.Gap(12)).Children(func() {
 					options := mygoui.ButtonOptions{
-						Label: "Export selected records", Loading: pending, IconOnly: tc.iconOnly,
+						Label: "Export selected records", LoadingFunc: pending.Get, IconOnly: tc.iconOnly,
 						OnClick: func() { calls++ },
 					}
 					if tc.icons {
 						options.Icon, options.EndIcon = lucide.Download(), lucide.ChevronDown()
 					}
 					if tc.custom {
-						options.Content = func() { ui.Text(c, "Selection: 123 records") }
+						options.Content = func() { ui.Text("Selection: 123 records") }
 					}
-					mygoui.Button(c, options)
-					ui.Text(c, "After")
+					mygoui.Button(options)
+					ui.Text("After")
 				})
 			}, 600, 160)
 			tt.SetPreferences(ui.Preferences{TextScale: tc.textScale})
 			rest := findRect(t, tt, "Export selected records")
 			sibling := findRect(t, tt, "After")
-			pending = true
+			pending.Set(true)
 			tt.Frame()
 			tt.Advance(200 * time.Millisecond)
 			if got := findRect(t, tt, "Export selected records"); got != rest {
@@ -110,7 +112,7 @@ func TestButtonLoadingPreservesNaturalWidthAndSiblingPosition(t *testing.T) {
 			if calls != 0 {
 				t.Fatalf("pending button activated %d times", calls)
 			}
-			pending = false
+			pending.Set(false)
 			tt.Frame()
 			if got := findRect(t, tt, "Export selected records"); got != rest {
 				t.Fatalf("restored geometry = %+v, want %+v", got, rest)
@@ -127,20 +129,20 @@ func TestButtonLoadingPreservesNaturalWidthAndSiblingPosition(t *testing.T) {
 
 func TestCardCompositionKeepsActionsIndependent(t *testing.T) {
 	calls := 0
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		mygoui.Card(c, mygoui.CardOptions{}, func() {
-			mygoui.CardHeader(c, func() {
-				mygoui.CardTitle(c, "Scheduled reports")
-				mygoui.CardDescription(c, "Choose a schedule and destination.")
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		mygoui.Card(mygoui.CardOptions{}, func() {
+			mygoui.CardHeader(func() {
+				mygoui.CardTitle("Scheduled reports")
+				mygoui.CardDescription("Choose a schedule and destination.")
 			})
-			mygoui.CardContent(c, func() {
-				mygoui.Typography(c, "Every Monday", mygoui.TypographyOptions{Type: theme.TypeBodySM})
+			mygoui.CardContent(func() {
+				mygoui.Typography("Every Monday", mygoui.TypographyOptions{Type: theme.TypeBodySM})
 			})
-			mygoui.CardFooter(c, func() {
-				mygoui.Button(c, mygoui.ButtonOptions{Label: "Edit", Variant: mygoui.ButtonSecondary,
+			mygoui.CardFooter(func() {
+				mygoui.Button(mygoui.ButtonOptions{Label: "Edit", Variant: mygoui.ButtonSecondary,
 					OnClick: func() { calls++ }})
-				mygoui.Button(c, mygoui.ButtonOptions{Label: "Save", OnClick: func() { calls += 10 }})
+				mygoui.Button(mygoui.ButtonOptions{Label: "Save", OnClick: func() { calls += 10 }})
 			})
 		})
 	}, 360, 420)
@@ -160,11 +162,11 @@ func TestCardCompositionKeepsActionsIndependent(t *testing.T) {
 }
 
 func TestChipAndBadgeKeepAccessibleText(t *testing.T) {
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Row(c).Children(func() {
-			mygoui.Chip(c, mygoui.ChipOptions{Label: "Beta", Color: mygoui.ColorAccent, Variant: mygoui.ChipSoft})
-			mygoui.Badge(c, mygoui.BadgeOptions{Label: "9", Variant: mygoui.BadgeDestructive})
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Row().Children(func() {
+			mygoui.Chip(mygoui.ChipOptions{Label: "Beta", Color: mygoui.ColorAccent, Variant: mygoui.ChipSoft})
+			mygoui.Badge(mygoui.BadgeOptions{Label: "9", Variant: mygoui.BadgeDestructive})
 		})
 	}, 320, 120)
 	if !tt.HasText("Beta") || !tt.HasText("9") {
@@ -173,15 +175,131 @@ func TestChipAndBadgeKeepAccessibleText(t *testing.T) {
 }
 
 func TestToggleButtonUpdatesCallerStateWithoutCallback(t *testing.T) {
-	selected := false
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		mygoui.ToggleButton(c, mygoui.ToggleButtonOptions{Label: "Bold", Selected: &selected})
+	selected := ui.NewSignal(false)
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		mygoui.ToggleButton(mygoui.ToggleButtonOptions{Label: "Bold", Selected: selected})
 	}, 320, 160)
 	if err := tt.Click("Bold"); err != nil {
 		t.Fatal(err)
 	}
-	if !selected {
+	if !selected.Get() {
 		t.Fatal("toggle did not update the caller-owned bool")
+	}
+}
+
+func TestButtonVariantFuncDrivesLinkUnderlineAndGroupBorders(t *testing.T) {
+	variant := ui.NewSignal(mygoui.ButtonGhost)
+	var linkBtn, segB ui.Element
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Gap(12), s.Padding(12)).Children(func() {
+			mygoui.Button(mygoui.ButtonOptions{
+				Label:       "Docs",
+				VariantFunc: variant.Get,
+				Ref:         &linkBtn,
+			})
+			mygoui.ButtonGroup(mygoui.ButtonGroupOptions{},
+				mygoui.ButtonOptions{Label: "A", VariantFunc: variant.Get},
+				mygoui.ButtonOptions{Label: "B", VariantFunc: variant.Get, Ref: &segB},
+			)
+		})
+	}, 320, 200)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
+	tt.Frame()
+
+	variant.Set(mygoui.ButtonLink)
+	tt.Frame()
+	r := linkBtn.Bounds()
+	rest := tt.Image()
+	tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
+	tt.Frame()
+	hover := tt.Image()
+	diff := 0
+	for y := int(r.Y); y < int(r.Y+r.H); y++ {
+		for x := int(r.X); x < int(r.X+r.W); x++ {
+			if rest.RGBAAt(x, y) != hover.RGBAAt(x, y) {
+				diff++
+			}
+		}
+	}
+	if diff == 0 {
+		t.Fatal("button switched to ButtonLink via VariantFunc did not underline on hover")
+	}
+
+	variant.Set(mygoui.ButtonOutline)
+	tt.MoveTo(ui.Point{X: 0, Y: 0})
+	tt.Frame()
+	sr := segB.Bounds()
+	img := tt.Image()
+	// Joined second segment strips its leading border; center-edge pixel should match surface, not border ink.
+	edge := img.RGBAAt(int(sr.X), int(sr.Y+sr.H/2))
+	inside := img.RGBAAt(int(sr.X)+4, int(sr.Y+sr.H/2))
+	if edge != inside {
+		t.Fatalf("joined segment switched to ButtonOutline drew shared left border: edge=%+v inside=%+v", edge, inside)
+	}
+}
+
+func TestButtonUpdatesRadiusOnThemePreferenceChange(t *testing.T) {
+	theme.Configure(theme.Preferences{Radius: 1})
+	defer theme.Configure(theme.Preferences{})
+
+	var btn ui.Element
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		ui.Box().Style(s.Padding(12)).Children(func() {
+			mygoui.Button(mygoui.ButtonOptions{Label: "Go", Variant: mygoui.ButtonPrimary, Ref: &btn})
+		})
+	}, 200, 100)
+	tt.Frame()
+	r := btn.Bounds()
+	sharpCorner := tt.Image().RGBAAt(int(r.X)+1, int(r.Y)+1)
+	bg := tt.Image().RGBAAt(0, 0)
+	if sharpCorner == bg {
+		t.Fatalf("square corner pixel = %+v, want primary fill distinct from background %+v", sharpCorner, bg)
+	}
+
+	theme.UpdatePreferences(func(p *theme.Preferences) { p.Radius = 16 })
+	tt.Frame()
+	roundCorner := tt.Image().RGBAAt(int(r.X)+1, int(r.Y)+1)
+	if roundCorner != bg {
+		t.Fatalf("rounded corner pixel = %+v, want background %+v after radius preference update", roundCorner, bg)
+	}
+}
+
+func TestButtonGroupPreservesFocusAndUpdatesRadiusOnPreferenceChange(t *testing.T) {
+	theme.Configure(theme.Preferences{Radius: 1})
+	defer theme.Configure(theme.Preferences{})
+
+	var first ui.Element
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		ui.Box().Style(s.Padding(12)).Children(func() {
+			mygoui.ButtonGroup(mygoui.ButtonGroupOptions{},
+				mygoui.ButtonOptions{Label: "First", Variant: mygoui.ButtonPrimary, Ref: &first},
+				mygoui.ButtonOptions{Label: "Second", Variant: mygoui.ButtonPrimary},
+			)
+		})
+	}, 260, 100)
+	tt.Frame()
+	first.Focus()
+	tt.Frame()
+	if !first.Focused() {
+		t.Fatal("first grouped button did not receive focus")
+	}
+
+	r := first.Bounds()
+	bg := tt.Image().RGBAAt(0, 0)
+	if sharpCorner := tt.Image().RGBAAt(int(r.X)+1, int(r.Y)+1); sharpCorner == bg {
+		t.Fatalf("outer corner pixel = %+v, want primary fill distinct from background %+v", sharpCorner, bg)
+	}
+
+	theme.UpdatePreferences(func(p *theme.Preferences) { p.Radius = 16 })
+	tt.Frame()
+	if !first.Focused() {
+		t.Fatal("button group dropped keyboard focus when theme radius preference updated")
+	}
+	if roundCorner := tt.Image().RGBAAt(int(r.X)+1, int(r.Y)+1); roundCorner != bg {
+		t.Fatalf("outer corner pixel = %+v, want background %+v after radius preference update", roundCorner, bg)
 	}
 }

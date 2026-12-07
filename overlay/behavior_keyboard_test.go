@@ -7,16 +7,17 @@ import (
 	"github.com/Cyenoch/mygoui"
 	"github.com/Cyenoch/mygoui/navigation"
 	"github.com/Cyenoch/mygoui/theme"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // The action bar is one Tab stop; the arrows move between its controls.
 func TestActionBarIsOneTabStopWithArrowsInside(t *testing.T) {
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Children(func() {
-			mygoui.Button(c, mygoui.ButtonOptions{Label: "Row"})
-			ActionBar(c, true, ActionBarOptions{
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			mygoui.Button(mygoui.ButtonOptions{Label: "Row"})
+			ActionBar(func() bool { return true }, ActionBarOptions{
 				Label: "selected", Count: 2,
 				Actions: []navigation.OverflowItem{{Label: "Archive"}, {Label: "Delete"}},
 				OnClose: func() {},
@@ -47,14 +48,14 @@ func TestActionBarIsOneTabStopWithArrowsInside(t *testing.T) {
 // The resize handle answers Up as well as Down, and Escape with the focus
 // inside the sheet closes it.
 func TestFloatingSheetGrowsByKeyAndClosesOnEscapeInside(t *testing.T) {
-	open, height := true, float32(150)
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Children(func() {
-			ui.Button(c, "Beneath")
-			FloatingSheet(c, &open, FloatingSheetOptions{
-				Title: "Details", Height: &height, MinHeight: 120, MaxHeight: 240,
-				Body: func() { ui.Text(c, "Body") },
+	open, height := ui.NewSignal(true), ui.NewSignal(float32(150))
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			ui.Button("Beneath")
+			FloatingSheet(open, FloatingSheetOptions{
+				Title: "Details", Height: height, MinHeight: 120, MaxHeight: 240,
+				Body: func() { ui.Text("Body") },
 			})
 		})
 	}, 480, 400)
@@ -64,38 +65,38 @@ func TestFloatingSheetGrowsByKeyAndClosesOnEscapeInside(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Key(0, ui.KeyEscape)
-	if !open {
+	if !open.Peek() {
 		t.Fatal("Escape outside the sheet closed it")
 	}
-	for !tt.Focused("Resize") {
+	for i := 0; !tt.Focused("Resize"); i++ {
 		tt.Key(0, ui.KeyTab)
-		if tt.Focused("Beneath") {
+		if i > 0 && tt.Focused("Beneath") {
 			t.Fatal("Tab never reached the resize handle")
 		}
 	}
 	for range 8 {
 		tt.Key(0, ui.KeyUp)
 	}
-	if height != 240 {
-		t.Fatalf("height after Up %v, want the maximum 240", height)
+	if height.Peek() != 240 {
+		t.Fatalf("height after Up %v, want the maximum 240", height.Peek())
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if open || tt.HasText("Details") {
-		t.Fatalf("Escape inside: open=%v, shown=%v", open, tt.HasText("Details"))
+	if open.Peek() || tt.HasText("Details") {
+		t.Fatalf("Escape inside: open=%v, shown=%v", open.Peek(), tt.HasText("Details"))
 	}
 }
 
 // Alt with an arrow moves a floating panel while the focus is inside it, so
 // placing it needs no pointer; the window still bounds it.
 func TestFloatingPanelMovesByKeyWithinTheWindow(t *testing.T) {
-	open := true
-	pos := ui.Point{X: 100, Y: 40}
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		FloatingPanel(c, &open, FloatingPanelOptions{
-			Title: "Inspector", Position: &pos, Width: 200,
-			Body: func() { ui.Button(c, "Inside") },
+	open := ui.NewSignal(true)
+	pos := ui.NewSignal(ui.Point{X: 100, Y: 40})
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		FloatingPanel(open, FloatingPanelOptions{
+			Title: "Inspector", Position: pos, Width: 200,
+			Body: func() { ui.Button("Inside") },
 		})
 	}, 480, 320)
 	tt.Frame()
@@ -104,26 +105,26 @@ func TestFloatingPanelMovesByKeyWithinTheWindow(t *testing.T) {
 	}
 	tt.Key(ui.Alt, ui.KeyRight)
 	tt.Key(ui.Alt, ui.KeyDown)
-	if pos != (ui.Point{X: 124, Y: 64}) {
-		t.Fatalf("after Alt+Right and Alt+Down the panel is at %+v, want {124 64}", pos)
+	if got := pos.Peek(); got != (ui.Point{X: 124, Y: 64}) {
+		t.Fatalf("after Alt+Right and Alt+Down the panel is at %+v, want {124 64}", got)
 	}
 	for range 10 {
 		tt.Key(ui.Alt, ui.KeyUp)
 	}
-	if pos.Y != 0 || !open {
-		t.Fatalf("Alt+Up past the top: %+v, open %v", pos, open)
+	if pos.Peek().Y != 0 || !open.Peek() {
+		t.Fatalf("Alt+Up past the top: %+v, open %v", pos.Peek(), open.Peek())
 	}
 }
 
 // The resize handle tells assistive technology the sheet's height within
 // its limits, and Home and End reach those limits.
 func TestFloatingSheetSplitterExposesItsRangeAndReachesItsEnds(t *testing.T) {
-	open, height := true, float32(150)
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Children(func() {
-			FloatingSheet(c, &open, FloatingSheetOptions{
-				Title: "Details", Height: &height, MinHeight: 120, MaxHeight: 240,
+	open, height := ui.NewSignal(true), ui.NewSignal(float32(150))
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			FloatingSheet(open, FloatingSheetOptions{
+				Title: "Details", Height: height, MinHeight: 120, MaxHeight: 240,
 			})
 		})
 	}, 480, 400)
@@ -136,37 +137,37 @@ func TestFloatingSheetSplitterExposesItsRangeAndReachesItsEnds(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Key(0, ui.KeyEnd)
-	if height != 240 {
-		t.Fatalf("End: height %v, want 240", height)
+	if height.Peek() != 240 {
+		t.Fatalf("End: height %v, want 240", height.Peek())
 	}
 	tt.Key(0, ui.KeyHome)
 	tt.Frame()
-	if grip, _ := tt.AccessByRole(ui.RoleSplitter, "Resize"); height != 120 || grip.Now != 120 {
-		t.Fatalf("Home: height %v, splitter value %v, want 120", height, grip.Now)
+	if grip, _ := tt.AccessByRole(ui.RoleSplitter, "Resize"); height.Peek() != 120 || grip.Now != 120 {
+		t.Fatalf("Home: height %v, splitter value %v, want 120", height.Peek(), grip.Now)
 	}
 }
 
 // Under reduced motion the action bar appears and leaves at once, as every
 // overlay does (DESIGN.md, Still Overlay Rule).
 func TestActionBarAppearsAndLeavesAtOnceUnderReducedMotion(t *testing.T) {
-	open := false
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Children(func() {
-			ActionBar(c, open, ActionBarOptions{Label: "selected", Count: 2, OnClose: func() { open = false }})
+	open := ui.NewSignal(false)
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			ActionBar(open.Get, ActionBarOptions{Label: "selected", Count: 2, OnClose: func() { open.Set(false) }})
 		})
 	}, 480, 320)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
 	tt.Frame()
-	open = true
+	open.Set(true)
 	tt.Frame()
-	if !tt.HasText("selected") || tt.FramePending() {
-		t.Fatalf("opening: shown %v, still animating %v", tt.HasText("selected"), tt.FramePending())
+	if !tt.HasText("selected") || tt.FrameRequested() {
+		t.Fatalf("opening: shown %v, still animating %v", tt.HasText("selected"), tt.FrameRequested())
 	}
-	open = false
+	open.Set(false)
 	tt.Frame()
-	if tt.HasText("selected") || tt.FramePending() {
-		t.Fatalf("closing: shown %v, still animating %v", tt.HasText("selected"), tt.FramePending())
+	if tt.HasText("selected") || tt.FrameRequested() {
+		t.Fatalf("closing: shown %v, still animating %v", tt.HasText("selected"), tt.FrameRequested())
 	}
 }
 
@@ -174,21 +175,21 @@ func TestActionBarAppearsAndLeavesAtOnceUnderReducedMotion(t *testing.T) {
 // Tab reaches its controls, and Tab past its last control closes it rather
 // than leaving it open behind the focus.
 func TestPopoverTakesTheFocusAndClosesAsTheFocusMovesOn(t *testing.T) {
-	open := false
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Padding(16).Gap(8).AlignItems(ui.Start).Children(func() {
-			anchor := ui.Button(c, "Open popover").OnClick(func() { open = true })
-			Popover(c, anchor, &open, PopoverOptions{Title: "Details",
-				Body: func(c *ui.Context) { ui.Button(c, "Inside") }})
-			ui.Button(c, "After")
+	open := ui.NewSignal(false)
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(style.Padding(16), style.Gap(8), style.Align(style.Start)).Children(func() {
+			anchor := ui.Button("Open popover").OnClick(func() { open.Set(true) })
+			Popover(anchor, open, PopoverOptions{Title: "Details",
+				Body: func() { ui.Button("Inside") }})
+			ui.Button("After")
 		})
 	}, 640, 480)
 	if err := tt.Click("Open popover"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !open || !tt.Focused("Details") {
+	if !open.Peek() || !tt.Focused("Details") {
 		t.Fatal("opening did not move the focus into the panel")
 	}
 	tt.Key(0, ui.KeyTab)
@@ -197,8 +198,8 @@ func TestPopoverTakesTheFocusAndClosesAsTheFocusMovesOn(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyTab)
 	tt.Frame()
-	if open || !tt.Focused("After") {
-		t.Fatalf("Tab past the popover: open=%v, After focused=%v", open, tt.Focused("After"))
+	if open.Peek() || !tt.Focused("After") {
+		t.Fatalf("Tab past the popover: open=%v, After focused=%v", open.Peek(), tt.Focused("After"))
 	}
 }
 
@@ -232,16 +233,18 @@ func TestToastRegionTakesTheFocusAndKeepsItAsToastsClose(t *testing.T) {
 // suggestion list does, leaves the focus in the field so typing goes on, and
 // the focus in the anchor does not close it.
 func TestPopoverOpenedWhileTypingInItsAnchorLeavesTheFocus(t *testing.T) {
-	open := false
-	text := ""
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Padding(16).Gap(8).AlignItems(ui.Start).Children(func() {
-			anchor := ui.TextInput(c, &text).Label("Query").Width(200)
-			if text != "" {
-				open = true
-			}
-			Popover(c, anchor, &open, PopoverOptions{Title: "Suggestions"})
+	open := ui.NewSignal(false)
+	text := ui.NewSignal("")
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(style.Padding(16), style.Gap(8), style.Align(style.Start)).Children(func() {
+			anchor := ui.TextInput(text).Label("Query").Style(style.Width(200))
+			ui.Watch(text.Get, func(s, _ string) {
+				if s != "" {
+					open.Set(true)
+				}
+			})
+			Popover(anchor, open, PopoverOptions{Title: "Suggestions"})
 		})
 	}, 640, 480)
 	if err := tt.Click("Query"); err != nil {
@@ -251,10 +254,10 @@ func TestPopoverOpenedWhileTypingInItsAnchorLeavesTheFocus(t *testing.T) {
 	tt.Frame()
 	tt.Type("b")
 	tt.Frame()
-	if text != "ab" || !tt.Focused("Query") {
-		t.Fatalf("typing through the opening popover gave %q, field focused %v", text, tt.Focused("Query"))
+	if text.Peek() != "ab" || !tt.Focused("Query") {
+		t.Fatalf("typing through the opening popover gave %q, field focused %v", text.Peek(), tt.Focused("Query"))
 	}
-	if !open {
+	if !open.Peek() {
 		t.Fatal("the focus in the anchor closed the popover")
 	}
 }
@@ -270,12 +273,12 @@ func TestPopoverAndPopconfirmSurviveWindowDeactivation(t *testing.T) {
 		tt.SetWindowActive(true)
 		tt.Frame()
 	}
-	open := false
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Padding(16).AlignItems(ui.Start).Children(func() {
-			anchor := ui.Button(c, "Open popover").OnClick(func() { open = true })
-			Popover(c, anchor, &open, PopoverOptions{Title: "Details"})
+	open := ui.NewSignal(false)
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(style.Padding(16), style.Align(style.Start)).Children(func() {
+			anchor := ui.Button("Open popover").OnClick(func() { open.Set(true) })
+			Popover(anchor, open, PopoverOptions{Title: "Details"})
 		})
 	}, 640, 480)
 	if err := tt.Click("Open popover"); err != nil {
@@ -283,30 +286,30 @@ func TestPopoverAndPopconfirmSurviveWindowDeactivation(t *testing.T) {
 	}
 	tt.Frame()
 	deactivate(tt)
-	if !open {
+	if !open.Peek() {
 		t.Fatal("deactivating the window closed the popover")
 	}
 
-	var confirmOpen bool
+	confirmOpen := ui.NewSignal(false)
 	var confirmed, cancelled int
-	pc := popconfirmTester(&confirmOpen, &confirmed, &cancelled)
+	pc := popconfirmTester(confirmOpen, &confirmed, &cancelled)
 	if err := pc.Click("Delete"); err != nil {
 		t.Fatal(err)
 	}
 	pc.Frame()
 	deactivate(pc)
-	if !confirmOpen || cancelled != 0 {
-		t.Fatalf("deactivating the window: open=%v cancelled=%d", confirmOpen, cancelled)
+	if !confirmOpen.Peek() || cancelled != 0 {
+		t.Fatalf("deactivating the window: open=%v cancelled=%d", confirmOpen.Peek(), cancelled)
 	}
 }
 
 // Under reduced motion the bar stays one live element as the preference
 // turns on while it shows, and a theme change recolours it at once.
 func TestActionBarStaysWholeAndStillAsReducedMotionTurnsOn(t *testing.T) {
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Children(func() {
-			ActionBar(c, true, ActionBarOptions{Label: "selected", Count: 2,
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			ActionBar(func() bool { return true }, ActionBarOptions{Label: "selected", Count: 2,
 				Actions: []navigation.OverflowItem{{Label: "Archive"}}})
 		})
 	}, 480, 320)
@@ -323,12 +326,12 @@ func TestActionBarStaysWholeAndStillAsReducedMotionTurnsOn(t *testing.T) {
 	before := shown()
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
 	tt.Frame()
-	if after := shown(); after != before || tt.FramePending() {
-		t.Fatalf("reduced motion on: %d texts of the bar, was %d; still animating %v", after, before, tt.FramePending())
+	if after := shown(); after != before || tt.FrameRequested() {
+		t.Fatalf("reduced motion on: %d texts of the bar, was %d; still animating %v", after, before, tt.FrameRequested())
 	}
 	tt.SetDark(true)
 	tt.Frame()
-	if tt.FramePending() {
+	if tt.FrameRequested() {
 		t.Fatal("a theme change under reduced motion fades the bar's colours")
 	}
 }

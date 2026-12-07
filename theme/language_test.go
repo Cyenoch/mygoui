@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -44,7 +45,7 @@ func readPublished() published {
 		light: theme.ColorsForMode(false), dark: theme.ColorsForMode(true),
 		radii: theme.RadiusScale(), space: theme.Space(1), size: theme.FontSize(),
 		body: theme.Base(), heading: theme.H1(),
-		family: theme.FontFamily(nil), mono: theme.MonoFontFamily(),
+		family: theme.FontFamily(), mono: theme.MonoFontFamily(),
 		motion:        [8]time.Duration{m.State, m.Reveal, m.Roll, m.Shift, m.Page, m.Popup, m.Dialog, m.Drawer},
 		effects:       theme.Effects(),
 		overlayLayers: len(overlay), overlayEdge: overlay[len(overlay)-1],
@@ -132,7 +133,7 @@ func assertCurve(t *testing.T, name string, got, want ui.Easing) {
 func TestRestoredPreferencesStillFollowALaterTheme(t *testing.T) {
 	useTheme(t, theme.Default())
 	saved := theme.PreferencesSnapshot()
-	saved.Accent = ui.RGB(200, 40, 40)
+	saved.Accent = s.RGB(200, 40, 40)
 	theme.Configure(saved)
 
 	th := theme.Default()
@@ -178,7 +179,7 @@ func TestUseRejectsDurationsComponentsCannotRun(t *testing.T) {
 }
 
 func TestThemeSuppliesPaletteAndGeometryTogether(t *testing.T) {
-	brand, paper := ui.RGB(30, 90, 180), ui.RGB(20, 22, 28)
+	brand, paper := s.RGB(30, 90, 180), s.RGB(20, 22, 28)
 	th := theme.Default()
 	th.Light.Primary, th.Dark.Background = brand, paper
 	th.Radius, th.Spacing.Unit = 4, 5
@@ -255,7 +256,7 @@ func TestThemeCopiesCallerOwnedLayers(t *testing.T) {
 }
 
 func TestPreferencesResolveOverACustomTheme(t *testing.T) {
-	brand, link, paper := ui.RGB(30, 90, 180), ui.RGB(0, 110, 200), ui.RGB(250, 248, 240)
+	brand, link, paper := s.RGB(30, 90, 180), s.RGB(0, 110, 200), s.RGB(250, 248, 240)
 	th := theme.Default()
 	th.Light.Primary, th.Light.Link = brand, link
 	th.Radius = 6
@@ -279,7 +280,7 @@ func TestPreferencesResolveOverACustomTheme(t *testing.T) {
 		t.Error("a light override changed the dark palette")
 	}
 
-	accent := ui.RGB(200, 40, 40)
+	accent := s.RGB(200, 40, 40)
 	theme.UpdatePreferences(func(p *theme.Preferences) { p.Accent = accent })
 	light = theme.ColorsForMode(false)
 	if light.Primary != accent || light.Selection != accent.Alpha(0.2) {

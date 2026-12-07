@@ -29,14 +29,14 @@ Each call takes the element after its children and styling are set and
 returns it:
 
 ```go
-func masked(c *ui.Context) {
-	preview := ui.Column(c).Height(184).Radius(10).Clip()
+func masked() {
+	preview := ui.Column().Style(s.Height(184), s.Radius(10), s.Overflow(s.Clip))
 	preview.Children(func() {
 		for i := range 8 {
-			ui.Text(c.Key(i), fmt.Sprintf("Release 2.%d", 8-i))
+			ui.Text(fmt.Sprintf("Release 2.%d", 8-i)).Key(i)
 		}
 	})
-	effect.Mask(c, preview, effect.MaskOptions{Edges: effect.EdgeBottom, Radius: 10})
+	effect.Mask(preview, effect.MaskOptions{Edges: effect.EdgeBottom, Radius: 10})
 }
 ```
 
@@ -71,7 +71,7 @@ compiled the first time it paints, so a fallback compiles nothing.
 ## Mask
 
 ```go
-func Mask(c *ui.Context, e ui.Element, o MaskOptions) ui.Element
+func Mask(e ui.Element, o MaskOptions) ui.Element
 ```
 
 | Option | Zero value | Meaning |
@@ -94,7 +94,7 @@ right-to-left layouts. A scroll viewport uses
 ## Shimmer
 
 ```go
-func Shimmer(c *ui.Context, e ui.Element, o ShimmerOptions) ui.Element
+func Shimmer(e ui.Element, o ShimmerOptions) ui.Element
 ```
 
 | Option | Zero value | Meaning |
@@ -105,14 +105,14 @@ The loop and the band's strength are the theme's (see Tokens); there is no
 per-call override.
 
 ```go
-func profile(c *ui.Context, loading bool) {
-	placeholder := ui.Column(c).Gap(8).Label("Loading profile")
+func profile(loading bool) {
+	placeholder := ui.Column().Style(s.Gap(8)).Label("Loading profile")
 	placeholder.Children(func() {
-		mygoui.Skeleton(c, mygoui.SkeletonOptions{Height: 12, Animation: mygoui.SkeletonNone})
-		mygoui.Skeleton(c, mygoui.SkeletonOptions{Width: 120, Height: 12, Animation: mygoui.SkeletonNone})
+		mygoui.Skeleton(mygoui.SkeletonOptions{Height: 12, Animation: mygoui.SkeletonNone})
+		mygoui.Skeleton(mygoui.SkeletonOptions{Width: 120, Height: 12, Animation: mygoui.SkeletonNone})
 	})
 	if loading {
-		effect.Shimmer(c, placeholder, effect.ShimmerOptions{})
+		effect.Shimmer(placeholder, effect.ShimmerOptions{})
 	}
 }
 ```
@@ -131,7 +131,7 @@ this effect; a component with a `Loading` flag draws its own placeholders.
 ## Reveal
 
 ```go
-func Reveal(c *ui.Context, e ui.Element, o RevealOptions) ui.Element
+func Reveal(e ui.Element, o RevealOptions) ui.Element
 ```
 
 | Option | Zero value | Meaning |
@@ -143,20 +143,20 @@ The duration, the curve and the depth of the fading front are the theme's
 (`Motion.Reveal`, `Motion.Ease`, `Effects.FadeEdge`).
 
 ```go
-func summary(c *ui.Context, arrived bool, text string) {
+func summary(arrived bool, text string) {
 	if !arrived {
 		return
 	}
-	block := ui.Column(c).Gap(4)
-	block.Children(func() { ui.Text(c, text) })
-	effect.Reveal(c, block, effect.RevealOptions{})
+	block := ui.Column().Style(s.Gap(4))
+	block.Children(func() { ui.Text(text) })
+	effect.Reveal(block, effect.RevealOptions{})
 }
 ```
 
 The reveal plays once, when the element is first built, and then returns
 the element untouched: no layer and no frames at rest. Apply it to content
 that arrives, not to what a window opens with. An element built under a new
-`c.Key` reveals again, so do not put it on virtualized rows, which are
+`.Key(...)` reveals again, so do not put it on virtualized rows, which are
 rebuilt as they scroll into view. Under reduced motion the element fades in
 over the same duration with no travelling front.
 

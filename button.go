@@ -6,6 +6,7 @@ import (
 	"github.com/Cyenoch/mygoui/internal/busy"
 	"github.com/Cyenoch/mygoui/internal/style"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -36,19 +37,22 @@ const (
 // ButtonOptions configures a native button. Label is always the accessible
 // name, including icon-only layouts and custom content.
 type ButtonOptions struct {
-	Label     string
-	Icon      *ui.SVG
-	EndIcon   *ui.SVG
-	Variant   ButtonVariant
-	Size      theme.ButtonSize
-	IconOnly  bool
-	FullWidth bool
-	Loading   bool
-	Disabled  bool
-	OnClick   func()
-	Handle    *ui.Handle
-	Tooltip   string
-	Content   func()
+	Label        string
+	Icon         *ui.SVG
+	IconFunc     func() *ui.SVG
+	EndIcon      *ui.SVG
+	Variant      ButtonVariant
+	VariantFunc  func() ButtonVariant
+	Size         theme.ButtonSize
+	IconOnly     bool
+	FullWidth    bool
+	Loading      bool
+	LoadingFunc  func() bool
+	Disabled     bool
+	DisabledFunc func() bool
+	OnClick      func()
+	Tooltip      string
+	Content      func()
 
 	// Align overrides the centered label placement, for navigation rows and
 	// other left-aligned actions.
@@ -57,47 +61,24 @@ type ButtonOptions struct {
 	// Corners overrides the uniform radius. Nil keeps the default;
 	// a zero array makes square corners.
 	Corners *[4]float32
+
+	// Ref, when non-nil, receives the built button element.
+	Ref *ui.Element
 }
 
 // buttonPressDuration is the native press-feedback transition.
 const buttonPressDuration = 250 * time.Millisecond
 
-// pressedPose applies native press feedback around the element's center.
-// The element is posed at rest in every build, so the first press animates
-// from 1: MyGo shows a pose it was not posed with in the frame before at its
-// target, which would otherwise snap to the pressed size. AnimatePose moves
-// the committed box in paint-only frames and settles at once while the
-// desktop asks for less motion.
-//
-// MyGo rasterizes a scaled rounded clip on the CPU in every frame of the
-// motion, so the element moves one bitmap of itself (Cache) while pressed
-// and until its release settles. The pose runs in frames that do not build
-// the view, so a frame is asked for when it settles, to drop the bitmap.
-func pressedPose(c *ui.Context, e ui.Element, pressed bool, scale float32) ui.Element {
-	pose := ui.Pose{Scale: 1}
-	if pressed {
-		pose.Scale = scale
-	}
-	press := ui.Local(e, pressPoseKey{}, func() pressPoseState { return pressPoseState{pressed: pressed} })
-	if press.pressed != pressed {
-		press.pressed, press.changed = pressed, c.Now()
-	}
-	if left := buttonPressDuration - c.Now().Sub(press.changed); pressed || left > 0 {
-		e.Cache()
-		if !pressed {
-			c.After(left)
-		}
-	}
-	return e.TransformOrigin(0.5, 0.5).
-		AnimatePose(pose, ui.Animation{Duration: buttonPressDuration, Ease: theme.Motion().Ease})
-}
-
-type pressPoseKey struct{}
-
-// pressPoseState is when the press last started or ended.
-type pressPoseState struct {
-	pressed bool
-	changed time.Time
+// pressScaleAttr applies native centered press scale animation.
+func pressScaleAttr(scale float32) s.Attr {
+	return s.Of(
+		s.Origin(0.5, 0.5),
+		s.Pressed(s.Scale(scale)),
+		ui.Animate(&ui.Transition{
+			Animation: ui.Animation{Duration: buttonPressDuration, Ease: theme.Motion().Ease},
+			Pose:      true,
+		}),
+	)
 }
 
 // joinAdjust carries joined-group geometry into the internal builders
@@ -109,6 +90,10 @@ type joinAdjust struct {
 	borders    [4]float32
 	hasBorders bool
 	grouped    bool
+	// index and count let grouped builders recompute segment corners and borders
+	// dynamically without wrapping children in ui.Dynamic.
+	index int
+	count int
 	// seam paints a separator at the shared edge of the next segment.
 	seam     bool
 	vertical bool
@@ -175,44 +160,64 @@ func joinBorders(vertical bool, index, count int, rtl bool) [4]float32 {
 }
 
 // joinSeam paints a 1 DIP group separator without taking layout width.
-func joinSeam(e ui.Element, vertical, rtl bool, ink ui.Color) ui.Element {
-	if ink.A == 0 {
-		return e
-	}
+func joinSeam(e ui.Element, vertical bool, rtl func() bool, ink func() s.Color) ui.Element {
+	ui.Effect(func() {
+		_ = ink()
+		_ = rtl()
+		e.Repaint()
+	})
 	w := float32(theme.Hairline)
-	ink = ink.Alpha(0.15)
-	radius := theme.RadiusScale().SM
 	return e.DrawOver(func(p *ui.Painter, r ui.Rect) {
+		col := ink().Alpha(0.15)
+		if col.A == 0 {
+			return
+		}
+		radius := theme.RadiusScale().SM
 		if vertical {
-			p.Fill(ui.Rect{X: r.X + r.W*0.25, Y: r.Y, W: r.W * 0.5, H: w}, ink, radius)
+			p.Fill(ui.Rect{X: r.X + r.W*0.25, Y: r.Y, W: r.W * 0.5, H: w}, col, radius)
 			return
 		}
 		x := r.X
-		if rtl {
+		if rtl() {
 			x = r.X + r.W - w
 		}
-		p.Fill(ui.Rect{X: x, Y: r.Y + r.H*0.25, W: w, H: r.H * 0.5}, ink, radius)
+		p.Fill(ui.Rect{X: x, Y: r.Y + r.H*0.25, W: w, H: r.H * 0.5}, col, radius)
 	})
 }
 
 // Button builds a coss action on MyGo's native focusable button base.
 // A pending spinner crossfades over the content, preserving the button size.
-func Button(c *ui.Context, o ButtonOptions) ui.Element {
+func Button(o ButtonOptions) ui.Element {
 	var adj joinAdjust
 	if o.Corners != nil {
 		adj.corners, adj.hasCorners = *o.Corners, true
 	}
-	return buttonView(c, o, adj)
+	return buttonView(o, adj)
 }
 
 // buttonView is the builder Button and ButtonGroup share, so a group can
 // supply its segment geometry without an ambient scope.
-func buttonView(c *ui.Context, o ButtonOptions, adj joinAdjust) ui.Element {
-	t := theme.Colors(c)
-	pending := o.Loading
-	disabled := o.Disabled
+func buttonView(o ButtonOptions, adj joinAdjust) ui.Element {
+	c := ui.Current()
+	isLoading := func() bool {
+		if o.LoadingFunc != nil {
+			return o.LoadingFunc()
+		}
+		return o.Loading
+	}
+	variantOf := func() ButtonVariant {
+		if o.VariantFunc != nil {
+			return o.VariantFunc()
+		}
+		return o.Variant
+	}
+	isDisabled := func() bool {
+		if o.DisabledFunc != nil {
+			return o.DisabledFunc()
+		}
+		return o.Disabled
+	}
 	height := theme.ButtonHeight(o.Size)
-	radius := theme.RadiusScale().LG
 	paddingX := float32(11)
 	glyph := float32(theme.IconMD)
 	font := theme.SM()
@@ -226,7 +231,6 @@ func buttonView(c *ui.Context, o ButtonOptions, adj joinAdjust) ui.Element {
 		paddingX = 7
 		font = theme.XS()
 		font.Weight = theme.WeightMedium
-		radius = theme.RadiusScale().MD
 	case theme.ButtonExtraLarge:
 		paddingX = 15
 		font = theme.Base()
@@ -235,62 +239,150 @@ func buttonView(c *ui.Context, o ButtonOptions, adj joinAdjust) ui.Element {
 	if o.IconOnly {
 		paddingX = 0
 	}
-	side := theme.Scale(c, height)
-	iconSize := theme.Scale(c, glyph)
+	side := theme.Scale(height)
+	iconSize := theme.Scale(glyph)
 
-	e := ui.ButtonBase(c).MinHeight(side).Gap(theme.Space(2)).
-		PaddingX(paddingX).PaddingY(0).Center().Shrink(0).
-		FocusRing(true).Label(o.Label).Busy(pending)
-	swap := busy.Swap(e, pending)
+	attrs := []s.Attr{
+		s.MinHeight(side),
+		s.Gap(theme.Space(2)),
+		s.Padding(0, paddingX, 0, paddingX),
+		s.Align(s.Center),
+		s.Justify(s.Center),
+		s.NoShrink(true),
+		s.Overflow(s.Clip),
+	}
 	if adj.hasCorners {
-		e = e.Radius(adj.corners[0], adj.corners[1], adj.corners[2], adj.corners[3])
+		attrs = append(attrs, s.Radius(adj.corners[0], adj.corners[1], adj.corners[2], adj.corners[3]))
+	} else if adj.grouped {
+		attrs = append(attrs, s.Dynamic(func() s.Attr {
+			_ = theme.Version()
+			corners := joinCorners(adj.vertical, adj.index, adj.count, theme.RadiusScale().LG, c.Direction() == ui.RightToLeft)
+			return s.Radius(corners[0], corners[1], corners[2], corners[3])
+		}))
 	} else {
-		e = e.Radius(radius)
+		attrs = append(attrs, s.Radius(func() float32 {
+			_ = theme.Version()
+			if o.Size == theme.ButtonExtraSmall {
+				return theme.RadiusScale().MD
+			}
+			return theme.RadiusScale().LG
+		}))
 	}
 	if o.FullWidth {
-		e.FillWidth()
+		attrs = append(attrs, s.Width(s.Fill))
 	} else {
-		e.AlignSelf(ui.Start)
+		attrs = append(attrs, s.AlignSelf(s.Start))
 	}
 	switch o.Align {
 	case ButtonAlignStart:
-		e.Justify(ui.Start)
+		attrs = append(attrs, s.Justify(s.Start))
 	case ButtonAlignEnd:
-		e.Justify(ui.End)
+		attrs = append(attrs, s.Justify(s.End))
 	}
 	if o.IconOnly {
-		e.Width(side).MinWidth(side)
+		attrs = append(attrs, s.Width(side), s.MinWidth(side))
 	}
-	e = style.Disabled(e, disabled)
-	if o.Handle != nil {
-		e.Bind(o.Handle)
+	if o.VariantFunc != nil {
+		attrs = append(attrs,
+			s.Dynamic(func() s.Attr {
+				v := variantOf()
+				if v != ButtonOutline && v != ButtonDestructiveOutline {
+					return s.Of()
+				}
+				if adj.hasBorders {
+					return s.Of(
+						s.BorderWidth(adj.borders[0], adj.borders[1], adj.borders[2], adj.borders[3]),
+						s.BorderColor(func() s.Color { return theme.ColorsFor(c).Input }),
+					)
+				}
+				if adj.grouped {
+					borders := joinBorders(adj.vertical, adj.index, adj.count, c.Direction() == ui.RightToLeft)
+					return s.Of(
+						s.BorderWidth(borders[0], borders[1], borders[2], borders[3]),
+						s.BorderColor(func() s.Color { return theme.ColorsFor(c).Input }),
+					)
+				}
+				return s.Of(
+					s.BorderWidth(theme.Hairline),
+					s.BorderColor(func() s.Color { return theme.ColorsFor(c).Input }),
+				)
+			}),
+		)
+	} else if o.Variant == ButtonOutline || o.Variant == ButtonDestructiveOutline {
+		if adj.hasBorders {
+			attrs = append(attrs, s.BorderWidth(adj.borders[0], adj.borders[1], adj.borders[2], adj.borders[3]))
+		} else if adj.grouped {
+			attrs = append(attrs, s.Dynamic(func() s.Attr {
+				borders := joinBorders(adj.vertical, adj.index, adj.count, c.Direction() == ui.RightToLeft)
+				return s.BorderWidth(borders[0], borders[1], borders[2], borders[3])
+			}))
+		} else {
+			attrs = append(attrs, s.BorderWidth(theme.Hairline))
+		}
+		attrs = append(attrs, s.BorderColor(func() s.Color { return theme.ColorsFor(c).Input }))
+	}
+	attrs = append(attrs,
+		s.TextColor(func() s.Color {
+			_, _, _, fg := buttonColors(theme.ColorsFor(c), variantOf(), c.Theme().Dark)
+			return fg
+		}),
+		style.DynamicBackgroundAttr(func() (bg, hover, pressed s.Color) {
+			bg, hover, pressed, _ = buttonColors(theme.ColorsFor(c), variantOf(), c.Theme().Dark)
+			if isLoading() {
+				// A pending press keeps the readable surface and takes no pointer
+				// face; it is not dimmed like an unavailable control.
+				return bg, bg, bg
+			}
+			return bg, hover, pressed
+		}),
+	)
+	if !adj.grouped {
+		attrs = append(attrs, s.Dynamic(func() s.Attr {
+			if isDisabled() {
+				return s.Of()
+			}
+			dark := c.Theme().Dark
+			v := variantOf()
+			bg, _, _, _ := buttonColors(theme.ColorsFor(c), v, dark)
+			switch v {
+			case ButtonPrimary, ButtonDanger:
+				rest := []s.BoxShadow{
+					{X: 0, Y: 1, Blur: 2, Color: bg.Alpha(0.24)},
+					{X: 0, Y: 1, Color: s.RGBA(255, 255, 255, 0.16), Inset: true},
+				}
+				return s.Of(s.Shadow(rest), s.Pressed(s.Shadow(s.BoxShadow{})))
+			case ButtonOutline, ButtonDestructiveOutline:
+				layers := style.BoxShadows(theme.FieldShadows(dark))
+				return s.Of(s.Shadow(layers), s.Pressed(s.Shadow(s.BoxShadow{})))
+			}
+			return s.Of()
+		}))
 	}
 
-	bg, hover, pressed, fg := buttonColors(t, o.Variant, c.Theme().Dark)
-	if pending {
-		// A pending press keeps the readable surface and takes no pointer
-		// face; it is not dimmed like an unavailable control.
-		hover, pressed = bg, bg
+	e := ui.ButtonBase().Group().Label(o.Label)
+	if o.LoadingFunc != nil {
+		e.Busy(o.LoadingFunc)
+	} else {
+		e.Busy(o.Loading)
 	}
-	e.TextColor(fg)
-	if o.Variant == ButtonOutline || o.Variant == ButtonDestructiveOutline {
-		if adj.hasBorders {
-			e = e.BorderWidth(adj.borders[0], adj.borders[1], adj.borders[2], adj.borders[3]).
-				BorderColor(t.Input)
-		} else {
-			e.Border(theme.Hairline, t.Input)
-		}
+	if o.DisabledFunc != nil {
+		e.Disabled(o.DisabledFunc)
+	} else if o.Disabled {
+		e.Disabled(true)
 	}
-	if !disabled && !e.Pressed() && !adj.grouped {
-		switch o.Variant {
-		case ButtonPrimary, ButtonDanger:
-			e = e.Shadow(0, 1, 2, 0, bg.Alpha(0.24)).InsetShadow(0, 1, 0, 0, ui.RGBA(255, 255, 255, 0.16))
-		case ButtonOutline, ButtonDestructiveOutline:
-			e = style.Shadow(e, c, theme.FieldShadows(c.Theme().Dark))
-		}
+	if adj.hasCorners || adj.grouped {
+		e = style.CornerFocusRing(e, adj.corners)
+	} else {
+		e.FocusRing(true)
 	}
-	if o.OnClick != nil && !disabled && !pending {
-		e.OnClick(o.OnClick)
+	e = e.Style(attrs...)
+
+	if o.OnClick != nil {
+		e.OnClick(func() {
+			if !isDisabled() && !isLoading() {
+				o.OnClick()
+			}
+		})
 	}
 	if o.Tooltip != "" {
 		e.Tooltip(o.Tooltip)
@@ -298,58 +390,80 @@ func buttonView(c *ui.Context, o ButtonOptions, adj joinAdjust) ui.Element {
 		e.Tooltip(o.Label)
 	}
 
+	swap := busy.Swap(isLoading)
 	content := func() {
-		row := ui.Row(c).Center().Gap(theme.Space(2)).MinWidth(0)
-		if swap > 0 {
-			row.Opacity(1 - swap)
-		}
+		row := ui.Row().Style(
+			s.Align(s.Center),
+			s.Justify(s.Center),
+			s.Gap(theme.Space(2)),
+			s.MinWidth(0),
+			ui.LiveOpacity(func() float32 { return 1 - swap.Get() }),
+		)
 		row.Children(func() {
-			if o.Icon != nil {
-				stateIcon(c, o.Icon).Size(iconSize, iconSize).Shrink(0).Margin(0, -2).Opacity(0.8)
+			if o.IconFunc != nil {
+				ui.DynamicOn(o.IconFunc, func(glyph *ui.SVG) {
+					if glyph != nil {
+						stateIcon(glyph).Style(s.Width(iconSize), s.Height(iconSize), s.NoShrink(true), s.Margin(0, -2), s.Opacity(0.8))
+					}
+				})
+			} else if o.Icon != nil {
+				stateIcon(o.Icon).Style(s.Width(iconSize), s.Height(iconSize), s.NoShrink(true), s.Margin(0, -2), s.Opacity(0.8))
 			}
 			if o.Content != nil {
 				o.Content()
 			} else if !o.IconOnly {
-				label := style.Text(ui.Text(c, o.Label), c, font).SingleLine()
-				if o.Variant == ButtonLink && (e.Hovered() || e.Pressed()) {
-					label.DrawOver(func(p *ui.Painter, r ui.Rect) { p.Line(r.X, r.Y+r.H-1, r.X+r.W, r.Y+r.H-1, 1, fg) })
+				label := style.Text(ui.Text(o.Label), font).Style(s.SingleLine(true))
+				if o.VariantFunc != nil || o.Variant == ButtonLink {
+					label.Style(s.Dynamic(func() s.Attr {
+						if isDisabled() || variantOf() != ButtonLink {
+							return s.Of()
+						}
+						return s.Of(s.GroupHover(s.Underline(true)), s.GroupPressed(s.Underline(true)))
+					}))
 				}
 			}
 			if o.EndIcon != nil && !o.IconOnly {
-				ui.Icon(c, o.EndIcon).Size(iconSize, iconSize).Shrink(0).Margin(0, -2).Opacity(0.8)
+				ui.Icon(o.EndIcon).Style(s.Width(iconSize), s.Height(iconSize), s.NoShrink(true), s.Margin(0, -2), s.Opacity(0.8))
 			}
 		})
 	}
-	var overlay func()
-	if swap > 0 {
-		spinnerInk := fg
-		if o.Variant == ButtonDestructiveOutline {
-			spinnerInk = t.Foreground
-		}
-		overlay = func() {
-			ui.Box(c).Absolute().Left(0).Right(0).Top(0).Bottom(0).Center().Opacity(swap).Children(func() {
-				busy.Spinner(c, glyph, spinnerInk)
+	e.Children(func() {
+		content()
+		ui.Show(func() bool { return swap.Get() > 0 }, func() {
+			ui.Box().Style(
+				s.Position(s.Absolute),
+				s.Left(0), s.Right(0), s.Top(0), s.Bottom(0),
+				s.Align(s.Center),
+				s.Justify(s.Center),
+				ui.LiveOpacity(swap),
+			).Children(func() {
+				ui.Dynamic(func() {
+					t := theme.ColorsFor(c)
+					v := variantOf()
+					var ink s.Color
+					if v == ButtonDestructiveOutline {
+						ink = t.Foreground
+					} else {
+						_, _, _, ink = buttonColors(t, v, c.Theme().Dark)
+					}
+					busy.Spinner(glyph, ink)
+				})
 			})
-		}
-	}
-	if adj.hasCorners {
-		e = style.CornerFill(c, e, theme.Space(2), adj.corners, bg, hover, pressed, content, overlay)
-	} else {
-		e = style.Background(e, radius, bg, hover, pressed)
-		e.Children(func() {
-			content()
-			if overlay != nil {
-				overlay()
-			}
+		})
+	})
+	if adj.seam {
+		e = joinSeam(e, adj.vertical, func() bool { return c.Direction() == ui.RightToLeft }, func() s.Color {
+			_, _, _, fg := buttonColors(theme.ColorsFor(c), variantOf(), c.Theme().Dark)
+			return fg
 		})
 	}
-	if adj.seam {
-		e = joinSeam(e, adj.vertical, c.Direction() == ui.RightToLeft, fg)
+	if o.Ref != nil {
+		e.Ref(o.Ref)
 	}
 	return e
 }
 
-func buttonColors(t theme.Palette, v ButtonVariant, dark bool) (bg, hover, pressed, fg ui.Color) {
+func buttonColors(t theme.Palette, v ButtonVariant, dark bool) (bg, hover, pressed, fg s.Color) {
 	dim := theme.Effects().HoverOpacity
 	switch v {
 	case ButtonSecondary, ButtonTertiary:
@@ -360,11 +474,11 @@ func buttonColors(t theme.Palette, v ButtonVariant, dark bool) (bg, hover, press
 		}
 		return t.Popover, t.Accent.Alpha(0.5), t.Accent.Alpha(0.5), t.Foreground
 	case ButtonGhost:
-		return ui.Transparent, t.Accent, t.Accent, t.Foreground
+		return s.Transparent, t.Accent, t.Accent, t.Foreground
 	case ButtonLink:
-		return ui.Transparent, ui.Transparent, ui.Transparent, t.Foreground
+		return s.Transparent, s.Transparent, s.Transparent, t.Foreground
 	case ButtonDanger:
-		return t.Destructive, t.Destructive.Alpha(dim), t.Destructive.Alpha(dim), ui.RGB(255, 255, 255)
+		return t.Destructive, t.Destructive.Alpha(dim), t.Destructive.Alpha(dim), s.RGB(255, 255, 255)
 	case ButtonDestructiveOutline:
 		bg := t.Popover
 		if dark {
@@ -390,6 +504,7 @@ type ButtonGroupOptions struct {
 	Orientation ButtonGroupOrientation
 	FullWidth   bool
 	Separators  bool
+	Ref         *ui.Element
 }
 
 // ButtonGroup builds buttons with only the outer corners rounded, as coss ui
@@ -397,42 +512,44 @@ type ButtonGroupOptions struct {
 // context and keeping each action independently focusable. Separators paint
 // a half-height divider at each shared edge instead of taking layout width.
 // Adjacent outline edges are removed, and buttons do not scale on press.
-func ButtonGroup(c *ui.Context, o ButtonGroupOptions, buttons ...ButtonOptions) ui.Element {
+func ButtonGroup(o ButtonGroupOptions, buttons ...ButtonOptions) ui.Element {
 	vertical := o.Orientation == GroupVertical
 	var e ui.Element
 	if vertical {
-		e = ui.Column(c).Gap(0).MinWidth(0)
+		e = ui.Column().Style(s.Gap(0), s.MinWidth(0))
 	} else {
-		e = ui.Row(c).Gap(0).MinWidth(0)
+		e = ui.Row().Style(s.Gap(0), s.MinWidth(0))
 	}
 	if o.FullWidth {
-		e.FillWidth()
+		e.Style(s.Width(s.Fill))
 	} else {
-		e.AlignSelf(ui.Start)
+		e.Style(s.AlignSelf(s.Start))
 	}
-	radius := theme.RadiusScale().LG
-	rtl := c.Direction() == ui.RightToLeft
 	n := len(buttons)
 	e.Children(func() {
 		for i := range buttons {
 			b := buttons[i]
-			adj := joinAdjust{grouped: true, vertical: vertical}
-			adj.corners, adj.hasCorners = joinCorners(vertical, i, n, radius, rtl), true
-			if b.Variant == ButtonOutline || b.Variant == ButtonDestructiveOutline {
-				adj.borders, adj.hasBorders = joinBorders(vertical, i, n, rtl), true
+			adj := joinAdjust{
+				grouped:  true,
+				index:    i,
+				count:    n,
+				seam:     o.Separators && i > 0,
+				vertical: vertical,
 			}
-			adj.seam = o.Separators && i > 0
 			if o.FullWidth && vertical {
 				b.FullWidth = true
 			}
-			item := buttonView(c, b, adj)
+			item := buttonView(b, adj)
 			if vertical {
-				item.FillWidth()
+				item.Style(s.Width(s.Fill))
 			}
 			if o.FullWidth && !vertical {
-				item.Grow(1).Basis(0).MinWidth(0)
+				item.Style(s.Grow(1), s.Basis(0), s.MinWidth(0))
 			}
 		}
 	})
+	if o.Ref != nil {
+		e.Ref(o.Ref)
+	}
 	return e
 }

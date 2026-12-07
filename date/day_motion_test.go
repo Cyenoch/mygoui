@@ -12,8 +12,8 @@ import (
 // and a calendar built with a chosen day showing it at once.
 func TestCalendarDayFillFadesIn(t *testing.T) {
 	st := &date.CalendarState{}
-	tt := start(t, func(c *ui.Context) {
-		date.Calendar(c, date.CalendarOptions{Today: march, DayLabel: label}, st)
+	tt := start(t, func() {
+		date.Calendar(date.CalendarOptions{Today: march, DayLabel: label}, st)
 	}, 360, 420)
 	before := sampleRaw(t, tt, "2026-03-20")
 	if err := tt.Click("2026-03-20"); err != nil {
@@ -28,8 +28,8 @@ func TestCalendarDayFillFadesIn(t *testing.T) {
 	}
 
 	chosen := &date.CalendarState{Value: time.Date(2026, time.March, 20, 12, 0, 0, 0, time.UTC)}
-	tt = start(t, func(c *ui.Context) {
-		date.Calendar(c, date.CalendarOptions{Today: march, DayLabel: label}, chosen)
+	tt = start(t, func() {
+		date.Calendar(date.CalendarOptions{Today: march, DayLabel: label}, chosen)
 	}, 360, 420)
 	if got := sampleRaw(t, tt, "2026-03-20"); got != end {
 		t.Fatalf("a day built chosen shows %d, want %d at once", got, end)

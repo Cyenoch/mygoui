@@ -1,14 +1,10 @@
 package gallery
 
-import (
-	"github.com/egoist/mygo/ui"
-)
-
 // datesComponentState keeps every date page on the shared specimen state, so
 // the calendar, range calendar, fields and pickers agree on today and bounds.
-func datesComponentState(c *ui.Context, s *State) *datesState {
+func datesComponentState(s *State) *datesState {
 	st := StateOf[datesState](s, "dates")
-	st.ensure(c)
+	st.ensure()
 	return st
 }
 
@@ -18,19 +14,19 @@ func init() {
 		Description: "A single-day grid with bounded days, disabled dates and keyboard selection.",
 		Examples: []ComponentExample{
 			{Title: "Default",
-				Demo: func(c *ui.Context, s *State) { calendarDefaultExample(c, datesComponentState(c, s)) }},
+				Demo: func(s *State) { calendarDefaultExample(datesComponentState(s)) }},
 			{Title: "Bounded dates", Description: "Selectable days are bounded and weekends stay disabled.",
-				Demo: func(c *ui.Context, s *State) { calendarBoundedExample(c, datesComponentState(c, s)) }},
+				Demo: func(s *State) { calendarBoundedExample(datesComponentState(s)) }},
 			{Title: "Monday first", Description: "The week starts on Monday instead of Sunday.",
-				Demo: func(c *ui.Context, s *State) { calendarMondayExample(c, datesComponentState(c, s)) }},
+				Demo: func(s *State) { calendarMondayExample(datesComponentState(s)) }},
 			{Title: "Static heading", Description: "The month heading stays static by default.",
-				Demo: func(c *ui.Context, s *State) { calendarStaticHeadingExample(c, datesComponentState(c, s)) }},
+				Demo: func(s *State) { calendarStaticHeadingExample(datesComponentState(s)) }},
 			{Title: "Year picker", Description: "Enable the optional year selector in the month heading.",
-				Demo: func(c *ui.Context, s *State) { calendarYearPickerExample(c, datesComponentState(c, s)) }},
+				Demo: func(s *State) { calendarYearPickerExample(datesComponentState(s)) }},
 			{Title: "Archived", Description: "An archived calendar dims its whole grid and takes no input.",
-				Demo: func(c *ui.Context, s *State) { calendarReadOnlyExample(c, datesComponentState(c, s)) }},
+				Demo: func(s *State) { calendarReadOnlyExample(datesComponentState(s)) }},
 		},
-		Code: `date.Calendar(c, date.CalendarOptions{
+		Code: `date.Calendar(date.CalendarOptions{
     Label: "Deployment day", Today: today,
     Min: min, Max: max, DisabledDates: isWeekend, ShowYearPicker: true,
 }, &cal)`,
@@ -54,13 +50,13 @@ func init() {
 		Description: "Two-endpoint day selection with an anchored preview and swapped endpoints.",
 		Examples: []ComponentExample{
 			{Title: "Bounded weekdays", Description: "Pick a start day, then an end day inside the bounds.",
-				Demo: func(c *ui.Context, s *State) { rangeBoundedExample(c, datesComponentState(c, s)) }},
+				Demo: func(s *State) { rangeBoundedExample(datesComponentState(s)) }},
 			{Title: "Monday first", Description: "Both grids start their week on Monday.",
-				Demo: func(c *ui.Context, s *State) { rangeMondayExample(c, datesComponentState(c, s)) }},
+				Demo: func(s *State) { rangeMondayExample(datesComponentState(s)) }},
 			{Title: "Open bounds", Description: "Any two days can form the range.",
-				Demo: func(c *ui.Context, s *State) { rangeFreeExample(c, datesComponentState(c, s)) }},
+				Demo: func(s *State) { rangeFreeExample(datesComponentState(s)) }},
 		},
-		Code: `date.RangeCalendar(c, date.RangeCalendarOptions{
+		Code: `date.RangeCalendar(date.RangeCalendarOptions{
     Label: "Release window", Today: today,
     Min: min, Max: max, DisabledDates: isWeekend, ShowYearPicker: true,
 }, &rangeState)`,
@@ -84,13 +80,13 @@ func init() {
 		Description: "An ISO 8601 date editor that commits complete, in-bounds text as it is typed.",
 		Examples: []ComponentExample{
 			{Title: "Bounded dates", Description: "Complete in-bounds weekdays commit as they are typed.",
-				Demo: func(c *ui.Context, s *State) { dateFieldBoundedExample(c, datesComponentState(c, s)) }},
+				Demo: func(s *State) { dateFieldBoundedExample(datesComponentState(s)) }},
 			{Title: "Unbounded", Description: "Any complete ISO date is accepted.",
-				Demo: func(c *ui.Context, s *State) { dateFieldFreeExample(c, datesComponentState(c, s)) }},
+				Demo: func(s *State) { dateFieldFreeExample(datesComponentState(s)) }},
 			{Title: "Disabled", Description: "A locked field ignores text input.",
-				Demo: func(c *ui.Context, s *State) { dateFieldDisabledExample(c, datesComponentState(c, s)) }},
+				Demo: func(s *State) { dateFieldDisabledExample(datesComponentState(s)) }},
 		},
-		Code: `date.DateField(c, date.DateFieldOptions{
+		Code: `date.DateField(date.DateFieldOptions{
     Label: "Launch date", Description: "YYYY-MM-DD, weekdays only",
     Value: &launch, Min: min, Max: max,
     DisabledDates: isWeekend, Width: 200,
@@ -111,13 +107,13 @@ func init() {
 		Description: "An HH:MM or hh:mm AM/PM editor that commits a complete time as it is typed.",
 		Examples: []ComponentExample{
 			{Title: "24-hour", Description: "An HH:MM editor that commits a complete time.",
-				Demo: func(c *ui.Context, s *State) { timeField24Example(c, datesComponentState(c, s)) }},
+				Demo: func(s *State) { timeField24Example(datesComponentState(s)) }},
 			{Title: "12-hour", Description: "An hh:mm AM/PM editor over the same day.",
-				Demo: func(c *ui.Context, s *State) { timeField12Example(c, datesComponentState(c, s)) }},
+				Demo: func(s *State) { timeField12Example(datesComponentState(s)) }},
 			{Title: "Disabled", Description: "A locked time field keeps its value.",
-				Demo: func(c *ui.Context, s *State) { timeFieldDisabledExample(c, datesComponentState(c, s)) }},
+				Demo: func(s *State) { timeFieldDisabledExample(datesComponentState(s)) }},
 		},
-		Code: `date.TimeField(c, date.TimeFieldOptions{
+		Code: `date.TimeField(date.TimeFieldOptions{
     Label: "Window start", Description: "24-hour clock",
     Hour12: false, Width: 140,
 }, &start)`,
@@ -137,15 +133,15 @@ func init() {
 		Description: "A bounded date field whose trigger opens a popup calendar.",
 		Examples: []ComponentExample{
 			{Title: "Bounded picker", Description: "The popup bounds days and disables weekends.",
-				Demo: func(c *ui.Context, s *State) { datePickerBoundedExample(c, datesComponentState(c, s)) }},
+				Demo: func(s *State) { datePickerBoundedExample(datesComponentState(s)) }},
 			{Title: "Unbounded picker", Description: "The popup accepts any day.",
-				Demo: func(c *ui.Context, s *State) { datePickerFreeExample(c, datesComponentState(c, s)) }},
+				Demo: func(s *State) { datePickerFreeExample(datesComponentState(s)) }},
 			{Title: "Disabled", Description: "A locked picker cannot open its popup.",
-				Demo: func(c *ui.Context, s *State) { datePickerDisabledExample(c, datesComponentState(c, s)) }},
+				Demo: func(s *State) { datePickerDisabledExample(datesComponentState(s)) }},
 		},
-		Code: `date.DatePicker(c, date.DatePickerOptions{
+		Code: `date.DatePicker(date.DatePickerOptions{
     Label: "Deploy date", Value: &deploy,
-    State: &cal, Open: &open, Min: min, Max: max,
+    State: &cal, Open: open, Min: min, Max: max,
     Width: 220, OpenLabel: "Open deploy calendar", ShowYearPicker: true,
 })`,
 		Params: []ComponentParam{
@@ -167,15 +163,15 @@ func init() {
 		Description: "Two editable endpoints plus a popup range calendar over one shared value.",
 		Examples: []ComponentExample{
 			{Title: "Bounded range", Description: "Two editable endpoints over one bounded popup range calendar.",
-				Demo: func(c *ui.Context, s *State) { rangePickerBoundedExample(c, datesComponentState(c, s)) }},
+				Demo: func(s *State) { rangePickerBoundedExample(datesComponentState(s)) }},
 			{Title: "Unbounded range", Description: "Both endpoints accept any day.",
-				Demo: func(c *ui.Context, s *State) { rangePickerFreeExample(c, datesComponentState(c, s)) }},
+				Demo: func(s *State) { rangePickerFreeExample(datesComponentState(s)) }},
 			{Title: "Disabled", Description: "A locked picker keeps its ordered range.",
-				Demo: func(c *ui.Context, s *State) { rangePickerDisabledExample(c, datesComponentState(c, s)) }},
+				Demo: func(s *State) { rangePickerDisabledExample(datesComponentState(s)) }},
 		},
-		Code: `date.DateRangePicker(c, date.DateRangePickerOptions{
+		Code: `date.DateRangePicker(date.DateRangePickerOptions{
     Label: "Release window", Value: &window,
-    State: &rangeState, Open: &open, Min: min, Max: max,
+    State: &rangeState, Open: open, Min: min, Max: max,
     Width: 264, OpenLabel: "Open release calendar", ShowYearPicker: true,
 })`,
 		Params: []ComponentParam{

@@ -9,10 +9,10 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func newTester(view func(c *ui.Context), width, height int) *ui.Tester {
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		view(c)
+func newTester(view func(), width, height float32) *ui.Tester {
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		view()
 	}, width, height)
 	tt.SetPreferences(ui.Preferences{TextScale: 1, ReduceMotion: true})
 	tt.Frame()
@@ -31,18 +31,18 @@ func rect(t *testing.T, tt *ui.Tester, label string) ui.Rect {
 // near allows for float32 layout rounding.
 func near(got, want float32) bool { return got > want-0.01 && got < want+0.01 }
 
-func button(c *ui.Context, label string, onClick func()) {
-	mygoui.Button(c, mygoui.ButtonOptions{
+func button(label string, onClick func()) {
+	mygoui.Button(mygoui.ButtonOptions{
 		Label: label, Variant: mygoui.ButtonGhost, Size: theme.ButtonSmall, OnClick: onClick,
 	})
 }
 
-func barWith(span layout.TitleBarSpan, clicks *int) func(c *ui.Context) {
-	return func(c *ui.Context) {
-		layout.TitleBar(c, layout.TitleBarOptions{
+func barWith(span layout.TitleBarSpan, clicks *int) func() {
+	return func() {
+		layout.TitleBar(layout.TitleBarOptions{
 			Title: "Inbox", Label: "Window bar", Span: span, MinHeight: 52,
-			Leading:  func() { button(c, "Back", func() { *clicks++ }) },
-			Trailing: func() { button(c, "Share", nil) },
+			Leading:  func() { button("Back", func() { *clicks++ }) },
+			Trailing: func() { button("Share", nil) },
 		})
 	}
 }
@@ -100,8 +100,8 @@ func TestTitleBarFollowsTheWindowBandAndFullScreen(t *testing.T) {
 
 // MinHeight is the native band in window DIPs: content zoom does not grow it.
 func TestTitleBarCoversTheNativeBandUnderZoom(t *testing.T) {
-	tt := newTester(func(c *ui.Context) {
-		layout.TitleBar(c, layout.TitleBarOptions{Label: "Window bar", MinHeight: 120})
+	tt := newTester(func() {
+		layout.TitleBar(layout.TitleBarOptions{Label: "Window bar", MinHeight: 120})
 	}, 640, 300)
 	tt.SetZoom(2)
 	if r := rect(t, tt, "Window bar"); !near(r.H, 120) {
@@ -111,13 +111,13 @@ func TestTitleBarCoversTheNativeBandUnderZoom(t *testing.T) {
 
 func TestTitleBarMovesControlsBelowTheBandWhenTheyDoNotFit(t *testing.T) {
 	const width, band = 320, 52
-	view := func(c *ui.Context) {
+	view := func() {
 		// The bar is the caller's to decorate: its own drawing does not
 		// stand in the way of the measurement.
-		layout.TitleBar(c, layout.TitleBarOptions{
+		layout.TitleBar(layout.TitleBarOptions{
 			Label: "Window bar", MinHeight: band,
-			Leading:  func() { button(c, "Navigation", nil) },
-			Trailing: func() { button(c, "Appearance", nil) },
+			Leading:  func() { button("Navigation", nil) },
+			Trailing: func() { button("Appearance", nil) },
 		}).DrawOver(func(*ui.Painter, ui.Rect) {})
 	}
 	tt := newTester(view, width, 300)
@@ -130,12 +130,13 @@ func TestTitleBarMovesControlsBelowTheBandWhenTheyDoNotFit(t *testing.T) {
 		}
 	}
 	// Wide enough again, they return to the band between the insets.
-	tt.SetSize(640, 300)
+	tt.Resize(640, 300)
+	tt.Frame()
 	if r := rect(t, tt, "Navigation"); r.Y >= band || r.X < 80 {
 		t.Fatalf("Navigation = %+v, want it back in the band after the inset", r)
 	}
 	// Without window controls, moving below the band would gain no room.
-	tt.SetSize(160, 300)
+	tt.Resize(160, 300)
 	tt.SetTitleBar(ui.TitleBar{})
 	if r := rect(t, tt, "Navigation"); r.Y >= band {
 		t.Fatalf("Navigation = %+v, want it in the band of a window without controls", r)

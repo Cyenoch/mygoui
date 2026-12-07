@@ -1,10 +1,12 @@
 package content
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/Cyenoch/mygoui/internal/style"
 	"github.com/Cyenoch/mygoui/theme"
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -15,6 +17,7 @@ import (
 // leaves out the copy button.
 type HighlighterOptions struct {
 	Code     string
+	CodeFunc func() string
 	Language string
 	Title    string
 	Wrap     bool
@@ -28,108 +31,143 @@ const (
 	codeLineHeight = 20
 )
 
-type highlightKey struct {
-	code, language string
-	colors         syntaxColors
-}
-
-// highlighted keeps a block's spans until its code, language or theme
-// colours change, so a build does not tokenize again.
 type highlighted struct {
-	key   highlightKey
+	code  string
 	spans []ui.Span
 	name  string
 }
-
-type highlightStateKey struct{}
 
 // Highlighter shows code in the monospace face, colouring comments,
 // strings, numbers and keywords of the languages it knows. The code is
 // selectable; the copy button copies all of it. Blank lines around the code
 // are trimmed.
-func Highlighter(c *ui.Context, o HighlighterOptions) ui.Element {
-	t := theme.Colors(c)
-	code := strings.TrimRight(strings.TrimLeft(o.Code, "\r\n"), " \t\r\n")
-	root := ui.Column(c).AlignSelf(ui.Stretch).MinWidth(0).Clip().Radius(theme.RadiusScale().XL).
-		Background(t.Code).TextColor(t.CodeForeground).
-		BorderWidth(theme.Hairline).BorderColor(t.Border)
-	hl := ui.Local(root, highlightStateKey{}, func() highlighted { return highlighted{} })
-	key := highlightKey{code: code, language: o.Language, colors: syntaxColorsOf(t)}
-	if hl.spans == nil || hl.key != key {
-		*hl = highlighted{key: key, spans: []ui.Span{{Text: code}}}
-		if s, ok := syntaxFor(o.Language); ok {
-			hl.spans, hl.name = highlight(code, s, key.colors), s.name
+func Highlighter(o HighlighterOptions) ui.Element {
+	c := ui.Current()
+	trimmed := func() string {
+		raw := o.Code
+		if o.CodeFunc != nil {
+			raw = o.CodeFunc()
 		}
+		return strings.TrimRight(strings.TrimLeft(raw, "\r\n"), " \t\r\n")
 	}
+	hl := ui.NewMemoFunc(func() highlighted {
+		code := trimmed()
+		t := theme.ColorsFor(c)
+		res := highlighted{code: code, spans: []ui.Span{{Text: code}}}
+		if s, ok := syntaxFor(o.Language); ok {
+			res.spans, res.name = highlight(code, s, syntaxColorsOf(t)), s.name
+		}
+		return res
+	}, func(a, b highlighted) bool {
+		return a.code == b.code && a.name == b.name && slices.EqualFunc(a.spans, b.spans, func(x, y ui.Span) bool {
+			return x.Text == y.Text
+		})
+	})
+
+	initial := hl.Get()
 	title := o.Title
 	if title == "" {
-		title = hl.name
+		title = initial.name
 	}
 	if title == "" {
 		title = o.Language
 	}
+
+	root := ui.Column().Style(
+		mygostyle.AlignSelf(mygostyle.Stretch),
+		mygostyle.MinWidth(0),
+		mygostyle.Overflow(mygostyle.Clip),
+		mygostyle.Radius(func() float32 { return theme.RadiusScale().XL }),
+		mygostyle.Background(func() mygostyle.Color { return theme.ColorsFor(c).Code }),
+		mygostyle.TextColor(func() mygostyle.Color { return theme.ColorsFor(c).CodeForeground }),
+		mygostyle.BorderWidth(theme.Hairline),
+		mygostyle.BorderColor(func() mygostyle.Color { return theme.ColorsFor(c).Border }),
+	)
 	if title != "" {
 		root.Role(ui.RoleGroup).Label(title)
 	}
 	copyButton := func() ui.Element {
-		return CopyButton(c, CopyButtonOptions{Text: code, Label: copyLabel(o.Title), Size: theme.ButtonSmall})
+		return CopyButton(CopyButtonOptions{
+			TextFunc: func() string { return hl.Peek().code },
+			Label:    copyLabel(o.Title),
+			Size:     theme.ButtonSmall,
+		})
 	}
 	return root.Children(func() {
 		if title != "" {
-			highlighterHeader(c, t, title, !o.NoCopy, copyButton)
+			highlighterHeader(title, !o.NoCopy, copyButton)
 		}
 		floats := title == "" && !o.NoCopy
-		highlighterBody(c, hl.spans, o.Wrap, floats)
+		highlighterBody(func() []ui.Span { return hl.Get().spans }, o.Wrap, floats)
 		if floats {
 			// Code is laid out left to right, so its free corner is the right.
-			inset := theme.Scale(c, theme.Space(2))
-			copyButton().Absolute().Top(inset).Right(inset)
+			inset := theme.Scale(theme.Space(2))
+			copyButton().Style(
+				mygostyle.Position(mygostyle.Absolute),
+				mygostyle.Top(inset),
+				mygostyle.Right(inset),
+			)
 		}
 	})
 }
 
-func highlighterHeader(c *ui.Context, t theme.Palette, title string, copies bool, copyButton func() ui.Element) {
+func highlighterHeader(title string, copies bool, copyButton func() ui.Element) {
+	c := ui.Current()
 	ts := theme.XS()
 	ts.Weight = theme.WeightMedium
-	ui.Row(c).FillWidth().MinWidth(0).MinHeight(theme.Scale(c, 40)).
-		AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Scale(c, theme.Space(2))).
-		Padding(0, theme.Scale(c, 10), 0, theme.Scale(c, theme.Space(4))).
-		BorderWidth(0, 0, theme.Hairline, 0).BorderColor(t.Border).
-		Children(func() {
-			style.Text(ui.Text(c, title), c, ts).MinWidth(0).SingleLine().Unselectable()
-			if copies {
-				copyButton()
-			}
-		})
+	ui.Row().Style(
+		mygostyle.Width(mygostyle.Fill),
+		mygostyle.MinWidth(0),
+		mygostyle.MinHeight(theme.Scale(40)),
+		mygostyle.Align(mygostyle.Center),
+		mygostyle.Justify(mygostyle.SpaceBetween),
+		mygostyle.Gap(theme.Scale(theme.Space(2))),
+		mygostyle.Padding(0, theme.Scale(10), 0, theme.Scale(theme.Space(4))),
+		mygostyle.BorderColor(func() mygostyle.Color { return theme.ColorsFor(c).Border }),
+		mygostyle.BorderWidth(0, 0, theme.Hairline, 0),
+	).Children(func() {
+		style.Text(ui.Text(title), ts).Style(
+			mygostyle.MinWidth(0),
+			mygostyle.SingleLine(true),
+		).Unselectable()
+		if copies {
+			copyButton()
+		}
+	})
 }
 
 // highlighterBody builds the code. reserve keeps wrapped lines clear of a
 // copy button floating over the top right corner.
-func highlighterBody(c *ui.Context, spans []ui.Span, wrap, reserve bool) {
+func highlighterBody(spans func() []ui.Span, wrap, reserve bool) {
+	c := ui.Current()
 	var outer ui.Element
 	if wrap {
-		outer = ui.Column(c)
+		outer = ui.Column()
 	} else {
-		outer = ui.ScrollHorizontal(c)
+		outer = ui.ScrollView().Style(mygostyle.Direction(mygostyle.Horizontal), mygostyle.Overflow(mygostyle.ScrollX))
 	}
 	// Code reads left to right in a right-to-left interface too.
-	outer.FillWidth().MinWidth(0).Direction(ui.LeftToRight).Children(func() {
-		pad := theme.Scale(c, theme.Space(4))
+	outer.Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0)).Direction(ui.LeftToRight).Children(func() {
+		pad := theme.Scale(theme.Space(4))
 		right := pad
 		if reserve {
-			right += theme.Scale(c, theme.ButtonHeight(theme.ButtonSmall))
+			right += theme.Scale(theme.ButtonHeight(theme.ButtonSmall))
 		}
-		inner := ui.Column(c).Padding(pad, right, pad, pad)
+		innerAttrs := []mygostyle.Attr{mygostyle.Padding(pad, right, pad, pad)}
 		if !wrap {
-			inner.Shrink(0)
+			innerAttrs = append(innerAttrs, mygostyle.NoShrink(true))
 		}
-		inner.Children(func() {
-			text := ui.RichText(c, spans...).Font(theme.MonoFontFamily()).
-				FontSize(theme.Scale(c, codeFontSize)).
-				FixedLineHeight(theme.Scale(c, codeLineHeight)).TabSize(4).Selectable()
-			if !wrap {
-				text.NoWrap()
+		ui.Column().Style(innerAttrs...).Children(func() {
+			textAttrs := []mygostyle.Attr{
+				mygostyle.Font(func() string { return theme.MonoFontFamily() }),
+				mygostyle.FontSize(func() float32 { return theme.ScaleFor(c, codeFontSize) }),
+				mygostyle.FixedLineHeight(func() float32 { return theme.ScaleFor(c, codeLineHeight) }),
+				mygostyle.TabSize(4),
 			}
+			if !wrap {
+				textAttrs = append(textAttrs, mygostyle.NoWrap(true))
+			}
+			ui.Spans(spans).Style(textAttrs...).Selectable()
 		})
 	})
 }

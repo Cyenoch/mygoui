@@ -2,6 +2,7 @@ package mygoui
 
 import (
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -29,20 +30,23 @@ type SeparatorOptions struct {
 }
 
 // Separator draws a decorative 1 DIP rule. Vertical rules stretch to the row height.
-func Separator(c *ui.Context, o SeparatorOptions) ui.Element {
-	t := theme.Colors(c)
-	color := t.Separator
-	switch o.Color {
-	case SeparatorSecondary:
-		color = t.SeparatorSecondary
-	case SeparatorTertiary:
-		color = t.SeparatorTertiary
+func Separator(o SeparatorOptions) ui.Element {
+	c := ui.Current()
+	color := func() s.Color {
+		t := theme.ColorsFor(c)
+		switch o.Color {
+		case SeparatorSecondary:
+			return t.SeparatorSecondary
+		case SeparatorTertiary:
+			return t.SeparatorTertiary
+		}
+		return t.Separator
 	}
-	e := ui.Box(c).Shrink(0).Background(color).Role(ui.RoleNone)
+	attrs := []s.Attr{s.NoShrink(true), s.Background(color)}
 	if o.Orientation == Vertical {
-		e.Width(theme.Hairline).MinHeight(theme.Space(2)).AlignSelf(ui.Stretch)
+		attrs = append(attrs, s.Width(theme.Hairline), s.MinHeight(theme.Space(2)), s.AlignSelf(s.Stretch))
 	} else {
-		e.Height(theme.Hairline).FillWidth()
+		attrs = append(attrs, s.Height(theme.Hairline), s.Width(s.Fill))
 	}
-	return e
+	return ui.Box().Style(attrs...).Role(ui.RoleNone)
 }

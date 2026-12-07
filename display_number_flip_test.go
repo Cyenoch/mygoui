@@ -23,12 +23,12 @@ func countNamed(tt *ui.Tester, name string) int {
 // value shows without moving, and assistive technology gets it as one text,
 // not a node per glyph.
 func TestNumberFlipRestsAndReadsOnce(t *testing.T) {
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		mygoui.NumberFlip(c, mygoui.NumberFlipOptions{Value: "12,480"})
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		mygoui.NumberFlip(mygoui.NumberFlipOptions{Value: "12,480"})
 	}, 240, 80)
 	findRect(t, tt, "12,480")
-	if tt.FramePending() {
+	if tt.FrameRequested() {
 		t.Fatal("a value at rest requests frames")
 	}
 	if n := countNamed(tt, "12,480"); n != 1 {
@@ -40,26 +40,26 @@ func TestNumberFlipRestsAndReadsOnce(t *testing.T) {
 // state that is neither value, then rests on the new one with no frame
 // pending, and reads as the new value alone.
 func TestNumberFlipRollsToTheNewValue(t *testing.T) {
-	value := "999"
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		mygoui.NumberFlip(c, mygoui.NumberFlipOptions{Value: value})
+	value := ui.NewSignal("999")
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		mygoui.NumberFlip(mygoui.NumberFlipOptions{ValueFunc: value.Get})
 	}, 240, 80)
-	value = "1,000"
+	value.Set("1,000")
 	tt.Frame()
-	if !tt.FramePending() {
+	if !tt.FrameRequested() {
 		t.Fatal("a change requests no frames")
 	}
 	if _, ok := tt.Find("9"); !ok {
 		t.Fatal("the old digits are gone on the first frame of the change")
 	}
 	tt.Advance(120 * time.Millisecond)
-	if !tt.FramePending() {
+	if !tt.FrameRequested() {
 		t.Fatal("the roll stopped early")
 	}
 	tt.Advance(time.Second)
 	findRect(t, tt, "1,000")
-	if tt.FramePending() {
+	if tt.FrameRequested() {
 		t.Fatal("a settled value requests frames")
 	}
 	if n := countNamed(tt, "1,000"); n != 1 || countNamed(tt, "999") != 0 {
@@ -70,15 +70,15 @@ func TestNumberFlipRollsToTheNewValue(t *testing.T) {
 // TestNumberFlipReducedMotionKeepsGlyphsInPlace pins reduced motion: digits
 // fade rather than slide, so no glyph leaves its line while changing.
 func TestNumberFlipReducedMotionKeepsGlyphsInPlace(t *testing.T) {
-	value := "10"
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		mygoui.NumberFlip(c, mygoui.NumberFlipOptions{Value: value})
+	value := ui.NewSignal("10")
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		mygoui.NumberFlip(mygoui.NumberFlipOptions{ValueFunc: value.Get})
 	}, 240, 80)
-	tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
+	tt.SetReduceMotion(true)
 	tt.Frame()
 	rest := findRect(t, tt, "10")
-	value = "20"
+	value.Set("20")
 	tt.Frame()
 	tt.Advance(100 * time.Millisecond)
 	for _, s := range []string{"2", "1"} {

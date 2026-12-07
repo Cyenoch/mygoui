@@ -7,6 +7,7 @@ import (
 	"github.com/Cyenoch/mygoui/date"
 	"github.com/Cyenoch/mygoui/locale"
 	"github.com/Cyenoch/mygoui/theme"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -16,8 +17,8 @@ func day(m time.Month, d int) time.Time { return time.Date(2026, m, d, 0, 0, 0, 
 // technology hears of the day grid: a grid of cells, the chosen one selected.
 func TestCalendarDaysAreGridCellsSelectedWhenChosen(t *testing.T) {
 	st := &date.CalendarState{Value: day(time.March, 12)}
-	tt := start(t, func(c *ui.Context) {
-		date.Calendar(c, date.CalendarOptions{Label: "Days", Today: march, DayLabel: label}, st)
+	tt := start(t, func() {
+		date.Calendar(date.CalendarOptions{Label: "Days", Today: march, DayLabel: label}, st)
 	}, 360, 560)
 	if _, ok := tt.AccessByRole(ui.RoleGrid, "Days"); !ok {
 		t.Fatal("the day grid is not a grid named Days")
@@ -35,8 +36,8 @@ func TestCalendarDaysAreGridCellsSelectedWhenChosen(t *testing.T) {
 // on days between Min and Max.
 func TestCalendarArrowsStopAtTheBounds(t *testing.T) {
 	st := &date.CalendarState{}
-	tt := start(t, func(c *ui.Context) {
-		date.Calendar(c, date.CalendarOptions{
+	tt := start(t, func() {
+		date.Calendar(date.CalendarOptions{
 			Label: "Days", Today: march, DayLabel: label,
 			Min: day(time.March, 10), Max: day(time.March, 20),
 		}, st)
@@ -66,8 +67,8 @@ func TestCalendarArrowsStopAtTheBounds(t *testing.T) {
 // keys of the day grid.
 func TestCalendarHomeEndKeepTheWeekAndShiftPagesAYear(t *testing.T) {
 	st := &date.CalendarState{}
-	tt := start(t, func(c *ui.Context) {
-		date.Calendar(c, date.CalendarOptions{Label: "Days", Today: march, DayLabel: label, FirstWeekday: time.Monday}, st)
+	tt := start(t, func() {
+		date.Calendar(date.CalendarOptions{Label: "Days", Today: march, DayLabel: label, FirstWeekday: time.Monday}, st)
 	}, 360, 560)
 	if err := tt.Click("2026-03-18"); err != nil { // a Wednesday
 		t.Fatal(err)
@@ -93,8 +94,8 @@ func TestCalendarHomeEndKeepTheWeekAndShiftPagesAYear(t *testing.T) {
 // mirrored grid.
 func TestCalendarArrowsMirrorRightToLeft(t *testing.T) {
 	st := &date.CalendarState{}
-	tt := start(t, func(c *ui.Context) {
-		date.Calendar(c, date.CalendarOptions{Label: "Days", Today: march, DayLabel: label}, st)
+	tt := start(t, func() {
+		date.Calendar(date.CalendarOptions{Label: "Days", Today: march, DayLabel: label}, st)
 	}, 360, 560)
 	tt.SetDirection(ui.RightToLeft)
 	tt.Frame()
@@ -115,8 +116,8 @@ func TestCalendarArrowsMirrorRightToLeft(t *testing.T) {
 // year grid without the year its arrows reached.
 func TestCalendarYearGridEscapeRestoresTheYear(t *testing.T) {
 	st := &date.CalendarState{}
-	tt := start(t, func(c *ui.Context) {
-		date.Calendar(c, date.CalendarOptions{Label: "Days", Today: march, DayLabel: label, ShowYearPicker: true}, st)
+	tt := start(t, func() {
+		date.Calendar(date.CalendarOptions{Label: "Days", Today: march, DayLabel: label, ShowYearPicker: true}, st)
 	}, 360, 560)
 	if err := tt.Click("March 2026, Choose year"); err != nil {
 		t.Fatal(err)
@@ -136,12 +137,12 @@ func TestDateControlsTakeTheirNamesFromTheLocale(t *testing.T) {
 	locale.Set(locale.Messages{ChooseYear: "Jahr wählen", OpenCalendar: "Kalender öffnen",
 		StartDate: "Beginn", EndDate: "Ende"})
 	t.Cleanup(func() { locale.Set(locale.Messages{}) })
-	tt := start(t, func(c *ui.Context) {
-		date.Calendar(c, date.CalendarOptions{Label: "Days", Today: march, DayLabel: label, ShowYearPicker: true}, nil)
-		date.DateRangePicker(c, date.DateRangePickerOptions{Label: "Stay", Today: march})
+	tt := start(t, func() {
+		date.Calendar(date.CalendarOptions{Label: "Days", Today: march, DayLabel: label, ShowYearPicker: true}, nil)
+		date.DateRangePicker(date.DateRangePickerOptions{Label: "Stay", Today: march})
 	}, 420, 760)
 	for _, name := range []string{"March 2026, Jahr wählen", "Kalender öffnen", "Beginn", "Ende"} {
-		if _, ok := tt.Access(name); !ok {
+		if _, ok := tt.AccessNamed(name); !ok {
 			t.Fatalf("no control is named %q", name)
 		}
 	}
@@ -153,12 +154,12 @@ func TestRangeCalendarEscapeCancelsThePendingEndpoint(t *testing.T) {
 	before := date.DateRange{Start: day(time.March, 2), End: day(time.March, 4)}
 	st := &date.RangeCalendarState{Value: before}
 	calls := 0
-	tt := start(t, func(c *ui.Context) {
-		date.RangeCalendar(c, date.RangeCalendarOptions{
+	tt := start(t, func() {
+		date.RangeCalendar(date.RangeCalendarOptions{
 			Label: "Days", Today: march, DayLabel: label,
 			OnChange: func(date.DateRange) { calls++ },
 		}, st)
-		ui.Button(c, "After")
+		ui.Button("After")
 	}, 360, 560)
 	if err := tt.Click("2026-03-20"); err != nil {
 		t.Fatal(err)
@@ -184,12 +185,12 @@ func TestRangeCalendarPreviewsTheRangeUnderThePointer(t *testing.T) {
 	tt.Advance(200 * time.Millisecond)
 	assertNoFill(t, tt, "2026-11-11", pal.Background)
 	end, _ := tt.Find("2026-11-13")
-	tt.Move(end.X+end.W/2, end.Y+end.H/2)
+	tt.MoveTo(ui.Point{X: end.X + end.W/2, Y: end.Y + end.H/2})
 	tt.Frame()
 	soft := pal.Accent.Over(pal.Background)
 	r, g, b := sampleDay(t, tt, "2026-11-11", 0.2, 0.5)
 	assertColor(t, "previewed 11", r, g, b, soft)
-	tt.Move(1, 1)
+	tt.MoveTo(ui.Point{X: 1, Y: 1})
 	tt.Frame()
 	assertNoFill(t, tt, "2026-11-11", pal.Background)
 }
@@ -197,22 +198,23 @@ func TestRangeCalendarPreviewsTheRangeUnderThePointer(t *testing.T) {
 // TestDatePickerTriggersReportExpanded checks that the calendar triggers
 // tell assistive technology whether their popup shows.
 func TestDatePickerTriggersReportExpanded(t *testing.T) {
-	var one, two bool
-	tt := start(t, func(c *ui.Context) {
-		date.DatePicker(c, date.DatePickerOptions{Label: "Due", Today: march, Open: &one, OpenLabel: "Due calendar"})
-		date.DateRangePicker(c, date.DateRangePickerOptions{Label: "Stay", Today: march, Open: &two, OpenLabel: "Stay calendar"})
+	one, two := ui.NewSignal(false), ui.NewSignal(false)
+	tt := start(t, func() {
+		date.DatePicker(date.DatePickerOptions{Label: "Due", Today: march, Open: one, OpenLabel: "Due calendar"})
+		date.DateRangePicker(date.DateRangePickerOptions{Label: "Stay", Today: march, Open: two, OpenLabel: "Stay calendar"})
 	}, 420, 760)
 	for _, name := range []string{"Due calendar", "Stay calendar"} {
 		if a, _ := tt.AccessByRole(ui.RoleButton, name); a.Expanded {
 			t.Fatalf("%s is expanded while closed", name)
 		}
 	}
-	one = true
+	one.Set(true)
 	tt.Frame()
 	if a, _ := tt.AccessByRole(ui.RoleButton, "Due calendar"); !a.Expanded {
 		t.Fatal("the date picker trigger is not expanded while its calendar shows")
 	}
-	one, two = false, true
+	one.Set(false)
+	two.Set(true)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	if a, _ := tt.AccessByRole(ui.RoleButton, "Stay calendar"); !a.Expanded {
@@ -224,8 +226,8 @@ func TestDatePickerTriggersReportExpanded(t *testing.T) {
 // a time before Min, after Max or off the step is invalid and not committed.
 func TestTimeFieldRejectsTimesOutsideItsBoundsAndStep(t *testing.T) {
 	st := &date.TimeFieldState{}
-	tt := start(t, func(c *ui.Context) {
-		date.TimeField(c, date.TimeFieldOptions{
+	tt := start(t, func() {
+		date.TimeField(date.TimeFieldOptions{
 			Label: "Start", Min: 9 * time.Hour, Max: 17 * time.Hour, Step: 15 * time.Minute,
 		}, st)
 	}, 320, 260)
@@ -257,11 +259,11 @@ func TestCalendarViewsSwapOverTheStateDuration(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = theme.Use(theme.Default()) })
 	var pal theme.Palette
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		pal = theme.Colors(c)
-		ui.Column(c).Fill().Padding(20).Background(pal.Background).Children(func() {
-			date.Calendar(c, date.CalendarOptions{Today: march, ShowYearPicker: true}, nil)
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		pal = theme.Colors()
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(20), style.Background(pal.Background)).Children(func() {
+			date.Calendar(date.CalendarOptions{Today: march, ShowYearPicker: true}, nil)
 		})
 	}, 360, 480)
 	if err := tt.Click("March 2026, Choose year"); err != nil {

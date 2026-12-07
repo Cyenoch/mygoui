@@ -13,11 +13,11 @@ func exampleFramesFixture() ComponentPage {
 	return ComponentPage{
 		ID: "examples-fixture", Title: "Examples fixture", Group: "Foundations",
 		Examples: []ComponentExample{
-			{Title: "Button variants", Demo: func(c *ui.Context, s *State) {
-				mygoui.Button(c, mygoui.ButtonOptions{Label: "Primary"})
+			{Title: "Button variants", Demo: func(s *State) {
+				mygoui.Button(mygoui.ButtonOptions{Label: "Primary"})
 			}},
-			{Title: "Second variant", Demo: func(c *ui.Context, s *State) {
-				mygoui.Button(c, mygoui.ButtonOptions{Label: "Ghost", Variant: mygoui.ButtonGhost})
+			{Title: "Second variant", Demo: func(s *State) {
+				mygoui.Button(mygoui.ButtonOptions{Label: "Ghost", Variant: mygoui.ButtonGhost})
 			}},
 		},
 		Code: "package main\n\nimport \"github.com/Cyenoch/mygoui\"\n\n" +
@@ -28,8 +28,8 @@ func exampleFramesFixture() ComponentPage {
 
 func TestWorkbenchCopyActions(t *testing.T) {
 	state := New()
-	state.Selected = "button"
-	tt := ui.NewTester(func(c *ui.Context) { View(c, state) }, 1180, 900)
+	state.Selected.Set("button")
+	tt := ui.NewTester(func() { View(state) }, 1180, 900)
 	tt.Frame()
 	before, _ := tt.Find("Copy Markdown")
 	if err := tt.Click("Copy Markdown"); err != nil {
@@ -57,7 +57,7 @@ func TestWorkbenchCopyActions(t *testing.T) {
 func TestComponentExampleFrames(t *testing.T) {
 	p := exampleFramesFixture()
 	state := New()
-	tt := ui.NewTester(func(c *ui.Context) { buildComponentPage(c, state, p) }, 1180, 1400)
+	tt := ui.NewTester(func() { buildComponentPage(state, p) }, 1180, 1400)
 	tt.Frame()
 	lead, second := p.Examples[0].Title, p.Examples[1].Title
 	if _, ok := tt.Find("Example panel: " + lead); !ok || slices.Contains(tt.Texts(), lead) {
@@ -85,7 +85,7 @@ func TestUsageBarCopiesDerivedImport(t *testing.T) {
 		t.Fatal("input page is not registered")
 	}
 	state := New()
-	tt := ui.NewTester(func(c *ui.Context) { buildComponentPage(c, state, p) }, 1180, 1400)
+	tt := ui.NewTester(func() { buildComponentPage(state, p) }, 1180, 1400)
 	tt.Frame()
 	bar, ok := tt.Find("Usage import")
 	if !ok || bar.H <= 48 {
@@ -125,6 +125,8 @@ func TestComponentPageImportStatementDerivesFromCode(t *testing.T) {
 		{"dialog", []string{`"github.com/Cyenoch/mygoui"`, `"github.com/Cyenoch/mygoui/overlay"`}},
 		{"typography", []string{`"github.com/Cyenoch/mygoui"`, `"github.com/Cyenoch/mygoui/theme"`}},
 		{"link", []string{`"github.com/Cyenoch/mygoui"`, `"github.com/Cyenoch/mygoicons/lucide"`}},
+		{"popover", []string{`"github.com/Cyenoch/mygoui"`, `"github.com/Cyenoch/mygoui/overlay"`, `"github.com/egoist/mygo/ui"`}},
+		{"scrollfade", []string{`"fmt"`, `"github.com/Cyenoch/mygoui"`, `"github.com/egoist/mygo/style"`, `"github.com/egoist/mygo/ui"`}},
 	} {
 		p, ok := componentPage(tc.id)
 		if !ok {
@@ -146,7 +148,7 @@ func TestCopyControlsFitTheirRows(t *testing.T) {
 	for _, width := range []int{1180, 640} {
 		state := New()
 		p := exampleFramesFixture()
-		tt := ui.NewTester(func(c *ui.Context) { buildComponentPage(c, state, p) }, width, 1400)
+		tt := ui.NewTester(func() { buildComponentPage(state, p) }, float32(width), 1400)
 		tt.Frame()
 		for _, item := range []struct{ row, control string }{
 			{"Usage import", "Copy import line"},

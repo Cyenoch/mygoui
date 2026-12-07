@@ -9,6 +9,7 @@ import (
 
 	"github.com/Cyenoch/mygoui/data"
 	"github.com/Cyenoch/mygoui/theme"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -35,14 +36,14 @@ func fileTable(rows []fileRow, st *data.TableState, sorts *[]data.TableSort) dat
 		Columns: []data.TableColumnOptions{
 			{
 				ID: "name", Header: "Name", Sortable: true, Resizable: true,
-				Cell: func(c *ui.Context, cell data.TableCell) ui.Element {
-					return ui.Text(c, rows[cell.Row.Index].name)
+				Cell: func(cell data.TableCell) ui.Element {
+					return ui.Text(rows[cell.Row.Index].name)
 				},
 			},
 			{
-				ID: "size", Header: "Size", Sortable: true, Align: ui.End, Width: 90,
-				Cell: func(c *ui.Context, cell data.TableCell) ui.Element {
-					return ui.Text(c, fmt.Sprint(rows[cell.Row.Index].size))
+				ID: "size", Header: "Size", Sortable: true, Align: style.End, Width: 90,
+				Cell: func(cell data.TableCell) ui.Element {
+					return ui.Text(fmt.Sprint(rows[cell.Row.Index].size))
 				},
 			},
 		},
@@ -69,10 +70,10 @@ func fileTable(rows []fileRow, st *data.TableState, sorts *[]data.TableSort) dat
 	}
 }
 
-func tableView(o *data.TableOptions) func(c *ui.Context) {
-	return func(c *ui.Context) {
-		theme.Apply(c)
-		data.Table(c, *o).Grow(1)
+func tableView(o *data.TableOptions) func() {
+	return func() {
+		theme.Apply()
+		data.Table(*o).Style(style.Grow(1))
 	}
 }
 
@@ -169,9 +170,13 @@ func TestTableSelectionSingleAndMultiple(t *testing.T) {
 	if !multiple.Selection.HasKey("b") || multiple.Selection.Row != 0 {
 		t.Fatalf("beta chosen: row=%d keys=%v", multiple.Selection.Row, keys(multiple.Selection))
 	}
-	if err := tt.ClickWith(ui.Cmd, "Alpha"); err != nil {
-		t.Fatal(err)
+	alpha, ok := tt.Find("Alpha")
+	if !ok {
+		t.Fatal("Alpha missing")
 	}
+	alphaPos := ui.Point{X: alpha.X + alpha.W/2, Y: alpha.Y + alpha.H/2}
+	tt.Press(alphaPos, ui.Cmd)
+	tt.Release(alphaPos)
 	if !multiple.Selection.HasKey("b") || !multiple.Selection.HasKey("a") {
 		t.Fatalf("cmd-click added alpha: %v", keys(multiple.Selection))
 	}
@@ -212,11 +217,7 @@ func TestTableSelectionSingleAndMultiple(t *testing.T) {
 }
 
 func keys(s data.TableSelection) []any {
-	var out []any
-	for k := range s.Rows.All() {
-		out = append(out, k)
-	}
-	return out
+	return s.Rows.PeekKeys()
 }
 
 func TestTableDisabledRowCannotBeChosen(t *testing.T) {
@@ -271,9 +272,9 @@ func TestTableMultipleSelectionDropsDisabledKeys(t *testing.T) {
 	}
 
 	rows[0].disabled = false
-	st.Selection.Rows.Add("b")
 	rows[1].disabled = true // Alpha
-	st.Revision++
+	st.BumpRevision()
+	st.Selection.Rows.Add("b")
 	tt.Frame()
 	if st.Selection.HasKey("a") || !st.Selection.HasKey("b") || !st.Selection.HasKey("c") {
 		t.Fatalf("after Alpha was disabled: %v", keys(st.Selection))
@@ -291,8 +292,8 @@ func TestTableWheelScrollKeepsHeader(t *testing.T) {
 		Label: "Rows",
 		Columns: []data.TableColumnOptions{{
 			ID: "name", Header: "Header", Sortable: true,
-			Cell: func(c *ui.Context, cell data.TableCell) ui.Element {
-				return ui.Text(c, rows[cell.Row.Index].name)
+			Cell: func(cell data.TableCell) ui.Element {
+				return ui.Text(rows[cell.Row.Index].name)
 			},
 		}},
 		Rows: n, State: st,
@@ -303,8 +304,8 @@ func TestTableWheelScrollKeepsHeader(t *testing.T) {
 	if !ok {
 		t.Fatal("header missing")
 	}
-	tt.Move(250, 200)
-	tt.Wheel(250, 200, 0, 300)
+	tt.MoveTo(ui.Point{X: 250, Y: 200})
+	tt.Wheel(ui.Point{X: 250, Y: 200}, 0, 300, false, 0)
 	tt.Advance(time.Second)
 	after, ok := tt.Find("Header")
 	if !ok {
@@ -313,7 +314,7 @@ func TestTableWheelScrollKeepsHeader(t *testing.T) {
 	if after.Y != head.Y {
 		t.Fatalf("header moved from %v to %v", head.Y, after.Y)
 	}
-	first, last := st.List.Visible()
+	first, last := st.Visible()
 	if first == 0 {
 		t.Fatalf("rows did not scroll: visible %d..%d", first, last)
 	}
@@ -332,9 +333,9 @@ func TestTableEmptyStateAndHiddenColumn(t *testing.T) {
 			{ID: "size", Header: "Size", Hideable: true},
 		},
 		Rows: 0, State: st,
-		Empty: func(c *ui.Context) ui.Element {
+		Empty: func() ui.Element {
 			custom = true
-			return ui.Text(c, "No projects yet")
+			return ui.Text("No projects yet")
 		},
 	}
 	tt := ui.NewTester(tableView(&o), 520, 320)
@@ -370,8 +371,8 @@ func TestTableRowActions(t *testing.T) {
 	st := &data.TableState{}
 	var activated string
 	o := fileTable(rows, st, nil)
-	o.RowActions = func(c *ui.Context, row data.TableRow) ui.Element {
-		return ui.Text(c, "Edit "+rows[row.Index].name)
+	o.RowActions = func(row data.TableRow) ui.Element {
+		return ui.Text("Edit " + rows[row.Index].name)
 	}
 	o.OnRowActivate = func(row data.TableRow) { activated = rows[row.Index].name }
 	tt := ui.NewTester(tableView(&o), 640, 320)
@@ -381,7 +382,7 @@ func TestTableRowActions(t *testing.T) {
 		}
 	}
 	// Activation requires a selection in the native table.
-	o.State.Selection.Mode = data.TableSelectionSingle
+	o.State.SetSelectionMode(data.TableSelectionSingle)
 	tt.Frame()
 	if err := tt.Click("Gamma"); err != nil {
 		t.Fatal(err)
@@ -394,14 +395,15 @@ func TestTableRowActions(t *testing.T) {
 
 func TestTableLoadingFirstLoadKeepsHeaderAndBuildsNoCaller(t *testing.T) {
 	built := false
+	loading := ui.NewSignal(true)
 	o := data.TableOptions{
-		Label: "Files", Loading: true, LoadingRows: 3,
+		Label: "Files", LoadingFunc: loading.Get, LoadingRows: 3,
 		Columns: []data.TableColumnOptions{
 			{ID: "name", Header: "Name", Sortable: true},
-			{ID: "size", Header: "Size", Align: ui.End, Width: 90},
+			{ID: "size", Header: "Size", Align: style.End, Width: 90},
 		},
-		Cell:  func(c *ui.Context, cell data.TableCell) ui.Element { built = true; return ui.Text(c, "x") },
-		Empty: func(c *ui.Context) ui.Element { return ui.Text(c, "Nothing here") },
+		Cell:  func(cell data.TableCell) ui.Element { built = true; return ui.Text("x") },
+		Empty: func() ui.Element { return ui.Text("Nothing here") },
 	}
 	tt := ui.NewTester(tableView(&o), 520, 320)
 	if !tt.HasText("Name") || !tt.HasText("Size") {
@@ -410,7 +412,7 @@ func TestTableLoadingFirstLoadKeepsHeaderAndBuildsNoCaller(t *testing.T) {
 	if built || tt.HasText("Nothing here") {
 		t.Fatalf("loading table showed caller content: built=%v texts=%v", built, tt.Texts())
 	}
-	o.Loading, o.Rows = false, 0
+	loading.Set(false)
 	tt.Frame()
 	if !tt.HasText("Nothing here") {
 		t.Fatalf("empty state missing after loading: %v", tt.Texts())
@@ -420,8 +422,9 @@ func TestTableLoadingFirstLoadKeepsHeaderAndBuildsNoCaller(t *testing.T) {
 func TestTableLoadingRefreshKeepsRowsAndIgnoresInput(t *testing.T) {
 	rows := fileRows()
 	st := &data.TableState{Selection: data.TableSelection{Mode: data.TableSelectionSingle, Row: -1}}
+	loading := ui.NewSignal(true)
 	o := fileTable(rows, st, nil)
-	o.Loading = true
+	o.LoadingFunc = loading.Get
 	tt := ui.NewTester(tableView(&o), 520, 320)
 	tt.Advance(400 * time.Millisecond)
 	if !tt.HasText("Alpha") {
@@ -431,7 +434,7 @@ func TestTableLoadingRefreshKeepsRowsAndIgnoresInput(t *testing.T) {
 	if st.Selection.Row != -1 {
 		t.Fatalf("refreshing table took a click: row %d", st.Selection.Row)
 	}
-	o.Loading = false
+	loading.Set(false)
 	tt.Frame()
 	tt.Advance(400 * time.Millisecond)
 	if err := tt.Click("Alpha"); err != nil || st.Selection.Row < 0 {

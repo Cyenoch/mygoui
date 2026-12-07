@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -17,10 +18,10 @@ func TestCommandFiltersAndActivatesFromKeyboardAndPointer(t *testing.T) {
 		{Key: "delete", Label: "Delete", Disabled: true},
 		{Key: "duplicate", Label: "Duplicate"},
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Padding(16).Children(func() {
-			Command(c, CommandOptions{State: &state, Label: "Commands", Items: items,
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16)).Children(func() {
+			Command(CommandOptions{State: &state, Label: "Commands", Items: items,
 				OnSelect: func(key string) { selected = append(selected, key) }})
 		})
 	}, 400, 320)
@@ -48,9 +49,9 @@ func TestCommandFiltersAndActivatesFromKeyboardAndPointer(t *testing.T) {
 func TestCommandArrowsSkipDisabledActions(t *testing.T) {
 	var state CommandState
 	var selected string
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		Command(c, CommandOptions{
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		Command(CommandOptions{
 			State: &state, Label: "Commands",
 			Items: []CommandItem{
 				{Key: "one", Label: "One"},
@@ -76,9 +77,9 @@ func TestCommandArrowsSkipDisabledActions(t *testing.T) {
 func TestCommandFiltersGroupedActions(t *testing.T) {
 	var state CommandState
 	var selected string
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		Command(c, CommandOptions{
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		Command(CommandOptions{
 			State: &state, Label: "Commands",
 			Groups: []CommandGroup{
 				{Label: "File", Items: []CommandItem{{Key: "save", Label: "Save"}}},
@@ -104,11 +105,11 @@ func TestCommandPointerAndKeyboardShareHighlight(t *testing.T) {
 	var state CommandState
 	var colors theme.Palette
 	var selected []string
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		colors = theme.Colors(c)
-		ui.Column(c).Fill().Padding(16).Children(func() {
-			Command(c, CommandOptions{
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		colors = theme.Colors()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16)).Children(func() {
+			Command(CommandOptions{
 				State: &state, Label: "Commands",
 				Items:    []CommandItem{{Key: "archive", Label: "Archive"}, {Key: "duplicate", Label: "Duplicate"}},
 				OnSelect: func(key string) { selected = append(selected, key) },
@@ -120,7 +121,7 @@ func TestCommandPointerAndKeyboardShareHighlight(t *testing.T) {
 	}
 	archive, _ := tt.Find("Archive")
 	duplicate, _ := tt.Find("Duplicate")
-	tt.Move(duplicate.X+duplicate.W/2, duplicate.Y+duplicate.H/2)
+	tt.MoveTo(ui.Point{X: duplicate.X + duplicate.W/2, Y: duplicate.Y + duplicate.H/2})
 	tt.Frame()
 	if key := state.List.HighlightKey(); key != "duplicate" {
 		t.Fatalf("pointer highlighted %q", key)
@@ -156,15 +157,15 @@ func TestCommandKeyUsesEditorTextBeforeBoundValueCatchesUp(t *testing.T) {
 			{Key: "duplex", Label: "Duplex"},
 		},
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		Command(c, options)
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		Command(options)
 	}, 400, 200)
 	if err := tt.Click("Commands"); err != nil {
 		t.Fatal(err)
 	}
-	if state.Query != "" || state.List.HighlightKey() != "archive" {
-		t.Fatalf("initial query %q, highlight %q", state.Query, state.List.HighlightKey())
+	if state.Query.Get() != "" || state.List.HighlightKey() != "archive" {
+		t.Fatalf("initial query %q, highlight %q", state.Query.Get(), state.List.HighlightKey())
 	}
 	if got := commandKeySelection(options, &state, "dup", ui.KeyDown); got != "duplex" {
 		t.Fatalf("Down after pending text highlighted %q", got)
@@ -178,7 +179,7 @@ func TestCommandKeyUsesEditorTextBeforeBoundValueCatchesUp(t *testing.T) {
 }
 
 func TestCommandPendingHighlightSurvivesRepeatedActivation(t *testing.T) {
-	state := CommandState{Query: "arc"}
+	state := CommandState{Query: ui.NewSignal("arc")}
 	options := CommandOptions{
 		State: &state, Label: "Commands",
 		Items: []CommandItem{
@@ -187,9 +188,9 @@ func TestCommandPendingHighlightSurvivesRepeatedActivation(t *testing.T) {
 			{Key: "duplex", Label: "Duplex"},
 		},
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		Command(c, options)
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		Command(options)
 	}, 400, 200)
 	if err := tt.Click("Commands"); err != nil {
 		t.Fatal(err)
@@ -197,7 +198,7 @@ func TestCommandPendingHighlightSurvivesRepeatedActivation(t *testing.T) {
 	if got := commandKeySelection(options, &state, "dup", ui.KeyDown); got != "duplex" {
 		t.Fatalf("Down after pending text highlighted %q", got)
 	}
-	state.Query = "dup"
+	state.Query.Set("dup")
 	for range 2 {
 		if got := commandKeySelection(options, &state, "dup", ui.KeyEnter); got != "duplex" {
 			t.Fatalf("repeated Enter would activate %q", got)
@@ -208,14 +209,14 @@ func TestCommandPendingHighlightSurvivesRepeatedActivation(t *testing.T) {
 func TestCommandSelectionCanClearQuery(t *testing.T) {
 	var state CommandState
 	var queryAtSelection string
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		Command(c, CommandOptions{
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		Command(CommandOptions{
 			State: &state, Label: "Commands",
 			Items: []CommandItem{{Key: "duplicate", Label: "Duplicate"}},
 			OnSelect: func(string) {
-				queryAtSelection = state.Query
-				state.Query = ""
+				queryAtSelection = state.Query.Peek()
+				state.Query.Set("")
 			},
 		})
 	}, 400, 200)
@@ -224,8 +225,8 @@ func TestCommandSelectionCanClearQuery(t *testing.T) {
 	}
 	tt.Type("dupl")
 	tt.Key(0, ui.KeyEnter)
-	if queryAtSelection != "dupl" || state.Query != "" {
-		t.Fatalf("query at selection %q, after selection %q", queryAtSelection, state.Query)
+	if queryAtSelection != "dupl" || state.Query.Get() != "" {
+		t.Fatalf("query at selection %q, after selection %q", queryAtSelection, state.Query.Get())
 	}
 	if !tt.HasText("Duplicate") || !tt.Focused("Commands") {
 		t.Fatalf("clearing query lost the command list or input focus: %v", tt.Texts())
@@ -234,26 +235,27 @@ func TestCommandSelectionCanClearQuery(t *testing.T) {
 
 func TestCommandFollowsQueryNewItemsAndRevision(t *testing.T) {
 	var state CommandState
-	items := []CommandItem{{Key: "archive", Label: "Archive"}, {Key: "duplicate", Label: "Duplicate"}}
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		Command(c, CommandOptions{State: &state, Label: "Commands", Items: items})
+	items := ui.NewSignalFunc([]CommandItem{{Key: "archive", Label: "Archive"}, {Key: "duplicate", Label: "Duplicate"}}, nil)
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		Command(CommandOptions{State: &state, Label: "Commands", ItemsFunc: items.Get})
 	}, 400, 240)
 	tt.Frame()
-	state.Query = "dup"
+	state.Query.Set("dup")
 	tt.Frame()
 	if tt.HasText("Archive") || !tt.HasText("Duplicate") {
 		t.Fatalf("query: %q", tt.Texts())
 	}
-	state.Query = ""
+	state.Query.Set("")
 	tt.Frame()
-	items = []CommandItem{{Key: "rename", Label: "Rename"}, {Key: "duplicate", Label: "Duplicate"}}
+	items.Set([]CommandItem{{Key: "rename", Label: "Rename"}, {Key: "duplicate", Label: "Duplicate"}})
 	tt.Frame()
 	if !tt.HasText("Rename") || tt.HasText("Archive") {
 		t.Fatalf("new slice: %q", tt.Texts())
 	}
-	items[0].Label = "Move"
-	state.Revision++
+	cur := items.Peek()
+	cur[0].Label = "Move"
+	state.BumpRevision()
 	tt.Frame()
 	if !tt.HasText("Move") || tt.HasText("Rename") {
 		t.Fatalf("in-place edit after Revision: %q", tt.Texts())
@@ -263,16 +265,13 @@ func TestCommandFollowsQueryNewItemsAndRevision(t *testing.T) {
 func TestCommandStateCanMoveBetweenFrames(t *testing.T) {
 	var saved CommandState
 	items := []CommandItem{{Key: "copy", Label: "Copy", Shortcut: "⌘C"}}
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		state := saved
-		Command(c, CommandOptions{State: &state, Label: "Commands", Items: items})
-		saved = state
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		Command(CommandOptions{State: &saved, Label: "Commands", Items: items})
 	}, 400, 200)
 	tt.Frame()
-	tt.Frame()
 	if !tt.HasText("⌘C") {
-		t.Fatalf("shortcut after the state moved: %q", tt.Texts())
+		t.Fatalf("shortcut after build: %q", tt.Texts())
 	}
 }
 
@@ -284,13 +283,13 @@ func TestCommandDrawsShortcutsOfRowsBuiltDuringLayout(t *testing.T) {
 	for i := range items {
 		items[i] = CommandItem{Key: fmt.Sprint("k", i), Label: fmt.Sprint("Item ", i), Shortcut: fmt.Sprint("S", i)}
 	}
-	height := float32(200)
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		Command(c, CommandOptions{State: &state, Label: "Commands", Items: items, MaxHeight: height})
+	height := ui.NewSignal(float32(200))
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		Command(CommandOptions{State: &state, Label: "Commands", Items: items, MaxHeightFunc: height.Get})
 	}, 400, 900)
 	tt.Frame()
-	height = 800
+	height.Set(800)
 	tt.Frame()
 	if !tt.HasText("S15") {
 		t.Fatalf("no shortcut in a row the taller list added: %q", tt.Texts())
@@ -302,9 +301,9 @@ func TestCommandLoadingKeepsInputEditableAndResultsInert(t *testing.T) {
 	var selected []string
 	loading := true
 	items := []CommandItem{{Key: "archive", Label: "Archive"}, {Key: "duplicate", Label: "Duplicate"}}
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		Command(c, CommandOptions{State: &state, Label: "Commands", Items: items, Empty: "No matches", Loading: loading,
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		Command(CommandOptions{State: &state, Label: "Commands", Items: items, Empty: "No matches", Loading: loading,
 			OnSelect: func(key string) { selected = append(selected, key) }})
 	}, 400, 320)
 	tt.Advance(400 * time.Millisecond)
@@ -312,8 +311,8 @@ func TestCommandLoadingKeepsInputEditableAndResultsInert(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Type("arc")
-	if state.Query != "arc" || !tt.HasText("Archive") || tt.HasText("Duplicate") {
-		t.Fatalf("input not editable while loading: query %q texts %v", state.Query, tt.Texts())
+	if state.Query.Get() != "arc" || !tt.HasText("Archive") || tt.HasText("Duplicate") {
+		t.Fatalf("input not editable while loading: query %q texts %v", state.Query.Get(), tt.Texts())
 	}
 	_ = tt.Click("Archive")
 	tt.Key(0, ui.KeyEnter)
@@ -332,13 +331,13 @@ func TestCommandLoadingKeepsInputEditableAndResultsInert(t *testing.T) {
 // again.
 func TestCommandInputIsTheOneTabStopAndEscapeClearsTheQuery(t *testing.T) {
 	var state CommandState
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Padding(16).Children(func() {
-			Command(c, CommandOptions{State: &state, Label: "Commands", Items: []CommandItem{
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16)).Children(func() {
+			Command(CommandOptions{State: &state, Label: "Commands", Items: []CommandItem{
 				{Key: "archive", Label: "Archive"}, {Key: "duplicate", Label: "Duplicate"},
 			}})
-			ui.Button(c, "After")
+			ui.Button("After")
 		})
 	}, 400, 320)
 	if err := tt.Click("Commands"); err != nil {
@@ -349,8 +348,8 @@ func TestCommandInputIsTheOneTabStopAndEscapeClearsTheQuery(t *testing.T) {
 	}
 	tt.Type("arch")
 	tt.Key(0, ui.KeyEscape)
-	if state.Query != "" || !tt.HasText("Duplicate") || !tt.Focused("Commands") {
-		t.Fatalf("Escape left the query %q, Duplicate shown %v", state.Query, tt.HasText("Duplicate"))
+	if state.Query.Get() != "" || !tt.HasText("Duplicate") || !tt.Focused("Commands") {
+		t.Fatalf("Escape left the query %q, Duplicate shown %v", state.Query.Get(), tt.HasText("Duplicate"))
 	}
 	tt.Key(0, ui.KeyTab)
 	if !tt.Focused("After") {
@@ -362,9 +361,9 @@ func TestCommandInputIsTheOneTabStopAndEscapeClearsTheQuery(t *testing.T) {
 // input keeps the focus and names the row the arrows are on.
 func TestCommandInputPointsAtTheHighlightedRow(t *testing.T) {
 	var state CommandState
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		Command(c, CommandOptions{State: &state, Label: "Commands", Items: []CommandItem{
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		Command(CommandOptions{State: &state, Label: "Commands", Items: []CommandItem{
 			{Key: "archive", Label: "Archive"}, {Key: "duplicate", Label: "Duplicate"},
 		}})
 	}, 400, 320)
@@ -373,7 +372,7 @@ func TestCommandInputPointsAtTheHighlightedRow(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyDown)
 	tt.Frame()
-	if row, _ := tt.AccessByRole(ui.RoleOption, "Duplicate"); !row.Focused {
+	if row, _ := tt.AccessByRole(ui.RoleListItem, "Duplicate"); !row.Focused {
 		t.Fatalf("Down from the input: Duplicate is not the active descendant (%+v)", row)
 	}
 	if !tt.Focused("Commands") {

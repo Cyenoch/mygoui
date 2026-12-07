@@ -3,7 +3,7 @@ package theme
 import (
 	"slices"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
 )
 
 // Sans is MyGo's native interface family list.
@@ -227,7 +227,7 @@ func ButtonHeight(size ButtonSize) float32 {
 // Shadow is one native drop-shadow layer.
 type Shadow struct {
 	X, Y, Blur, Spread float32
-	Color              ui.Color
+	Color              style.Color
 	Inset              bool
 }
 

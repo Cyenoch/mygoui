@@ -9,6 +9,7 @@ import (
 
 	"github.com/Cyenoch/mygoui/locale"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -16,10 +17,10 @@ import (
 // counts the Escapes reaching it, as a dialog closing on Escape would.
 func lineChart(t *testing.T, o Options, escapes *int) *ui.Tester {
 	t.Helper()
-	return ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Padding(20).OnShortcut(0, ui.KeyEscape, func() { *escapes++ }).Children(func() {
-			if _, err := Line(c, CartesianOptions{Options: o, Series: samples()}); err != nil {
+	return ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20)).OnShortcut(0, ui.KeyEscape, func() { *escapes++ }).Children(func() {
+			if _, err := Line(CartesianOptions{Options: o, Series: samples()}); err != nil {
 				t.Fatal(err)
 			}
 		})
@@ -56,18 +57,18 @@ func TestChartSelectionFromThePointerEndsWhenItLeaves(t *testing.T) {
 	if !ok {
 		t.Fatal("chart missing")
 	}
-	tt.Move(plot.X+plot.W-4, plot.Y+plot.H/2)
+	tt.MoveTo(ui.Point{X: plot.X + plot.W - 4, Y: plot.Y + plot.H/2})
 	if state.Selected != 2 {
 		t.Fatalf("hover selected %d, want 2", state.Selected)
 	}
-	tt.Move(2, 2)
+	tt.MoveTo(ui.Point{X: 2, Y: 2})
 	if state.Selected != -1 {
 		t.Fatalf("after leaving the plot selected %d, want -1", state.Selected)
 	}
 	tt.Key(0, ui.KeyTab)
 	tt.Key(0, ui.KeyRight)
-	tt.Move(plot.X+plot.W/2, plot.Y+plot.H/2)
-	tt.Move(2, 2)
+	tt.MoveTo(ui.Point{X: plot.X + plot.W/2, Y: plot.Y + plot.H/2})
+	tt.MoveTo(ui.Point{X: 2, Y: 2})
 	if state.Selected != -1 {
 		t.Fatalf("a hover after the keys did not end with the pointer: selected %d", state.Selected)
 	}
@@ -98,8 +99,8 @@ func TestChartFocusRingShowsOnlyForKeyboardFocus(t *testing.T) {
 	tt := lineChart(t, Options{Label: "Revenue", State: &state}, &escapes)
 	rest := tt.Image()
 	plot, _ := tt.Find("Revenue")
-	tt.ClickAt(plot.X+plot.W/2, plot.Y+plot.H/2)
-	tt.Move(2, 2)
+	tt.ClickAt(ui.Point{X: plot.X + plot.W/2, Y: plot.Y + plot.H/2})
+	tt.MoveTo(ui.Point{X: 2, Y: 2})
 	if !tt.Focused("Revenue") {
 		t.Fatal("a click did not focus the chart")
 	}
@@ -120,11 +121,11 @@ func sameImage(a, b *image.RGBA) bool { return bytes.Equal(a.Pix, b.Pix) }
 // and last measurements.
 func TestChartValueSpansTheDataWithoutASelection(t *testing.T) {
 	state := State{Selected: -1}
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Children(func() {
-			_, _ = Line(c, CartesianOptions{Options: Options{Label: "Revenue", State: &state}, Series: samples()})
-			_, _ = Pie(c, PieOptions{Options: Options{Label: "Share", Height: 80},
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			_, _ = Line(CartesianOptions{Options: Options{Label: "Revenue", State: &state}, Series: samples()})
+			_, _ = Pie(PieOptions{Options: Options{Label: "Share", Height: 80},
 				Values: []Value{{ID: "a", Label: "A", Value: 1}, {ID: "b", Label: "B", Value: 3}}})
 		})
 	}, 600, 600)
@@ -149,11 +150,11 @@ func TestChartKeysFollowTheDrawing(t *testing.T) {
 	}
 	series := []Series{{ID: "a", Label: "A", Points: points}, {ID: "b", Label: "B", Points: other}}
 	bars, line := State{Selected: -1}, State{Selected: -1}
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Children(func() {
-			_, _ = Bar(c, CartesianOptions{Options: Options{Label: "Bars", State: &bars, Height: 120}, Series: series[:1], Horizontal: true})
-			_, _ = Line(c, CartesianOptions{Options: Options{Label: "Line", State: &line, Height: 120}, Series: series})
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			_, _ = Bar(CartesianOptions{Options: Options{Label: "Bars", State: &bars, Height: 120}, Series: series[:1], Horizontal: true})
+			_, _ = Line(CartesianOptions{Options: Options{Label: "Line", State: &line, Height: 120}, Series: series})
 		})
 	}, 600, 600)
 	tt.Key(0, ui.KeyTab)
@@ -188,9 +189,9 @@ func TestChartKeysFollowTheDrawing(t *testing.T) {
 // rows and the arrows pass over missing cells.
 func TestHeatmapArrowsMoveAcrossRowsAndColumns(t *testing.T) {
 	state := State{Selected: -1}
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		_, err := Heatmap(c, HeatmapOptions{Options: Options{Label: "Load", State: &state},
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		_, err := Heatmap(HeatmapOptions{Options: Options{Label: "Load", State: &state},
 			Columns: []string{"Mon", "Tue", "Wed"}, Rows: []string{"AM", "PM"},
 			Cells: []Cell{{Column: 0, Row: 0, Value: 1}, {Column: 2, Row: 0, Value: 2}, {Column: 0, Row: 1, Value: 3}}})
 		if err != nil {
@@ -217,9 +218,9 @@ func TestHeatmapArrowsMoveAcrossRowsAndColumns(t *testing.T) {
 // TestGaugeIsAMeter checks that a gauge exposes its value as a meter
 // without being selected.
 func TestGaugeIsAMeter(t *testing.T) {
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		_, _ = Gauge(c, GaugeOptions{Options: Options{Label: "Disk"}, Value: 70})
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		_, _ = Gauge(GaugeOptions{Options: Options{Label: "Disk"}, Value: 70})
 	}, 400, 300)
 	info, ok := tt.AccessByRole(ui.RoleMeter, "Disk")
 	if !ok || info.Min != 0 || info.Max != 100 || info.Now != 70 {
@@ -232,9 +233,9 @@ func TestGaugeIsAMeter(t *testing.T) {
 // by node label.
 func TestSankeyRightFollowsTheFlow(t *testing.T) {
 	state := State{Selected: -1}
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		_, err := Sankey(c, SankeyOptions{Options: Options{Label: "Flow", State: &state},
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		_, err := Sankey(SankeyOptions{Options: Options{Label: "Flow", State: &state},
 			Nodes: []FlowNode{{"in", "Visits"}, {"out", "Orders"}, {"gone", "Exits"}},
 			Links: []FlowLink{{"in", "out", 3}, {"in", "gone", 7}}})
 		if err != nil {
@@ -268,9 +269,9 @@ func TestSunburstEscapeGoesUpALevel(t *testing.T) {
 		{ID: "other", Label: "Other", Value: 5},
 	}}
 	state := SunburstState{State: State{Selected: -1}, FocusID: "branch"}
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		if _, err := Sunburst(c, SunburstOptions{Options: Options{Label: "Hierarchy"}, Root: root, Drill: &state}); err != nil {
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		if _, err := Sunburst(SunburstOptions{Options: Options{Label: "Hierarchy"}, Root: root, Drill: &state}); err != nil {
 			t.Fatal(err)
 		}
 	}, 500, 400)
@@ -280,13 +281,13 @@ func TestSunburstEscapeGoesUpALevel(t *testing.T) {
 	if _, ok := tt.AccessByRole(ui.RoleLink, "Branch"); ok {
 		t.Fatal("the current node is a link")
 	}
-	if a, ok := tt.Access("Branch"); !ok || a.Current != ui.CurrentPage {
+	if a, ok := tt.AccessNamed("Branch"); !ok || a.Current != ui.CurrentPage {
 		t.Fatalf("the current node = %+v, %v; want marked current", a, ok)
 	}
 	if err := tt.Click("Hierarchy"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Move(2, 2)
+	tt.MoveTo(ui.Point{X: 2, Y: 2})
 	tt.Key(0, ui.KeyEscape)
 	if state.FocusID != "all" {
 		t.Fatalf("Escape left the focus at %q, want all", state.FocusID)
@@ -300,9 +301,9 @@ func TestChoroplethWheelPinchAndDragMoveTheMap(t *testing.T) {
 		return Polygon{Rings: [][]GeoPoint{{{lon, 0}, {lon + 10, 0}, {lon + 10, 10}, {lon, 10}}}}
 	}
 	view := MapState{}
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		_, err := Choropleth(c, ChoroplethOptions{Options: Options{Label: "Map"}, Viewport: &view,
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		_, err := Choropleth(ChoroplethOptions{Options: Options{Label: "Map"}, Viewport: &view,
 			Regions: []Region{{ID: "a", Label: "A", Value: 1, Polygons: []Polygon{square(0)}},
 				{ID: "b", Label: "B", Value: 2, Polygons: []Polygon{square(20)}}}})
 		if err != nil {
@@ -314,17 +315,17 @@ func TestChoroplethWheelPinchAndDragMoveTheMap(t *testing.T) {
 		t.Fatal("map missing")
 	}
 	cx, cy := plot.X+plot.W/2, plot.Y+plot.H/2
-	tt.Scroll(cx, cy, 0, -70)
+	tt.Scroll(ui.Point{X: cx, Y: cy}, 0, -70)
 	if math.Abs(view.Zoom-math.Exp(0.7)) > 1e-6 || view.PanX != 0 || view.PanY != 0 {
 		t.Fatalf("wheel at the center: %+v", view)
 	}
-	tt.Pinch(cx, cy, 0.1)
+	tt.Pinch(ui.Point{X: cx, Y: cy}, 0.1)
 	if view.Zoom != 1 {
 		t.Fatalf("pinching out stopped at %v, want the fit (1)", view.Zoom)
 	}
-	tt.Press(cx, cy)
-	tt.Move(cx+60, cy-25)
-	tt.Release(cx+60, cy-25)
+	tt.Press(ui.Point{X: cx, Y: cy}, 0)
+	tt.MoveTo(ui.Point{X: cx + 60, Y: cy - 25})
+	tt.Release(ui.Point{X: cx + 60, Y: cy - 25})
 	if math.Abs(view.PanX*float64(plot.W)-60) > 0.5 || math.Abs(view.PanY*float64(plot.H)+25) > 0.5 {
 		t.Fatalf("a drag of 60, -25 panned %v, %v DIPs", view.PanX*float64(plot.W), view.PanY*float64(plot.H))
 	}
@@ -336,12 +337,12 @@ func TestChartTextsComeFromTheLocale(t *testing.T) {
 	locale.Set(locale.Messages{NoData: "Aucune donnée", ZoomIn: "Agrandir", Range: "Plage"})
 	t.Cleanup(func() { locale.Set(locale.Messages{}) })
 	brush := BrushState{From: 0, To: 1}
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Children(func() {
-			_, _ = Line(c, CartesianOptions{Options: Options{Label: "Empty"}})
-			_, _ = Choropleth(c, ChoroplethOptions{Options: Options{Label: "Map"}, Viewport: &MapState{}})
-			_, _ = Brush(c, &brush, 0, 1, false)
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			_, _ = Line(CartesianOptions{Options: Options{Label: "Empty"}})
+			_, _ = Choropleth(ChoroplethOptions{Options: Options{Label: "Map"}, Viewport: &MapState{}})
+			_, _ = Brush(&brush, 0, 1, false)
 		})
 	}, 600, 700)
 	if !tt.HasText("Aucune donnée") {

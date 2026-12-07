@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/Cyenoch/mygoui/theme"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -11,14 +12,14 @@ import (
 // arrows step one percent, Shift ten, and Home and End reach the ends of
 // saturation, each reported once.
 func TestColorAreaArrowsStepSaturationAndBrightness(t *testing.T) {
-	s := NewColorState(ui.Hex("#ff0000"))
+	s := NewColorState(style.Hex("#ff0000"))
 	s.SetSaturation(0.5)
 	s.SetBrightness(0.5)
 	changes := 0
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Button(c, "Before")
-		ColorArea(c, ColorAreaOptions{Label: "Fill", State: s, OnChange: func() { changes++ }})
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Button("Before")
+		ColorArea(ColorAreaOptions{Label: "Fill", State: s, OnChange: func() { changes++ }})
 	}, 320, 400)
 	tt.Key(0, ui.KeyTab)
 	tt.Key(0, ui.KeyTab)
@@ -52,12 +53,12 @@ func TestColorAreaArrowsStepSaturationAndBrightness(t *testing.T) {
 // TestColorSliderKeysStepTheChannel checks a horizontal slider's keys: one
 // unit per arrow, ten with Shift or a page key, and the ends with Home and End.
 func TestColorSliderKeysStepTheChannel(t *testing.T) {
-	s := NewColorState(ui.Hex("#ff0000"))
+	s := NewColorState(style.Hex("#ff0000"))
 	s.SetHue(180)
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Button(c, "Before")
-		ColorSlider(c, ColorSliderOptions{Label: "Hue", State: s, Channel: ChannelHue})
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Button("Before")
+		ColorSlider(ColorSliderOptions{Label: "Hue", State: s, Channel: ChannelHue})
 	}, 320, 120)
 	tt.Key(0, ui.KeyTab)
 	tt.Key(0, ui.KeyTab)

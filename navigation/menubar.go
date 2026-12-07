@@ -10,6 +10,7 @@ import (
 	"github.com/Cyenoch/mygoui/internal/anchored"
 	"github.com/Cyenoch/mygoui/internal/style"
 	"github.com/Cyenoch/mygoui/theme"
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -36,7 +37,7 @@ func (m *MenubarMenuOptions) key() string {
 // key of the menu showing, empty for none; nil keeps it internally.
 type MenubarOptions struct {
 	Label string
-	Open  *string
+	Open  *ui.Signal[string]
 	Menus []MenubarMenuOptions
 }
 
@@ -47,15 +48,14 @@ var mnemonicsOn = ui.Cmd != ui.Super
 // altTapLimit is how long Alt may be held and still count as a tap.
 const altTapLimit = 600 * time.Millisecond
 
-// menubarState is what the bar remembers between builds: a request to take
-// the focus, whether the keyboard is driving the bar, and the Alt key's
-// press, which asks for the focus when it ends without another key.
+// menubarState is what the bar remembers across modifier/focus events.
 type menubarState struct {
-	focus    bool
-	keyboard bool
+	keyboard *ui.Signal[bool]
 	altDown  bool
 	altUsed  bool
 	altAt    time.Time
+	triggers []ui.Element
+	letters  []rune
 }
 
 // Menubar builds a horizontal application menu bar. The bar is one stop of
@@ -68,96 +68,101 @@ type menubarState struct {
 // whether or not their menu shows. On Windows and Linux, F10 or a tap of Alt
 // moves the focus to the bar and Alt with a menu's mnemonic opens it, its
 // letter underlined while Alt is held; macOS has neither.
-func Menubar(c *ui.Context, o MenubarOptions) ui.Element {
-	t := theme.Colors(c)
-	root := ui.Row(c).Shrink(0).MinWidth(0).AlignSelf(ui.Start).AlignItems(ui.Center).
-		Gap(scale(c, theme.Space(1))).Padding(scale(c, theme.Space(1))).
-		Radius(theme.RadiusScale().LG).Border(theme.Hairline, t.Border).Background(t.Background).
-		Role(ui.RoleMenuBar).FocusGroup(ui.Horizontal)
+func Menubar(o MenubarOptions) ui.Element {
+	c := ui.Current()
+	root := ui.Row().Style(
+		mygostyle.NoShrink(true), mygostyle.MinWidth(0),
+		mygostyle.AlignSelf(mygostyle.Start), mygostyle.Align(mygostyle.Center),
+		mygostyle.Gap(scale(theme.Space(1))), mygostyle.Padding(scale(theme.Space(1))),
+		mygostyle.Radius(theme.RadiusScale().LG),
+		mygostyle.BorderWidth(theme.Hairline),
+		mygostyle.BorderColor(func() mygostyle.Color { return theme.ColorsFor(c).Border }),
+		mygostyle.Background(func() mygostyle.Color { return theme.ColorsFor(c).Background }),
+	).Role(ui.RoleMenuBar).FocusGroup(ui.Horizontal)
 	if o.Label != "" {
 		root.Label(o.Label)
 	}
 	open := o.Open
 	if open == nil {
-		open = ui.Local(root, "menubar-open", func() string { return "" })
+		open = ui.NewSignal("")
 	}
-	if *open != "" && !menubarOpens(o.Menus, *open) {
-		*open = "" // its menu went or was disabled while showing
+	if cur := open.Peek(); cur != "" && !menubarOpens(o.Menus, cur) {
+		open = ui.NewSignal("")
 	}
-	menubarAccelerators(c, o.Menus)
-	st := ui.Local(root, "menubar-state", func() menubarState { return menubarState{} })
+	menubarAccelerators(o.Menus)
+	st := &menubarState{
+		keyboard: ui.NewSignal(false),
+		triggers: make([]ui.Element, len(o.Menus)),
+	}
 	var letters []rune
 	if mnemonicsOn {
 		letters = menubarMnemonics(o.Menus)
-		menubarKeys(c, root, o, st, open, letters)
+		st.letters = letters
+		menubarKeys(root, o, st, open, letters)
 	}
-	focus := st.focus
-	st.focus = false
 	root.Children(func() {
 		for i := range o.Menus {
-			buildMenubarMenu(c, o, i, open, menubarTitle{
-				mnemonic: pickLetter(letters, i), underline: st.keyboard && mnemonicsOn, focus: focus,
-			})
-			if o.Menus[i].Disabled || !focus {
-				continue
+			var letter rune
+			if i < len(letters) {
+				letter = letters[i]
 			}
-			focus = false
+			buildMenubarMenu(o, i, open, st, letter)
 		}
 	})
 	return root
 }
 
-// menubarTitle is how one title is built: its mnemonic letter, whether to
-// underline it, and whether it takes the focus the keyboard asked the bar for.
-type menubarTitle struct {
-	mnemonic  rune
-	underline bool
-	focus     bool
-}
-
-func pickLetter(letters []rune, i int) rune {
-	if i < len(letters) {
-		return letters[i]
-	}
-	return 0
-}
-
 // menubarKeys binds F10, Alt taps and Alt+letter, and follows how long Alt
 // was held.
-func menubarKeys(c *ui.Context, root ui.Element, o MenubarOptions, st *menubarState, open *string, letters []rune) {
-	ask := func() { st.focus, st.keyboard = true, true }
-	c.OnWindowShortcut(0, ui.KeyF10, ask)
+func menubarKeys(root ui.Element, o MenubarOptions, st *menubarState, open *ui.Signal[string], letters []rune) {
+	c := ui.Current()
+	focusBar := func() {
+		st.keyboard.Set(true)
+		for i, tr := range st.triggers {
+			if !o.Menus[i].Disabled && tr.Valid() {
+				tr.Focus()
+				return
+			}
+		}
+	}
+	ui.Shortcut(0, ui.KeyF10, focusBar)
 	for i, letter := range letters {
 		if letter == 0 || o.Menus[i].Disabled {
 			continue
 		}
 		key := o.Menus[i].key()
-		c.OnWindowShortcut(ui.Alt, letterKey(letter), func() {
-			st.altUsed, st.keyboard = true, true
-			*open = key
+		ui.Shortcut(ui.Alt, letterKey(letter), func() {
+			st.altUsed = true
+			st.keyboard.Set(true)
+			open.Set(key)
 		})
 	}
-	mods := c.Modifiers()
-	alt := mods&ui.Alt != 0
-	switch {
-	case alt && !st.altDown:
-		st.altDown, st.altUsed, st.altAt = true, mods != ui.Alt, c.Now()
-	case alt && (len(c.KeysDown()) > 0 || mods != ui.Alt):
-		// A key or another modifier with Alt, as Alt+Shift switches the
-		// layout, makes it no tap.
-		st.altUsed = true
-	case !alt && st.altDown:
-		st.altDown = false
-		if !st.altUsed && *open == "" && c.Now().Sub(st.altAt) < altTapLimit {
-			ask()
-			c.Invalidate()
+	ui.Watch(c.Modifiers, func(mods, _ ui.Modifiers) {
+		alt := mods&ui.Alt != 0
+		switch {
+		case alt && !st.altDown:
+			st.altDown, st.altUsed, st.altAt = true, mods != ui.Alt, c.Now()
+		case alt && (len(c.KeysDown()) > 0 || mods != ui.Alt):
+			st.altUsed = true
+		case !alt && st.altDown:
+			st.altDown = false
+			if !st.altUsed && open.Peek() == "" && c.Now().Sub(st.altAt) < altTapLimit {
+				focusBar()
+			}
 		}
-	}
-	if alt {
-		st.keyboard = true
-	} else if st.keyboard && *open == "" && !root.FocusWithin() && !st.focus {
-		st.keyboard = false
-	}
+		if alt {
+			st.keyboard.Set(true)
+		} else if st.keyboard.Peek() && open.Peek() == "" && !root.FocusWithin() {
+			st.keyboard.Set(false)
+		}
+	})
+	ui.Watch(func() bool {
+		return c.Modifiers()&ui.Alt == 0 && open.Get() == "" && !root.FocusWithin()
+	}, func(clear, _ bool) {
+		if clear && st.keyboard.Peek() {
+			st.keyboard.Set(false)
+		}
+	})
 }
 
 // menubarMnemonics returns the Alt+letter of each menu: its own Mnemonic, or
@@ -194,7 +199,7 @@ func letterKey(r rune) ui.Key {
 
 // menubarAccelerators registers the accelerator of every enabled item of the
 // enabled menus for the window.
-func menubarAccelerators(c *ui.Context, menus []MenubarMenuOptions) {
+func menubarAccelerators(menus []MenubarMenuOptions) {
 	for i := range menus {
 		if menus[i].Disabled {
 			continue
@@ -202,140 +207,191 @@ func menubarAccelerators(c *ui.Context, menus []MenubarMenuOptions) {
 		m := menus[i].Menu
 		sc := newMenuScope(m, menuExtra{}, nil)
 		for _, section := range m.Sections {
-			registerAccelerators(c, section.Items, sc)
+			registerAccelerators(section.Items, sc)
 		}
 	}
 }
 
-func registerAccelerators(c *ui.Context, items []MenuItemOptions, sc *menuScope) {
+func registerAccelerators(items []MenuItemOptions, sc *menuScope) {
 	for _, item := range items {
 		switch {
 		case item.Separator || item.Disabled:
 		case len(item.Submenu) > 0:
-			registerAccelerators(c, item.Submenu, sc)
+			registerAccelerators(item.Submenu, sc)
 		case item.Accelerator.Key != ui.KeyUnknown:
-			key := item.Key
+			it := item
+			key := it.Key
 			if key == "" {
-				key = item.Label
+				key = it.Label
 			}
-			c.OnWindowShortcut(item.Accelerator.Mods, item.Accelerator.Key, func() {
-				activateMenuItem(sc, true, key, item)
+			ui.Shortcut(it.Accelerator.Mods, it.Accelerator.Key, func() {
+				activateMenuItem(sc, true, key, it)
 			})
 		}
 	}
 }
 
-// menubarTrigger is one title's state between frames: whether its panel
-// shows, whether it did in the last build, and where the pointer was over it.
-type menubarTrigger struct {
-	shown, was bool
-	over       bool
-	x, y       float32
-}
-
-func buildMenubarMenu(c *ui.Context, o MenubarOptions, i int, open *string, title menubarTitle) {
+func buildMenubarMenu(o MenubarOptions, i int, open *ui.Signal[string], st *menubarState, mnemonic rune) {
+	c := ui.Current()
 	m := &o.Menus[i]
 	key := m.key()
-	t := theme.Colors(c)
 	radius := theme.RadiusScale().SM
-	c.Key(key)
-	el := ui.ButtonBase(c).Shrink(0).Center().
-		Padding(scale(c, theme.Space(1)), scale(c, theme.Space(2))).MinHeight(scale(c, 28)).
-		Radius(radius).FocusRing(true).Role(ui.RoleMenuItem).Label(m.Label).
-		TextColor(t.Foreground).Cursor(ui.CursorPointer)
-	st := ui.Local(el, "menubar-trigger", func() menubarTrigger { return menubarTrigger{} })
-	if st.was && !st.shown && *open == key {
-		*open = "" // an item was chosen
-		el.Focus()
-	}
-	if !m.Disabled && menubarPointerMoved(el, st) && *open != "" && *open != key {
-		*open = key
-		c.Invalidate() // the menu left closes in the next build
-	}
-	shown := *open == key
-	st.shown, st.was = shown, shown
-	el.Expanded(shown)
+	shownSig := ui.NewSignal(open.Peek() == key)
+	suppressFocusReturn := false
+
+	el := ui.ButtonBase().Style(
+		mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center),
+		mygostyle.Padding(scale(theme.Space(1)), scale(theme.Space(2))),
+		mygostyle.MinHeight(scale(28)), mygostyle.Radius(radius),
+		mygostyle.TextColor(func() mygostyle.Color { return theme.ColorsFor(c).Foreground }),
+		mygostyle.Cursor(mygostyle.CursorPointer),
+	).Key(key).FocusRing(true).Role(ui.RoleMenuItem).Label(m.Label).Expanded(shownSig)
 	el = style.Disabled(el, m.Disabled)
-	rest := ui.Transparent
-	if shown {
-		rest = t.Accent
+	st.triggers[i] = el
+	el.Style(
+		mygostyle.Radius(radius),
+		mygostyle.Overflow(mygostyle.Clip),
+		style.DynamicBackgroundAttr(func() (mygostyle.Color, mygostyle.Color, mygostyle.Color) {
+			ac := theme.ColorsFor(c).Accent
+			bg := mygostyle.Transparent
+			if shownSig.Get() {
+				bg = ac
+			}
+			return bg, ac, ac
+		}),
+	)
+
+	ui.Watch(open.Get, func(cur, _ string) {
+		want := cur == key
+		if shownSig.Peek() != want {
+			shownSig.Set(want)
+		}
+	})
+	ui.Watch(shownSig.Get, func(on, was bool) {
+		if was && !on {
+			if open.Peek() == key {
+				open.Set("")
+			}
+			if !suppressFocusReturn && open.Peek() == "" && el.Valid() {
+				el.Focus()
+			}
+			suppressFocusReturn = false
+		}
+	})
+
+	if !m.Disabled {
+		var over bool
+		var lastX, lastY float32
+		el.OnPointerMove(func(x, y float32) {
+			moved := !over || x != lastX || y != lastY
+			over, lastX, lastY = true, x, y
+			if moved && open.Peek() != "" && open.Peek() != key {
+				suppressFocusReturn = true
+				open.Set(key)
+			}
+		})
+		el.OnHover(func(in bool) {
+			if !in {
+				over = false
+			}
+		})
 	}
-	el = style.Background(el, radius, rest, t.Accent, t.Accent)
-	if title.focus && !m.Disabled {
-		el.Focus()
-	}
-	el.Children(func() { menubarTitleText(c, m.Label, title) })
+	el.Children(func() { menubarTitleText(m.Label, mnemonic, func() bool { return mnemonicsOn && st.keyboard.Get() }) })
+
 	toggle := func() {
-		if *open == key {
-			*open = ""
+		if m.Disabled {
+			return
+		}
+		if open.Peek() == key {
+			open.Set("")
 		} else {
-			*open = key
+			open.Set(key)
 		}
 	}
 	el.OnClick(toggle)
-	if !shown {
-		el.OnShortcut(0, ui.KeyDown, toggle)
-	}
-	panel := menuPopover(c, el, &st.shown, m.Menu, mygoui.Placement{Align: mygoui.AlignStart}, false)
-	if !panel.Valid() {
-		return
-	}
-	if panel.Dismissed() {
-		*open = ""
-		// MyGo gives the focus back to what held it as the first panel
-		// opened; a menu reached from another one returns it to its own
-		// title. A press outside takes the focus where it lands.
-		if !panel.PressedOutside() {
-			el.Focus()
+	el.OnShortcut(0, ui.KeyDown, func() {
+		if !shownSig.Peek() {
+			toggle()
 		}
-		return
-	}
-	if panel.FocusLeft() {
-		*open = "" // Tab moved on from the menu
-		return
-	}
-	forth, back := ui.KeyRight, ui.KeyLeft
-	if c.Direction() == ui.RightToLeft {
-		forth, back = back, forth
-	}
-	panel.OnShortcut(0, forth, func() { *open = menubarNeighbour(o.Menus, i, 1) })
-	panel.OnShortcut(0, back, func() { *open = menubarNeighbour(o.Menus, i, -1) })
+	})
+
+	menuPopoverFunc(el, shownSig, func() MenuOptions { return m.Menu },
+		mygoui.Placement{Align: mygoui.AlignStart}, false,
+		func(outside bool) {
+			if outside {
+				suppressFocusReturn = true
+			}
+			if open.Peek() == key {
+				open.Set("")
+			}
+			if !outside && !suppressFocusReturn && el.Valid() {
+				el.Focus()
+			}
+		},
+		nil,
+		func(p ui.Element) {
+			p.OnShortcut(0, ui.KeyRight, func() {
+				next := menubarNeighbour(o.Menus, i, 1)
+				if c.Direction() == ui.RightToLeft {
+					next = menubarNeighbour(o.Menus, i, -1)
+				}
+				suppressFocusReturn = true
+				open.Set(next)
+			})
+			p.OnShortcut(0, ui.KeyLeft, func() {
+				prev := menubarNeighbour(o.Menus, i, -1)
+				if c.Direction() == ui.RightToLeft {
+					prev = menubarNeighbour(o.Menus, i, 1)
+				}
+				suppressFocusReturn = true
+				open.Set(prev)
+			})
+			p.OnKey(func(ev ui.KeyEvent) bool {
+				if ev.Key == ui.KeyTab && ev.Mods&^ui.Shift == 0 && open.Peek() == key {
+					suppressFocusReturn = true
+					if el.Valid() {
+						el.Focus()
+					}
+					open.Set("")
+					return false
+				}
+				return false
+			})
+			for idx, letter := range st.letters {
+				if letter == 0 || o.Menus[idx].Disabled {
+					continue
+				}
+				targetKey := o.Menus[idx].key()
+				p.OnShortcut(ui.Alt, letterKey(letter), func() {
+					suppressFocusReturn = true
+					open.Set(targetKey)
+				})
+			}
+		},
+	)
 }
 
 // menubarTitleText draws a title, with its mnemonic letter underlined while
 // the keyboard is driving the bar.
-func menubarTitleText(c *ui.Context, label string, title menubarTitle) {
+func menubarTitleText(label string, mnemonic rune, underline func() bool) {
 	text := func(s string) ui.Element {
-		return style.Text(ui.Text(c, s), c, theme.SM()).FontWeight(theme.WeightMedium).SingleLine()
+		return style.Text(ui.Text(s), theme.SM()).Style(mygostyle.FontWeight(theme.WeightMedium), mygostyle.SingleLine(true))
 	}
-	at := strings.IndexFunc(label, func(r rune) bool { return unicode.ToLower(r) == title.mnemonic })
-	if title.mnemonic == 0 || at < 0 {
+	at := strings.IndexFunc(label, func(r rune) bool { return unicode.ToLower(r) == mnemonic })
+	if mnemonic == 0 || at < 0 {
 		text(label)
 		return
 	}
 	_, size := utf8.DecodeRuneInString(label[at:])
-	ui.Row(c).Shrink(0).Children(func() {
+	ui.Row().Style(mygostyle.NoShrink(true)).Children(func() {
 		if at > 0 {
 			text(label[:at])
 		}
-		mark := text(label[at : at+size])
-		if title.underline {
-			mark.Underline()
-		}
+		text(label[at : at+size]).Style(mygostyle.Underline(underline))
 		if at+size < len(label) {
 			text(label[at+size:])
 		}
 	})
-}
-
-// menubarPointerMoved reports whether the pointer came over el or moved on
-// it since the last build. A pointer resting on a title does not take a menu
-// opened from the keyboard.
-func menubarPointerMoved(el ui.Element, st *menubarTrigger) bool {
-	x, y, over := el.PointerPosition()
-	moved := over && (!st.over || x != st.x || y != st.y)
-	st.over, st.x, st.y = over, x, y
-	return moved
 }
 
 // menubarOpens reports whether key names an enabled menu.
@@ -361,54 +417,61 @@ func menubarNeighbour(menus []MenubarMenuOptions, i, step int) string {
 	return menus[i].key()
 }
 
-// menuPanelKey keys the panel of the menu that open shows.
-type menuPanelKey struct{ open *bool }
+// menuPopover anchors menu to trigger while open is true.
+func menuPopover(trigger ui.Element, open *ui.Signal[bool], menu MenuOptions, placement mygoui.Placement, menuButton bool) {
+	menuPopoverFunc(trigger, open, func() MenuOptions { return menu }, placement, menuButton, nil, nil, nil)
+}
 
-// menuPopover builds menu in a panel anchored to trigger while *open is
-// true, focusing its first item as it opens, and returns the panel, invalid
-// while closed. Choosing an item, Escape or a press outside sets *open to
-// false. A menu button trigger also opens on Down at the first item and on
-// Up at the last, and choosing or Escape gives it the focus back: MyGo
-// would return it to the first item, which goes with the panel. A press
-// outside leaves the focus where it lands. Dropdown's in-window path is
-// the same panel.
-func menuPopover(c *ui.Context, trigger ui.Element, open *bool, menu MenuOptions, placement mygoui.Placement, menuButton bool) ui.Element {
-	prev := ui.Local(trigger, "menu-was-open", func() bool { return false })
-	fromEnd := ui.Local(trigger, "menu-from-end", func() bool { return false })
-	enter := *open && !*prev
-	closed := *prev && !*open
-	ml := ui.Local(trigger, "menu-list", newMenuList)
-	if enter {
-		*ml = newMenuList() // each opening starts at the top
+func menuPopoverFunc(trigger ui.Element, open *ui.Signal[bool], menuFn func() MenuOptions, placement mygoui.Placement, menuButton bool, onDismiss func(outside bool), onFocusLeave func(), configurePanel func(ui.Element)) {
+	fromEnd := false
+	pressedOutside := false
+	if menuButton {
+		trigger.OnShortcut(0, ui.KeyDown, func() {
+			if !open.Peek() {
+				fromEnd = false
+				open.Set(true)
+			}
+		})
+		trigger.OnShortcut(0, ui.KeyUp, func() {
+			if !open.Peek() {
+				fromEnd = true
+				open.Set(true)
+			}
+		})
 	}
-	first, last := enter && !*fromEnd, enter && *fromEnd
-	if enter {
-		*fromEnd = false
-	}
-	if menuButton && !*open {
-		trigger.OnShortcut(0, ui.KeyDown, func() { *open = true })
-		trigger.OnShortcut(0, ui.KeyUp, func() { *open, *fromEnd = true, true })
-	}
-	radius := theme.RadiusScale().LG
-	panel := ui.PopoverBase(c, trigger, open, func(p ui.Element) {
-		// An unkeyed panel takes its identity from the overlays built
-		// before it: a trigger's tooltip closing as the menu opens would
-		// rebuild every item and drop the focus given to the first.
-		p = p.Key(menuPanelKey{open})
-		p.MinWidth(scale(c, 128)).MaxWidth(scale(c, 320)).Padding(0)
-		anchored.Surface(c, p.Clip(), radius)
-		buildMenuPanel(c, menu, menuExtra{close: open, focusFirst: &first, focusLast: &last}, nil, *ml, scale(c, 320)).
-			MaxHeight(scale(c, 420)).MinWidth(0).Shrink(0)
-	})
-	if panel.Valid() {
-		anchored.Apply(panel, trigger, placement, mygoui.SideBottom)
-		if panel.Dismissed() {
-			closed = !panel.PressedOutside()
+	ui.Watch(open.Get, func(isOpen, wasOpen bool) {
+		if wasOpen && !isOpen {
+			if onDismiss != nil {
+				onDismiss(pressedOutside)
+			} else if menuButton && !pressedOutside && trigger.Valid() {
+				trigger.Focus()
+			}
+			pressedOutside = false
+			fromEnd = false
 		}
-	}
-	*prev = *open
-	if closed && menuButton {
-		trigger.Focus()
-	}
-	return panel
+	})
+	radius := theme.RadiusScale().LG
+	ui.PopoverBase(trigger, open, func(p ui.Element) {
+		p.Style(
+			mygostyle.MinWidth(scale(128)), mygostyle.MaxWidth(scale(320)),
+			mygostyle.Padding(0), mygostyle.Overflow(mygostyle.Clip),
+		)
+		anchored.Surface(p, radius)
+		p.OnPressOutside(func() {
+			pressedOutside = true
+		})
+		if onFocusLeave != nil {
+			p.OnFocusLeave(onFocusLeave)
+		}
+		if configurePanel != nil {
+			configurePanel(p)
+		}
+		ml := newMenuList()
+		end := fromEnd
+		fromEnd = false
+		buildMenuPanel(menuFn(), menuExtra{
+			close: open, focusFirst: !end, focusLast: end,
+		}, nil, ml, scale(320)).
+			Style(mygostyle.MaxHeight(scale(420)), mygostyle.MinWidth(0), mygostyle.NoShrink(true))
+	}, anchored.Placement(placement, mygoui.SideBottom))
 }

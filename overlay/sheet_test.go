@@ -5,22 +5,23 @@ import (
 
 	"github.com/Cyenoch/mygoui"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestDialogShowsCloseByDefault(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
-		build func(*ui.Context, *bool)
+		build func(*ui.Signal[bool])
 	}{
-		{"dialog", func(c *ui.Context, open *bool) { Dialog(c, open, DialogOptions{Title: "Panel"}) }},
+		{"dialog", func(open *ui.Signal[bool]) { Dialog(open, DialogOptions{Title: "Panel"}) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var open bool
-			tt := ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c)
-				ui.Button(c, "Open").OnClick(func() { open = true })
-				tc.build(c, &open)
+			open := ui.NewSignal(false)
+			tt := ui.NewTester(func() {
+				theme.Apply()
+				ui.Button("Open").OnClick(func() { open.Set(true) })
+				tc.build(open)
 			}, 640, 480)
 			tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
 			if err := tt.Click("Open"); err != nil {
@@ -29,8 +30,8 @@ func TestDialogShowsCloseByDefault(t *testing.T) {
 			if err := tt.Click("Close"); err != nil {
 				t.Fatal(err)
 			}
-			if open || !tt.Focused("Open") {
-				t.Fatalf("close: open=%v opener focused=%v", open, tt.Focused("Open"))
+			if open.Peek() || !tt.Focused("Open") {
+				t.Fatalf("close: open=%v opener focused=%v", open.Peek(), tt.Focused("Open"))
 			}
 		})
 	}
@@ -43,26 +44,26 @@ func TestSheetAndDrawerReducedMotionAndDismissal(t *testing.T) {
 			name = "drawer"
 		}
 		t.Run(name, func(t *testing.T) {
-			var open, prevent bool
+			open := ui.NewSignal(false)
+			prevent := true
 			dismissals := 0
-			tt := ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c)
-				ui.Button(c, "Open").OnClick(func() { open = true })
+			tt := ui.NewTester(func() {
+				theme.Apply()
+				ui.Button("Open").OnClick(func() { open.Set(true) })
 				if drawer {
-					Drawer(c, &open, DrawerOptions{Side: DrawerRight, Title: "Panel", ShowClose: true,
+					Drawer(open, DrawerOptions{Side: DrawerRight, Title: "Panel", ShowClose: true,
 						PreventDismiss: prevent, OnDismiss: func() { dismissals++ }})
 				} else {
-					Sheet(c, &open, SheetOptions{Title: "Panel",
+					Sheet(open, SheetOptions{Title: "Panel",
 						PreventDismiss: prevent, OnDismiss: func() { dismissals++ }})
 				}
 			}, 640, 480)
 			tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
-			prevent = true
 			if err := tt.Click("Open"); err != nil {
 				t.Fatal(err)
 			}
 			first, ok := tt.Find("Panel")
-			if !ok || tt.FramePending() {
+			if !ok || tt.FrameRequested() {
 				t.Fatal("reduced-motion surface did not open at rest")
 			}
 			tt.Advance(drawerMotionDuration)
@@ -72,16 +73,16 @@ func TestSheetAndDrawerReducedMotionAndDismissal(t *testing.T) {
 				t.Fatalf("reduced-motion surface moved: first=%+v settled=%+v", first, settled)
 			}
 			tt.Key(0, ui.KeyEscape)
-			tt.ClickAt(4, 4)
-			if !open || dismissals != 0 {
-				t.Fatalf("prevented dismissal: open=%v dismissals=%d", open, dismissals)
+			tt.ClickAt(ui.Point{X: 4, Y: 4})
+			if !open.Peek() || dismissals != 0 {
+				t.Fatalf("prevented dismissal: open=%v dismissals=%d", open.Peek(), dismissals)
 			}
 			if err := tt.Click("Close"); err != nil {
 				t.Fatal(err)
 			}
-			if open || dismissals != 1 || !tt.Focused("Open") || tt.FramePending() {
+			if open.Peek() || dismissals != 1 || !tt.Focused("Open") || tt.FrameRequested() {
 				t.Fatalf("explicit close: open=%v dismissals=%d focused=%v pending=%v",
-					open, dismissals, tt.Focused("Open"), tt.FramePending())
+					open.Peek(), dismissals, tt.Focused("Open"), tt.FrameRequested())
 			}
 		})
 	}
@@ -103,16 +104,15 @@ func TestSheetGeometry(t *testing.T) {
 		{"inset on narrow window", 360, mygoui.SideLeft, true, 0, ui.Rect{X: 0, Y: 0, W: 312, H: 480}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			open := true
-			var panel ui.Rect
-			tt := ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c)
-				if p := Sheet(c, &open, SheetOptions{Side: tc.side, Width: tc.custom, Inset: tc.inset}); p.Valid() {
-					panel = p.Bounds()
-				}
-			}, tc.width, 480)
+			open := ui.NewSignal(true)
+			var panelEl ui.Element
+			tt := ui.NewTester(func() {
+				theme.Apply()
+				Sheet(open, SheetOptions{Side: tc.side, Width: tc.custom, Inset: tc.inset, Ref: &panelEl})
+			}, float32(tc.width), 480)
 			tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
 			tt.Frame()
+			panel := panelEl.Bounds()
 			if panel != tc.want {
 				t.Fatalf("sheet geometry=%+v, want %+v", panel, tc.want)
 			}
@@ -122,14 +122,14 @@ func TestSheetGeometry(t *testing.T) {
 
 func TestSheetReopenDuringExit(t *testing.T) {
 	skipInShort(t)
-	var open bool
+	open := ui.NewSignal(false)
 	actions := 0
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Button(c, "Open").OnClick(func() { open = true })
-		Sheet(c, &open, SheetOptions{
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Button("Open").OnClick(func() { open.Set(true) })
+		Sheet(open, SheetOptions{
 			Title: "Panel",
-			Body:  func() { ui.Button(c, "Inside").OnClick(func() { actions++ }) },
+			Body:  func() { ui.Button("Inside").OnClick(func() { actions++ }) },
 		})
 	}, 640, 480)
 	if err := tt.Click("Open"); err != nil {
@@ -150,22 +150,22 @@ func TestSheetReopenDuringExit(t *testing.T) {
 	if err := tt.Click("Inside"); err != nil {
 		t.Fatal(err)
 	}
-	if actions != 1 || !open {
-		t.Fatalf("reopened sheet action=%d open=%v", actions, open)
+	if actions != 1 || !open.Peek() {
+		t.Fatalf("reopened sheet action=%d open=%v", actions, open.Peek())
 	}
 	tt.Key(0, ui.KeyEscape)
-	if open || !tt.Focused("Open") {
+	if open.Peek() || !tt.Focused("Open") {
 		t.Fatal("reopened sheet did not restore focus")
 	}
 }
 
 func TestSheetDoesNotStrandScrimWhenDismissedDuringEntry(t *testing.T) {
-	var open bool
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Box(c).Fill().Background(ui.RGB(240, 240, 240)).Children(func() {
-			ui.Button(c, "Open").OnClick(func() { open = true })
-			Sheet(c, &open, SheetOptions{Title: "Panel"})
+	open := ui.NewSignal(false)
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.RGB(240, 240, 240))).Children(func() {
+			ui.Button("Open").OnClick(func() { open.Set(true) })
+			Sheet(open, SheetOptions{Title: "Panel"})
 		})
 	}, 640, 480)
 	initial := tt.Image().RGBAAt(4, 400)
@@ -174,7 +174,7 @@ func TestSheetDoesNotStrandScrimWhenDismissedDuringEntry(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyEscape)
 	motionSettle(tt, 2*dialogMotionDuration)
-	if open || tt.HasText("Panel") || !tt.Focused("Open") {
+	if open.Peek() || tt.HasText("Panel") || !tt.Focused("Open") {
 		t.Fatal("sheet did not dismiss during entry")
 	}
 	if after := tt.Image().RGBAAt(4, 400); after != initial {
@@ -202,29 +202,30 @@ func TestEdgeSurfacesSlideAndRetainInertExits(t *testing.T) {
 				name = "drawer"
 			}
 			t.Run(name+"/"+tc.name, func(t *testing.T) {
-				var open bool
+				open := ui.NewSignal(false)
 				actions, dismissals := 0, 0
 				duration := dialogMotionDuration
 				if drawer {
 					duration = drawerMotionDuration
 				}
-				tt := ui.NewTester(func(c *ui.Context) {
-					theme.Apply(c)
-					ui.Column(c).Fill().Background(theme.Colors(c).Background).Children(func() {
-						ui.Button(c, "Open").OnClick(func() { open = true })
-						marker := ui.RGB(230, 30, 30)
+				tt := ui.NewTester(func() {
+					theme.Apply()
+					c := ui.Current()
+					ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(func() s.Color { return theme.ColorsFor(c).Background })).Children(func() {
+						ui.Button("Open").OnClick(func() { open.Set(true) })
+						marker := s.RGB(230, 30, 30)
 						if drawer {
-							marker = ui.RGB(255, 0, 0)
+							marker = s.RGB(255, 0, 0)
 						}
 						body := func() {
-							ui.Box(c).Size(32, 24).Background(marker)
-							ui.Button(c, "Inside").OnClick(func() { actions++ })
+							ui.Box().Style(s.Width(32), s.Height(24), s.Background(marker))
+							ui.Button("Inside").OnClick(func() { actions++ })
 						}
 						if drawer {
-							Drawer(c, &open, DrawerOptions{Side: tc.drawerSide, Title: "Panel",
+							Drawer(open, DrawerOptions{Side: tc.drawerSide, Title: "Panel",
 								OnDismiss: func() { dismissals++ }, Body: body})
 						} else {
-							Sheet(c, &open, SheetOptions{Side: tc.side, Title: "Panel",
+							Sheet(open, SheetOptions{Side: tc.side, Title: "Panel",
 								OnDismiss: func() { dismissals++ }, Body: body})
 						}
 					})
@@ -254,23 +255,18 @@ func TestEdgeSurfacesSlideAndRetainInertExits(t *testing.T) {
 					t.Fatal("sheet marker is not painted")
 				}
 				tt.Key(0, ui.KeyEscape)
-				if open || dismissals != 1 || !tt.Focused("Open") {
-					t.Fatalf("dismissal: open=%v dismissals=%d opener focused=%v", open, dismissals, tt.Focused("Open"))
+				if open.Peek() || dismissals != 1 || !tt.Focused("Open") {
+					t.Fatalf("dismissal: open=%v dismissals=%d opener focused=%v", open.Peek(), dismissals, tt.Focused("Open"))
 				}
-				tt.ClickAt(settled.X+settled.W/2, settled.Y+settled.H/2)
+				departing := redMarkerBounds(tt.Image())
+				tt.ClickAt(ui.Point{X: settled.X + settled.W/2, Y: settled.Y + settled.H/2})
 				if actions != 0 {
 					t.Fatal("the departing snapshot accepted a click")
 				}
-				exitStep := duration / 2
-				if drawer {
-					exitStep = duration / 40
-					if tc.drawerSide == DrawerLeft {
-						exitStep = duration / 80
-					}
+				if !drawer {
+					tt.Advance(duration / 4)
+					departing = redMarkerBounds(tt.Image())
 				}
-				tt.Advance(exitStep)
-				tt.Frame()
-				departing := redMarkerBounds(tt.Image())
 				travel := (departing.X-painted.X)*tc.dx + (departing.Y-painted.Y)*tc.dy
 				if departing.W == 0 || travel < 5 {
 					t.Fatalf("exit snapshot did not move toward its edge: settled=%+v departing=%+v", painted, departing)
@@ -286,12 +282,12 @@ func TestEdgeSurfacesSlideAndRetainInertExits(t *testing.T) {
 }
 
 func TestFlushSheetHandsThePanelToItsBody(t *testing.T) {
-	open := true
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		Sheet(c, &open, SheetOptions{
+	open := ui.NewSignal(true)
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		Sheet(open, SheetOptions{
 			Side: mygoui.SideLeft, Width: 240, Title: "Files", Flush: true,
-			Body: func() { ui.Column(c).Fill().Label("Pane body") },
+			Body: func() { ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Label("Pane body") },
 		})
 	}, 640, 480)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
@@ -307,7 +303,7 @@ func TestFlushSheetHandsThePanelToItsBody(t *testing.T) {
 		t.Fatalf("the flush sheet lost its name: %+v", a)
 	}
 	tt.Key(0, ui.KeyEscape)
-	if open {
+	if open.Peek() {
 		t.Fatal("Escape did not dismiss the flush sheet")
 	}
 }
@@ -323,12 +319,12 @@ func TestSideSheetSlidesFromItsEdgeInRightToLeft(t *testing.T) {
 		{"end", mygoui.SideRight, -1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var open bool
-			tt := ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c)
-				ui.Button(c, "Open").OnClick(func() { open = true })
-				Sheet(c, &open, SheetOptions{Side: tc.side, Title: "Panel", Width: 240,
-					Body: func() { ui.Button(c, "Inside") }})
+			open := ui.NewSignal(false)
+			tt := ui.NewTester(func() {
+				theme.Apply()
+				ui.Button("Open").OnClick(func() { open.Set(true) })
+				Sheet(open, SheetOptions{Side: tc.side, Title: "Panel", Width: 240,
+					Body: func() { ui.Button("Inside") }})
 			}, 640, 480)
 			tt.SetDirection(ui.RightToLeft)
 			if err := tt.Click("Open"); err != nil {

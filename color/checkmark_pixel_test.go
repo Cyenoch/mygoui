@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -94,15 +95,15 @@ func abs32(v float32) float32 {
 func TestColorSwatchSelectedCheckIsDrawn(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
-		color ui.Color
+		color s.Color
 	}{
-		{"white ink", ui.Hex("#e0010f")},
-		{"dark ink", ui.Hex("#ffd60a")},
+		{"white ink", s.Hex("#e0010f")},
+		{"dark ink", s.Hex("#ffd60a")},
 	} {
-		tt := ui.NewTester(func(c *ui.Context) {
-			theme.Apply(c)
-			ui.Column(c).Fill().Padding(16).Children(func() {
-				ColorSwatch(c, ColorSwatchOptions{
+		tt := ui.NewTester(func() {
+			theme.Apply()
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16)).Children(func() {
+				ColorSwatch(ColorSwatchOptions{
 					Color: tc.color, Label: "chosen", Selected: true, Shape: SwatchSquare,
 				})
 			})
@@ -119,14 +120,14 @@ func TestColorSwatchSelectedCheckIsDrawn(t *testing.T) {
 // TestColorSwatchPickerSelectedCheckIsDrawn checks the tick on the chosen
 // swatch of a palette.
 func TestColorSwatchPickerSelectedCheckIsDrawn(t *testing.T) {
-	value := ui.Hex("#e0010f")
-	colors := []ui.Color{ui.Hex("#e0010f"), ui.Hex("#0a64b5")}
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Fill().Padding(16).Children(func() {
-			ColorSwatchPicker(c, ColorSwatchPickerOptions{
+	value := ui.NewSignal(s.Hex("#e0010f"))
+	colors := []s.Color{s.Hex("#e0010f"), s.Hex("#0a64b5")}
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16)).Children(func() {
+			ColorSwatchPicker(ColorSwatchPickerOptions{
 				Label: "Palette", Colors: colors, Names: []string{"Crimson", "Ocean"},
-				Shape: SwatchSquare, Value: &value,
+				Shape: SwatchSquare, Value: value,
 			})
 		})
 	}, 240, 200)

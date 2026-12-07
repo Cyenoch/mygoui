@@ -8,11 +8,12 @@ import (
 	"github.com/Cyenoch/mygoicons/lucide"
 	"github.com/Cyenoch/mygoui"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // wantPixel fails unless the pixel at x, y is c.
-func wantPixel(t *testing.T, img *image.RGBA, x, y int, c ui.Color, what string) {
+func wantPixel(t *testing.T, img *image.RGBA, x, y int, c s.Color, what string) {
 	t.Helper()
 	r, g, b := pixelAt(img, x, y)
 	if !near(r, c.R) || !near(g, c.G) || !near(b, c.B) {
@@ -26,17 +27,15 @@ func wantPixel(t *testing.T, img *image.RGBA, x, y int, c ui.Color, what string)
 // filled.
 func TestToggleButtonGroupFillStaysInsideRoundedBox(t *testing.T) {
 	var colors theme.Palette
-	var one, two, three bool
-	one, two, three = true, true, true
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		colors = theme.Colors(c)
-		ui.Column(c).FillWidth().FillHeight().Padding(24).
-			Background(colors.Background).Children(func() {
-			mygoui.ToggleButtonGroup(c, mygoui.ToggleButtonGroupOptions{},
-				mygoui.ToggleButtonOptions{Label: "One", Variant: mygoui.ToggleOutline, Selected: &one},
-				mygoui.ToggleButtonOptions{Label: "Two", Variant: mygoui.ToggleOutline, Selected: &two},
-				mygoui.ToggleButtonOptions{Label: "Three", Variant: mygoui.ToggleOutline, Selected: &three},
+	one, two, three := ui.NewSignal(true), ui.NewSignal(true), ui.NewSignal(true)
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		colors = theme.Colors()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Background(colors.Background)).Children(func() {
+			mygoui.ToggleButtonGroup(mygoui.ToggleButtonGroupOptions{},
+				mygoui.ToggleButtonOptions{Label: "One", Variant: mygoui.ToggleOutline, Selected: one},
+				mygoui.ToggleButtonOptions{Label: "Two", Variant: mygoui.ToggleOutline, Selected: two},
+				mygoui.ToggleButtonOptions{Label: "Three", Variant: mygoui.ToggleOutline, Selected: three},
 			)
 		})
 	}, 360, 160)
@@ -79,7 +78,7 @@ func TestToggleButtonGroupFillStaysInsideRoundedBox(t *testing.T) {
 		ix, iy := inside(rect)
 		wantPixel(t, img, ix, iy, selected, tc.label+" selected fill")
 
-		tt.Move(rect.X+rect.W/2, rect.Y+rect.H/2)
+		tt.MoveTo(ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2})
 		tt.Frame()
 		img = tt.Image()
 		if tc.cornerOut {
@@ -90,21 +89,21 @@ func TestToggleButtonGroupFillStaysInsideRoundedBox(t *testing.T) {
 		}
 		wantPixel(t, img, ix, iy, hovered, tc.label+" hover fill")
 
-		tt.Press(rect.X+rect.W/2, rect.Y+rect.H/2)
+		tt.Press(ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2}, 0)
 		tt.Frame()
 		img = tt.Image()
 		if tc.cornerOut {
 			wantPixel(t, img, x, y, colors.Background, tc.label+" pressed corner")
 		}
 		wantPixel(t, img, ix, iy, hovered, tc.label+" pressed fill")
-		tt.Release(rect.X+rect.W/2, rect.Y+rect.H/2)
+		tt.Release(ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2})
 	}
 
 	// The fill layer must not swallow the button's clicks.
 	if err := tt.Click("One"); err != nil {
 		t.Fatal(err)
 	}
-	if !one {
+	if !one.Get() {
 		t.Fatal("a click through the fill layer did not toggle the button")
 	}
 }
@@ -113,12 +112,11 @@ func TestToggleButtonGroupFillStaysInsideRoundedBox(t *testing.T) {
 // primary ButtonGroup path.
 func TestButtonGroupFillStaysInsideRoundedBox(t *testing.T) {
 	var colors theme.Palette
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		colors = theme.Colors(c)
-		ui.Column(c).FillWidth().FillHeight().Padding(24).
-			Background(colors.Background).Children(func() {
-			mygoui.ButtonGroup(c, mygoui.ButtonGroupOptions{},
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		colors = theme.Colors()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Background(colors.Background)).Children(func() {
+			mygoui.ButtonGroup(mygoui.ButtonGroupOptions{},
 				mygoui.ButtonOptions{Label: "First", OnClick: func() {}},
 				mygoui.ButtonOptions{Label: "Second", OnClick: func() {}},
 				mygoui.ButtonOptions{Label: "Third", OnClick: func() {}},
@@ -142,16 +140,16 @@ func TestButtonGroupFillStaysInsideRoundedBox(t *testing.T) {
 		}
 		ix, iy := int(rect.X)+6, int(rect.Y)+int(rect.H)/2
 
-		tt.Move(rect.X+rect.W/2, rect.Y+rect.H/2)
+		tt.MoveTo(ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2})
 		tt.Frame()
 		wantPixel(t, tt.Image(), x, y, colors.Background, tc.label+" hover corner")
 		wantPixel(t, tt.Image(), ix, iy, colors.Primary.Alpha(0.9).Over(colors.Background), tc.label+" hover fill")
 
-		tt.Press(rect.X+rect.W/2, rect.Y+rect.H/2)
+		tt.Press(ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2}, 0)
 		tt.Frame()
 		wantPixel(t, tt.Image(), x, y, colors.Background, tc.label+" pressed corner")
 		wantPixel(t, tt.Image(), ix, iy, colors.Primary.Alpha(0.9).Over(colors.Background), tc.label+" pressed fill")
-		tt.Release(rect.X+rect.W/2, rect.Y+rect.H/2)
+		tt.Release(ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2})
 	}
 }
 
@@ -160,7 +158,7 @@ func TestButtonGroupFillStaysInsideRoundedBox(t *testing.T) {
 // background before the rounded corners antialiases differently per
 // platform and is not ink, so the scan stays between the row's face
 // pixels.
-func textSpan(img *image.RGBA, r ui.Rect, face ui.Color) (int, int, bool) {
+func textSpan(img *image.RGBA, r ui.Rect, face s.Color) (int, int, bool) {
 	painted := func(x, y int) bool {
 		c := img.RGBAAt(x, y)
 		return near(c.R, face.R) && near(c.G, face.G) && near(c.B, face.B)
@@ -218,17 +216,15 @@ func darkSpan(img *image.RGBA, r ui.Rect) (int, int, bool) {
 // segment and no fill outside its rounded end.
 func TestFullWidthToggleGroupFillsItsShare(t *testing.T) {
 	var colors theme.Palette
-	var one, two, three bool
-	one, two, three = true, true, true
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		colors = theme.Colors(c)
-		ui.Column(c).FillWidth().FillHeight().Padding(24).
-			Background(colors.Background).Children(func() {
-			mygoui.ToggleButtonGroup(c, mygoui.ToggleButtonGroupOptions{FullWidth: true},
-				mygoui.ToggleButtonOptions{Label: "One", Variant: mygoui.ToggleOutline, Selected: &one},
-				mygoui.ToggleButtonOptions{Label: "Two", Variant: mygoui.ToggleOutline, Selected: &two},
-				mygoui.ToggleButtonOptions{Label: "Three", Variant: mygoui.ToggleOutline, Selected: &three},
+	one, two, three := ui.NewSignal(true), ui.NewSignal(true), ui.NewSignal(true)
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		colors = theme.Colors()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Background(colors.Background)).Children(func() {
+			mygoui.ToggleButtonGroup(mygoui.ToggleButtonGroupOptions{FullWidth: true},
+				mygoui.ToggleButtonOptions{Label: "One", Variant: mygoui.ToggleOutline, Selected: one},
+				mygoui.ToggleButtonOptions{Label: "Two", Variant: mygoui.ToggleOutline, Selected: two},
+				mygoui.ToggleButtonOptions{Label: "Three", Variant: mygoui.ToggleOutline, Selected: three},
 			)
 		})
 	}, 360, 160)
@@ -255,7 +251,7 @@ func TestFullWidthToggleGroupFillsItsShare(t *testing.T) {
 	}
 
 	first := rects[0]
-	tt.Move(first.X+first.W/2, first.Y+first.H/2)
+	tt.MoveTo(ui.Point{X: first.X + first.W/2, Y: first.Y + first.H/2})
 	tt.Frame()
 	img := tt.Image()
 	mid := int(first.Y + first.H/2)
@@ -269,12 +265,11 @@ func TestFullWidthToggleGroupFillsItsShare(t *testing.T) {
 // starts and ends the label.
 func TestFullWidthButtonGroupAlignsLabels(t *testing.T) {
 	var colors theme.Palette
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		colors = theme.Colors(c)
-		ui.Column(c).FillWidth().FillHeight().Padding(24).
-			Background(colors.Background).Children(func() {
-			mygoui.ButtonGroup(c, mygoui.ButtonGroupOptions{FullWidth: true},
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		colors = theme.Colors()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Background(colors.Background)).Children(func() {
+			mygoui.ButtonGroup(mygoui.ButtonGroupOptions{FullWidth: true},
 				mygoui.ButtonOptions{Label: "Center", OnClick: func() {}},
 				mygoui.ButtonOptions{Label: "Start", Align: mygoui.ButtonAlignStart, OnClick: func() {}},
 				mygoui.ButtonOptions{Label: "End", Align: mygoui.ButtonAlignEnd, OnClick: func() {}},
@@ -318,7 +313,7 @@ func TestFullWidthButtonGroupAlignsLabels(t *testing.T) {
 		}
 	}
 	first := rects[0]
-	tt.Move(first.X+first.W/2, first.Y+first.H/2)
+	tt.MoveTo(ui.Point{X: first.X + first.W/2, Y: first.Y + first.H/2})
 	tt.Frame()
 	img = tt.Image()
 	mid := int(first.Y + first.H/2)
@@ -331,21 +326,19 @@ func TestFullWidthButtonGroupAlignsLabels(t *testing.T) {
 // square.
 func TestIconOnlyGroupedTogglesFillTheirSquare(t *testing.T) {
 	var colors theme.Palette
-	var solo, one, two, three bool
-	solo, one, two, three = true, true, true, true
+	solo, one, two, three := ui.NewSignal(true), ui.NewSignal(true), ui.NewSignal(true), ui.NewSignal(true)
 	icon := lucide.ChevronDown()
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		colors = theme.Colors(c)
-		ui.Column(c).FillWidth().FillHeight().Padding(24).
-			Background(colors.Background).Children(func() {
-			mygoui.ToggleButton(c, mygoui.ToggleButtonOptions{
-				Label: "Solo", Icon: icon, IconOnly: true, Variant: mygoui.ToggleOutline, Selected: &solo,
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		colors = theme.Colors()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Background(colors.Background)).Children(func() {
+			mygoui.ToggleButton(mygoui.ToggleButtonOptions{
+				Label: "Solo", Icon: icon, IconOnly: true, Variant: mygoui.ToggleOutline, Selected: solo,
 			})
-			mygoui.ToggleButtonGroup(c, mygoui.ToggleButtonGroupOptions{},
-				mygoui.ToggleButtonOptions{Label: "One", Icon: icon, IconOnly: true, Variant: mygoui.ToggleOutline, Selected: &one},
-				mygoui.ToggleButtonOptions{Label: "Two", Icon: icon, IconOnly: true, Variant: mygoui.ToggleOutline, Selected: &two},
-				mygoui.ToggleButtonOptions{Label: "Three", Icon: icon, IconOnly: true, Variant: mygoui.ToggleOutline, Selected: &three},
+			mygoui.ToggleButtonGroup(mygoui.ToggleButtonGroupOptions{},
+				mygoui.ToggleButtonOptions{Label: "One", Icon: icon, IconOnly: true, Variant: mygoui.ToggleOutline, Selected: one},
+				mygoui.ToggleButtonOptions{Label: "Two", Icon: icon, IconOnly: true, Variant: mygoui.ToggleOutline, Selected: two},
+				mygoui.ToggleButtonOptions{Label: "Three", Icon: icon, IconOnly: true, Variant: mygoui.ToggleOutline, Selected: three},
 			)
 		})
 	}, 360, 200)
@@ -387,14 +380,14 @@ func TestIconOnlyGroupedTogglesFillTheirSquare(t *testing.T) {
 			groupX0, groupX1, first, soloX0, soloX1, soloRect)
 	}
 
-	tt.Move(first.X+first.W/2, first.Y+first.H/2)
+	tt.MoveTo(ui.Point{X: first.X + first.W/2, Y: first.Y + first.H/2})
 	tt.Frame()
 	img := tt.Image()
 	wantPixel(t, img, int(first.X)+1, int(first.Y)+1, colors.Background, "icon-only outer corner")
 	wantPixel(t, img, int(first.X+first.W)-3, mid, colors.Input.Over(colors.Background), "icon-only fill")
 
 	mid2 := rects[1]
-	tt.Move(mid2.X+mid2.W/2, mid2.Y+mid2.H/2)
+	tt.MoveTo(ui.Point{X: mid2.X + mid2.W/2, Y: mid2.Y + mid2.H/2})
 	tt.Frame()
 	img = tt.Image()
 	wantPixel(t, img, int(mid2.X)+1, int(mid2.Y)+1, colors.Input.Over(colors.Background), "icon-only square corner")
@@ -405,17 +398,15 @@ func TestIconOnlyGroupedTogglesFillTheirSquare(t *testing.T) {
 // the state fill inside the ring is unchanged.
 func TestGroupedFocusRingIsInset(t *testing.T) {
 	var colors theme.Palette
-	var one, two, three bool
-	one, two, three = true, true, true
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		colors = theme.Colors(c)
-		ui.Column(c).FillWidth().FillHeight().Padding(24).
-			Background(colors.Background).Children(func() {
-			mygoui.ToggleButtonGroup(c, mygoui.ToggleButtonGroupOptions{},
-				mygoui.ToggleButtonOptions{Label: "One", Variant: mygoui.ToggleOutline, Selected: &one},
-				mygoui.ToggleButtonOptions{Label: "Two", Variant: mygoui.ToggleOutline, Selected: &two},
-				mygoui.ToggleButtonOptions{Label: "Three", Variant: mygoui.ToggleOutline, Selected: &three},
+	one, two, three := ui.NewSignal(true), ui.NewSignal(true), ui.NewSignal(true)
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		colors = theme.Colors()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Background(colors.Background)).Children(func() {
+			mygoui.ToggleButtonGroup(mygoui.ToggleButtonGroupOptions{},
+				mygoui.ToggleButtonOptions{Label: "One", Variant: mygoui.ToggleOutline, Selected: one},
+				mygoui.ToggleButtonOptions{Label: "Two", Variant: mygoui.ToggleOutline, Selected: two},
+				mygoui.ToggleButtonOptions{Label: "Three", Variant: mygoui.ToggleOutline, Selected: three},
 			)
 		})
 	}, 360, 160)

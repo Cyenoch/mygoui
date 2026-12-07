@@ -4,6 +4,7 @@ import (
 	"github.com/Cyenoch/mygoui/internal/style"
 	"github.com/Cyenoch/mygoui/locale"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -44,18 +45,16 @@ type TitleBarOptions struct {
 	Borderless bool
 }
 
-type (
-	barKey         struct{}
-	barLeadingKey  struct{}
-	barCenterKey   struct{}
-	barTrailingKey struct{}
-)
+// barMeasure holds the reactive sizes of the bar and its leading and trailing groups.
+type barMeasure struct {
+	width       ui.Reader[ui.Size]
+	leading     ui.Reader[ui.Size]
+	trailing    ui.Reader[ui.Size]
+	attached    *ui.Signal[bool]
+	needsNotify bool
+}
 
-// barMeasure is how a bar was laid out last: its own width and the widths of
-// its leading and trailing groups.
-type barMeasure struct{ width, leading, trailing float32 }
-
-// barGeometry is a bar's height for one build. A stacked bar holds its
+// barGeometry is a bar's height for one frame. A stacked bar holds its
 // content below the native band, top down from the window edge.
 type barGeometry struct {
 	height, top float32
@@ -66,22 +65,23 @@ type barGeometry struct {
 // window reports for its controls on the edges Span reaches, is at least as
 // tall as the native band and as its controls at the current text scale,
 // and moves its content below the band when Leading and Trailing no longer
-// fit between the window controls. The widths are the layout of the frame
-// before, so a change settles in the next frame.
+// fit between the window controls.
 //
 // The bar's own surface moves the window; controls inside it take their
 // presses and are ordinary Tab stops.
-func TitleBar(c *ui.Context, o TitleBarOptions) ui.Element {
-	root := ui.Row(c)
-	m := ui.Local(root, barKey{}, func() barMeasure { return barMeasure{} })
-	left, right := barInsets(c, o.Span)
-	return fillBar(c, root, o, resolveBar(c, o, m), m, left, right)
+func TitleBar(o TitleBarOptions) ui.Element {
+	c := ui.Current()
+	root := ui.Row()
+	m := &barMeasure{}
+	spanFn := func() TitleBarSpan { return o.Span }
+	g := resolveBar(c, o, spanFn, m)
+	return fillBar(root, o, spanFn, g, m, nil, nil)
 }
 
 // barInsets returns the window-control insets on the physical left and
 // right edges the span reaches.
 func barInsets(c *ui.Context, span TitleBarSpan) (left, right float32) {
-	bar := c.TitleBar()
+	bar := c.TitleBar().Get()
 	left, right = bar.Left, bar.Right
 	startIsLeft := c.Direction() != ui.RightToLeft
 	switch span {
@@ -101,68 +101,59 @@ func barInsets(c *ui.Context, span TitleBarSpan) (left, right float32) {
 	return left, right
 }
 
-func barPadding(c *ui.Context) float32 { return theme.Scale(c, theme.Space(3)) }
+func barPaddingFor(c *ui.Context) float32 { return theme.ScaleFor(c, theme.Space(3)) }
 
-// resolveBar decides a bar's height from how it was laid out last.
-func resolveBar(c *ui.Context, o TitleBarOptions, m *barMeasure) barGeometry {
-	// The native band is in window DIPs; the view's are zoomed.
-	band := max(o.MinHeight/c.Zoom(), c.TitleBar().Height)
-	control := theme.Scale(c, theme.HeightButtonSM) + 2*theme.Scale(c, theme.Space(2))
-	g := barGeometry{height: max(band, control)}
-	left, right := barInsets(c, o.Span)
-	if left+right == 0 {
-		// Below the band the content would have the same room.
-		return g
-	}
-	width := m.width
-	if width == 0 {
-		width, _ = c.Size()
-	}
-	need := m.leading + m.trailing
-	if m.leading > 0 {
-		need += theme.Space(2)
-	}
-	if m.trailing > 0 {
-		need += theme.Space(2)
-	}
-	if need > width-left-right-2*barPadding(c) {
-		g.stacked, g.top = true, band
-		g.height = band + control - theme.Scale(c, theme.Space(2))
-	}
-	return g
-}
-
-// laidOut stores the width e had in the last frame's layout into w, and
-// asks for another build when it differs from what the bar was resolved with.
-func laidOut(c *ui.Context, e ui.Element, w *float32) float32 {
-	width := e.LayoutBounds().W
-	if d := *w - width; d < -0.5 || d > 0.5 {
-		*w = width
-		c.Invalidate()
-	}
-	return width
-}
-
-// rebuildOnResize asks for another build when e is laid out at another
-// width than built, the width this build read.
-func rebuildOnResize(c *ui.Context, e ui.Element, built float32) {
-	e.DrawOver(func(_ *ui.Painter, r ui.Rect) {
-		if d := built - r.W; d < -0.5 || d > 0.5 {
-			c.Invalidate()
+// resolveBar returns a memo computing a bar's geometry reactively from the
+// window insets, zoom, text scale, and measured control widths.
+func resolveBar(c *ui.Context, o TitleBarOptions, span func() TitleBarSpan, m *barMeasure) *ui.Memo[barGeometry] {
+	winSize := c.Size()
+	titleBar := c.TitleBar()
+	return ui.NewMemo(func() barGeometry {
+		band := max(o.MinHeight/c.Zoom(), titleBar.Get().Height)
+		control := theme.ScaleFor(c, theme.HeightButtonSM) + 2*theme.ScaleFor(c, theme.Space(2))
+		g := barGeometry{height: max(band, control)}
+		left, right := barInsets(c, span())
+		if left+right == 0 {
+			// Below the band the content would have the same room.
+			return g
 		}
+		var width, leading, trailing float32
+		if m != nil && m.width != nil {
+			width = m.width.Get().Width
+		} else if m != nil && m.attached != nil {
+			m.needsNotify = true
+			_ = m.attached.Get()
+		}
+		if width == 0 {
+			width = winSize.Get().Width
+		}
+		if m != nil && m.leading != nil {
+			leading = m.leading.Get().Width
+		}
+		if m != nil && m.trailing != nil {
+			trailing = m.trailing.Get().Width
+		}
+		need := leading + trailing
+		if leading > 0 {
+			need += theme.Space(2)
+		}
+		if trailing > 0 {
+			need += theme.Space(2)
+		}
+		if need > width-left-right-2*barPaddingFor(c) {
+			g.stacked, g.top = true, band
+			g.height = band + control - theme.ScaleFor(c, theme.Space(2))
+		}
+		return g
 	})
 }
 
-// fillBar builds a title bar on root with geometry g, clear of left and
-// right at the window's edges. A nil m measures nothing: the bar then follows
-// a geometry decided elsewhere. Only the bar's own parts watch their layout,
-// so the returned element is the caller's to decorate.
-func fillBar(c *ui.Context, root ui.Element, o TitleBarOptions, g barGeometry, m *barMeasure, left, right float32) ui.Element {
-	t := theme.Colors(c)
-	pad := barPadding(c)
-	if g.stacked {
-		left, right = 0, 0
-	}
+// fillBar builds a title bar on root with reactive geometry g, clear of the
+// window controls on the edges span reaches. If m is non-nil and m.width is nil,
+// it records the bar's own sizes into m. Otherwise (as for Scaffold's StartBar)
+// it follows g without overwriting m.
+func fillBar(root ui.Element, o TitleBarOptions, span func() TitleBarSpan, g *ui.Memo[barGeometry], m *barMeasure, extraStart, extraEnd func() float32) ui.Element {
+	c := ui.Current()
 	label := o.Label
 	if label == "" {
 		label = o.Title
@@ -170,39 +161,55 @@ func fillBar(c *ui.Context, root ui.Element, o TitleBarOptions, g barGeometry, m
 	if label == "" {
 		label = locale.M().TitleBar
 	}
-	root.FillWidth().MinWidth(0).Height(g.height).Shrink(0).DragWindow().
-		Padding(g.top, right+pad, 0, left+pad).AlignItems(ui.Center).Gap(theme.Space(2)).
-		Role(ui.RoleBanner).Label(label)
-	if !o.Borderless {
-		root.BorderWidth(0, 0, theme.Hairline, 0).BorderColor(t.Border)
-	}
-	if m != nil {
-		laidOut(c, root, &m.width)
-	}
-	group := func(key any, build func(), w *float32) {
-		if build == nil {
-			if w != nil {
-				*w = 0
+
+	var leadEl, trailEl ui.Element
+	root.Style(
+		s.Width(s.Fill),
+		s.MinWidth(0),
+		s.NoShrink(true),
+		s.Align(s.Center),
+		s.Gap(theme.Space(2)),
+		s.Dynamic(func() s.Attr {
+			pad := theme.ScaleFor(c, theme.Space(3))
+			geo := g.Get()
+			left, right := barInsets(c, span())
+			if extraStart != nil || extraEnd != nil {
+				if c.Direction() == ui.RightToLeft {
+					if extraStart != nil {
+						right = extraStart()
+					}
+					if extraEnd != nil {
+						left = extraEnd()
+					}
+				} else {
+					if extraStart != nil {
+						left = extraStart()
+					}
+					if extraEnd != nil {
+						right = extraEnd()
+					}
+				}
 			}
-			return
-		}
-		e := ui.Row(c.Key(key)).Shrink(0).AlignItems(ui.Center).Gap(theme.Space(2))
-		if w != nil {
-			rebuildOnResize(c, e, laidOut(c, e, w))
-		}
-		e.Children(build)
-	}
-	var leading, trailing *float32
-	if m != nil {
-		leading, trailing = &m.leading, &m.trailing
-	}
+			if geo.stacked {
+				left, right = 0, 0
+			}
+			attrs := []s.Attr{
+				s.Height(geo.height),
+				s.Padding(geo.top, right+pad, 0, left+pad),
+			}
+			if !o.Borderless {
+				attrs = append(attrs, s.BorderWidth(0, 0, theme.Hairline, 0), s.BorderColor(theme.ColorsFor(c).Border))
+			}
+			return s.Of(attrs...)
+		}),
+	).DragWindow().Role(ui.RoleBanner).Label(label)
+
 	root.Children(func() {
-		group(barLeadingKey{}, o.Leading, leading)
-		center := ui.Row(c.Key(barCenterKey{})).Grow(1).Basis(0).MinWidth(0).AlignItems(ui.Center)
-		if m != nil {
-			// The center takes what is left, so it resizes with the bar.
-			rebuildOnResize(c, center, center.LayoutBounds().W)
+		if o.Leading != nil {
+			leadEl = ui.Row().Style(s.NoShrink(true), s.Align(s.Center), s.Gap(theme.Space(2)))
+			leadEl.Children(o.Leading)
 		}
+		center := ui.Row().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Align(s.Center))
 		center.Children(func() {
 			switch {
 			case o.Center != nil:
@@ -210,10 +217,26 @@ func fillBar(c *ui.Context, root ui.Element, o TitleBarOptions, g barGeometry, m
 			case o.Title != "":
 				ts := theme.SM()
 				ts.Weight = theme.WeightMedium
-				style.Text(ui.Text(c, o.Title), c, ts).SingleLine().MinWidth(0)
+				style.Text(ui.Text(o.Title), ts).Style(s.SingleLine(true), s.MinWidth(0))
 			}
 		})
-		group(barTrailingKey{}, o.Trailing, trailing)
+		if o.Trailing != nil {
+			trailEl = ui.Row().Style(s.NoShrink(true), s.Align(s.Center), s.Gap(theme.Space(2)))
+			trailEl.Children(o.Trailing)
+		}
 	})
+
+	if m != nil && m.width == nil {
+		m.width = root.Size()
+		if leadEl.Valid() {
+			m.leading = leadEl.Size()
+		}
+		if trailEl.Valid() {
+			m.trailing = trailEl.Size()
+		}
+		if m.needsNotify && m.attached != nil {
+			c.Post(func() { m.attached.Set(true) })
+		}
+	}
 	return root
 }

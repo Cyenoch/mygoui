@@ -8,12 +8,13 @@ import (
 	"github.com/Cyenoch/mygoicons/lucide"
 	"github.com/Cyenoch/mygoui"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // wantPixelWith fails unless the pixel at x, y is within 6 of c, for samples
 // that a translucent face composites into a computed color.
-func wantPixelWith(t *testing.T, img *image.RGBA, x, y int, c ui.Color, what string) {
+func wantPixelWith(t *testing.T, img *image.RGBA, x, y int, c s.Color, what string) {
 	t.Helper()
 	r, g, b := pixelAt(img, x, y)
 	if absDiff(r, c.R) > 6 || absDiff(g, c.G) > 6 || absDiff(b, c.B) > 6 {
@@ -29,7 +30,7 @@ func absDiff(a, b uint8) int {
 	return d
 }
 
-func matchesPixel(img *image.RGBA, x, y int, c ui.Color) bool {
+func matchesPixel(img *image.RGBA, x, y int, c s.Color) bool {
 	r, g, b := pixelAt(img, x, y)
 	return absDiff(r, c.R) <= 6 && absDiff(g, c.G) <= 6 && absDiff(b, c.B) <= 6
 }
@@ -46,16 +47,16 @@ func TestButtonPressKeepsGeometryAndActivatesOnRelease(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			var colors theme.Palette
 			calls := 0
-			tt := ui.NewTester(func(c *ui.Context) {
-				theme.ApplyMode(c, false)
-				colors = theme.Colors(c)
-				ui.Column(c).Fill().Padding(24).Background(colors.Background).Children(func() {
-					mygoui.Button(c, mygoui.ButtonOptions{
+			tt := ui.NewTester(func() {
+				theme.ApplyMode(false)
+				colors = theme.Colors()
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Background(colors.Background)).Children(func() {
+					mygoui.Button(mygoui.ButtonOptions{
 						Label: "Save", FullWidth: true, OnClick: func() { calls++ },
 					})
 				})
 			}, 480, 160)
-			tt.SetPreferences(ui.Preferences{ReduceMotion: reduced, TextScale: 1})
+			tt.SetReduceMotion(reduced)
 			rect := findRect(t, tt, "Save")
 			if rect.H != 32 {
 				t.Fatalf("medium button height = %v, want 32 DIP", rect.H)
@@ -63,7 +64,7 @@ func TestButtonPressKeepsGeometryAndActivatesOnRelease(t *testing.T) {
 			x, y := int(rect.X)+4, int(rect.Y+rect.H/2)
 			wantPixel(t, tt.Image(), x, y, colors.Primary, "resting face")
 			cx, cy := rect.X+rect.W/2, rect.Y+rect.H/2
-			tt.Press(cx, cy)
+			tt.Press(ui.Point{X: cx, Y: cy}, 0)
 			tt.Advance(300 * time.Millisecond)
 			if got := findRect(t, tt, "Save"); got != rect {
 				t.Fatalf("pressed geometry = %+v, want %+v", got, rect)
@@ -72,13 +73,13 @@ func TestButtonPressKeepsGeometryAndActivatesOnRelease(t *testing.T) {
 			if calls != 0 {
 				t.Fatal("button activated before release")
 			}
-			tt.Release(cx, cy)
+			tt.Release(ui.Point{X: cx, Y: cy})
 			if calls != 1 || !tt.Focused("Save") {
 				t.Fatalf("released button calls=%d focus=%v", calls, tt.Focused("Save"))
 			}
-			tt.Press(cx, cy)
-			tt.Move(2, 2)
-			tt.Release(2, 2)
+			tt.Press(ui.Point{X: cx, Y: cy}, 0)
+			tt.MoveTo(ui.Point{X: 2, Y: 2})
+			tt.Release(ui.Point{X: 2, Y: 2})
 			if calls != 1 {
 				t.Fatalf("release outside activated button: calls=%d", calls)
 			}
@@ -86,7 +87,7 @@ func TestButtonPressKeepsGeometryAndActivatesOnRelease(t *testing.T) {
 			if got := findRect(t, tt, "Save"); got != rect {
 				t.Fatalf("released geometry = %+v, want %+v", got, rect)
 			}
-			if tt.FramePending() {
+			if tt.FrameRequested() {
 				t.Fatal("settled button asks for animation frames")
 			}
 		})
@@ -98,12 +99,11 @@ func TestButtonPressKeepsGeometryAndActivatesOnRelease(t *testing.T) {
 func TestButtonPendingKeepsFaceAndBlocksActivation(t *testing.T) {
 	var colors theme.Palette
 	calls := 0
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		colors = theme.Colors(c)
-		ui.Column(c).FillWidth().FillHeight().Padding(24).
-			Background(colors.Background).Children(func() {
-			mygoui.Button(c, mygoui.ButtonOptions{
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		colors = theme.Colors()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Background(colors.Background)).Children(func() {
+			mygoui.Button(mygoui.ButtonOptions{
 				Label: "Saving", FullWidth: true, Loading: true,
 				OnClick: func() { calls++ },
 			})
@@ -118,14 +118,14 @@ func TestButtonPendingKeepsFaceAndBlocksActivation(t *testing.T) {
 	y := int(rect.Y + rect.H/2)
 	left := func(dx int) int { return int(rect.X) + dx }
 
-	tt.Move(rect.X+rect.W/2, rect.Y+rect.H/2)
+	tt.MoveTo(ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2})
 	tt.Frame()
 	wantPixel(t, tt.Image(), left(1), y, colors.Primary, "pending hover face")
-	tt.Press(rect.X+rect.W/2, rect.Y+rect.H/2)
+	tt.Press(ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2}, 0)
 	tt.Advance(300 * time.Millisecond)
 	wantPixel(t, tt.Image(), left(1), y, colors.Primary, "pending pressed face")
 	wantPixel(t, tt.Image(), left(4), y, colors.Primary, "pending edge remains filled")
-	tt.Release(rect.X+rect.W/2, rect.Y+rect.H/2)
+	tt.Release(ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2})
 	if calls != 0 {
 		t.Fatalf("pending button activated %d times", calls)
 	}
@@ -136,14 +136,13 @@ func TestButtonPendingKeepsFaceAndBlocksActivation(t *testing.T) {
 // pointer, matching Coss's pointer-events:none.
 func TestDisabledTogglePaintsRestFace(t *testing.T) {
 	var colors theme.Palette
-	off := false
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		colors = theme.Colors(c)
-		ui.Column(c).FillWidth().FillHeight().Padding(24).
-			Background(colors.Background).Children(func() {
-			mygoui.ToggleButton(c, mygoui.ToggleButtonOptions{
-				Label: "Locked", Selected: &off, Disabled: true,
+	off := ui.NewSignal(false)
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		colors = theme.Colors()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Background(colors.Background)).Children(func() {
+			mygoui.ToggleButton(mygoui.ToggleButtonOptions{
+				Label: "Locked", Selected: off, Disabled: true,
 			})
 		})
 	}, 260, 140)
@@ -155,7 +154,7 @@ func TestDisabledTogglePaintsRestFace(t *testing.T) {
 	x, y := int(rect.X)+4, int(rect.Y+rect.H/2)
 	wantPixelWith(t, tt.Image(), x, y,
 		colors.Background, "disabled rest face")
-	tt.Move(rect.X+rect.W/2, rect.Y+rect.H/2)
+	tt.MoveTo(ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2})
 	tt.Frame()
 	wantPixelWith(t, tt.Image(), x, y,
 		colors.Background, "disabled hover face")
@@ -163,8 +162,8 @@ func TestDisabledTogglePaintsRestFace(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Key(0, ui.KeySpace)
-	if off || tt.Focused("Locked") {
-		t.Fatalf("disabled toggle selected=%v focus=%v", off, tt.Focused("Locked"))
+	if off.Get() || tt.Focused("Locked") {
+		t.Fatalf("disabled toggle selected=%v focus=%v", off.Get(), tt.Focused("Locked"))
 	}
 }
 
@@ -173,12 +172,11 @@ func TestDisabledTogglePaintsRestFace(t *testing.T) {
 // and that joined buttons keep their size while pressed.
 func TestButtonGroupSeparatorsKeepLayoutAndPaintSeams(t *testing.T) {
 	var colors theme.Palette
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		colors = theme.Colors(c)
-		ui.Column(c).FillWidth().FillHeight().Padding(24).
-			Background(colors.Background).Children(func() {
-			mygoui.ButtonGroup(c, mygoui.ButtonGroupOptions{Separators: true},
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		colors = theme.Colors()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Background(colors.Background)).Children(func() {
+			mygoui.ButtonGroup(mygoui.ButtonGroupOptions{Separators: true},
 				mygoui.ButtonOptions{Label: "First", Variant: mygoui.ButtonSecondary, OnClick: func() {}},
 				mygoui.ButtonOptions{Label: "Second", Variant: mygoui.ButtonSecondary, OnClick: func() {}},
 				mygoui.ButtonOptions{Label: "Third", Variant: mygoui.ButtonSecondary, OnClick: func() {}},
@@ -216,24 +214,23 @@ func TestButtonGroupSeparatorsKeepLayoutAndPaintSeams(t *testing.T) {
 		t.Fatalf("no seam near x=%v on the shared edge", second.X)
 	}
 
-	tt.Press(second.X+second.W/2, second.Y+second.H/2)
-	if tt.FramePending() {
+	tt.Press(ui.Point{X: second.X + second.W/2, Y: second.Y + second.H/2}, 0)
+	if tt.FrameRequested() {
 		t.Fatal("a settled pressed group schedules animation frames")
 	}
 	wantPixel(t, tt.Image(), int(second.X)+1, y, colors.Secondary.Alpha(0.8).Over(colors.Background), "joined pressed face")
-	tt.Release(second.X+second.W/2, second.Y+second.H/2)
+	tt.Release(ui.Point{X: second.X + second.W/2, Y: second.Y + second.H/2})
 }
 
 // TestButtonGroupRightToLeftRoundsStartAndPaintsSeam checks the group's
 // direction-dependent corners and seam side.
 func TestButtonGroupRightToLeftRoundsStartAndPaintsSeam(t *testing.T) {
 	var colors theme.Palette
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		colors = theme.Colors(c)
-		ui.Column(c).FillWidth().FillHeight().Padding(24).
-			Background(colors.Background).Children(func() {
-			mygoui.ButtonGroup(c, mygoui.ButtonGroupOptions{Separators: true},
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		colors = theme.Colors()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Background(colors.Background)).Children(func() {
+			mygoui.ButtonGroup(mygoui.ButtonGroupOptions{Separators: true},
 				mygoui.ButtonOptions{Label: "First", Variant: mygoui.ButtonSecondary, OnClick: func() {}},
 				mygoui.ButtonOptions{Label: "Second", Variant: mygoui.ButtonSecondary, OnClick: func() {}},
 				mygoui.ButtonOptions{Label: "Third", Variant: mygoui.ButtonSecondary, OnClick: func() {}},
@@ -284,21 +281,24 @@ func TestButtonGroupRightToLeftRoundsStartAndPaintsSeam(t *testing.T) {
 func TestTagSelectionFadesAndRemovalExits(t *testing.T) {
 	var colors theme.Palette
 	state := &mygoui.TagGroupState{}
-	var tags []mygoui.TagOptions
-	tags = []mygoui.TagOptions{
-		{Key: "keep", Label: "Keep"},
-		{Key: "go", Label: "Go", Removable: true, OnRemove: func() {
-			tags = []mygoui.TagOptions{{Key: "keep", Label: "Keep"}}
-		}},
-	}
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		colors = theme.Colors(c)
-		ui.Column(c).FillWidth().FillHeight().Padding(24).
-			Background(colors.Background).Children(func() {
-			mygoui.TagGroup(c, mygoui.TagGroupOptions{
+	removed := ui.NewSignal(false)
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		colors = theme.Colors()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Background(colors.Background)).Children(func() {
+			mygoui.TagGroup(mygoui.TagGroupOptions{
 				Selection: mygoui.TagSelectMultiple, State: state,
-			}, tags)
+				TagsFunc: func() []mygoui.TagOptions {
+					tags := []mygoui.TagOptions{{Key: "keep", Label: "Keep"}}
+					if !removed.Get() {
+						tags = append(tags, mygoui.TagOptions{
+							Key: "go", Label: "Go", Removable: true,
+							OnRemove: func() { removed.Set(true) },
+						})
+					}
+					return tags
+				},
+			}, nil)
 		})
 	}, 360, 160)
 	tt.Frame()
@@ -317,7 +317,7 @@ func TestTagSelectionFadesAndRemovalExits(t *testing.T) {
 	tt.Advance(200 * time.Millisecond)
 	wantPixelWith(t, tt.Image(), x, y,
 		colors.AccentSoftHover.Over(colors.Background), "tag selected hover face")
-	tt.Move(2, 2)
+	tt.MoveTo(ui.Point{X: 2, Y: 2})
 	tt.Advance(200 * time.Millisecond)
 	wantPixelWith(t, tt.Image(), x, y,
 		colors.AccentSoft.Over(colors.Background), "tag selected face")
@@ -342,15 +342,14 @@ func TestTagSelectionFadesAndRemovalExits(t *testing.T) {
 // Coss's shared-edge divider without taking layout width.
 func TestToggleButtonGroupSeparatorsPaintSeams(t *testing.T) {
 	var colors theme.Palette
-	off := false
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		colors = theme.Colors(c)
-		ui.Column(c).FillWidth().FillHeight().Padding(24).
-			Background(colors.Background).Children(func() {
-			mygoui.ToggleButtonGroup(c, mygoui.ToggleButtonGroupOptions{Separators: true},
-				mygoui.ToggleButtonOptions{Label: "Left", Variant: mygoui.ToggleOutline, Selected: &off},
-				mygoui.ToggleButtonOptions{Label: "Right", Variant: mygoui.ToggleOutline, Selected: &off},
+	off := ui.NewSignal(false)
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		colors = theme.Colors()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Background(colors.Background)).Children(func() {
+			mygoui.ToggleButtonGroup(mygoui.ToggleButtonGroupOptions{Separators: true},
+				mygoui.ToggleButtonOptions{Label: "Left", Variant: mygoui.ToggleOutline, Selected: off},
+				mygoui.ToggleButtonOptions{Label: "Right", Variant: mygoui.ToggleOutline, Selected: off},
 			)
 		})
 	}, 360, 140)
@@ -387,17 +386,16 @@ func TestToggleButtonGroupSeparatorsPaintSeams(t *testing.T) {
 func TestTagSelectionHonorsReducedMotion(t *testing.T) {
 	var colors theme.Palette
 	state := &mygoui.TagGroupState{}
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		colors = theme.Colors(c)
-		ui.Column(c).FillWidth().FillHeight().Padding(24).
-			Background(colors.Background).Children(func() {
-			mygoui.TagGroup(c, mygoui.TagGroupOptions{
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		colors = theme.Colors()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Background(colors.Background)).Children(func() {
+			mygoui.TagGroup(mygoui.TagGroupOptions{
 				Selection: mygoui.TagSelectMultiple, State: state,
 			}, []mygoui.TagOptions{{Key: "go", Label: "Go"}})
 		})
 	}, 360, 160)
-	tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
+	tt.SetReduceMotion(true)
 	tt.Frame()
 	rect, ok := tt.Find("Go")
 	if !ok {
@@ -417,25 +415,25 @@ func TestTagSelectionHonorsReducedMotion(t *testing.T) {
 func TestCloseButtonShowsItsFaceAtOnce(t *testing.T) {
 	calls := 0
 	var colors theme.Palette
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		colors = theme.Colors(c)
-		ui.Column(c).FillWidth().FillHeight().Padding(24).Background(colors.Background).Children(func() {
-			mygoui.CloseButton(c, mygoui.CloseButtonOptions{Label: "Dismiss", OnClick: func() { calls++ }})
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		colors = theme.Colors()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Background(colors.Background)).Children(func() {
+			mygoui.CloseButton(mygoui.CloseButtonOptions{Label: "Dismiss", OnClick: func() { calls++ }})
 		})
 	}, 200, 120)
 	rect := findRect(t, tt, "Dismiss")
 	x, y := rect.X+3, rect.Y+rect.H/2
-	tt.Move(x, y)
-	if tt.FramePending() {
+	tt.MoveTo(ui.Point{X: x, Y: y})
+	if tt.FrameRequested() {
 		t.Fatal("the hover face animates")
 	}
 	wantPixelWith(t, tt.Image(), int(x), int(y), colors.Accent.Over(colors.Background), "hovered close button")
-	tt.Press(x, y)
+	tt.Press(ui.Point{X: x, Y: y}, 0)
 	if got := findRect(t, tt, "Dismiss"); got != rect || calls != 0 {
 		t.Fatalf("pressed close button bounds=%+v calls=%d, want %+v and 0", got, calls, rect)
 	}
-	tt.Release(x, y)
+	tt.Release(ui.Point{X: x, Y: y})
 	if calls != 1 {
 		t.Fatalf("close-button release activations = %d, want 1", calls)
 	}
@@ -464,12 +462,11 @@ func iconInk(img *image.RGBA, r ui.Rect) int {
 // opacity while the pointer is over the link.
 func TestLinkIconFadesOnHover(t *testing.T) {
 	var colors theme.Palette
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		colors = theme.Colors(c)
-		ui.Column(c).FillWidth().FillHeight().Padding(24).
-			Background(colors.Background).Children(func() {
-			mygoui.Link(c, mygoui.LinkOptions{
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		colors = theme.Colors()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Background(colors.Background)).Children(func() {
+			mygoui.Link(mygoui.LinkOptions{
 				Label: "Docs", Icon: lucide.ArrowRight(), OnClick: func() {},
 			})
 		})
@@ -480,13 +477,13 @@ func TestLinkIconFadesOnHover(t *testing.T) {
 		t.Fatal("link missing")
 	}
 	rest := iconInk(tt.Image(), rect)
-	tt.Move(rect.X+rect.W/2, rect.Y+rect.H/2)
+	tt.MoveTo(ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2})
 	start := iconInk(tt.Image(), rect)
-	if d := rest - start; d < -6 || d > 6 {
-		t.Fatalf("icon ink changed before the fade ran: rest %d, first frame %d", rest, start)
-	}
 	tt.Advance(200 * time.Millisecond)
 	hovered := iconInk(tt.Image(), rect)
+	if start <= hovered+12 || start > rest {
+		t.Fatalf("icon ink did not start fading smoothly: rest %d, first frame %d, hovered %d", rest, start, hovered)
+	}
 	if hovered >= rest-12 {
 		t.Fatalf("icon did not reach full opacity: rest %d, hovered %d", rest, hovered)
 	}
@@ -495,17 +492,17 @@ func TestLinkIconFadesOnHover(t *testing.T) {
 // TestToggleButtonLoadingKeepsStateAndBlocksPress pins the pending contract:
 // no flip, a busy mark, and the same box so nothing around it moves.
 func TestToggleButtonLoadingKeepsStateAndBlocksPress(t *testing.T) {
-	selected, loading := true, false
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		ui.Row(c).Padding(20).Children(func() {
-			mygoui.ToggleButton(c, mygoui.ToggleButtonOptions{
-				Label: "Bold", Selected: &selected, Loading: loading,
+	selected, loading := ui.NewSignal(true), ui.NewSignal(false)
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		ui.Row().Style(s.Padding(20)).Children(func() {
+			mygoui.ToggleButton(mygoui.ToggleButtonOptions{
+				Label: "Bold", Selected: selected, LoadingFunc: loading.Get,
 			})
 		})
 	}, 240, 120)
 	rest := findRect(t, tt, "Bold")
-	loading = true
+	loading.Set(true)
 	tt.Frame()
 	tt.Advance(200 * time.Millisecond)
 	if got := findRect(t, tt, "Bold"); got != rest {
@@ -514,18 +511,18 @@ func TestToggleButtonLoadingKeepsStateAndBlocksPress(t *testing.T) {
 	if err := tt.Click("Bold"); err != nil {
 		t.Fatal(err)
 	}
-	if !selected {
+	if !selected.Get() {
 		t.Fatal("a pending toggle flipped")
 	}
 	if a, _ := tt.AccessByRole(ui.RoleToggleButton, "Bold"); !a.Busy {
 		t.Fatal("a pending toggle is not reported busy")
 	}
-	loading = false
+	loading.Set(false)
 	tt.Frame()
 	if err := tt.Click("Bold"); err != nil {
 		t.Fatal(err)
 	}
-	if selected {
+	if selected.Get() {
 		t.Fatal("the toggle stayed blocked after loading cleared")
 	}
 }

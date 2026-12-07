@@ -35,8 +35,7 @@ func main() {
 			}
 			window.SetWindowButtonsTheme(source)
 		}
-		state.OnAppearanceChange(state.Dark)
-		window.Invalidate()
+		state.OnAppearanceChange(state.Dark.Peek())
 	})
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
@@ -48,7 +47,7 @@ func windowOptions(state *gallery.State) mygo.WindowOptions {
 		Title: "MyGo UI Gallery", Width: 1180, Height: 860,
 		TitleBarStyle:  mygo.TitleBarHiddenInset,
 		TitleBarHeight: gallery.TitleBarHeight,
-		Content:        ui.View(func(c *ui.Context) { gallery.View(c, state) }),
+		Content:        ui.View(func() { gallery.View(state) }),
 	}
 	if runtime.GOOS == "darwin" {
 		// A standard 14 DIP button is centered in the 52 DIP title bar.

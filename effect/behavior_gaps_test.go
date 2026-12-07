@@ -5,16 +5,17 @@ import (
 
 	"github.com/Cyenoch/mygoui/effect"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // A shimmering region is busy, under reduced motion too, where it rests.
 func TestShimmerMarksItsRegionBusy(t *testing.T) {
 	for _, reduce := range []bool{false, true} {
-		tt := ui.NewTester(func(c *ui.Context) {
-			theme.ApplyMode(c, false)
-			region := ui.Column(c).Size(120, 40).Role(ui.RoleGroup).Label("Messages")
-			effect.Shimmer(c, region, effect.ShimmerOptions{})
+		tt := ui.NewTester(func() {
+			theme.ApplyMode(false)
+			region := ui.Column().Style(s.Width(120), s.Height(40)).Role(ui.RoleGroup).Label("Messages")
+			effect.Shimmer(region, effect.ShimmerOptions{})
 		}, 200, 80)
 		tt.SetPreferences(ui.Preferences{TextScale: 1, ReduceMotion: reduce})
 		tt.Frame()
@@ -27,14 +28,14 @@ func TestShimmerMarksItsRegionBusy(t *testing.T) {
 // The fallback keeps content inside the masked element, as the shader's
 // layer does: nothing overflowing it shows unshaded past an edge.
 func TestMaskFallbackKeepsOverflowInside(t *testing.T) {
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		ui.Box(c).Fill().Background(behind).Children(func() {
-			e := ui.Box(c).Absolute().Left(0).Top(0).Size(40, 60)
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(behind)).Children(func() {
+			e := ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Width(40), s.Height(60))
 			e.Children(func() {
-				ui.Box(c).Size(40, 100).Shrink(0).Background(content)
+				ui.Box().Style(s.Width(40), s.Height(100), s.NoShrink(true), s.Background(content))
 			})
-			effect.Mask(c, e, effect.MaskOptions{Edges: effect.EdgeBottom, Fallback: true})
+			effect.Mask(e, effect.MaskOptions{Edges: effect.EdgeBottom, Fallback: true})
 		})
 	}, 40, 100)
 	tt.Frame()

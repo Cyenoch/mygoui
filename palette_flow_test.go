@@ -8,6 +8,7 @@ import (
 	"github.com/Cyenoch/mygoui/list"
 	"github.com/Cyenoch/mygoui/overlay"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -19,29 +20,29 @@ func TestInjectedPaletteReachesComponentPaint(t *testing.T) {
 	theme.Configure(theme.Preferences{})
 	t.Cleanup(func() { theme.Configure(theme.Preferences{}) })
 
-	canvas := ui.RGB(10, 20, 30)
-	sheet := ui.RGB(40, 50, 60)
-	ink := ui.RGB(230, 240, 250)
-	muted := ui.RGB(120, 130, 140)
-	primary := ui.RGB(70, 95, 208)
-	hover := ui.RGB(30, 40, 55)
-	overlayFace := ui.RGB(50, 60, 70)
+	canvas := s.RGB(10, 20, 30)
+	sheet := s.RGB(40, 50, 60)
+	ink := s.RGB(230, 240, 250)
+	muted := s.RGB(120, 130, 140)
+	primary := s.RGB(70, 95, 208)
+	hover := s.RGB(30, 40, 55)
+	overlayFace := s.RGB(50, 60, 70)
 	theme.Configure(theme.Preferences{Palette: theme.PaletteOverrides{Light: &theme.PalettePatch{
 		Background: new(canvas), Card: new(sheet), Foreground: new(ink), MutedForeground: new(muted),
 		Primary: new(primary), Accent: new(hover), Popover: new(overlayFace),
-		Border: new(ui.Transparent), Input: new(ui.Transparent),
+		Border: new(s.Transparent), Input: new(s.Transparent),
 	}}})
 
 	var state list.ListBoxState
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		ui.Column(c).Padding(16).Gap(16).Children(func() {
-			mygoui.Button(c, mygoui.ButtonOptions{Label: "Launch", OnClick: func() {}})
-			mygoui.Button(c, mygoui.ButtonOptions{Label: "Outline", Variant: mygoui.ButtonOutline, OnClick: func() {}})
-			mygoui.Card(c, mygoui.CardOptions{Label: "Summary"}, func() {
-				mygoui.CardContent(c, func() { ui.Box(c).Height(24) })
+	tt := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Padding(16), s.Gap(16)).Children(func() {
+			mygoui.Button(mygoui.ButtonOptions{Label: "Launch", OnClick: func() {}})
+			mygoui.Button(mygoui.ButtonOptions{Label: "Outline", Variant: mygoui.ButtonOutline, OnClick: func() {}})
+			mygoui.Card(mygoui.CardOptions{Label: "Summary"}, func() {
+				mygoui.CardContent(func() { ui.Box().Style(s.Height(24)) })
 			})
-			list.ListBox(c, list.ListBoxOptions{
+			list.ListBox(list.ListBoxOptions{
 				Label: "Fruit", Selection: list.SelectionSingle, State: &state,
 				Items: []list.ListBoxItem{
 					{Key: "apple", Label: "Apple", Description: "Crisp"},
@@ -50,7 +51,7 @@ func TestInjectedPaletteReachesComponentPaint(t *testing.T) {
 			})
 		})
 	}, 420, 320)
-	state.List.Selected = new(0)
+	state.SetSelectedKey("apple")
 	tt.Frame()
 
 	if got := theme.ColorsForMode(false).MutedForeground; got != muted {
@@ -74,23 +75,17 @@ func TestInjectedPaletteReachesComponentPaint(t *testing.T) {
 		t.Errorf("card face = %v, want the injected card %v", got, sheet)
 	}
 
-	// An unfocused selected row paints SurfacePressed (Accent over Popover = hover);
-	// an emphasized selected row paints the injected primary; an idle row shows
-	// the canvas and the injected hover fill.
+	// A selected row keeps the canvas (and shows its check), while an idle row
+	// shows the canvas and a hovered row paints the injected hover fill.
 	apple := findRect(t, tt, "Apple")
-	if got := pixel(tt.Image(), apple.X+2, apple.Y+apple.H/2); !same(got, hover) {
-		t.Errorf("unfocused selected row = %v, want the surface pressed %v", got, hover)
-	}
-	state.List.KeepAccent = true
-	tt.Frame()
-	if got := pixel(tt.Image(), apple.X+2, apple.Y+apple.H/2); !same(got, primary) {
-		t.Errorf("emphasized selected row = %v, want the injected primary %v", got, primary)
+	if got := pixel(tt.Image(), apple.X+2, apple.Y+apple.H/2); !same(got, canvas) {
+		t.Errorf("unfocused selected row = %v, want the canvas %v", got, canvas)
 	}
 	pear := findRect(t, tt, "Pear")
 	if got := pixel(tt.Image(), pear.X+2, pear.Y+pear.H/2); !same(got, canvas) {
 		t.Errorf("idle row = %v, want the canvas %v", got, canvas)
 	}
-	tt.Move(pear.X+pear.W/2, pear.Y+pear.H/2)
+	tt.MoveTo(ui.Point{X: pear.X + pear.W/2, Y: pear.Y + pear.H/2})
 	tt.Frame()
 	if got := pixel(tt.Image(), pear.X+6, pear.Y+pear.H/2); !same(got, hover) {
 		t.Errorf("hovered row = %v, want the injected hover fill %v", got, hover)
@@ -98,12 +93,12 @@ func TestInjectedPaletteReachesComponentPaint(t *testing.T) {
 
 	// The dialog panel paints its own overlay face, leaving the scrim and the
 	// canvas outside it.
-	open := true
-	dt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		overlay.Dialog(c, &open, overlay.DialogOptions{
+	open := ui.NewSignal(true)
+	dt := ui.NewTester(func() {
+		theme.Apply()
+		overlay.Dialog(open, overlay.DialogOptions{
 			Title: "Payload", Description: "Body copy",
-			Body: func() { ui.Text(c, "content") },
+			Body: func() { ui.Text("content") },
 		})
 	}, 640, 480)
 	dt.Frame()
@@ -114,20 +109,18 @@ func TestInjectedPaletteReachesComponentPaint(t *testing.T) {
 
 	// The toast card paints the injected popover face; its title keeps the ink.
 	var toasts overlay.ToastState
-	var toastCtx *ui.Context
-	tt3 := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c)
-		toastCtx = c
-		ui.Column(c).Fill().Background(c.Theme().Background).Children(func() {
-			ui.Button(c, "Show").OnClick(func() {
-				overlay.Toast(toastCtx, &toasts, overlay.ToastOptions{
+	tt3 := ui.NewTester(func() {
+		theme.Apply()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Background)).Children(func() {
+			ui.Button("Show").OnClick(func() {
+				overlay.Toast(&toasts, overlay.ToastOptions{
 					Title: "Saved", Action: "Undo", Timeout: -1,
 				})
 			})
-			toasts.View(c)
+			toasts.View()
 		})
 	}, 640, 480)
-	tt3.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
+	tt3.SetReduceMotion(true)
 	if err := tt3.Click("Show"); err != nil {
 		t.Fatal(err)
 	}
@@ -150,12 +143,12 @@ func findRect(t *testing.T, tt *ui.Tester, label string) ui.Rect {
 	return r
 }
 
-func pixel(img *image.RGBA, x, y float32) ui.Color {
+func pixel(img *image.RGBA, x, y float32) s.Color {
 	c := img.RGBAAt(int(x), int(y))
-	return ui.Color{R: c.R, G: c.G, B: c.B, A: c.A}
+	return s.RGBA(c.R, c.G, c.B, float32(c.A)/255)
 }
 
-func same(got, want ui.Color) bool {
+func same(got, want s.Color) bool {
 	near := func(a, b uint8) bool {
 		if a > b {
 			return a-b <= 2

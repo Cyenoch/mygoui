@@ -5,6 +5,7 @@ import (
 	"github.com/Cyenoch/mygoui/internal/style"
 	"github.com/Cyenoch/mygoui/locale"
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -30,7 +31,7 @@ type PathFieldOptions struct {
 // focus, which shows the editable text. A file or folder dropped on the field
 // sets its path, the first one when several are dropped, and reports it to
 // OnChange; a read-only or disabled field takes no drop.
-func PathField(c *ui.Context, value *string, o PathFieldOptions) ui.Element {
+func PathField(value *ui.Signal[string], o PathFieldOptions) ui.Element {
 	// An error message implies the invalid state.
 	o.Invalid = o.Invalid || o.Error != ""
 	value = inputTextAnchor(value)
@@ -39,105 +40,144 @@ func PathField(c *ui.Context, value *string, o PathFieldOptions) ui.Element {
 		Required: o.Required, Disabled: o.Disabled, Invalid: o.Invalid, FullWidth: o.FullWidth,
 	}
 	if !inputNeedsField(fieldOptions) {
-		return pathShell(c, value, o)
+		return pathShell(value, o)
 	}
-	return inputField(c, fieldOptions, true, func() { pathShell(c, value, o) })
+	return inputField(fieldOptions, true, func() { pathShell(value, o) })
 }
 
 // pathShell builds the field face around the editor and the browse button.
-func pathShell(c *ui.Context, value *string, o PathFieldOptions) ui.Element {
-	height := theme.Scale(c, 32)
-	shell := ui.Grid(c).ColumnTracks(ui.Fr(1), ui.FitContent()).
-		AlignItems(ui.Center).MinHeight(height).Shrink(0)
-	if o.FullWidth {
-		shell.FillWidth()
-	} else {
-		shell.MinWidth(theme.Scale(c, 280))
+func pathShell(value *ui.Signal[string], o PathFieldOptions) ui.Element {
+	height := theme.Scale(32)
+	attrs := []s.Attr{
+		s.Columns(s.Tracks(s.Fr(1), s.FitContent())),
+		s.Align(s.Center),
+		s.MinHeight(height),
+		s.NoShrink(true),
 	}
-	// A drop sets the path before the editor is built from it.
-	over := false
+	if o.FullWidth {
+		attrs = append(attrs, s.Width(s.Fill))
+	} else {
+		attrs = append(attrs, s.MinWidth(theme.Scale(280)))
+	}
+	shell := ui.Box().Style(attrs...)
+	over := ui.NewSignal(false)
 	if !o.ReadOnly && !o.Disabled {
-		if files := shell.DroppedFiles(); len(files) > 0 {
-			*value = files[0]
-			if o.OnChange != nil {
-				o.OnChange()
+		shell.OnFileDrop(func(files []string) {
+			if len(files) > 0 {
+				value.Set(files[0])
+				if o.OnChange != nil {
+					o.OnChange()
+				}
 			}
-		}
-		over = shell.FileDragOver()
+		})
+		shell.OnFileDragOver(func(v bool) { over.Set(v) })
 	}
 	var editor ui.Element
 	shell.Children(func() {
-		ui.Box(c).MinWidth(0).JustifySelf(ui.Stretch).Children(func() {
-			editor = pathEditor(c, value, o)
+		ui.Box().Style(s.MinWidth(0), s.JustifySelf(s.Stretch)).Children(func() {
+			editor = pathEditor(value, o)
 		})
-		pathBrowseButton(c, o, height)
+		pathBrowseButton(o, height)
 	})
-	return formstyle.SurfaceFocused(shell, c, editor.Focused() || over, o.Invalid, o.Disabled)
+	return formstyle.SurfaceFocusedFunc(
+		shell,
+		func() bool { return editor.Focused() || over.Get() },
+		func() bool { return o.Invalid },
+		func() bool { return o.Disabled },
+	)
 }
 
 // pathEditor is the native editor. The editor cuts overflowing text at its
 // end only, so while it rests with a value its text is hidden under a label
 // that cuts the same text in the middle; the editor still owns focus, input
 // and the accessible value.
-func pathEditor(c *ui.Context, value *string, o PathFieldOptions) ui.Element {
-	padX, padY := float32(theme.Space(3)), theme.Scale(c, 5)
-	e := ui.TextInputBase(c, value).FillWidth().MinWidth(0).PaddingX(padX).PaddingY(padY)
-	e = fieldText(e, c)
+func pathEditor(value *ui.Signal[string], o PathFieldOptions) ui.Element {
+	c := ui.Current()
+	padX, padY := float32(theme.Space(3)), theme.Scale(5)
+	ed := ui.TextInputBase(value)
 	if o.Placeholder != "" {
-		e.Placeholder(o.Placeholder)
+		ed.Placeholder(o.Placeholder)
 	}
+	if o.ReadOnly {
+		ed.ReadOnly(true)
+	}
+	if o.OnChange != nil {
+		ed.OnChange(o.OnChange)
+	}
+	if o.OnSubmit != nil {
+		ed.OnSubmit(o.OnSubmit)
+	}
+	e := fieldText(ed.Element).Style(
+		s.Width(s.Fill),
+		s.MinWidth(0),
+		s.Padding(padY, padX, padY, padX),
+		s.TextColor(func() s.Color {
+			if !ed.Focused() && value.Get() != "" {
+				return s.Transparent
+			}
+			return theme.ColorsFor(c).FieldForeground
+		}),
+	)
 	if name := inputAccessibleName(o.Label, o.AriaLabel, o.Placeholder); name != "" {
 		e.Label(name)
 	}
-	if o.ReadOnly {
-		e.ReadOnly(true)
-	}
-	if o.OnChange != nil {
-		e.OnChange(o.OnChange)
-	}
-	if o.OnSubmit != nil {
-		e.OnSubmit(o.OnSubmit)
-	}
-	if e.Focused() || *value == "" {
-		return e
-	}
-	e.TextColor(ui.Transparent)
-	if pathTruncated(c, e, *value, padX) {
-		e.Tooltip(*value)
-	}
-	resting := fieldText(ui.Text(c, *value), c).SingleLine().TruncateMiddle().
-		Absolute().Start(padX).End(padX).Top(padY).IgnoreInput(true)
-	// The editor already reads the path to assistive technology.
-	resting.Role(ui.RoleNone)
+	e.Tooltip(func() string {
+		v := value.Get()
+		if v == "" || ed.Focused() || !pathTruncated(c, e, v, padX) {
+			return ""
+		}
+		return v
+	})
+	ui.Show(func() bool { return !ed.Focused() && value.Get() != "" }, func() {
+		resting := fieldText(ui.Text(value.Get)).Style(
+			s.SingleLine(true),
+			s.Position(s.Absolute),
+			s.InsetStart(padX),
+			s.InsetEnd(padX),
+			s.Top(padY),
+		).IgnoreInput(true).Role(ui.RoleNone)
+		resting.TruncateMiddle()
+	})
 	return e
 }
 
 // pathBrowseButton is the trailing action, divided from the editor by a
 // hairline as part of the same field.
-func pathBrowseButton(c *ui.Context, o PathFieldOptions, height float32) {
-	t := theme.Colors(c)
+func pathBrowseButton(o PathFieldOptions, height float32) {
+	c := ui.Current()
 	label := o.BrowseLabel
 	if label == "" {
 		label = locale.M().Browse
 	}
-	b := ui.ButtonBase(c).Height(height).Center().Shrink(0).PaddingX(theme.Space(3)).
-		Radius(0).FocusRing(false)
+	b := ui.ButtonBase().Style(
+		s.Height(height),
+		s.Align(s.Center),
+		s.Justify(s.Center),
+		s.NoShrink(true),
+		s.Padding(0, theme.Space(3), 0, theme.Space(3)),
+		s.Radius(0),
+	).FocusRing(false)
 	b = style.Disabled(b, o.Disabled || o.OnBrowse == nil)
-	rest := ui.Transparent
-	if b.FocusVisible() {
-		rest = t.Accent
-	}
-	b = style.Background(b, 0, rest, t.Accent, t.Accent)
+	b = b.Style(style.DynamicBackgroundAttr(func() (normal, hover, pressed s.Color) {
+		t := theme.ColorsFor(c)
+		if b.FocusVisible() {
+			normal = t.Accent
+		}
+		return normal, t.Accent, t.Accent
+	}))
 	b.DrawOver(func(p *ui.Painter, r ui.Rect) {
 		x := r.X
 		if c.Direction() == ui.RightToLeft {
 			x = r.X + r.W - theme.Hairline
 		}
-		p.Fill(ui.Rect{X: x, Y: r.Y, W: theme.Hairline, H: r.H}, t.Input, 0)
+		p.Fill(ui.Rect{X: x, Y: r.Y, W: theme.Hairline, H: r.H}, theme.ColorsFor(c).Input, 0)
 	})
 	b.Children(func() {
-		style.Text(ui.Text(c, label), c, theme.SM()).FontWeight(theme.WeightMedium).
-			TextColor(t.Foreground).SingleLine()
+		style.Text(ui.Text(label), theme.SM()).Style(
+			s.FontWeight(s.Weight(theme.WeightMedium)),
+			s.TextColor(func() s.Color { return theme.ColorsFor(c).Foreground }),
+			s.SingleLine(true),
+		)
 	})
 	if o.OnBrowse != nil && !o.Disabled {
 		b.OnClick(o.OnBrowse)
@@ -147,10 +187,10 @@ func pathBrowseButton(c *ui.Context, o PathFieldOptions, height float32) {
 // pathTruncated reports whether path, as the editor showed it in the last
 // frame, did not fit between its paddings.
 func pathTruncated(c *ui.Context, e ui.Element, path string, padX float32) bool {
-	room := e.Bounds().W - 2*padX
+	room := e.Size().Get().Width - 2*padX
 	if room <= 0 {
 		return false
 	}
-	width, _ := c.MeasureText(0, ui.Span{Text: path, Size: theme.Scale(c, theme.SM().Size)})
-	return width > room
+	m := c.ShapeText(path, s.Of(s.Font(theme.FontFamily()), s.FontSize(theme.ScaleFor(c, theme.SM().Size))), 0)
+	return m.Width > room
 }

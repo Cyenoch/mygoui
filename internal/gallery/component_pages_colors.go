@@ -1,9 +1,5 @@
 package gallery
 
-import (
-	"github.com/egoist/mygo/ui"
-)
-
 // colorsComponentState keeps every color page editing the one shared
 // ColorState, so area, sliders, field, swatches and picker stay in step.
 func colorsComponentState(s *State) *colorsState {
@@ -18,13 +14,13 @@ func init() {
 		Description: "A two-dimensional saturation and brightness field for one shared color.",
 		Examples: []ComponentExample{
 			{Title: "Large with dots", Description: "The full saturation and brightness field at 200 DIP.",
-				Demo: func(c *ui.Context, s *State) { colorAreaLargeExample(c, colorsComponentState(s)) }},
+				Demo: func(s *State) { colorAreaLargeExample(colorsComponentState(s)) }},
 			{Title: "Compact", Description: "A smaller field without the dot pattern.",
-				Demo: func(c *ui.Context, s *State) { colorAreaSmallExample(c, colorsComponentState(s)) }},
+				Demo: func(s *State) { colorAreaSmallExample(colorsComponentState(s)) }},
 			{Title: "Disabled", Description: "A locked area keeps the current color and takes no pointer input.",
-				Demo: func(c *ui.Context, s *State) { colorAreaDisabledExample(c, colorsComponentState(s)) }},
+				Demo: func(s *State) { colorAreaDisabledExample(colorsComponentState(s)) }},
 		},
-		Code: `color.ColorArea(c, color.ColorAreaOptions{
+		Code: `color.ColorArea(color.ColorAreaOptions{
     Label: "Fill color", State: &state,
     ShowDots: true, Size: 200,
 })`,
@@ -44,15 +40,15 @@ func init() {
 		Description: "One color channel per gradient track, editing the shared ColorState.",
 		Examples: []ComponentExample{
 			{Title: "Hue", Description: "One gradient track edits the hue channel.",
-				Demo: func(c *ui.Context, s *State) { colorSliderHueExample(c, colorsComponentState(s)) }},
+				Demo: func(s *State) { colorSliderHueExample(colorsComponentState(s)) }},
 			{Title: "Saturation and brightness", Description: "Two channels stay synchronized with the same color.",
-				Demo: func(c *ui.Context, s *State) { colorSliderChannelsExample(c, colorsComponentState(s)) }},
+				Demo: func(s *State) { colorSliderChannelsExample(colorsComponentState(s)) }},
 			{Title: "Opacity", Description: "The alpha track shows the transparency range.",
-				Demo: func(c *ui.Context, s *State) { colorSliderOpacityExample(c, colorsComponentState(s)) }},
+				Demo: func(s *State) { colorSliderOpacityExample(colorsComponentState(s)) }},
 			{Title: "Vertical", Description: "The hue track runs from bottom to top.",
-				Demo: func(c *ui.Context, s *State) { colorSliderVerticalExample(c, colorsComponentState(s)) }},
+				Demo: func(s *State) { colorSliderVerticalExample(colorsComponentState(s)) }},
 		},
-		Code: `color.ColorSlider(c, color.ColorSliderOptions{
+		Code: `color.ColorSlider(color.ColorSliderOptions{
     Label: "Hue", State: &state,
     Channel: color.ChannelHue, ShowOutput: true,
 })`,
@@ -73,13 +69,13 @@ func init() {
 		Description: "A hex editor that parses #rgb, #rgba, #rrggbb and #rrggbbaa text.",
 		Examples: []ComponentExample{
 			{Title: "Full width", Description: "The editor grows to its parent with help text below.",
-				Demo: func(c *ui.Context, s *State) { colorFieldFullExample(c, colorsComponentState(s)) }},
+				Demo: func(s *State) { colorFieldFullExample(colorsComponentState(s)) }},
 			{Title: "Compact", Description: "The intrinsic-width hex editor.",
-				Demo: func(c *ui.Context, s *State) { colorFieldCompactExample(c, colorsComponentState(s)) }},
+				Demo: func(s *State) { colorFieldCompactExample(colorsComponentState(s)) }},
 			{Title: "Disabled", Description: "A locked field keeps the current color and ignores edits.",
-				Demo: func(c *ui.Context, s *State) { colorFieldDisabledExample(c, colorsComponentState(s)) }},
+				Demo: func(s *State) { colorFieldDisabledExample(colorsComponentState(s)) }},
 		},
-		Code: `color.ColorField(c, color.ColorFieldOptions{
+		Code: `color.ColorField(color.ColorFieldOptions{
     Label: "Hex value", State: &state, FullWidth: true,
     Description: "Edits the same color as every other control",
 })`,
@@ -99,13 +95,13 @@ func init() {
 		Description: "A color chip over a transparency checkerboard, in sizes and shapes.",
 		Examples: []ComponentExample{
 			{Title: "Sizes", Description: "XS through XL side by side.",
-				Demo: func(c *ui.Context, s *State) { colorSwatchSizesExample(c, colorsComponentState(s)) }},
+				Demo: func(s *State) { colorSwatchSizesExample(colorsComponentState(s)) }},
 			{Title: "Shapes", Description: "Circles and square corners at three sizes.",
-				Demo: func(c *ui.Context, s *State) { colorSwatchShapesExample(c, colorsComponentState(s)) }},
+				Demo: func(s *State) { colorSwatchShapesExample(colorsComponentState(s)) }},
 			{Title: "Transparency and selection", Description: "A checkerboard shows alpha, and the checkmark marks the choice.",
-				Demo: func(c *ui.Context, s *State) { colorSwatchSelectedExample(c, colorsComponentState(s)) }},
+				Demo: func(s *State) { colorSwatchSelectedExample(colorsComponentState(s)) }},
 		},
-		Code: `color.ColorSwatch(c, color.ColorSwatchOptions{
+		Code: `color.ColorSwatch(color.ColorSwatchOptions{
     Color: state.Value, Size: color.SwatchLG,
     Shape: color.SwatchCircle,
 })`,
@@ -124,15 +120,17 @@ func init() {
 		Description: "A single-choice palette that writes its selection into the shared color.",
 		Examples: []ComponentExample{
 			{Title: "Circle", Description: "The default circular single-choice palette.",
-				Demo: func(c *ui.Context, s *State) { colorSwatchPickerCircleExample(c, colorsComponentState(s)) }},
+				Demo: func(s *State) { colorSwatchPickerCircleExample(colorsComponentState(s)) }},
 			{Title: "Square", Description: "Square swatches at a smaller size.",
-				Demo: func(c *ui.Context, s *State) { colorSwatchPickerSquareExample(c, colorsComponentState(s)) }},
+				Demo: func(s *State) { colorSwatchPickerSquareExample(colorsComponentState(s)) }},
 			{Title: "No selection", Description: "Without a caller-owned Value the palette shows no current color.",
-				Demo: func(c *ui.Context, s *State) { colorSwatchPickerReadOnlyExample(c, colorsComponentState(s)) }},
+				Demo: func(s *State) { colorSwatchPickerReadOnlyExample(colorsComponentState(s)) }},
 		},
-		Code: `color.ColorSwatchPicker(c, color.ColorSwatchPickerOptions{
+		Code: `picked := ui.NewSignal(state.Value)
+color.ColorSwatchPicker(color.ColorSwatchPickerOptions{
     Label: "Brand palette", Colors: color.DefaultSwatches(),
-    Value: &state.Value, Size: color.SwatchLG,
+    Value: picked, Size: color.SwatchLG,
+    OnChange: func() { state.Set(picked.Peek()) },
 })`,
 		Params: []ComponentParam{
 			{"Label", "string", "\"Swatches\"", "Names the palette for assistive technology."},
@@ -152,14 +150,14 @@ func init() {
 		Description: "A trigger whose popup combines area, sliders, hex field and palette.",
 		Examples: []ComponentExample{
 			{Title: "Default palette", Description: "The trigger shows the live color while the full panel edits it.",
-				Demo: func(c *ui.Context, s *State) { colorPickerDefaultExample(c, colorsComponentState(s)) }},
+				Demo: func(s *State) { colorPickerDefaultExample(colorsComponentState(s)) }},
 			{Title: "Compact panel", Description: "The area, alpha track and hex field are omitted.",
-				Demo: func(c *ui.Context, s *State) { colorPickerCompactExample(c, colorsComponentState(s)) }},
+				Demo: func(s *State) { colorPickerCompactExample(colorsComponentState(s)) }},
 			{Title: "Without swatches", Description: "An empty swatch list hides the palette.",
-				Demo: func(c *ui.Context, s *State) { colorPickerNoSwatchesExample(c, colorsComponentState(s)) }},
+				Demo: func(s *State) { colorPickerNoSwatchesExample(colorsComponentState(s)) }},
 		},
-		Code: `color.ColorPicker(c, color.ColorPickerOptions{
-    Label: "Theme color", State: &state, Open: &open,
+		Code: `color.ColorPicker(color.ColorPickerOptions{
+    Label: "Theme color", State: &state, Open: open,
     Swatches: color.DefaultSwatches(),
 })`,
 		Params: []ComponentParam{

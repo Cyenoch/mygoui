@@ -1,28 +1,25 @@
 package gallery
 
-import (
-	"github.com/egoist/mygo/ui"
-)
-
 // overlaysStateOf returns the shared overlay state. Every open flag stays in
 // this state, so a component page opened directly starts closed.
 func overlaysStateOf(s *State) *overlaysState {
-	return StateOf[overlaysState](s, "overlays")
+	st := StateOf[overlaysState](s, "overlays")
+	st.ensure()
+	return st
 }
 
 func init() {
-
 	RegisterComponent(ComponentPage{
 		ID: "alertdialog", Title: "AlertDialog", Group: "Overlays", Order: 20,
 		Description: "An explicit confirmation that ignores backdrop presses and focuses Cancel first.",
 		Examples: []ComponentExample{
 			{Title: "Destructive confirm", Description: "The cancel action receives focus first; the action only runs when chosen.",
-				Demo: func(c *ui.Context, s *State) { alertDestructiveExample(c, overlaysStateOf(s)) }},
+				Demo: func(s *State) { alertDestructiveExample(overlaysStateOf(s)) }},
 			{Title: "Informational", Description: "A non-destructive confirmation with an explicit action.",
-				Demo: func(c *ui.Context, s *State) { alertInfoExample(c, overlaysStateOf(s)) }},
+				Demo: func(s *State) { alertInfoExample(overlaysStateOf(s)) }},
 		},
-		Code: `open := false
-overlay.AlertDialog(c, &open, overlay.AlertDialogOptions{
+		Code: `open := ui.NewSignal(false)
+overlay.AlertDialog(open, overlay.AlertDialogOptions{
     Title:       "Delete project?",
     Description: "This removes every deployment and cannot be undone.",
     CancelLabel: "Keep project",
@@ -53,23 +50,23 @@ overlay.AlertDialog(c, &open, overlay.AlertDialogOptions{
 		Description: "An edge-attached modal drawer with an optional inset and drag handle.",
 		Examples: []ComponentExample{
 			{Title: "Edge placement", Description: "Open the panel from the left, right, top or bottom edge.",
-				Demo: func(c *ui.Context, s *State) { drawerEdgesExample(c, overlaysStateOf(s)) }},
+				Demo: func(s *State) { drawerEdgesExample(overlaysStateOf(s)) }},
 			{Title: "Handle and footer", Description: "A bottom drawer with a drag handle and an action.",
-				Demo: func(c *ui.Context, s *State) { drawerDetailExample(c, overlaysStateOf(s)) }},
+				Demo: func(s *State) { drawerDetailExample(overlaysStateOf(s)) }},
 			{Title: "Floating bottom panel", Description: "Native BottomSheet extension with a handle-only swipe.",
-				Demo: func(c *ui.Context, s *State) { sheetFooterExample(c, overlaysStateOf(s)) }},
-			{Title: "Fixed height", Demo: func(c *ui.Context, s *State) { sheetTallExample(c, overlaysStateOf(s)) }},
+				Demo: func(s *State) { sheetFooterExample(overlaysStateOf(s)) }},
+			{Title: "Fixed height", Demo: func(s *State) { sheetTallExample(overlaysStateOf(s)) }},
 		},
-		Code: `open := false
-overlay.Drawer(c, &open, overlay.DrawerOptions{
-    Side:     overlay.DrawerRight,
-    Title:    "Filters",
-    Width:    theme.Scale(c, 360),
-    Handle:   true,
+		Code: `open := ui.NewSignal(false)
+overlay.Drawer(open, overlay.DrawerOptions{
+    Side:      overlay.DrawerRight,
+    Title:     "Filters",
+    Width:     theme.Scale(360),
+    Handle:    true,
     ShowClose: true,
-    OnDismiss: func() { note = "drawer dismissed" },
+    OnDismiss: func() { note.Set("drawer dismissed") },
     Body: func() {
-        mygoui.Paragraph(c, "Drag the edge or use Close.", true)
+        mygoui.Paragraph("Drag the edge or use Close.", true)
     },
 })`,
 		Params: []ComponentParam{
@@ -90,24 +87,24 @@ overlay.Drawer(c, &open, overlay.DrawerOptions{
 		Description: "A focus-trapped dialog with responsive layout, sizes and footer actions.",
 		Examples: []ComponentExample{
 			{Title: "With footer", Description: "The centered panel with a heading, description and actions.",
-				Demo: func(c *ui.Context, s *State) { dialogFooterExample(c, overlaysStateOf(s)) }},
+				Demo: func(s *State) { dialogFooterExample(overlaysStateOf(s)) }},
 			{Title: "Sizes", Description: "Native Modal sizes share the dialog chrome.",
-				Demo: func(c *ui.Context, s *State) { modalSizesExample(c, overlaysStateOf(s)) }},
-			{Title: "Prevent dismiss", Demo: func(c *ui.Context, s *State) { modalDismissExample(c, overlaysStateOf(s)) }},
-			{Title: "Backdrop", Demo: func(c *ui.Context, s *State) { modalBackdropExample(c, overlaysStateOf(s)) }},
+				Demo: func(s *State) { modalSizesExample(overlaysStateOf(s)) }},
+			{Title: "Prevent dismiss", Demo: func(s *State) { modalDismissExample(overlaysStateOf(s)) }},
+			{Title: "Backdrop", Demo: func(s *State) { modalBackdropExample(overlaysStateOf(s)) }},
 		},
-		Code: `open := false
-overlay.Dialog(c, &open, overlay.DialogOptions{
-    Width: theme.Scale(c, 420),
-    Title: "Rename workspace",
+		Code: `open := ui.NewSignal(false)
+overlay.Dialog(open, overlay.DialogOptions{
+    Width:       theme.Scale(420),
+    Title:       "Rename workspace",
     Description: "The new name appears in navigation and invitations.",
     Body: func() {
-        mygoui.Paragraph(c, "Dialogs are the smaller centered surface.", true)
+        mygoui.Paragraph("Dialogs are the smaller centered surface.", true)
     },
     Footer: func() {
-        mygoui.Button(c, mygoui.ButtonOptions{
+        mygoui.Button(mygoui.ButtonOptions{
             Label: "Rename", Variant: mygoui.ButtonPrimary,
-            OnClick: func() { open = false },
+            OnClick: func() { open.Set(false) },
         })
     },
 })`,
@@ -128,32 +125,33 @@ overlay.Dialog(c, &open, overlay.DialogOptions{
 		Description: "A non-modal anchored panel with an optional arrow, closed by outside presses or Escape.",
 		Examples: []ComponentExample{
 			{Title: "With arrow", Description: "The panel is non-modal: a press that dismisses it still reaches the page.",
-				Demo: func(c *ui.Context, s *State) { popoverArrowExample(c, overlaysStateOf(s)) }},
+				Demo: func(s *State) { popoverArrowExample(overlaysStateOf(s)) }},
 			{Title: "Edge placement", Description: "The panel prefers the right edge and aligns with its trigger's end.",
-				Demo: func(c *ui.Context, s *State) { popoverEdgeExample(c, overlaysStateOf(s)) }},
+				Demo: func(s *State) { popoverEdgeExample(overlaysStateOf(s)) }},
 			{Title: "Native flyout", Demo: nativeFlyoutExample},
 		},
-		Code: `open := false
-anchor := mygoui.Button(c, mygoui.ButtonOptions{
+		Code: `open := ui.NewSignal(false)
+anchor := mygoui.Button(mygoui.ButtonOptions{
     Label: "Show keyboard shortcuts", Icon: lucide.Info(),
-    OnClick: func() { open = !open },
+    OnClick: func() { open.Set(!open.Peek()) },
 })
-overlay.Popover(c, anchor, &open, overlay.PopoverOptions{
+overlay.Popover(anchor, open, overlay.PopoverOptions{
     Title:     "Keyboard shortcuts",
     Arrow:     true,
-    Width:     theme.Scale(c, 320),
+    Width:     theme.Scale(320),
     Placement: mygoui.Placement{Side: mygoui.SideBottom, Align: mygoui.AlignStart},
-    Body: func(c *ui.Context) {
-        shortcutRow(c, "Open command menu", "⌘K")
+    Body: func() {
+        shortcutRow("Open command menu", "⌘K")
     },
 })`,
 		Params: []ComponentParam{
 			{"Placement", "mygoui.Placement", "SideBottom", "Preferred side and alignment; SideAuto falls back to below the anchor."},
 			{"Arrow", "bool", "false", "Draws a native 12×6 DIP arrow on the anchor-facing edge, following the panel when it flips."},
 			{"Width", "float32", "content", "Fixed panel width; zero sizes it to its content."},
+			{"WidthFunc", "func() float32", "nil", "Reactive panel width override; zero falls back to content sizing."},
 			{"MinWidth", "float32", "180", "Keeps small popovers usable."},
 			{"Title", "string", "\"\"", "Heading and fallback accessible name of the popup."},
-			{"Body", "func(*ui.Context)", "required", "Content of the anchored panel, built in the context it receives."},
+			{"Body", "func()", "required", "Content of the anchored panel."},
 			{"Flyout", "*mygoui.FlyoutHost", "nil", "Opens the panel as a native flyout of the host's window."},
 		},
 		Tokens: []string{"Overlay", "OverlayForeground", "Muted"},
@@ -164,15 +162,15 @@ overlay.Popover(c, anchor, &open, overlay.PopoverOptions{
 		Description: "A short label shown on pointer rest or keyboard focus of a real control.",
 		Examples: []ComponentExample{
 			{Title: "Placement", Description: "Tab to the button to show the tip; Escape dismisses it.",
-				Demo: func(c *ui.Context, s *State) { tooltipPlacementExample(c, overlaysStateOf(s)) }},
+				Demo: func(s *State) { tooltipPlacementExample(overlaysStateOf(s)) }},
 			{Title: "Arrow and rich content", Description: "An arrowed tip builds a small content block instead of plain text.",
-				Demo: func(c *ui.Context, s *State) { tooltipRichExample(c, overlaysStateOf(s)) }},
+				Demo: func(s *State) { tooltipRichExample(overlaysStateOf(s)) }},
 		},
-		Code: `anchor := mygoui.Button(c, mygoui.ButtonOptions{
+		Code: `anchor := mygoui.Button(mygoui.ButtonOptions{
     Label: "Copy share link", Icon: lucide.Copy(),
     Variant: mygoui.ButtonSecondary,
 })
-overlay.Tooltip(c, anchor, overlay.TooltipOptions{
+overlay.Tooltip(anchor, overlay.TooltipOptions{
     Text:      "Copies a link that expires in 7 days",
     Arrow:     true,
     Placement: mygoui.Placement{Side: mygoui.SideTop, Align: mygoui.AlignCenter},
@@ -191,16 +189,16 @@ overlay.Tooltip(c, anchor, overlay.TooltipOptions{
 		Description: "A caller-owned toast deck with spring motion, actions, in-place updates and dismissal.",
 		Examples: []ComponentExample{
 			{Title: "Variants", Description: "Default, accent, success, warning and danger surfaces.",
-				Demo: func(c *ui.Context, s *State) { toastVariantsExample(c, overlaysStateOf(s)) }},
+				Demo: func(s *State) { toastVariantsExample(overlaysStateOf(s)) }},
 			{Title: "Actions and updates", Description: "An inline action, an in-place update and explicit dismissal.",
-				Demo: func(c *ui.Context, s *State) { toastActionsExample(c, overlaysStateOf(s)) }},
+				Demo: func(s *State) { toastActionsExample(overlaysStateOf(s)) }},
 			{Title: "Placement", Description: "Move the whole toast region between the top and bottom edges.",
-				Demo: func(c *ui.Context, s *State) { toastPlacementExample(c, overlaysStateOf(s)) }},
+				Demo: func(s *State) { toastPlacementExample(overlaysStateOf(s)) }},
 		},
 		Code: `var toasts overlay.ToastState
-toasts.View(c) // install the region once per page
+toasts.View() // install the region once per page
 
-overlay.Toast(c, &toasts, overlay.ToastOptions{
+overlay.Toast(&toasts, overlay.ToastOptions{
     ID:          "invite-sent",
     Title:       "Invite sent",
     Description: "Ada will receive an email shortly.",

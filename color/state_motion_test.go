@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Cyenoch/mygoui/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -22,28 +23,28 @@ func greenSum(img *image.RGBA) int {
 // TestSwatchPickerChoiceBorderFades pins the chosen swatch's border
 // arriving through a fade, not at once.
 func TestSwatchPickerChoiceBorderFades(t *testing.T) {
-	value := ui.Hex("#0a64b5")
-	colors := []ui.Color{ui.Hex("#e0010f"), ui.Hex("#0a64b5")}
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		ui.Column(c).Fill().Padding(16).Children(func() {
-			ColorSwatchPicker(c, ColorSwatchPickerOptions{
-				Label: "Palette", Colors: colors, Names: []string{"Crimson", "Ocean"}, Value: &value,
+	value := ui.NewSignal(s.Hex("#0a64b5"))
+	colors := []s.Color{s.Hex("#e0010f"), s.Hex("#0a64b5")}
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16)).Children(func() {
+			ColorSwatchPicker(ColorSwatchPickerOptions{
+				Label: "Palette", Colors: colors, Names: []string{"Crimson", "Ocean"}, Value: value,
 			})
 		})
 	}, 240, 120)
 	tt.Frame()
-	value = colors[0]
+	value.Set(colors[0])
 	tt.Frame()
 	tt.Advance(40 * time.Millisecond)
 	mid := greenSum(tt.Image())
 	tt.Advance(300 * time.Millisecond)
 	end := greenSum(tt.Image())
-	tt2 := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		ui.Column(c).Fill().Padding(16).Children(func() {
-			ColorSwatchPicker(c, ColorSwatchPickerOptions{
-				Label: "Palette", Colors: colors, Names: []string{"Crimson", "Ocean"}, Value: &value,
+	tt2 := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16)).Children(func() {
+			ColorSwatchPicker(ColorSwatchPickerOptions{
+				Label: "Palette", Colors: colors, Names: []string{"Crimson", "Ocean"}, Value: value,
 			})
 		})
 	}, 240, 120)
@@ -58,16 +59,16 @@ func TestSwatchPickerChoiceBorderFades(t *testing.T) {
 
 // TestSwatchTickDrawsInWhenSelected pins the marked swatch's tick drawing in.
 func TestSwatchTickDrawsInWhenSelected(t *testing.T) {
-	selected := false
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.ApplyMode(c, false)
-		ui.Column(c).Fill().Padding(16).Children(func() {
-			ColorSwatch(c, ColorSwatchOptions{Color: ui.Hex("#e0010f"), Label: "chip", Selected: selected, Size: SwatchXL})
+	selected := ui.NewSignal(false)
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16)).Children(func() {
+			ColorSwatch(ColorSwatchOptions{Color: s.Hex("#e0010f"), Label: "chip", SelectedFunc: selected.Get, Size: SwatchXL})
 		})
 	}, 160, 160)
 	tt.Frame()
 	none := greenSum(tt.Image())
-	selected = true
+	selected.Set(true)
 	tt.Frame()
 	tt.Advance(40 * time.Millisecond)
 	mid := greenSum(tt.Image())
