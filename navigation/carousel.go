@@ -173,11 +173,11 @@ func buildPip(i, count int, active, more func() bool) ui.Element {
 	dot := ui.AnimateTo(func() float32 {
 		switch {
 		case active():
-			return scale(theme.Space(2))
+			return theme.ScaleFor(c, theme.Space(2))
 		case more():
-			return scale(theme.Space(1))
+			return theme.ScaleFor(c, theme.Space(1))
 		default:
-			return scale(theme.Space(1.5))
+			return theme.ScaleFor(c, theme.Space(1.5))
 		}
 	}, ui.Animation{Duration: m.State, Ease: m.Ease})
 
@@ -474,7 +474,7 @@ func carouselSlides(c *ui.Context, o CarouselOptions, st *carouselState, current
 					s.Dynamic(func() s.Attr {
 						shift := st.dir * float32(forwardOf())
 						return s.Of(
-							s.Enter(s.TranslatePercent(100*shift, 0), s.Translate(scale(theme.Space(2))*shift, 0)),
+							s.Enter(s.TranslatePercent(100*shift, 0), s.Translate(theme.ScaleFor(c, theme.Space(2))*shift, 0)),
 							s.Exit(s.TranslatePercent(-100*shift, 0)),
 						)
 					}),
@@ -504,7 +504,7 @@ func carouselSlides(c *ui.Context, o CarouselOptions, st *carouselState, current
 					if w <= 0 {
 						w = viewport.LayoutBounds().W
 					}
-					gap := scale(theme.Space(2))
+					gap := theme.ScaleFor(c, theme.Space(2))
 					slide := ui.Column().Key(carouselNeighbourKey{}).Style(
 						s.Position(s.Absolute), s.Top(0),
 						s.Width(w), s.Left(side*(w+gap)),

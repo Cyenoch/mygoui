@@ -267,3 +267,15 @@ func TestCarouselTellsItsRolesInTheLocale(t *testing.T) {
 		t.Fatalf("found %d slides in view, want 2", slides)
 	}
 }
+
+func TestCarouselMountsAndStepsViaSignalOutsideFrame(t *testing.T) {
+	f := &carouselFixture{count: 3}
+	tt := ui.NewTester(f.view, 480, 200)
+	// Stepping Index via Signal.Set outside a frame flushes For/Dynamic styles
+	// without an active window frame; theme helpers must use the captured Context.
+	f.index.Set(1)
+	tt.Frame()
+	if !tt.HasText("Slide 2") {
+		t.Fatalf("expected Slide 2 after Signal.Set outside frame; texts=%q", tt.Texts())
+	}
+}

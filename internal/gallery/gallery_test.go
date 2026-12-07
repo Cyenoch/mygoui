@@ -132,8 +132,20 @@ func TestCatalogIsUniqueAndComplete(t *testing.T) {
 	}
 }
 
+func newGalleryTester(t *testing.T, view func(), width, height float32) *ui.Tester {
+	t.Helper()
+	mounted := ui.NewSignal(true)
+	tt := ui.NewTester(func() { ui.Show(mounted.Get, view) }, width, height)
+	t.Cleanup(func() {
+		mounted.Set(false)
+		tt.Frame()
+	})
+	return tt
+}
+
 func TestEveryPageRendersAtDesktopAndCompactWidths(t *testing.T) {
 	skipInShort(t)
+	pages := Pages()
 	for _, mode := range []struct {
 		name   string
 		width  int
@@ -145,14 +157,16 @@ func TestEveryPageRendersAtDesktopAndCompactWidths(t *testing.T) {
 		{"wide-light", 1100, 900, false},
 		{"wide-dark", 1100, 900, true},
 	} {
-		for _, page := range Pages() {
-			t.Run(mode.name+"/"+page.ID, func(t *testing.T) {
-				t.Parallel()
-				ui.TakeTurn(t)
-				state := New()
+		t.Run(mode.name, func(t *testing.T) {
+			t.Parallel()
+			ui.TakeTurn(t)
+			state := New()
+			state.Dark.Set(mode.dark)
+			state.Selected.Set(pages[0].ID)
+			tt := newGalleryTester(t, func() { View(state) }, float32(mode.width), float32(mode.height))
+			for _, page := range pages {
 				state.Selected.Set(page.ID)
-				state.Dark.Set(mode.dark)
-				tt := ui.NewTester(func() { View(state) }, float32(mode.width), float32(mode.height))
+				tt.Frame()
 				if !tt.HasText(pageHeading(page)) {
 					t.Fatalf("%s/%s: page title missing", mode.name, page.ID)
 				}
@@ -165,8 +179,8 @@ func TestEveryPageRendersAtDesktopAndCompactWidths(t *testing.T) {
 						}
 					}
 				}
-			})
-		}
+			}
+		})
 	}
 }
 
@@ -198,18 +212,17 @@ func TestComponentPageAnatomy(t *testing.T) {
 
 func TestPagesRenderWithEnlargedText(t *testing.T) {
 	skipInShort(t)
-	for _, page := range Pages() {
-		t.Run(page.ID, func(t *testing.T) {
-			t.Parallel()
-			ui.TakeTurn(t)
-			state := New()
-			state.Selected.Set(page.ID)
-			tt := ui.NewTester(func() { View(state) }, 1000, 900)
-			tt.SetPreferences(ui.Preferences{TextScale: 1.75})
-			if !tt.HasText(pageHeading(page)) {
-				t.Fatalf("%s: title missing at enlarged text", page.ID)
-			}
-		})
+	pages := Pages()
+	state := New()
+	state.Selected.Set(pages[0].ID)
+	tt := newGalleryTester(t, func() { View(state) }, 1000, 900)
+	tt.SetPreferences(ui.Preferences{TextScale: 1.75})
+	for _, page := range pages {
+		state.Selected.Set(page.ID)
+		tt.Frame()
+		if !tt.HasText(pageHeading(page)) {
+			t.Fatalf("%s: title missing at enlarged text", page.ID)
+		}
 	}
 }
 

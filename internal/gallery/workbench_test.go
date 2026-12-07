@@ -15,7 +15,7 @@ func TestGlobalSearchKeyboardOpensLivePreview(t *testing.T) {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			s := New()
 			s.Selected.Set("button")
-			tt := ui.NewTester(func() { View(s) }, float32(width), 900)
+			tt := newGalleryTester(t, func() { View(s) }, float32(width), 900)
 			tt.SetPreferences(ui.Preferences{TextScale: 1, ReduceMotion: true})
 			tt.Key(ui.Cmd, ui.KeyK)
 			if !tt.Focused("Search components") {
@@ -84,7 +84,7 @@ func TestExampleViewsRetainPreviewState(t *testing.T) {
 func TestExampleViewFocusSurvivesResize(t *testing.T) {
 	s := New()
 	s.Selected.Set("button")
-	tt := ui.NewTester(func() { View(s) }, 1180, 900)
+	tt := newGalleryTester(t, func() { View(s) }, 1180, 900)
 	tt.SetPreferences(ui.Preferences{TextScale: 1.75, ReduceMotion: true})
 	if err := tt.Click("Code"); err != nil {
 		t.Fatal(err)
@@ -106,7 +106,7 @@ func TestExampleViewFocusSurvivesResize(t *testing.T) {
 func TestSearchSurvivesWindowResizing(t *testing.T) {
 	s := New()
 	s.Selected.Set("button")
-	tt := ui.NewTester(func() { View(s) }, 1180, 900)
+	tt := newGalleryTester(t, func() { View(s) }, 1180, 900)
 	tt.Key(ui.Cmd, ui.KeyK)
 	tt.Type("comp")
 	tt.Resize(360, 900)
@@ -132,7 +132,7 @@ func TestDesktopSidebarKeyboard(t *testing.T) {
 	s := New()
 	// The sidebar belongs to component pages; the landing page has none.
 	s.Selected.Set("theming")
-	tt := ui.NewTester(func() { View(s) }, 1180, 900)
+	tt := newGalleryTester(t, func() { View(s) }, 1180, 900)
 	// The sidebar folds over time; reduced motion settles it at once.
 	tt.SetPreferences(ui.Preferences{TextScale: 1, ReduceMotion: true})
 	tt.Frame()
@@ -180,7 +180,7 @@ func TestAppearanceControlsAreKeyboardAccessible(t *testing.T) {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			s := New()
 			s.Selected.Set("button")
-			tt := ui.NewTester(func() { View(s) }, float32(width), 900)
+			tt := newGalleryTester(t, func() { View(s) }, float32(width), 900)
 			tt.SetPreferences(ui.Preferences{TextScale: 1, ReduceMotion: true})
 			view, _ := tt.Find("Copy Markdown")
 			if err := tt.Click("Appearance"); err != nil {
@@ -228,7 +228,7 @@ func TestAppearanceHidesUnavailableFont(t *testing.T) {
 	s := New()
 	s.SystemFontOnly = true
 	s.AppearanceOpen.Set(true)
-	tt := ui.NewTester(func() { View(s) }, 1180, 900)
+	tt := newGalleryTester(t, func() { View(s) }, 1180, 900)
 	tt.SetPreferences(ui.Preferences{TextScale: 1, ReduceMotion: true})
 	if tt.HasText("Cal Sans") || theme.PreferencesSnapshot().FontFamily != "" {
 		t.Fatal("an unregistered font is offered or applied")
@@ -258,7 +258,7 @@ func TestNativeTitleBarInsetsClearControls(t *testing.T) {
 				t.Run(fmt.Sprintf("%d-scale-%g-%v", width, scale, bar), func(t *testing.T) {
 					s := New()
 					s.Selected.Set("button")
-					tt := ui.NewTester(func() { View(s) }, float32(width), 900)
+					tt := newGalleryTester(t, func() { View(s) }, float32(width), 900)
 					tt.SetPreferences(ui.Preferences{TextScale: scale, ReduceMotion: true})
 					tt.SetTitleBar(bar)
 					title, ok := tt.Find("Gallery title bar")
@@ -327,7 +327,7 @@ func TestNativeTitleBarInsetsClearControls(t *testing.T) {
 
 func TestTitleBarUpdatesOnFullscreenAndResize(t *testing.T) {
 	s := New()
-	tt := ui.NewTester(func() { View(s) }, 1180, 900)
+	tt := newGalleryTester(t, func() { View(s) }, 1180, 900)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 	windowed, _ := tt.Find("MyGo UI")

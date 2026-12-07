@@ -182,7 +182,7 @@ func TestEveryPageRoutesThroughNativeNavigation(t *testing.T) {
 				// The sidebar belongs to component pages; the landing page has none.
 				s.Selected.Set("theming")
 				s.Search.Set(page.Title)
-				tt := ui.NewTester(func() { View(s) }, float32(width), 900)
+				tt := newGalleryTester(t, func() { View(s) }, float32(width), 900)
 				if width < docsCompactBelow {
 					if err := tt.Click("Toggle navigation"); err != nil {
 						t.Fatal(err)
@@ -250,7 +250,7 @@ func TestCossExamplesUseNativeInputAndCallerState(t *testing.T) {
 			ui.TakeTurn(t)
 			s := New()
 			s.Selected.Set(id)
-			tt := ui.NewTester(func() { View(s) }, float32(width), 900)
+			tt := newGalleryTester(t, func() { View(s) }, float32(width), 900)
 			tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
 			tt.Frame()
 			click := func(label string) {
