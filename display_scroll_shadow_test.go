@@ -149,3 +149,65 @@ func TestScrollShadowWithoutOverflowPaintsNoFade(t *testing.T) {
 		t.Fatalf("bottom edge = %v, want the surface %v", bottom, fadeSurface)
 	}
 }
+
+func TestScrollShadowIgnoresCrossAxisOverflow(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		orientation mygoui.ScrollShadowOrientation
+		rtl         bool
+		edgeX       int
+		edgeY       int
+		crossX      int
+		crossY      int
+	}{
+		{
+			name:        "vertical with wider child",
+			orientation: mygoui.ScrollShadowVertical,
+			edgeX:       60,
+			edgeY:       99,
+			crossX:      119,
+			crossY:      50,
+		},
+		{
+			name:        "vertical rtl with wider child",
+			orientation: mygoui.ScrollShadowVertical,
+			rtl:         true,
+			edgeX:       60,
+			edgeY:       99,
+			crossX:      119,
+			crossY:      50,
+		},
+		{
+			name:        "horizontal with taller child",
+			orientation: mygoui.ScrollShadowHorizontal,
+			edgeX:       119,
+			edgeY:       50,
+			crossX:      60,
+			crossY:      99,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			st := ui.NewScrollState()
+			tt := ui.NewTester(func() {
+				theme.ApplyMode(false)
+				mygoui.ScrollShadow(st, mygoui.ScrollShadowOptions{
+					Orientation: tc.orientation,
+					Surface:     fadeSurface,
+					Height:      100,
+					Label:       "Viewport",
+				}, func() {
+					ui.Box().Style(s.Width(360), s.Height(300), s.NoShrink(true), s.Background(fadeContent))
+				}).Style(s.Width(120))
+			}, 160, 140)
+			if tc.rtl {
+				tt.SetDirection(ui.RightToLeft)
+			}
+			tt.Frame()
+			img := tt.Image()
+			wantPixel(t, img, tc.crossX, tc.crossY, fadeContent, "single-axis ScrollShadow must not fade cross-axis edge")
+			if got := pixel(img, float32(tc.edgeX), float32(tc.edgeY)); !closeTo(got, fadeSurface, 6) {
+				t.Fatalf("scroll edge = %v, want fade toward %v", got, fadeSurface)
+			}
+		})
+	}
+}

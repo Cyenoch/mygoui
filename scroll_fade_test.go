@@ -280,25 +280,36 @@ func TestScrollAreaFadePreservesChildActivationAndFocus(t *testing.T) {
 }
 
 func TestScrollAreaVerticalDefaultsFadeToVerticalEdges(t *testing.T) {
-	state := ui.NewScrollState()
-	tt := ui.NewTester(func() {
-		theme.ApplyMode(false)
-		mygoui.ScrollArea(state, mygoui.ScrollAreaOptions{
-			Axis:   mygoui.ScrollVertical,
-			Height: 100,
-			Label:  "Viewport",
-			Fade: &mygoui.ScrollFadeOptions{
-				Mode: mygoui.SurfaceFade, Surface: fadeSurface,
-			},
-		}, func() {
-			ui.Box().Style(s.Width(360), s.Height(300), s.NoShrink(true), s.Background(fadeContent))
-		}).Style(s.Width(120))
-	}, 160, 140)
-	tt.Frame()
-	img := tt.Image()
-	wantPixel(t, img, 119, 50, fadeContent, "vertical-only ScrollArea must not fade horizontal edge")
-	if got := pixel(img, 60, 99); !closeTo(got, fadeSurface, 6) {
-		t.Fatalf("bottom edge = %v, want fade toward %v", got, fadeSurface)
+	for _, rtl := range []bool{false, true} {
+		name := "ltr"
+		if rtl {
+			name = "rtl"
+		}
+		t.Run(name, func(t *testing.T) {
+			state := ui.NewScrollState()
+			tt := ui.NewTester(func() {
+				theme.ApplyMode(false)
+				mygoui.ScrollArea(state, mygoui.ScrollAreaOptions{
+					Axis:   mygoui.ScrollVertical,
+					Height: 100,
+					Label:  "Viewport",
+					Fade: &mygoui.ScrollFadeOptions{
+						Mode: mygoui.SurfaceFade, Surface: fadeSurface,
+					},
+				}, func() {
+					ui.Box().Style(s.Width(360), s.Height(300), s.NoShrink(true), s.Background(fadeContent))
+				}).Style(s.Width(120))
+			}, 160, 140)
+			if rtl {
+				tt.SetDirection(ui.RightToLeft)
+			}
+			tt.Frame()
+			img := tt.Image()
+			wantPixel(t, img, 119, 50, fadeContent, "vertical-only ScrollArea must not fade horizontal edge")
+			if got := pixel(img, 60, 99); !closeTo(got, fadeSurface, 6) {
+				t.Fatalf("bottom edge = %v, want fade toward %v", got, fadeSurface)
+			}
+		})
 	}
 }
 

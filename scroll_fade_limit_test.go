@@ -28,7 +28,7 @@ func TestScrollMaskFadeShadesAboveTheLayerLimit(t *testing.T) {
 					viewport.Children(func() {
 						ui.Box().Style(s.Width(tc.width), s.Height(300), s.NoShrink(true), s.Background(content))
 					})
-					scrollFadeWithMask(viewport, state, ScrollFadeOptions{Mode: MaskFade, Edges: FadeBottom}, true)
+					scrollFadeWithMask(viewport, state, ScrollFadeOptions{Mode: MaskFade, Edges: FadeBottom}, true, true)
 				})
 			}, 120, 100)
 			tt.Frame()

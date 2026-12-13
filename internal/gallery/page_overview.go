@@ -174,7 +174,7 @@ func overviewHero(s *State, st *overviewState, groups []pageGroup) {
 				mygostyle.Radius(dot),
 				mygostyle.Background(func() mygostyle.Color { return theme.ColorsFor(c).Success }),
 			)
-			style.Text(ui.Textf("MyGo 0.11 · %d components", componentCount(groups)), pill).Style(
+			style.Text(ui.Textf("MyGo 1.0 · %d components", componentCount(groups)), pill).Style(
 				mygostyle.TextColor(func() mygostyle.Color { return theme.ColorsFor(c).MutedForeground }),
 				mygostyle.SingleLine(true),
 			)

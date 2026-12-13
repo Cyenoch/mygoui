@@ -44,12 +44,14 @@ func ScrollShadow(s *ui.ScrollState, o ScrollShadowOptions, body func()) ui.Elem
 		attrs = append(attrs, style.Height(o.Height))
 	}
 	var e ui.Element
+	edges, scrollX := FadeTop|FadeBottom, false
 	if o.Orientation == ScrollShadowHorizontal {
 		e = ui.ScrollView().Style(append([]style.Attr{style.Direction(style.Horizontal), style.Overflow(style.ScrollX)}, attrs...)...).TrackScroll(s)
+		edges, scrollX = FadeLeft|FadeRight, true
 	} else {
 		e = ui.ScrollView().Style(attrs...).TrackScroll(s)
 	}
 	e = e.Label(o.Label)
 	e.Children(body)
-	return ScrollFade(e, s, ScrollFadeOptions{Mode: SurfaceFade, Surface: surface, Size: depth})
+	return scrollFadeWithMask(e, s, ScrollFadeOptions{Mode: SurfaceFade, Edges: edges, Surface: surface, Size: depth}, false, scrollX)
 }

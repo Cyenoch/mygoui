@@ -47,10 +47,10 @@ type ScrollFadeOptions struct {
 // Without a GPU, or for a viewport above MyGo's 8192-pixel effect layer, the
 // shadow stands in for the mask. Embedded web views do not show through it.
 func ScrollFade(viewport ui.Element, state *ui.ScrollState, o ScrollFadeOptions) ui.Element {
-	return scrollFadeWithMask(viewport, state, o, false)
+	return scrollFadeWithMask(viewport, state, o, false, true)
 }
 
-func scrollFadeWithMask(viewport ui.Element, state *ui.ScrollState, o ScrollFadeOptions, forced bool) ui.Element {
+func scrollFadeWithMask(viewport ui.Element, state *ui.ScrollState, o ScrollFadeOptions, forced, scrollX bool) ui.Element {
 	c := ui.Current()
 	if state == nil {
 		panic("mygoui.ScrollFade: nil scroll state")
@@ -91,12 +91,12 @@ func scrollFadeWithMask(viewport ui.Element, state *ui.ScrollState, o ScrollFade
 		case ink.A == 0 || o.Mode == MaskFade:
 			ink = theme.ColorsFor(c).Foreground.Alpha(0.18)
 		}
-		snap = scrollSnapshot{x: x, y: y, maxX: maxX, maxY: maxY, rtl: rtl, ink: ink}
+		snap = scrollSnapshot{x: x, y: y, maxX: maxX, maxY: maxY, scrollX: scrollX, rtl: rtl, ink: ink}
 	}
 
 	if o.Mode == MaskFade {
 		mask := &scrollMask{snap: &snap, depth: depth, edges: edges, forced: forced}
-		layer := scrollEdgeLayer(viewport, c, state, func(p *ui.Painter, r ui.Rect) {
+		layer := scrollEdgeLayer(viewport, c, state, scrollX, func(p *ui.Painter, r ui.Rect) {
 			if !mask.runs(p, r) {
 				paintScrollEdges(p, r, &snap, depth, edges)
 			}
@@ -109,7 +109,7 @@ func scrollFadeWithMask(viewport ui.Element, state *ui.ScrollState, o ScrollFade
 		return viewport.Effect(mask)
 	}
 
-	layer := scrollEdgeLayer(viewport, c, state, func(p *ui.Painter, r ui.Rect) {
+	layer := scrollEdgeLayer(viewport, c, state, scrollX, func(p *ui.Painter, r ui.Rect) {
 		paintScrollEdges(p, r, &snap, depth, edges)
 	})
 	ui.Effect(func() {
@@ -122,7 +122,7 @@ func scrollFadeWithMask(viewport ui.Element, state *ui.ScrollState, o ScrollFade
 // scrollEdgeLayer draws over the viewport's content inside its clip, before its
 // border and native scrollbars, tracking the scroll offset so it stays pinned
 // to the viewport box.
-func scrollEdgeLayer(viewport ui.Element, c *ui.Context, state *ui.ScrollState, draw func(*ui.Painter, ui.Rect)) ui.Element {
+func scrollEdgeLayer(viewport ui.Element, c *ui.Context, state *ui.ScrollState, scrollX bool, draw func(*ui.Painter, ui.Rect)) ui.Element {
 	var layer ui.Element
 	viewport.Children(func() {
 		layer = ui.Box().Key(scrollFadeLayerKey{}).Style(
@@ -132,7 +132,7 @@ func scrollEdgeLayer(viewport ui.Element, c *ui.Context, state *ui.ScrollState, 
 			s.Dynamic(func() s.Attr {
 				x, y := scrollOffsets(&scrollSnapshot{
 					x: state.X(), y: state.Y(), maxX: state.MaxX(), maxY: state.MaxY(),
-					rtl: c.Direction() == ui.RightToLeft,
+					scrollX: scrollX, rtl: c.Direction() == ui.RightToLeft,
 				})
 				return s.Of(s.Left(x), s.Top(y))
 			}),
@@ -143,7 +143,7 @@ func scrollEdgeLayer(viewport ui.Element, c *ui.Context, state *ui.ScrollState, 
 
 type scrollSnapshot struct {
 	x, y, maxX, maxY float32
-	rtl              bool
+	scrollX, rtl     bool
 	ink              s.Color
 }
 
@@ -169,7 +169,11 @@ func paintScrollEdges(p *ui.Painter, r ui.Rect, snap *scrollSnapshot, depth floa
 
 // scrollOffsets returns the clamped physical offsets from the left and top.
 func scrollOffsets(snap *scrollSnapshot) (x, y float32) {
-	x, y = max(0, min(snap.x, snap.maxX)), max(0, min(snap.y, snap.maxY))
+	y = max(0, min(snap.y, snap.maxY))
+	if !snap.scrollX {
+		return 0, y
+	}
+	x = max(0, min(snap.x, snap.maxX))
 	if snap.rtl {
 		x = snap.maxX - x
 	}
@@ -272,7 +276,7 @@ func ScrollArea(state *ui.ScrollState, o ScrollAreaOptions, body func()) ui.Elem
 				fade.Edges = FadeLeft | FadeRight
 			}
 		}
-		e = ScrollFade(e, state, fade)
+		e = scrollFadeWithMask(e, state, fade, false, o.Axis != ScrollVertical)
 	}
 	return e
 }
