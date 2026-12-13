@@ -1,0 +1,179 @@
+package mygoui_test
+
+import (
+	"strconv"
+	"testing"
+
+	kit "github.com/Cyenoch/mygoui"
+	style "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+func numberedRows(count int) []int {
+	rows := make([]int, count)
+	for index := range rows {
+		rows[index] = index
+	}
+	return rows
+}
+
+func rowKey(value int) int { return value }
+
+func numberRow(value int, _ ui.ListRow) { ui.Text(strconv.Itoa(value)) }
+
+func TestVirtualListSelectionAndJump(test *testing.T) {
+	rows := numberedRows(100_000)
+	selected := ui.NewSignal(1)
+	activated := -1
+	built := 0
+	var list *ui.ListElement[int, int]
+	tester := ui.NewTesterWith(func() {
+		list = kit.VirtualList(rows, rowKey, func(value int, row ui.ListRow) {
+			built++
+			numberRow(value, row)
+		}, kit.ListOptions{Label: "Files", RowHeight: 32, Style: []style.Attr{style.Height(192)}}).
+			RowLabel(strconv.Itoa).Select(selected).OnActivate(func(value int) { activated = value })
+	}, 360, 440, ui.TesterOptions{})
+	checkRetained(test, tester)
+	if err := tester.Focus("Files"); err != nil {
+		test.Fatal(err)
+	}
+	first, last := list.Visible()
+	if first != 0 || last != 6 || built > last+2 {
+		test.Fatalf("visible [%d,%d), built %d rows", first, last, built)
+	}
+	before := tester.Stats()
+	tester.Key(0, ui.KeyDown)
+	after := tester.Stats()
+	if selected.Peek() != 2 || after.Made != before.Made || after.Measured != before.Measured {
+		test.Fatalf("moving selection to %d made %d nodes and measured %d", selected.Peek(), after.Made-before.Made, after.Measured-before.Measured)
+	}
+	tester.Key(0, ui.KeyEnter)
+	if activated != 2 {
+		test.Fatalf("activated %d instead of selected row", activated)
+	}
+	built = 0
+	list.ScrollTo(80_000, style.Start)
+	tester.Frame()
+	first, last = list.Visible()
+	if first != 80_000 || built > last-first+4 || !tester.HasExactText("80000") || tester.HasExactText("2") {
+		test.Fatalf("jump to [%d,%d) built %d rows", first, last, built)
+	}
+}
+
+func TestVirtualListRowOverridesAndRangeSelection(test *testing.T) {
+	theme := kit.Palette(false, kit.Blue).Theme()
+	rest := style.Hex("#fff4de")
+	chosen := ui.NewSet[int]()
+	tester := ui.NewTesterWith(func() {
+		kit.ThemeScope(theme, func() {
+			kit.VirtualList(numberedRows(3), rowKey, numberRow, kit.ListOptions{
+				RowStyle: []style.Attr{style.Background(rest), style.BorderColor(rest), style.BorderWidth(2)},
+			}).RowLabel(strconv.Itoa).SelectMany(chosen)
+		})
+	}, 360, 240, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(test, tester)
+	row, found := tester.AccessByRole(ui.RoleListItem, "1")
+	if !found {
+		test.Fatal("missing named list row")
+	}
+	left, middle := int(row.Bounds.X), int(row.Bounds.Center().Y)
+	checkColor(test, tester, left+1, middle, rest)
+	tester.MoveTo(row.Bounds.Center())
+	checkColor(test, tester, left+1, middle, theme.BorderStrong)
+	tester.ClickAt(row.Bounds.Center())
+	checkColor(test, tester, left+6, middle, theme.Accent)
+	tester.Key(ui.Shift, ui.KeyDown)
+	if !chosen.PeekHas(1) || !chosen.PeekHas(2) || chosen.PeekHas(0) {
+		test.Fatalf("incorrect range: %v", chosen.PeekKeys())
+	}
+}
+
+func TestVirtualListFollowEnd(test *testing.T) {
+	rows := ui.NewSignalFunc(numberedRows(10_000), nil)
+	var list *ui.ListElement[int, int]
+	tester := ui.NewTesterWith(func() {
+		list = kit.VirtualList(rows, rowKey, numberRow, kit.ListOptions{RowHeight: 32}).FollowEnd()
+	}, 360, 192, ui.TesterOptions{})
+	checkRetained(test, tester)
+	if !list.AtEnd() || !tester.HasExactText("9999") {
+		test.Fatal("log did not open at the latest row")
+	}
+	point := ui.Point{X: 100, Y: 100}
+	tester.Scroll(point, 0, -320)
+	first, _ := list.Visible()
+	rows.Set(numberedRows(10_001))
+	tester.Frame()
+	if current, _ := list.Visible(); current != first || list.AtEnd() {
+		test.Fatal("append interrupted reading older rows")
+	}
+	list.ScrollToEnd()
+	tester.Frame()
+	rows.Set(numberedRows(10_002))
+	tester.Frame()
+	if !list.AtEnd() || !tester.HasExactText("10001") {
+		test.Fatal("returning to the end did not resume following")
+	}
+}
+
+func TestTreeViewVirtualChildren(test *testing.T) {
+	children := numberedRows(10_000)
+	expanded := ui.NewSet[int]()
+	selected := ui.NewSignal(-1)
+	built := 0
+	tester := ui.NewTesterWith(func() {
+		kit.TreeView([]int{-1}, rowKey, func(value int) []int {
+			if value == -1 {
+				return children
+			}
+			return nil
+		}, func(value int, row ui.TreeRow) {
+			built++
+			numberRow(value, row.ListRow)
+		}, kit.ListOptions{Label: "Folders", RowHeight: 32}).RowLabel(strconv.Itoa).Expanded(expanded).Select(selected)
+	}, 360, 192, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(test, tester)
+	if err := tester.Focus("Folders"); err != nil {
+		test.Fatal(err)
+	}
+	tester.Key(0, ui.KeyRight)
+	tester.Key(0, ui.KeyRight)
+	if !expanded.PeekHas(-1) || selected.Peek() != 0 || built > 9 {
+		test.Fatalf("expanding root built %d rows and selected %d", built, selected.Peek())
+	}
+	tester.Key(0, ui.KeyLeft)
+	tester.Key(0, ui.KeyLeft)
+	if expanded.PeekHas(-1) || selected.Peek() != -1 || tester.HasExactText("0") {
+		test.Fatal("collapse did not restore the parent and remove children")
+	}
+}
+
+func BenchmarkVirtualList(bench *testing.B) {
+	for _, count := range []int{10_000, 1_000_000} {
+		bench.Run(strconv.Itoa(count), func(bench *testing.B) {
+			selected := ui.NewSignal(1)
+			rows := numberedRows(count)
+			var list *ui.ListElement[int, int]
+			tester := ui.NewTesterWith(func() {
+				list = kit.VirtualList(rows, rowKey, numberRow, kit.ListOptions{RowHeight: 32}).Select(selected)
+			}, 360, 192, ui.TesterOptions{})
+			bench.Cleanup(tester.Close)
+			bench.Run("Select", func(bench *testing.B) {
+				bench.ReportAllocs()
+				for bench.Loop() {
+					selected.Set(3 - selected.Peek())
+					tester.Frame()
+				}
+			})
+			bench.Run("Jump", func(bench *testing.B) {
+				index := 0
+				bench.ReportAllocs()
+				for bench.Loop() {
+					index = count - 6 - index
+					list.ScrollTo(index, style.Start)
+					tester.Frame()
+				}
+			})
+		})
+	}
+}

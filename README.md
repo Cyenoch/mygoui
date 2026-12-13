@@ -4,7 +4,7 @@ Native UI for MyGo **v1.0.0-beta.12**. This breaking rewrite replaces the
 previous packages. The current milestone covers foundations, buttons, selection
 controls, tab navigation, text inputs, numeric controls, pickers, form validation
 and submission, debouncing, asynchronous resources, display, feedback, navigation,
-overlays, menus, command search and file drops.
+overlays, menus, command search, file drops, virtual lists and trees.
 The Gallery is not yet included.
 
 ## A window view
@@ -488,6 +488,43 @@ thread for selections, errors and drops. Validate paths before using them:
 dialog filters, directory mode and selection limits do not constrain drops.
 MyGo's WASM backend compiles but returns an unsupported error for the native
 picker. Browser files are not desktop paths; use a browser-specific importer.
+
+## Virtual lists and trees
+
+```go
+selected := ui.NewSignal("")
+names := []string{"Inbox", "Archive", "Sent"}
+name := func(value string) string { return value }
+kit.VirtualList(names, name, func(value string, row ui.ListRow) {
+    ui.Text(value)
+}, kit.ListOptions{Label: "Folders", RowHeight: 36}).RowLabel(name).Select(selected)
+```
+
+Give the list a bounded parent or a height in `ListOptions.Style`. A list
+inside an unbounded `ScrollView` can mount thousands of rows. Use stable,
+unique keys, including across branches of a `TreeView`. Both take MyGo
+`ListValue` sources. Keep frequently edited fields in signals on each item
+so changing one field does not rebuild the row.
+
+The row callback is the content slot. `RowStyle` takes constant attributes
+and state selectors, merged under MyGo's selection colors. Use `Style` for
+the viewport, not individual rows. Zero `RowHeight` measures content; for
+large uniform rows set a fixed height in DIPs that fits the text and
+theme-scaled padding. Native `RowLabel` enables type-ahead and names rows
+for assistive technology. Chain `SelectMany` for range selection and
+`OnActivate` for Enter or double click.
+
+For logs, chain `FollowEnd()` on the returned list. It follows appends until
+the reader scrolls away. `AtEnd()` reports whether the end is visible;
+`ScrollToEnd()` resumes following.
+
+`TreeView(roots, key, children, row, options)` passes a `ui.TreeRow` after
+the native disclosure arrow. Return nil children for leaves and non-nil
+empty slices for empty folders. Pass a `ui.Set` to `Expanded` to control
+expansion. `Prefix` replaces the native indent, arrow and row styling;
+configure it before any further native row styles. MyGo mounts only viewport
+rows plus overscan, but rebuilding the flattened tree visits every node
+outside collapsed branches, not just those on screen.
 
 ## Verification
 
