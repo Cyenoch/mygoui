@@ -2,7 +2,7 @@
 
 Native UI for MyGo **v1.0.0-beta.12**. This breaking rewrite replaces the
 previous packages. The current milestone covers foundations, buttons, selection
-controls, tab navigation and text inputs. The Gallery is not yet included.
+controls, tab navigation, text inputs and numeric controls. The Gallery is not yet included.
 
 ## A window view
 
@@ -101,6 +101,30 @@ Escape in an empty field reaches its parent. MyGo owns the magnifier and
 clear button; they are not independent kit slots. `PasswordOptions` embeds
 `InputOptions` and exposes `Reveal` (an `Override`) and `RevealLabel` for
 the visibility toggle. While revealed, the text is readable and copyable.
+
+## Numeric controls
+
+```go
+width := ui.NewSignal(80.0)
+limits := kit.NumberOptions{Label: "Width", Min: 1, Max: 200, Step: 0.5}
+kit.ScrubInput(width, kit.ScrubInputOptions{NumberOptions: limits})
+kit.Slider(width, limits)
+```
+
+`NumberInput`, `ScrubInput`, `Stepper` and `Slider` share a `float64`
+signal and `NumberOptions`. `RangeSlider` takes two ordered signals. Use a
+positive step, or zero for continuous sliders. `Rating` takes an integer
+signal, maximum, accessible name and optional styles.
+
+Use `DecimalInput` for exact amounts. `DecimalOptions` takes string bounds
+(empty means unbounded) and a positive decimal step such as `"0.01"`.
+Excess precision marks the editor invalid without changing the last valid amount.
+
+`Style` overrides the native control root. MyGo owns the numeric editor's
+buttons, stepper arrows, slider tracks and thumbs, and rating stars; they
+aren't separate kit slots. `ScrubInputOptions` adds `RowStyle` for the pair,
+`Handle` for the draggable label and `Drag` for native `ui.ScrubOptions`.
+Use `Drag.OnScrubEnd` to record one undo entry for a whole drag.
 
 ## Verification
 
