@@ -2,7 +2,8 @@
 
 Native UI for MyGo **v1.0.0-beta.12**. This breaking rewrite replaces the
 previous packages. The current milestone covers foundations, buttons, selection
-controls, tab navigation, text inputs, numeric controls and pickers. The Gallery is not yet included.
+controls, tab navigation, text inputs, numeric controls, pickers and synchronous
+form validation. The Gallery is not yet included.
 
 ## A window view
 
@@ -174,6 +175,44 @@ Bind both to the same `*ui.Signal[style.Color]` to share an RGBA value.
 All seven controls take a signal, an accessible label and optional root
 styles. MyGo owns the day cells, time segments, color sliders, swatches
 and popup contents; those internal parts do not expose separate slots.
+
+## Form validation
+
+```go
+name := ui.NewSignal("")
+identity := kit.NewField(name, func(value string) string {
+    if strings.TrimSpace(value) == "" {
+        return "Enter your name"
+    }
+    return ""
+})
+state := kit.NewForm(identity)
+kit.Form(func() {
+    kit.Field("Name", kit.FieldOptions{State: identity, Description: "Public profile"}, func() {
+        kit.TextInput(name, kit.InputOptions{})
+    })
+    kit.Button("Save", kit.ButtonOptions{}).OnClick(func() {
+        if state.Validate() {
+            save(name.Peek())
+        }
+    })
+})
+```
+
+Create each `FieldState` in the view that owns the form. It captures the
+initial value of a comparable signal. The synchronous validator returns an
+empty string for success and can read other signals for cross-field rules.
+`Valid()` includes untouched fields. `Error()` exposes the message after
+focus leaves the field or `Validate()` touches every registered field.
+`Dirty()` compares current and initial values. `Reset()` restores the initial
+values and clears touched state. Register only fields relevant to submission;
+the form does not infer membership from layout, visibility or disabled state.
+
+`Form` aligns native labels; `Fieldset` groups related controls. Both accept
+root styles after the content function. `FieldOptions.Style` styles the field
+root. MyGo owns the label, description and error rows and their accessibility
+links. `Validate()` checks the registered validators, not a native editor's
+uncommitted draft. Submission and asynchronous work remain caller-owned.
 
 ## Verification
 
