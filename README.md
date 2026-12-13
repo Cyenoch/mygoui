@@ -2,7 +2,7 @@
 
 Native UI for MyGo **v1.0.0-beta.12**. This breaking rewrite replaces the
 previous packages. The current milestone covers foundations, buttons, selection
-controls, tab navigation, text inputs and numeric controls. The Gallery is not yet included.
+controls, tab navigation, text inputs, numeric controls and pickers. The Gallery is not yet included.
 
 ## A window view
 
@@ -125,6 +125,33 @@ buttons, stepper arrows, slider tracks and thumbs, and rating stars; they
 aren't separate kit slots. `ScrubInputOptions` adds `RowStyle` for the pair,
 `Handle` for the draggable label and `Drag` for native `ui.ScrubOptions`.
 Use `Drag.OnScrubEnd` to record one undo entry for a whole drag.
+
+## Selection and suggestions
+
+```go
+unit := ui.NewSignal("km")
+kit.Select(unit, []string{"km", "mi"}, kit.SelectOptions{
+    Label: "Distance",
+    Trigger: kit.Override{Style: []s.Attr{s.Width(180)}},
+})
+```
+
+`Select` and `MultiSelect` take unique, nonempty string values. Pass a slice
+or a MyGo list source. `Name` formats stored values for display and keyboard
+search. `Placeholder` appears when nothing is selected. `Trigger`, `PanelStyle`
+and `Item` customize the button, popup and individual rows. Keep replacement
+content noninteractive so the native options retain keyboard focus.
+
+`Combobox` commits a choice, whereas `Autocomplete` accepts free text.
+`TagInput` commits unique tokens on comma or Enter and removes the last
+token on Backspace in an empty editor. Like `MultiSelect`, it takes a slice
+signal such as `ui.NewSignalFunc([]string{}, slices.Equal[[]string])`.
+These three editors accept `InputOptions`; MyGo owns their suggestion rows
+and token chips, which are not independent kit slots.
+
+Use bounded option lists: popup rows mount on demand but are not virtualized.
+For a large tag directory, bind `TagInput(...).Query(query)` and provide a
+short result list from the application instead of the whole directory.
 
 ## Verification
 
