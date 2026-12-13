@@ -3,7 +3,6 @@ package mygoui
 import (
 	"strings"
 
-	"github.com/Cyenoch/mygoicons/lucide"
 	style "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -72,10 +71,7 @@ func selectMenu[Values ui.ListValue[string]](parts *ui.SelectParts[string], valu
 	if options.Trigger.Content.Render == nil {
 		options.Trigger.Content.Render = func() ui.Element { return ui.Text(text).BaseStyle(style.SingleLine(true)) }
 	}
-	if options.Trigger.Trailing == nil {
-		options.Trigger.Trailing = func() { ui.Icon(lucide.ChevronDown()).BaseStyle(style.Size(15), style.NoShrink(true)) }
-	}
-	labeled(trigger, options.Label, options.Trigger, nil)
+	labeled(trigger, options.Label, withChevron(options.Trigger), nil)
 	parts.Popup(func(panel ui.Element) {
 		panel.BaseStyle(selectPanel).Style(options.PanelStyle...)
 		ui.For(values, func(value string) string { return value }, func(value string) {

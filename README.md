@@ -3,7 +3,8 @@
 Native UI for MyGo **v1.0.0-beta.12**. This breaking rewrite replaces the
 previous packages. The current milestone covers foundations, buttons, selection
 controls, tab navigation, text inputs, numeric controls, pickers, form validation
-and submission, debouncing, asynchronous resources, display, feedback and navigation.
+and submission, debouncing, asynchronous resources, display, feedback, navigation,
+overlays and menus.
 The Gallery is not yet included.
 
 ## A window view
@@ -400,6 +401,44 @@ signal. An outside press dismisses the popover and reaches its target.
 `Tooltip` accepts a reactive description and an `Override`; its content is
 noninteractive. Use the description for the accessible meaning even when
 replacing the visible content.
+
+## Menus and split actions
+
+```go
+pinned := ui.NewSignal(false)
+order := ui.NewSignal("Name")
+build := func(menu *ui.Menu) {
+    kit.MenuCheckbox(menu, "Pin", pinned)
+    menu.Separator()
+    menu.Submenu("Sort by", func(sub *ui.Menu) {
+        for _, key := range []string{"Name", "Date"} {
+            kit.MenuRadio(sub, key, order, key)
+        }
+    })
+}
+kit.DropdownMenu("View", build, kit.DropdownOptions{})
+kit.ContextMenu(ui.Button("Document"), build)
+```
+
+`DropdownMenu` and `SplitButton(label, action, build, options)` draw menus
+in the window. Their `Menu` options accept MyGo's `Open` signal, placement
+and panel, item and separator styles. MyGo applies these beneath the item
+highlight; `menu.Style`, `ItemStyle` and `SeparatorStyle` in `build` take
+precedence over the options. Set them before adding submenus. Use
+`MenuItem.Content` for custom rows and `Shortcut` for hints only; register
+the actual shortcut separately. Disabled items cannot run, though keyboard
+navigation can highlight them on Windows.
+
+`DropdownOptions.Trigger` takes `ButtonOptions`; `Override.Trailing` replaces
+the chevron. Split buttons retain MyGo's joined segments and built-in text
+and arrow. Use `Style`, `ButtonStyle`, `ArrowStyle` and `ArrowLabel` to
+customize them. Disable the returned `Group` for both segments or `Button`
+for the action alone. Alt+Down opens the menu from the main button.
+
+`ContextMenu` respects window menu presentation. System menus take a
+snapshot on open and ignore custom styles and content. In-window menus
+follow signals read with `Get`. `MenuCheckbox` and `MenuRadio` bind signals
+through the native item's click handler; setting `OnClick` replaces it.
 
 ## Verification
 
