@@ -4,7 +4,7 @@ Native UI for MyGo **v1.0.0-beta.12**. This breaking rewrite replaces the
 previous packages. The current milestone covers foundations, buttons, selection
 controls, tab navigation, text inputs, numeric controls, pickers, form validation
 and submission, debouncing, asynchronous resources, display, feedback, navigation,
-overlays, menus, command search, file drops, virtual lists, trees and tables.
+overlays, menus, command search, file drops, virtual lists, trees, tables and desktop layouts.
 The Gallery is not yet included.
 
 ## A window view
@@ -577,6 +577,45 @@ render `ui.EditableText` with a per-cell signal, then chain
 `SelectMany(rows).CellSelect(cells).TypeToEdit()` with a `ui.Set` of row
 keys and a `ui.Signal[ui.ColumnRange]`. Typing replaces the cursor cell's
 text instead of using type-ahead. Enter commits and Escape cancels.
+
+## Desktop layout and navigation
+
+```go
+width := ui.NewSignal[float32](224)
+selected := ui.NewSignal("inbox")
+open := ui.NewSignal(true)
+kit.Toolbar("Mail", func() { ui.Button("Compose").OnClick(compose) })
+kit.SplitPane(width, kit.SplitOptions{}, func() {
+    kit.Sidebar(selected, "Mailboxes", func() {
+        kit.SidebarSection("Folders", open, nil, func() {
+            kit.SidebarItem("inbox", "Inbox", kit.SidebarItemOptions{})
+            kit.SidebarItem("sent", "Sent", kit.SidebarItemOptions{})
+        })
+    }, s.Width(s.Fill), s.Height(s.Fill))
+}, messageList).Limits(ui.SplitLimits{FirstMin: 160, SecondMin: 240})
+kit.StatusBar("Connection", func() { ui.Text("Online") })
+```
+
+`SplitPane` grows into available space. `Vertical` stacks panes top to bottom;
+`Percent` interprets the signal as 0–100 rather than DIPs. The native split
+also supports `Second`, `Gap` and `Reset`. `ZStack` centers overlapping
+children by default. Use `Toolbar` for native arrow-key focus and overflow
+menus (`ui.ToolbarOverflow` adds commands); `StatusBar` is a nonshrinking
+row with the status accessibility role, not a second toolbar.
+
+`SidebarSection` takes a nil open signal for an always-open section and an
+optional `*ui.SidebarAction` for an independent header button. `SidebarItem`
+keeps MyGo's icon and label; `Trailing` appends content. Its `Style` takes
+constant attributes under native focus and selection colors. A later direct
+`.Style()` call on the returned item can override those colors.
+
+`BackDrag(handle, router, distance)` attaches `Router.BeginBack` to a dedicated
+pointer target. Use the page width in DIPs, negative for a leftward drag.
+Releasing past halfway goes back; shorter or cancelled drags stay put.
+The native router owns preview animation, reduced motion and page history.
+`BindShortcut(key, run)` follows a `ui.KeyShortcut` signal or memo, such as
+the value of `ui.ShortcutRecorder`. Clearing the key or unmounting removes
+the binding. For fixed shortcuts use `ui.Shortcut` directly.
 
 ## Verification
 
