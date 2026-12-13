@@ -29,6 +29,12 @@ func styleList[Item any, Key comparable](list *ui.ListElement[Item, Key], option
 	}
 }
 
+func collectionEmpty[Item any, Key comparable](parent ui.Element, list *ui.ListElement[Item, Key], rows ui.Reader[[]Item], render func()) {
+	empty := func() bool { return len(rows.Get()) == 0 }
+	list.Hidden(empty)
+	parent.Children(func() { ui.Show(empty, render) })
+}
+
 // VirtualList needs a bounded viewport and stable, unique keys. The native
 // list exposes selection, activation, scrolling and FollowEnd directly.
 func VirtualList[Item any, Key comparable, Items ui.ListValue[Item]](items Items, key func(Item) Key, row func(Item, ui.ListRow), options ListOptions) *ui.ListElement[Item, Key] {

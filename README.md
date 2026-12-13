@@ -4,7 +4,8 @@ Native UI for MyGo **v1.0.0-beta.12**. This breaking rewrite replaces the
 previous packages. The current milestone covers foundations, buttons, selection
 controls, tab navigation, text inputs, numeric controls, pickers, form validation
 and submission, debouncing, asynchronous resources, display, feedback, navigation,
-overlays, menus, command search, file drops, virtual lists, trees, tables and desktop layouts.
+overlays, menus, command search, file drops, virtual lists, trees, tables,
+desktop layouts and application blocks.
 The Gallery is not yet included.
 
 ## A window view
@@ -616,6 +617,50 @@ The native router owns preview animation, reduced motion and page history.
 `BindShortcut(key, run)` follows a `ui.KeyShortcut` signal or memo, such as
 the value of `ui.ShortcutRecorder`. Clearing the key or unmounting removes
 the binding. For fixed shortcuts use `ui.Shortcut` directly.
+
+## Application blocks
+
+`PageHeader` gives a page a level-one heading, optional description and
+leading/trailing actions. `StatCard` combines `CardOptions` with an
+independently replaceable metric. Use `KeyValue` rows inside `PropertyList`
+for metadata. Metric and property values accept signals directly.
+
+`SettingsShell` puts sidebar navigation and a scrollable body in a resizable
+split. Pass a sidebar builder and a body builder, using `ui.Show` for
+sections that depend on the selection. `SettingsSection` uses the card
+heading and footer slots, with a level-two heading by default. Keep edited
+values outside branches that unmount.
+
+```go
+names := []string{"Archive", "Inbox", "Sent"}
+name := func(value string) string { return value }
+selected := ui.NewSignal("")
+folders := kit.Collection[string, string]{
+    Items: func() []string { return names }, Key: name, Name: name,
+    Query: ui.NewSignal(""), Selected: selected,
+    Search: kit.InputOptions{Label: "Search folders"},
+    List: kit.ListOptions{Label: "Folders", RowHeight: 36}, Empty: "No matches",
+}
+kit.MasterDetail(ui.NewSignal[float32](240), folders, kit.DetailOptions{
+    Present: func() bool { return selected.Get() != "" }, Empty: "Choose a folder",
+    Content: func() { kit.PageHeader(selected, "", kit.Override{}) },
+})
+```
+
+`FilterableCollection(folders)` also works on its own. `Items` supplies
+the source, `Key` the stable identity, and `Name` the search and type-ahead
+label. `Row` replaces the default text. Search trims the query and matches
+case-insensitive substrings. Filtering scans the source, but only visible
+rows plus overscan are mounted. Selection does not rerun the filter unless
+the source or names themselves read it. Filtering never clears selection.
+`DetailOptions.Present` controls the detail branch; bind its content to the
+selection so switching between two valid keys updates it in place.
+
+`ConfirmFlow(label, options, run)` adds a button and native confirmation
+dialog. Supply `Title`, `Confirm` and `Cancel` labels. With `Destructive`
+set, Enter defaults to cancellation. `Disabled` gates the trigger and
+closes a pending prompt. For async work, start the operation in `run` and
+bind `Disabled` to its pending state (for example, `SubmitRunning`).
 
 ## Verification
 

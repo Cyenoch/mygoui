@@ -53,7 +53,7 @@ func DataTable[Item any, Key comparable, Items ui.ListValue[Item]](items Items, 
 	if source, ok := any(items).(func() []Item); ok && options.Empty != nil {
 		rows := ui.NewMemoFunc(source, nil)
 		table = ui.Table(rows, key, columns, cell)
-		tableEmpty(table, rows, options.Empty)
+		collectionEmpty(table.Element, table.Rows, rows, options.Empty)
 	} else {
 		table = ui.Table(items, key, columns, cell)
 		if options.Empty != nil {
@@ -64,7 +64,7 @@ func DataTable[Item any, Key comparable, Items ui.ListValue[Item]](items Items, 
 					table.Children(options.Empty)
 				}
 			case ui.Reader[[]Item]:
-				tableEmpty(table, source, options.Empty)
+				collectionEmpty(table.Element, table.Rows, source, options.Empty)
 			}
 		}
 	}
@@ -77,10 +77,4 @@ func DataTable[Item any, Key comparable, Items ui.ListValue[Item]](items Items, 
 		table.HeaderCell(func(header ui.Element, column int) { header.Style(options.HeaderStyle...) })
 	}
 	return table
-}
-
-func tableEmpty[Item any, Key comparable](table *ui.TableElement[Item, Key], rows ui.Reader[[]Item], render func()) {
-	empty := func() bool { return len(rows.Get()) == 0 }
-	table.Rows.Hidden(empty)
-	table.Children(func() { ui.Show(empty, render) })
 }

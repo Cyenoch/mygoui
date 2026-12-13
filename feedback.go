@@ -44,8 +44,12 @@ var (
 )
 
 func noticeBody[Title ui.StringValue](title Title, description string, face style.Attr) ui.Element {
+	return textBlock(face, description, func() { ui.Text(title).BaseStyle(style.FontWeight(style.Semibold)) })
+}
+
+func textBlock(face style.Attr, description string, heading func()) ui.Element {
 	return ui.Column().BaseStyle(face).Children(func() {
-		ui.Text(title).BaseStyle(style.FontWeight(style.Semibold))
+		heading()
 		if description != "" {
 			ui.Text(description).BaseStyle(style.TextColor(style.Palette.TextMuted))
 		}

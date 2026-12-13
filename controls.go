@@ -48,7 +48,10 @@ func toggleIcon(override *Override, active *ui.Signal[bool], on, off func() *ui.
 }
 
 func labeled[Label ui.StringValue](root ui.Element, label Label, override Override, indicator func()) ui.Element {
-	root.Label(label)
+	return labelContent(root.Label(label), label, override, indicator)
+}
+
+func labelContent[Label ui.StringValue](root ui.Element, label Label, override Override, indicator func()) ui.Element {
 	return root.Style(override.Style...).Children(func() {
 		if indicator != nil {
 			indicator()
