@@ -4,7 +4,7 @@ Native UI for MyGo **v1.0.0-beta.12**. This breaking rewrite replaces the
 previous packages. The current milestone covers foundations, buttons, selection
 controls, tab navigation, text inputs, numeric controls, pickers, form validation
 and submission, debouncing, asynchronous resources, display, feedback, navigation,
-overlays and menus.
+overlays, menus, command search and file drops.
 The Gallery is not yet included.
 
 ## A window view
@@ -439,6 +439,55 @@ for the action alone. Alt+Down opens the menu from the main button.
 snapshot on open and ignore custom styles and content. In-window menus
 follow signals read with `Get`. `MenuCheckbox` and `MenuRadio` bind signals
 through the native item's click handler; setting `OnClick` replaces it.
+
+## Command palette
+
+```go
+// import "github.com/egoist/mygo/ui/command"
+state := command.NewState()
+state.Label = "Commands"
+items := kit.GroupCommands(kit.CommandGroup{
+    Label: "Files",
+    Items: []command.Item{
+        {ID: "open", Title: "Open file", Keywords: "browse", Shortcut: ui.KeyShortcut{Mods: ui.Cmd, Key: ui.KeyO}},
+        {ID: "save", Title: "Save", Disabled: true},
+    },
+})
+kit.CommandPalette(state, items, runCommand)
+```
+
+Mount once per window for Cmd/Ctrl+K. `runCommand` receives a unique,
+nonempty ID after the palette closes. The native `command.Palette` accepts
+reactive catalogs too. It searches titles and keywords using fuzzy terms,
+skips disabled commands and scrolls the selected row into view while the
+input keeps focus. Shortcut hints do not register individual commands.
+
+MyGo exposes labels and dimensions on `command.State`, not panel, row or
+header slots. `GroupCommands` copies items in group order and adds each
+group name to the detail and keywords. Searches rank across groups.
+MyGo virtualizes rows and uses a keyed selector for O(1) highlight updates,
+but beta.12 also copies the matched slice on each navigation step, so the
+whole keystroke is O(matches).
+
+## File drops and picking
+
+```go
+// import "github.com/egoist/mygo"
+kit.FileDropzone("Drop or choose files", receive, kit.FileDropOptions{
+    Dialog: mygo.OpenDialogOptions{Multiple: true},
+})
+```
+
+`Override` customizes the button and content. Dragging files over it changes
+the border through a dynamic style layer; `BaseStyle` accepts only constants.
+Clicks and keyboard activation run `mygo.Dialog.Open` off the UI thread.
+Set `Pick` to replace that blocking operation. Only one picker runs per
+zone. Unmounting ignores its result but cannot close the native dialog.
+Cancellation is silent; `receive(paths []string, err error)` runs on the UI
+thread for selections, errors and drops. Validate paths before using them:
+dialog filters, directory mode and selection limits do not constrain drops.
+MyGo's WASM backend compiles but returns an unsupported error for the native
+picker. Browser files are not desktop paths; use a browser-specific importer.
 
 ## Verification
 
