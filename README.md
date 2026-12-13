@@ -369,6 +369,38 @@ rejects the write. `Success` and `Failure` replace the default messages;
 `OnError` receives the original error. Only the latest attempt on a still
 mounted button reports feedback.
 
+## Modal and anchored overlays
+
+```go
+open := ui.NewSignal(false)
+kit.Button("Edit", kit.ButtonOptions{}).OnClick(func() { open.Set(true) })
+kit.Dialog(open, kit.ModalOptions{Label: "Edit project"}, func() {
+    ui.Text("Edit project")
+    kit.Button("Done", kit.ButtonOptions{}).OnClick(func() { open.Set(false) })
+})
+```
+
+`Dialog`, `Sheet` and `Drawer` place content at the center, bottom and
+trailing edge respectively. `ModalOptions.Label` supplies an accessible name,
+not a visible heading. Use `Style` for the panel and `BackdropStyle` for the
+scrim. MyGo replaces the backdrop's base style when adding its fade, so the
+kit applies backdrop placement through `Style` before caller overrides.
+MyGo traps focus, dismisses on Escape or backdrop press, and restores focus
+when the modal closes. Keep state outside the content function to preserve
+it across openings.
+
+`AlertDialog` uses MyGo's native alert layout and `ui.AlertButton` values.
+Outside presses do nothing and destructive actions are never the default.
+MyGo does not expose the alert's internal slots. For custom content, use
+`Dialog` and account for its different dismissal behavior.
+
+`Popover` attaches to a caller-owned trigger. The caller toggles its open
+signal. An outside press dismisses the popover and reaches its target.
+`HoverCard` accepts native `ui.PreviewCardOptions` and optional panel styles.
+`Tooltip` accepts a reactive description and an `Override`; its content is
+noninteractive. Use the description for the accessible meaning even when
+replacing the visible content.
+
 ## Verification
 
 ```sh
