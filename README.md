@@ -3,7 +3,7 @@
 Native UI for MyGo **v1.0.0-beta.12**. This breaking rewrite replaces the
 previous packages. The current milestone covers foundations, buttons, selection
 controls, tab navigation, text inputs, numeric controls, pickers, form validation
-and submission, debouncing, asynchronous resources, display and feedback components.
+and submission, debouncing, asynchronous resources, display, feedback and navigation.
 The Gallery is not yet included.
 
 ## A window view
@@ -323,6 +323,31 @@ it switches to a static icon when motion is reduced. `Skeleton` reserves
 space without taking pointer input or appearing in the accessibility tree.
 Give the progress indicator an accessible name; don't rely on skeletons
 alone to announce loading.
+
+## Disclosure and navigation
+
+`Collapsible` takes one `Disclosure`; `Accordion` takes a slice. Give each
+section a title, its own `Open` signal and a `Content` function. Panels mount
+when expanded and dispose when closed. Keep any state that needs to survive
+outside `Content`. `Trigger` accepts an `Override`; `PanelStyle` styles the
+panel. Accordion arrow keys, Home and End skip disabled triggers.
+
+`Breadcrumb(path, label, choose)` uses MyGo's native navigation landmark.
+The callback receives the zero-based index of an ancestor. MyGo owns the
+individual links, separators and current-page marker; style the root with
+optional trailing attributes.
+
+```go
+count := ui.NewSignal(21)
+pages := kit.NewPagination(count, 10)
+kit.Pagination(pages, kit.PaginationOptions{Label: "Results"})
+```
+
+Create `PaginationState` in the view with a positive page size. `Page()`
+and `GoTo` use one-based page numbers. `Bounds()` gives zero-based slice
+bounds with an exclusive end. An empty collection has page zero and bounds
+`[0:0]`. `Previous`, `Next` and `Summary` customize the controls without
+creating a button for every page.
 
 ## Verification
 
