@@ -3,7 +3,7 @@
 Native UI for MyGo **v1.0.0-beta.12**. This breaking rewrite replaces the
 previous packages. The current milestone covers foundations, buttons, selection
 controls, tab navigation, text inputs, numeric controls, pickers and synchronous
-form validation. The Gallery is not yet included.
+form validation, debouncing and asynchronous resources. The Gallery is not yet included.
 
 ## A window view
 
@@ -213,6 +213,35 @@ root styles after the content function. `FieldOptions.Style` styles the field
 root. MyGo owns the label, description and error rows and their accessibility
 links. `Validate()` checks the registered validators, not a native editor's
 uncommitted draft. Submission and asynchronous work remain caller-owned.
+
+## Asynchronous resources
+
+```go
+query := ui.NewSignal("")
+kit.SearchInput(query, kit.InputOptions{Label: "Search"})
+settled := kit.Debounce(query, 250*time.Millisecond)
+result := kit.Resource(settled.Get, lookup, kit.ResourceView[string]{
+    Loading: func() { ui.Spinner() },
+    Failed: func(err error, retry func()) {
+        kit.Button("Retry", kit.ButtonOptions{}).OnClick(retry)
+    },
+    Content: func(value *ui.Async[string]) { ui.Text(value) },
+})
+kit.Button("Refresh", kit.ButtonOptions{}).OnClick(func() { ui.Refresh(result) })
+```
+
+`Debounce` publishes the initial value immediately, then waits for a quiet
+interval before publishing changes. It cancels obsolete timers on changes
+and unmount. The running resource sees only the published key.
+
+`lookup` has signature `func(context.Context, string) (string, error)`.
+MyGo runs it off the UI thread, cancels its context when the key changes or
+the view unmounts, and ignores superseded results. Pass immutable data in
+the key, not UI objects. `Loading` and `Content` are required builders;
+bind the async value inside `Content`. The first load shows the fallback;
+subsequent key changes keep the previous value visible. `Failed` is optional:
+omit it only when an enclosing `ui.Errored` handles failures. Its retry
+callback belongs to MyGo's error boundary, which also handles render failures.
 
 ## Verification
 
