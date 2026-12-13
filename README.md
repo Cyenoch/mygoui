@@ -153,6 +153,28 @@ Use bounded option lists: popup rows mount on demand but are not virtualized.
 For a large tag directory, bind `TagInput(...).Query(query)` and provide a
 short result list from the application instead of the whole directory.
 
+## Dates, times and colors
+
+`Calendar` and `RangeCalendar` are inline controls. `DatePicker` and
+`DateRangePicker` open the corresponding native calendar in a popover.
+Share a `*ui.Signal[time.Time]` with `TimePicker` to edit the date and time
+independently. `DateRangePicker` uses an inclusive `ui.DateRange`; the zero
+value means no selection. Use a watch to configure the visible month count
+because MyGo's `Months` setter writes a signal:
+
+```go
+period := ui.NewSignal(ui.DateRange{})
+months := ui.NewSignal(2)
+calendar := kit.RangeCalendar(period, "Stay")
+ui.Watch(months.Get, func(count, _ int) { calendar.Months(count) })
+```
+
+`ColorPicker` is an inline editor; `ColorWell` opens one from a swatch.
+Bind both to the same `*ui.Signal[style.Color]` to share an RGBA value.
+All seven controls take a signal, an accessible label and optional root
+styles. MyGo owns the day cells, time segments, color sliders, swatches
+and popup contents; those internal parts do not expose separate slots.
+
 ## Verification
 
 ```sh

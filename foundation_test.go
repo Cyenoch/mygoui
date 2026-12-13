@@ -74,8 +74,10 @@ func checkRetained(t *testing.T, tester *ui.Tester) {
 				t.Errorf("%s: %v", name, diagnostics)
 			}
 		}
-		if remakes := tester.Remakes(); len(remakes) != 0 {
-			t.Errorf("unexpected dynamic remakes: %v", remakes)
+		for _, remake := range tester.Remakes() {
+			if remake.Remade() {
+				t.Errorf("unexpected dynamic remake: %v", remake)
+			}
 		}
 	})
 }

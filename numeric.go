@@ -36,23 +36,16 @@ var (
 		style.Pressed(style.TextColor(style.Palette.Focus)))
 )
 
-func numericControl(control ui.Element, label string, attrs []style.Attr) ui.Element {
-	if label != "" {
-		control.Label(label)
-	}
-	return control.Style(attrs...)
-}
-
 // MyGo owns the numeric editor and its step buttons. Only the containing
 // row exposes styling; replacing its children would lose native editing.
 func NumberInput(value *ui.Signal[float64], options NumberOptions) ui.Element {
 	editor := ui.NumberInput(value, options.Min, options.Max, options.Step)
-	return numericControl(editor.BaseStyle(numberRow), options.Label, options.Style)
+	return namedControl(editor.BaseStyle(numberRow), options.Label, options.Style)
 }
 
 func DecimalInput(value *ui.Signal[string], options DecimalOptions) ui.Element {
 	editor := ui.DecimalInput(value, options.Min, options.Max, options.Step)
-	return numericControl(editor.BaseStyle(numberRow), options.Label, options.Style)
+	return namedControl(editor.BaseStyle(numberRow), options.Label, options.Style)
 }
 
 // ScrubInput pairs the editor with a draggable label. Replacing the label
@@ -69,17 +62,17 @@ func ScrubInput(value *ui.Signal[float64], options ScrubInputOptions) ui.Element
 // Stepper, Slider, RangeSlider and Rating retain native geometry and hit
 // testing. MyGo does not expose slots for the arrows, thumbs or stars.
 func Stepper(value *ui.Signal[float64], options NumberOptions) ui.Element {
-	return numericControl(ui.Stepper(value, options.Min, options.Max, options.Step), options.Label, options.Style)
+	return namedControl(ui.Stepper(value, options.Min, options.Max, options.Step), options.Label, options.Style)
 }
 
 func Slider(value *ui.Signal[float64], options NumberOptions) ui.Element {
-	return numericControl(ui.StepSlider(value, options.Min, options.Max, options.Step), options.Label, options.Style)
+	return namedControl(ui.StepSlider(value, options.Min, options.Max, options.Step), options.Label, options.Style)
 }
 
 func RangeSlider(low, high *ui.Signal[float64], options NumberOptions) ui.Element {
-	return numericControl(ui.RangeSlider(low, high, options.Min, options.Max, options.Step), options.Label, options.Style)
+	return namedControl(ui.RangeSlider(low, high, options.Min, options.Max, options.Step), options.Label, options.Style)
 }
 
 func Rating(value *ui.Signal[int], maximum int, label string, attrs ...style.Attr) ui.Element {
-	return numericControl(ui.Rating(value, maximum), label, attrs)
+	return namedControl(ui.Rating(value, maximum), label, attrs)
 }

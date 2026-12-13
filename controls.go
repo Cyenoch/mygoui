@@ -19,6 +19,13 @@ type Slot struct {
 	Render func() ui.Element
 }
 
+func namedControl(control ui.Element, label string, attrs []s.Attr) ui.Element {
+	if label != "" {
+		control.Label(label)
+	}
+	return control.Style(attrs...)
+}
+
 func (slot Slot) build(render func() ui.Element) {
 	if slot.Render != nil {
 		render = slot.Render

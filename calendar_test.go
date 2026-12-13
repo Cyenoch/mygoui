@@ -1,0 +1,132 @@
+package mygoui_test
+
+import (
+	"testing"
+	"time"
+
+	kit "github.com/Cyenoch/mygoui"
+	style "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+func TestDatePickerCommitsOnlyOnChoose(test *testing.T) {
+	start := time.Date(2028, time.February, 28, 15, 30, 0, 0, time.FixedZone("UTC+8", 8*3600))
+	date := ui.NewSignal(start)
+	tester := ui.NewTesterWith(func() {
+		kit.DatePicker(date, "Due", style.Width(210))
+	}, 420, 440, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(test, tester)
+	if err := tester.Focus("Due"); err != nil {
+		test.Fatal(err)
+	}
+	tester.Key(0, ui.KeyDown)
+	tester.Key(0, ui.KeyRight)
+	if date.Peek() != start {
+		test.Fatal("browsing committed a date")
+	}
+	tester.Key(0, ui.KeyEnter)
+	button, found := tester.AccessByRole(ui.RolePopUpButton, "Due")
+	if !found || button.Bounds.W != 210 || !button.Focused || date.Peek() != start.AddDate(0, 0, 1) {
+		test.Fatalf("unexpected date %v or trigger %+v", date.Peek(), button)
+	}
+}
+
+func TestCalendarAndTimeShareLocalDate(test *testing.T) {
+	start := time.Date(2026, time.March, 31, 9, 15, 0, 0, time.UTC)
+	date := ui.NewSignal(start)
+	tester := ui.NewTesterWith(func() {
+		ui.Column().Children(func() {
+			kit.Calendar(date, "Day")
+			kit.TimePicker(date, "Alarm")
+		})
+	}, 400, 460, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(test, tester)
+	if err := tester.Focus("Day"); err != nil {
+		test.Fatal(err)
+	}
+	tester.Key(0, ui.KeyRight)
+	minutes, found := tester.AccessByRole(ui.RoleStepper, "Alarm minutes")
+	if !found {
+		test.Fatal("missing accessible minute segment")
+	}
+	tester.ClickAt(minutes.Bounds.Center())
+	tester.Key(0, ui.KeyUp)
+	if date.Peek() != start.AddDate(0, 0, 1).Add(time.Minute) {
+		test.Fatalf("unexpected date and time: %v", date.Peek())
+	}
+}
+
+func TestDateRangeDismissesDraftBeforeClosing(test *testing.T) {
+	period := ui.NewSignal(ui.DateRange{})
+	tester := ui.NewTesterWith(func() {
+		kit.DateRangePicker(period, "Period")
+	}, 720, 480, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(test, tester)
+	if err := tester.Click("Period"); err != nil {
+		test.Fatal(err)
+	}
+	tester.Key(0, ui.KeyEnter)
+	tester.Key(0, ui.KeyRight)
+	tester.Key(0, ui.KeyEscape)
+	if tester.Focused("Period") || !period.Peek().IsZero() {
+		test.Fatal("first Escape must only abandon the range")
+	}
+	tester.Key(0, ui.KeyEscape)
+	if !tester.Focused("Period") {
+		test.Fatal("second Escape did not return focus")
+	}
+}
+
+func TestRangeCalendarOrdersEndpoints(test *testing.T) {
+	period := ui.NewSignal(ui.DateRange{})
+	months := ui.NewSignal(2)
+	var chosen ui.DateRange
+	tester := ui.NewTesterWith(func() {
+		calendar := kit.RangeCalendar(period, "Stay").OnChoose(func(value ui.DateRange) { chosen = value })
+		ui.Watch(months.Get, func(count, _ int) { calendar.Months(count) })
+	}, 720, 460, ui.TesterOptions{})
+	checkRetained(test, tester)
+	if err := tester.Focus("Stay"); err != nil {
+		test.Fatal(err)
+	}
+	tester.Key(0, ui.KeyEnter)
+	tester.Key(0, ui.KeyLeft)
+	tester.Key(0, ui.KeyEnter)
+	if chosen != period.Peek() || chosen.Start.AddDate(0, 0, 1) != chosen.End {
+		test.Fatalf("range %v, callback %v", period.Peek(), chosen)
+	}
+}
+
+func TestColorPickerUpdatesWellWithAlpha(test *testing.T) {
+	tint := ui.NewSignal(style.Hex("#7747ff"))
+	tester := ui.NewTesterWith(func() {
+		ui.Column().Children(func() {
+			kit.ColorPicker(tint, "Tint")
+			kit.ColorWell(tint, "Preview")
+		})
+	}, 420, 520, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(test, tester)
+	if err := tester.Focus("Hex"); err != nil {
+		test.Fatal(err)
+	}
+	tester.Key(ui.Cmd, ui.KeyA)
+	tester.Type("#00ff0080")
+	well, found := tester.AccessByRole(ui.RoleColorWell, "Preview")
+	if !found || well.Value != "#00ff0080" || tint.Peek() != style.Hex("#00ff0080") {
+		test.Fatalf("unexpected color well: %+v", well)
+	}
+}
+
+func BenchmarkRetainedColorWell(bench *testing.B) {
+	colors := [...]style.Color{style.Hex("#7747ff"), style.Hex("#0562ef")}
+	tint := ui.NewSignal(colors[0])
+	tester := ui.NewTesterWith(func() { kit.ColorWell(tint, "Tint") }, 160, 80, ui.TesterOptions{ReduceMotion: true})
+	bench.Cleanup(tester.Close)
+	bench.ReportAllocs()
+	index := 0
+	for bench.Loop() {
+		index = 1 - index
+		tint.Set(colors[index])
+		tester.Frame()
+	}
+}

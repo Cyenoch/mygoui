@@ -33,15 +33,8 @@ var (
 		style.TextColor(style.Palette.TextMuted), style.Cursor(style.CursorDefault))
 )
 
-func (options InputOptions) apply(editor ui.Element, face style.Attr) {
-	editor.BaseStyle(face).Style(options.Style...)
-	if options.Label != "" {
-		editor.Label(options.Label)
-	}
-}
-
 func (options InputOptions) line(editor *ui.TextInputElement, face style.Attr) *ui.TextInputElement {
-	options.apply(editor.Element, face)
+	namedControl(editor.BaseStyle(face), options.Label, options.Style)
 	if options.Placeholder != "" {
 		editor.Placeholder(options.Placeholder)
 	}
@@ -58,7 +51,7 @@ func SearchInput(query *ui.Signal[string], options InputOptions) *ui.TextInputEl
 
 func TextArea(value *ui.Signal[string], options InputOptions) *ui.TextAreaElement {
 	editor := ui.TextAreaBase(value).Lines(3, 8)
-	options.apply(editor.Element, inputFace)
+	namedControl(editor.BaseStyle(inputFace), options.Label, options.Style)
 	return editor.Placeholder(options.Placeholder)
 }
 
