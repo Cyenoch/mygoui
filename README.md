@@ -1,8 +1,8 @@
 # mygoui
 
-Native UI for MyGo **v1.0.0-beta.12**. This is the foundation milestone of
-a breaking rewrite. It replaces the previous packages rather than supporting
-both APIs. The Gallery and higher-level components are not in this milestone.
+Native UI for MyGo **v1.0.0-beta.12**. This breaking rewrite replaces the
+previous packages. The current milestone covers foundations, buttons, selection
+controls and tab navigation. The Gallery is not yet included.
 
 ## A window view
 
@@ -52,6 +52,33 @@ previous background over the new appearance, without a second view tree.
 - `MotionTokens()` returns independent duration, cubic easing, spring and
   stagger presets. The physical springs round damping up to critical damping;
   the duration-based springs use zero bounce. MyGo drives each transition.
+
+## Choices and navigation
+
+```go
+period := ui.NewSignal(0)
+kit.SegmentedControl(period, kit.Choices{
+    Label: "Time period",
+    Items: []kit.Choice{{Label: "Day"}, {Label: "Week"}, {Label: "Month"}},
+})
+```
+
+`Tabs`, `SegmentedControl`, `RadioGroup` and `RadioCards` share this
+zero-based index API for fixed option lists. Pair `Tabs` with `ui.TabPanels`
+using the same signal. Name each group and item, even with custom content.
+Set `Choices.Style` for the group, `Choice.Override` for each item, and
+`Choice.RadioIndicator` for a custom radio mark. `Choice.Disabled` takes a
+reactive function such as `locked.Get`.
+
+`ToggleGroup` and `ChipGroup` take a group label, a `[]kit.ToggleItem`
+and optional root styles. Each item embeds a `Choice` and has its own `On`
+boolean signal. Arrow keys move focus without changing these selections.
+
+`Checkbox` and `Switch` take a boolean signal, a label and `CheckOptions`.
+For tri-state selection, use `CheckboxState` with a `ui.CheckState` signal.
+`CheckOptions.Indicator` styles or replaces the mark or switch track;
+`CheckOptions.Override` customizes the row and label. Replacement slots
+should be noninteractive: the native control owns focus and activation.
 
 ## Verification
 

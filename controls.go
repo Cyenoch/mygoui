@@ -23,17 +23,23 @@ func (slot Slot) build(render func() ui.Element) {
 	if slot.Render != nil {
 		render = slot.Render
 	}
-	if render != nil {
-		render().Style(slot.Style...)
-	}
+	render().Style(slot.Style...)
 }
 
-func (override Override) compose(root ui.Element, render func() ui.Element) ui.Element {
+func labeled[Label ui.StringValue](root ui.Element, label Label, override Override, indicator func()) ui.Element {
+	root.Label(label)
 	return root.Style(override.Style...).Children(func() {
+		if indicator != nil {
+			indicator()
+		}
 		if override.Leading != nil {
 			override.Leading()
 		}
-		override.Content.build(render)
+		if text, ok := any(label).(string); !ok || text != "" || override.Content.Render != nil {
+			override.Content.build(func() ui.Element {
+				return ui.Text(label).BaseStyle(s.NoWrap(true), s.MaxLines(1))
+			})
+		}
 		if override.Trailing != nil {
 			override.Trailing()
 		}
@@ -84,11 +90,6 @@ var buttonStyle = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s
 	ui.Animate(&ui.Transition{Animation: defaults.Spring.Snappy, Colors: true, Pose: true}))
 
 func Button[Label ui.StringValue](label Label, options ButtonOptions) ui.Element {
-	root := ui.ButtonBase().Label(label).BaseStyle(buttonStyle, buttonSizes[options.Size], buttonFaces[options.Variant])
-	if text, ok := any(label).(string); ok && text == "" {
-		return options.Override.compose(root, nil)
-	}
-	return options.Override.compose(root, func() ui.Element {
-		return ui.Text(label).BaseStyle(s.NoWrap(true), s.MaxLines(1))
-	})
+	root := ui.ButtonBase().BaseStyle(buttonStyle, buttonSizes[options.Size], buttonFaces[options.Variant])
+	return labeled(root, label, options.Override, nil)
 }
