@@ -1,0 +1,91 @@
+name: Release
+
+# Attaches the gallery for every platform to the tag's GitHub release under
+# stable names, so .../releases/latest/download/<name> always resolves.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to attach assets to (e.g. v0.4.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  CGO_ENABLED: '0'
+  GOWORK: 'off'
+
+jobs:
+  gallery:
+    # MyGo cross-compiles every target; the disk image needs macOS.
+    runs-on: macos-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - name: Resolve and validate release tag
+        env:
+          RAW_TAG: ${{ inputs.tag || github.ref_name }}
+          EVENT_NAME: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [[ ! "$RAW_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::Invalid release tag '$RAW_TAG' (expected vX.Y.Z or vX.Y.Z-prerelease)" >&2
+            exit 1
+          fi
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            if ! gh release view "$RAW_TAG" > /dev/null 2>&1 && ! gh api "repos/$REPO/git/ref/tags/$RAW_TAG" > /dev/null 2>&1; then
+              echo "::error::Tag '$RAW_TAG' does not exist in $REPO" >&2
+              exit 1
+            fi
+          fi
+          {
+            echo "RELEASE_TAG=$RAW_TAG"
+            echo "RELEASE_VERSION=${RAW_TAG#v}"
+          } >> "$GITHUB_ENV"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - name: Build
+        run: |
+          go tool mygo build -platform darwin/arm64,windows/amd64,linux/amd64 \
+            -skip-installer -skip-notarize -version "$RELEASE_TAG" -o dist
+          go tool mygo build -platform web -version "$RELEASE_TAG" -o dist
+      - name: Stage assets
+        run: |
+          rm -rf assets
+          mkdir -p assets
+          cp "dist/darwin-arm64/mygoui-gallery-${RELEASE_VERSION}-arm64.dmg" assets/mygoui-gallery-macos-arm64.dmg
+          cp "dist/windows-amd64/MyGo UI Gallery.exe" assets/mygoui-gallery-windows-amd64.exe
+          cp "dist/linux-amd64/mygoui-gallery-${RELEASE_VERSION}-linux-amd64.tar.gz" assets/mygoui-gallery-linux-amd64.tar.gz
+          deb=(dist/linux-amd64/*.deb)
+          rpm=(dist/linux-amd64/*.rpm)
+          test "${#deb[@]}" -eq 1 && test -f "${deb[0]}"
+          test "${#rpm[@]}" -eq 1 && test -f "${rpm[0]}"
+          cp "${deb[0]}" assets/mygoui-gallery-linux-amd64.deb
+          cp "${rpm[0]}" assets/mygoui-gallery-linux-amd64.rpm
+          (cd dist/web && zip -qr ../../assets/mygoui-gallery-web.zip .)
+          ls -lh assets
+      - name: Upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$RELEASE_TAG" > /dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" assets/* --clobber
+          else
+            prerelease=()
+            [[ "$RELEASE_TAG" == *-* ]] && prerelease=(--prerelease)
+            gh release create "$RELEASE_TAG" assets/* --verify-tag --generate-notes "${prerelease[@]}"
+          fi
