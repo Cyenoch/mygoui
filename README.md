@@ -3,7 +3,8 @@
 Native UI for MyGo **v1.0.0-beta.12**. This breaking rewrite replaces the
 previous packages. The current milestone covers foundations, buttons, selection
 controls, tab navigation, text inputs, numeric controls, pickers, form validation
-and submission, debouncing and asynchronous resources. The Gallery is not yet included.
+and submission, debouncing, asynchronous resources and display components.
+The Gallery is not yet included.
 
 ## A window view
 
@@ -276,6 +277,28 @@ bind the async value inside `Content`. The first load shows the fallback;
 subsequent key changes keep the previous value visible. `Failed` is optional:
 omit it only when an enclosing `ui.Errored` handles failures. Its retry
 callback belongs to MyGo's error boundary, which also handles render failures.
+
+## Surfaces and display
+
+```go
+status := ui.NewSignal("Draft")
+kit.Card("Project", kit.CardOptions{
+    Heading: kit.Override{Trailing: func() { kit.Badge(status, kit.Override{}) }},
+    Footer: func() {
+        kit.Button("Publish", kit.ButtonOptions{}).OnClick(func() { status.Set("Public") })
+    },
+}, func() {
+    kit.Tag("Design", kit.Override{})
+})
+```
+
+`Surface` is a bordered column without card padding or a heading. `Card`
+adds spacing, a resting shadow, a title row and an optional footer. Use
+`CardOptions.Style` for the container and `Heading` for the title row.
+`Badge` and `Tag` accept reactive labels. `Kbd` displays a `ui.KeyShortcut`
+using platform notation without registering a shortcut. All three support
+`Override` for content and adjacent slots. `Avatar` and `Separator` accept
+root styles; MyGo owns the avatar's image crop and initials fallback.
 
 ## Verification
 
