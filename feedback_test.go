@@ -61,6 +61,31 @@ func TestFeedbackActionsAndSlots(test *testing.T) {
 	}
 }
 
+func TestEmptyStateCentersCompactGroup(test *testing.T) {
+	tester := ui.NewTesterWith(func() {
+		kit.EmptyState("No projects", kit.NoticeOptions{
+			Description: "Create your first project.",
+			Icon:        kit.Slot{Render: func() ui.Element { return ui.Box().Label("Icon").Style(style.Size(20)) }},
+			Override: kit.Override{
+				Style:    []style.Attr{style.Height(style.Fill)},
+				Trailing: func() { kit.Button("Create", kit.ButtonOptions{}) },
+			},
+		})
+	}, 400, 480, ui.TesterOptions{})
+	checkRetained(test, tester)
+	icon, hasIcon := tester.Find("Icon")
+	description, hasDescription := tester.Find("Create your first project.")
+	action, hasAction := tester.Find("Create")
+	if !hasIcon || !hasDescription || !hasAction {
+		test.Fatal("missing empty state content")
+	}
+	gap := action.Y - description.Y - description.H
+	center := (icon.Y + action.Y + action.H) / 2
+	if gap < 0 || gap > action.H || center < 239 || center > 241 {
+		test.Fatalf("expected compact group centered at 240, got gap %g and center %g", gap, center)
+	}
+}
+
 func TestProgressUpdatesWithoutReflow(test *testing.T) {
 	value := ui.NewSignal(.25)
 	tester := ui.NewTesterWith(func() {

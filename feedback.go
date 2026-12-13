@@ -34,19 +34,20 @@ var (
 	}
 	noticeFace   = style.Of(surfaceFace, choiceRow, style.Gap(12), style.Padding(14, 16))
 	bannerFace   = style.Of(noticeFace, style.Radius(0), style.BorderWidth(0, 0, 1, 0), style.Padding(10, 16))
-	emptyFace    = style.Of(style.NoShrink(true), style.Align(style.Center), style.Padding(28), style.Gap(14), style.TextAlign(style.Center))
-	noticeText   = style.Of(style.Gap(4), style.Grow(1), style.MinWidth(0))
+	emptyFace    = style.Of(style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center), style.Padding(28), style.Gap(14), style.TextAlign(style.Center))
+	emptyText    = style.Of(style.Gap(4), style.MinWidth(0))
+	noticeText   = style.Of(emptyText, style.Grow(1))
 	progressFace = style.Of(style.MinWidth(40), style.Height(6), style.Radius(3), style.NoShrink(true),
 		style.Background(style.Palette.Border), style.TextColor(style.Palette.Accent))
 	spinnerFace  = style.Of(style.Size(18), style.NoShrink(true), style.TextColor(style.Palette.TextMuted))
 	skeletonFace = style.Of(style.NoShrink(true), style.Height(14), style.Radius(6), style.Background(style.Palette.SurfaceHover))
 )
 
-func notice[Title ui.StringValue](title Title, options NoticeOptions, role ui.AccessRole, face style.Attr, icon func() *ui.SVG) ui.Element {
+func notice[Title ui.StringValue](title Title, options NoticeOptions, role ui.AccessRole, face, textFace style.Attr, icon func() *ui.SVG) ui.Element {
 	override := options.Override
 	if override.Content.Render == nil {
 		override.Content.Render = func() ui.Element {
-			return ui.Column().BaseStyle(noticeText).Children(func() {
+			return ui.Column().BaseStyle(textFace).Children(func() {
 				ui.Text(title).BaseStyle(style.FontWeight(style.Semibold))
 				if options.Description != "" {
 					ui.Text(options.Description).BaseStyle(style.TextColor(style.Palette.TextMuted))
@@ -63,19 +64,19 @@ func notice[Title ui.StringValue](title Title, options NoticeOptions, role ui.Ac
 }
 
 func Alert[Title ui.StringValue](title Title, options NoticeOptions) ui.Element {
-	return notice(title, options, ui.RoleAlert, noticeFace, noticeIcons[options.Tone].icon)
+	return notice(title, options, ui.RoleAlert, noticeFace, noticeText, noticeIcons[options.Tone].icon)
 }
 
 func Callout[Title ui.StringValue](title Title, options NoticeOptions) ui.Element {
-	return notice(title, options, ui.RoleGroup, noticeFace, noticeIcons[options.Tone].icon)
+	return notice(title, options, ui.RoleGroup, noticeFace, noticeText, noticeIcons[options.Tone].icon)
 }
 
 func Banner[Title ui.StringValue](title Title, options NoticeOptions) ui.Element {
-	return notice(title, options, ui.RoleStatus, bannerFace, noticeIcons[options.Tone].icon)
+	return notice(title, options, ui.RoleStatus, bannerFace, noticeText, noticeIcons[options.Tone].icon)
 }
 
 func EmptyState[Title ui.StringValue](title Title, options NoticeOptions) ui.Element {
-	return notice(title, options, ui.RoleGroup, emptyFace, lucide.Inbox)
+	return notice(title, options, ui.RoleGroup, emptyFace, emptyText, lucide.Inbox)
 }
 
 func Progress[Value ui.FloatValue](value Value, label string, attrs ...style.Attr) ui.Element {
