@@ -102,16 +102,7 @@ func ThemeScope[Theme ui.ThemeValue](theme Theme, content func()) ui.Element {
 }
 
 func ThemeSwitch(appearance *Appearance, override Override) ui.Element {
-	if override.Content.Render == nil {
-		override.Content.Render = func() ui.Element {
-			return ui.Icon(func() *ui.SVG {
-				if appearance.Dark.Get() {
-					return lucide.Sun()
-				}
-				return lucide.Moon()
-			}).BaseStyle(s.Size(16)).ContentTransition(ui.ContentTransition{Animation: defaults.Spring.Snappy})
-		}
-	}
+	toggleIcon(&override, appearance.Dark, lucide.Sun, lucide.Moon)
 	return Button("Dark mode", ButtonOptions{Variant: Ghost, Size: Small, Override: override}).
 		Role(ui.RoleToggleButton).Checked(appearance.Dark).OnClick(func() { appearance.Dark.Set(!appearance.Dark.Peek()) })
 }

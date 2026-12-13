@@ -73,6 +73,21 @@ func TestSearchClearsBeforeEscapeBubbles(t *testing.T) {
 	}
 }
 
+func TestPasswordRevealCentersInTallInput(t *testing.T) {
+	tester := ui.NewTesterWith(func() {
+		kit.PasswordInput(ui.NewSignal(""), kit.PasswordOptions{
+			InputOptions: kit.InputOptions{Label: "Password", Style: []style.Attr{style.Height(52)}},
+			Reveal:       kit.Override{Style: []style.Attr{style.Size(24)}},
+		})
+	}, 320, 120, ui.TesterOptions{})
+	checkRetained(t, tester)
+	field, foundField := tester.Find("Password")
+	reveal, foundReveal := tester.Find("Show password")
+	if !foundField || !foundReveal || field.H != 52 || reveal.H != 24 || field.Center().Y != reveal.Center().Y {
+		t.Fatalf("expected centered reveal button, got field %v and button %v", field, reveal)
+	}
+}
+
 func TestPasswordRevealKeepsEditor(t *testing.T) {
 	value := ui.NewSignal("sample")
 	tester := ui.NewTesterWith(func() {

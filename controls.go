@@ -26,6 +26,20 @@ func (slot Slot) build(render func() ui.Element) {
 	render().Style(slot.Style...)
 }
 
+func toggleIcon(override *Override, active *ui.Signal[bool], on, off func() *ui.SVG) {
+	if override.Content.Render != nil {
+		return
+	}
+	override.Content.Render = func() ui.Element {
+		return ui.Icon(func() *ui.SVG {
+			if active.Get() {
+				return on()
+			}
+			return off()
+		}).BaseStyle(s.Size(16)).ContentTransition(ui.ContentTransition{Animation: defaults.Spring.Snappy})
+	}
+}
+
 func labeled[Label ui.StringValue](root ui.Element, label Label, override Override, indicator func()) ui.Element {
 	root.Label(label)
 	return root.Style(override.Style...).Children(func() {

@@ -28,8 +28,9 @@ var (
 	)
 	searchFace   = style.Of(inputFace, style.Padding(8, 30, 8, 32))
 	passwordFace = style.Of(inputFace, style.PaddingEnd(40))
-	revealFace   = style.Of(buttonStyle, buttonFaces[Ghost], style.Position(style.Absolute), style.InsetEnd(4),
-		style.Top(3), style.Size(30), style.Radius(8), style.TextColor(style.Palette.TextMuted), style.Cursor(style.CursorDefault))
+	revealSlot   = style.Of(style.Position(style.Absolute), style.Top(0), style.Bottom(0), style.InsetEnd(4), style.Justify(style.Center))
+	revealFace   = style.Of(buttonStyle, buttonFaces[Ghost], style.Size(30), style.Radius(8),
+		style.TextColor(style.Palette.TextMuted), style.Cursor(style.CursorDefault))
 )
 
 func (options InputOptions) apply(editor ui.Element, face style.Attr) {
@@ -68,19 +69,12 @@ func PasswordInput(value *ui.Signal[string], options PasswordOptions) *ui.TextIn
 	if options.RevealLabel == "" {
 		options.RevealLabel = "Show password"
 	}
-	if options.Reveal.Content.Render == nil {
-		options.Reveal.Content.Render = func() ui.Element {
-			return ui.Icon(func() *ui.SVG {
-				if visible.Get() {
-					return lucide.EyeOff()
-				}
-				return lucide.Eye()
-			}).BaseStyle(style.Size(16)).ContentTransition(ui.ContentTransition{Animation: defaults.Spring.Snappy})
-		}
-	}
+	toggleIcon(&options.Reveal, visible, lucide.EyeOff, lucide.Eye)
 	editor.Children(func() {
-		toggle := ui.ToggleBase(visible).BaseStyle(revealFace).KeepFocus()
-		labeled(toggle, options.RevealLabel, options.Reveal, nil)
+		ui.Box().BaseStyle(revealSlot).Children(func() {
+			toggle := ui.ToggleBase(visible).BaseStyle(revealFace).KeepFocus()
+			labeled(toggle, options.RevealLabel, options.Reveal, nil)
+		})
 	})
 	return editor
 }
