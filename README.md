@@ -2,8 +2,8 @@
 
 Native UI for MyGo **v1.0.0-beta.12**. This breaking rewrite replaces the
 previous packages. The current milestone covers foundations, buttons, selection
-controls, tab navigation, text inputs, numeric controls, pickers and synchronous
-form validation, debouncing and asynchronous resources. The Gallery is not yet included.
+controls, tab navigation, text inputs, numeric controls, pickers, form validation
+and submission, debouncing and asynchronous resources. The Gallery is not yet included.
 
 ## A window view
 
@@ -212,7 +212,41 @@ the form does not infer membership from layout, visibility or disabled state.
 root styles after the content function. `FieldOptions.Style` styles the field
 root. MyGo owns the label, description and error rows and their accessibility
 links. `Validate()` checks the registered validators, not a native editor's
-uncommitted draft. Submission and asynchronous work remain caller-owned.
+uncommitted draft.
+
+## Asynchronous validation and submission
+
+```go
+name := ui.NewSignal("")
+field := kit.NewAsyncField(name, requiredName, checkAvailability)
+form := kit.NewForm(field)
+save := kit.NewSubmission(form, name.Get, saveName)
+kit.Field("Name", kit.FieldOptions{State: field}, func() {
+    kit.TextInput(name, kit.InputOptions{})
+})
+kit.Button("Save", kit.ButtonOptions{}).
+    Disabled(func() bool { return form.Pending() || save.Phase() == kit.SubmitRunning }).
+    OnClick(func() { save.Submit() })
+```
+
+`requiredName` is a synchronous validator. When it returns an empty string,
+`checkAvailability(context.Context, string) string` runs off the UI thread,
+including for a locally valid initial value. Return an empty string only for
+success and a user-facing message for rejection or unavailable validation.
+An edit cancels the previous check. `Pending()` prevents validation from
+succeeding before the current result arrives. `Submit()` touches all fields
+and returns false for pending or invalid input or a duplicate in-flight call;
+it does not queue a submission.
+
+Provide a tracked snapshot function containing every value to submit. Keep
+the snapshot comparable and immutable; neither background callback may read
+signals. `saveName(context.Context, string) error` receives the accepted
+snapshot. Read `Phase()` for `SubmitIdle`, `SubmitRunning`, `SubmitFailed`
+or `SubmitSucceeded`, and `Err()` for a failed attempt. Call `Submit()` again
+to retry. `Cancel()` or a changed snapshot resets the submission to idle;
+unmounting cancels outstanding work. Cancellation prevents stale UI updates,
+not side effects already committed by the server. `FormState.Reset()` restores
+inputs; call `Cancel()` explicitly to discard a result for unchanged input.
 
 ## Asynchronous resources
 

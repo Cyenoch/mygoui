@@ -9,6 +9,7 @@ import (
 
 type FieldState struct {
 	message *ui.Memo[string]
+	pending func() bool
 	touched *ui.Signal[bool]
 	dirty   func() bool
 	restore func()
@@ -27,7 +28,8 @@ func NewField[Value comparable](value *ui.Signal[Value], validate func(Value) st
 func (field *FieldState) Touched() bool { return field.touched.Get() }
 func (field *FieldState) Touch()        { field.touched.Set(true) }
 func (field *FieldState) Dirty() bool   { return field.dirty() }
-func (field *FieldState) Valid() bool   { return field.message.Get() == "" }
+func (field *FieldState) Pending() bool { return field.pending != nil && field.pending() }
+func (field *FieldState) Valid() bool   { return !field.Pending() && field.message.Get() == "" }
 
 func (field *FieldState) Error() string {
 	if !field.Touched() {
@@ -51,6 +53,10 @@ func NewForm(fields ...*FieldState) *FormState {
 
 func (form *FormState) Dirty() bool {
 	return slices.ContainsFunc(form.fields, (*FieldState).Dirty)
+}
+
+func (form *FormState) Pending() bool {
+	return slices.ContainsFunc(form.fields, (*FieldState).Pending)
 }
 
 func (form *FormState) Valid() bool {
