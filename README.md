@@ -2,7 +2,7 @@
 
 Native UI for MyGo **v1.0.0-beta.12**. This breaking rewrite replaces the
 previous packages. The current milestone covers foundations, buttons, selection
-controls and tab navigation. The Gallery is not yet included.
+controls, tab navigation and text inputs. The Gallery is not yet included.
 
 ## A window view
 
@@ -79,6 +79,28 @@ For tri-state selection, use `CheckboxState` with a `ui.CheckState` signal.
 `CheckOptions.Indicator` styles or replaces the mark or switch track;
 `CheckOptions.Override` customizes the row and label. Replacement slots
 should be noninteractive: the native control owns focus and activation.
+
+## Text editing
+
+```go
+email := ui.NewSignal("")
+ui.Field("Email", func() {
+    kit.TextInput(email, kit.InputOptions{Placeholder: "name@example.org"}).
+        Keyboard(ui.KeyboardEmail)
+})
+```
+
+`TextInput`, `SearchInput` and `PasswordInput` return native
+`*ui.TextInputElement` values. `TextArea` returns a `*ui.TextAreaElement`
+and grows from three to eight lines by default; use `.Lines(min, max)` to
+adjust it. Supply `InputOptions.Label` unless a surrounding `ui.Field`
+provides the name. `InputOptions.Style` overrides the editor's base style.
+
+`SearchInput` uses MyGo's `SearchField` so clearing a query is undoable and
+Escape in an empty field reaches its parent. MyGo owns the magnifier and
+clear button; they are not independent kit slots. `PasswordOptions` embeds
+`InputOptions` and exposes `Reveal` (an `Override`) and `RevealLabel` for
+the visibility toggle. While revealed, the text is readable and copyable.
 
 ## Verification
 
