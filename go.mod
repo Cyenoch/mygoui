@@ -5,7 +5,6 @@ go 1.27.3
 require (
 	github.com/Cyenoch/mygoicons v0.4.0
 	github.com/egoist/mygo v1.0.0-beta.12
-	rsc.io/qr v0.2.0
 )
 
 require (
@@ -18,7 +17,6 @@ require (
 	go.digitalxero.dev/rpm v0.3.4 // indirect
 	golang.org/x/crypto v0.59.0 // indirect
 	golang.org/x/image v0.48.0 // indirect
-	golang.org/x/net v0.63.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
 )
