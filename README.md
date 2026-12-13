@@ -14,7 +14,8 @@ import (
 )
 
 func view() {
-    appearance := kit.NewAppearance(ui.Current().Theme().Dark, kit.Violet)
+    dark := ui.Untrack(func() bool { return ui.Current().Theme().Dark })
+    appearance := kit.NewAppearance(dark, kit.Violet)
     kit.KitProvider(appearance, func() {
         kit.ThemeSwitch(appearance, kit.Override{})
         kit.Button("Use blue", kit.ButtonOptions{

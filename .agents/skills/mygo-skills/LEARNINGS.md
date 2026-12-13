@@ -1,5 +1,5 @@
 # Maintenance facts
 
-- MyGo 0.6 applies bound input before constructors return; deferred callbacks run after configuration and before rebuilding. The pinned `docs/ui/migration.md` supersedes older descriptions of next-pass-only notices.
-- `Tester.Image()` performs image acquisition work; calling it for each pixel can amplify race-instrumented tests by orders of magnitude. Acquire one frame and inspect its pixels. `conversation/surfaces_bubble_test.go` went from a five-minute race timeout to a complete package race run in about two seconds after this change.
-- `Tester.Find` matches a row's accessible label before a cell's identical text when the row appears first. Clicking that label targets the whole row's center, possibly a different column. Give row labels distinct accessible names in cell-selection tests; `data/cell_selection_test.go` exercises actual row-header and rectangular selection.
+- Use `ui.Watch` with a comparable key for the preferences a theme actually consumes. Publishing a new `*ui.Theme` also invalidates readers of `Context.Theme()`.
+- Use `Tester.AccessByRole` to check the control's accessible name and role together with its state. A plain button with `Checked` is not a toggle button.
+- `Tester.Image()` renders the last frame on the CPU. Acquire it once per frame and sample its pixels, including a frame before a transition settles.

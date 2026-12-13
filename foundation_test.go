@@ -47,6 +47,53 @@ func TestContrast(t *testing.T) {
 	}
 }
 
+func TestUnknownAccentName(t *testing.T) {
+	if got := kit.Accent(255).String(); got != "Accent(255)" {
+		t.Fatalf("unexpected accent name %q", got)
+	}
+}
+
+func TestCustomLightInkKeepsContrastOnPress(t *testing.T) {
+	palette := kit.Palette(false, kit.Blue)
+	palette.AccentForeground = s.Hex("#fefefe")
+	theme := palette.Theme()
+	if luminance(theme.AccentHover) > luminance(theme.Accent) || luminance(theme.AccentPressed) > luminance(theme.Accent) {
+		t.Fatal("interaction makes the light label harder to read")
+	}
+}
+
+func checkRetained(t *testing.T, tester *ui.Tester) {
+	t.Helper()
+	t.Cleanup(tester.Close)
+	t.Cleanup(func() {
+		for name, diagnostics := range map[string][]string{
+			"Untracked": tester.Untracked(), "OwnedWrites": tester.OwnedWrites(),
+			"StaticEffects": tester.StaticEffects(), "DisposedMemos": tester.DisposedMemos(),
+		} {
+			if len(diagnostics) != 0 {
+				t.Errorf("%s: %v", name, diagnostics)
+			}
+		}
+		if remakes := tester.Remakes(); len(remakes) != 0 {
+			t.Errorf("unexpected dynamic remakes: %v", remakes)
+		}
+	})
+}
+
+func TestIconOnlyButtonCentersItsSlot(t *testing.T) {
+	tester := ui.NewTesterWith(func() {
+		kit.Button("", kit.ButtonOptions{Override: kit.Override{
+			Leading: func() { ui.Box().Label("icon").Style(s.Size(16)) },
+		}}).Label("Archive").Style(s.Width(80))
+	}, 160, 100, ui.TesterOptions{})
+	checkRetained(t, tester)
+	button, found := tester.Find("Archive")
+	icon, visible := tester.Find("icon")
+	if !found || !visible || button.Center().X != icon.Center().X {
+		t.Fatalf("icon %v off center in button %v", icon, button)
+	}
+}
+
 func TestOverriddenButtonKeepsKeyboardAndName(t *testing.T) {
 	clicks := 0
 	tester := ui.NewTesterWith(func() {
@@ -56,7 +103,7 @@ func TestOverriddenButtonKeepsKeyboardAndName(t *testing.T) {
 			Trailing: func() { ui.Text("⌘S") },
 		}}).OnClick(func() { clicks++ })
 	}, 320, 140, ui.TesterOptions{})
-	t.Cleanup(tester.Close)
+	checkRetained(t, tester)
 	root, ok := tester.Find("Save")
 	label, found := tester.Find("Commit")
 	if !ok || !found || root.W != 172 || label.W != 92 || !tester.HasExactText("⌘S") {
@@ -79,21 +126,27 @@ func TestThemeSwitchPreservesContent(t *testing.T) {
 			kit.Button("Save", kit.ButtonOptions{}).Style(s.Width(120))
 		})
 	}, 320, 200, ui.TesterOptions{})
-	t.Cleanup(tester.Close)
+	checkRetained(t, tester)
 	before := tester.Stats().Made
 	for reveal := kit.Crossfade; reveal <= kit.Rise; reveal++ {
 		appearance.Reveal.Set(reveal)
 		if err := tester.Click("Dark mode"); err != nil {
 			t.Fatal(err)
 		}
+		tester.Frame()
+		background := kit.Palette(appearance.Dark.Peek(), kit.Blue).Background
+		pixel := tester.Image().RGBAAt(312, 88)
+		if pixel.R == background.R || pixel.R == kit.Palette(!appearance.Dark.Peek(), kit.Blue).Background.R {
+			t.Errorf("reveal %d: expected blended background, got %v", reveal, pixel)
+		}
 		tester.Advance(time.Second)
-		if tester.Checked("Dark mode") != appearance.Dark.Peek() {
-			t.Fatal("incorrect checked state")
+		if toggle, found := tester.AccessByRole(ui.RoleToggleButton, "Dark mode"); !found || toggle.Checked != appearance.Dark.Peek() {
+			t.Fatal("missing accessible toggle or incorrect checked state")
 		}
 		if tester.Stats().Made != before {
 			t.Fatal("appearance change remounted view")
 		}
-		checkColor(t, tester, 300, 180, kit.Palette(appearance.Dark.Peek(), kit.Blue).Background)
+		checkColor(t, tester, 312, 88, background)
 	}
 	appearance.Accent.Set(kit.Rose)
 	tester.Advance(time.Second)
@@ -109,12 +162,34 @@ func checkColor(t *testing.T, tester *ui.Tester, x, y int, want s.Color) {
 	}
 }
 
+func TestThemeSubscriptionsIgnoreMotionButFollowTextScale(t *testing.T) {
+	appearance := kit.NewAppearance(false, kit.Blue)
+	var theme *ui.Theme
+	tester := ui.NewTesterWith(func() {
+		kit.KitProvider(appearance, func() {
+			window := ui.Current()
+			ui.Effect(func() { theme = window.Theme() })
+		})
+	}, 240, 120, ui.TesterOptions{})
+	checkRetained(t, tester)
+	original := theme
+	appearance.ReduceMotion.Set(true)
+	tester.Frame()
+	if theme != original {
+		t.Error("motion change invalidated theme subscribers")
+	}
+	tester.SetPreferences(ui.Preferences{TextScale: 1.5})
+	if theme.FontSize != original.FontSize*1.5 {
+		t.Errorf("font size %v did not follow text scale", theme.FontSize)
+	}
+}
+
 func TestReducedMotionSkipsPageReveal(t *testing.T) {
 	for _, desktop := range []bool{false, true} {
 		appearance := kit.NewAppearance(false, kit.Neutral)
 		appearance.ReduceMotion.Set(!desktop)
 		tester := ui.NewTesterWith(func() { kit.KitProvider(appearance, func() {}) }, 240, 120, ui.TesterOptions{ReduceMotion: desktop})
-		t.Cleanup(tester.Close)
+		checkRetained(t, tester)
 		appearance.Dark.Set(true)
 		tester.Frame()
 		checkColor(t, tester, 120, 60, kit.Palette(true, kit.Neutral).Background)
@@ -132,7 +207,7 @@ func TestScopeTracksLocalThemeOnly(t *testing.T) {
 			ui.Box().Style(s.Size(60), s.Background(s.Palette.Accent))
 		})
 	}, 120, 140, ui.TesterOptions{ReduceMotion: true})
-	t.Cleanup(tester.Close)
+	checkRetained(t, tester)
 	checkColor(t, tester, 30, 30, kit.Palette(true, kit.Green).Accent)
 	local.Set(kit.Palette(false, kit.Amber).Theme())
 	tester.Frame()

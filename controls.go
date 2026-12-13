@@ -23,7 +23,9 @@ func (slot Slot) build(render func() ui.Element) {
 	if slot.Render != nil {
 		render = slot.Render
 	}
-	render().Style(slot.Style...)
+	if render != nil {
+		render().Style(slot.Style...)
+	}
 }
 
 func (override Override) compose(root ui.Element, render func() ui.Element) ui.Element {
@@ -83,6 +85,9 @@ var buttonStyle = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s
 
 func Button[Label ui.StringValue](label Label, options ButtonOptions) ui.Element {
 	root := ui.ButtonBase().Label(label).BaseStyle(buttonStyle, buttonSizes[options.Size], buttonFaces[options.Variant])
+	if text, ok := any(label).(string); ok && text == "" {
+		return options.Override.compose(root, nil)
+	}
 	return options.Override.compose(root, func() ui.Element {
 		return ui.Text(label).BaseStyle(s.NoWrap(true), s.MaxLines(1))
 	})

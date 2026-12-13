@@ -51,11 +51,18 @@ func KitProvider(appearance *Appearance, content func()) ui.Element {
 		}
 		previous = Palette(!isDark, appearance.Accent.Peek()).Background
 	})
-	ui.Effect(func() {
-		palette := Palette(appearance.Dark.Get(), appearance.Accent.Get())
+	type themeKey struct {
+		dark         bool
+		accent       Accent
+		highContrast bool
+		textScale    float32
+	}
+	ui.Watch(func() themeKey {
 		preferences := window.Preferences()
-		preferences.Accent = s.Color{}
-		window.SetTheme(palette.Theme().WithPreferences(preferences))
+		return themeKey{appearance.Dark.Get(), appearance.Accent.Get(), preferences.HighContrast, preferences.TextScale}
+	}, func(key, _ themeKey) {
+		theme := Palette(key.dark, key.accent).Theme()
+		window.SetTheme(theme.WithPreferences(ui.Preferences{HighContrast: key.highContrast, TextScale: key.textScale}))
 	})
 	ui.Effect(func() {
 		progress.Get()
@@ -106,5 +113,5 @@ func ThemeSwitch(appearance *Appearance, override Override) ui.Element {
 		}
 	}
 	return Button("Dark mode", ButtonOptions{Variant: Ghost, Size: Small, Override: override}).
-		Checked(appearance.Dark).OnClick(func() { appearance.Dark.Set(!appearance.Dark.Peek()) })
+		Role(ui.RoleToggleButton).Checked(appearance.Dark).OnClick(func() { appearance.Dark.Set(!appearance.Dark.Peek()) })
 }

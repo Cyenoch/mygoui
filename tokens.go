@@ -3,6 +3,8 @@
 package mygoui
 
 import (
+	"fmt"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -21,7 +23,11 @@ const (
 )
 
 func (accent Accent) String() string {
-	return [...]string{"Neutral", "Violet", "Blue", "Green", "Amber", "Orange", "Coral", "Rose"}[accent]
+	names := [...]string{"Neutral", "Violet", "Blue", "Green", "Amber", "Orange", "Coral", "Rose"}
+	if int(accent) < len(names) {
+		return names[accent]
+	}
+	return fmt.Sprintf("Accent(%d)", accent)
 }
 
 type Tones struct {
@@ -120,7 +126,8 @@ func (tokens Tokens) Theme() *ui.Theme {
 	theme.Border, theme.BorderStrong = tokens.Border, tokens.BorderStrong
 	theme.Accent, theme.AccentText = tokens.Accent, tokens.AccentForeground
 	edge := neutrals[0]
-	if tokens.AccentForeground == neutrals[0] {
+	ink := tokens.AccentForeground
+	if 299*int(ink.R)+587*int(ink.G)+114*int(ink.B) > 128000 {
 		edge = neutrals[11]
 	}
 	theme.AccentHover, theme.AccentPressed = tokens.Accent.Mix(edge, .08), tokens.Accent.Mix(edge, .16)
