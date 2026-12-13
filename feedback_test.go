@@ -1,0 +1,109 @@
+package mygoui_test
+
+import (
+	"slices"
+	"testing"
+
+	kit "github.com/Cyenoch/mygoui"
+	style "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+func TestFeedbackAnnouncements(test *testing.T) {
+	message := ui.NewSignal("Saving")
+	warning := ui.NewSignal(false)
+	tester := ui.NewTesterWith(func() {
+		ui.Column().Children(func() {
+			kit.Banner(message, kit.NoticeOptions{})
+			ui.Show(warning, func() {
+				kit.Alert("Connection lost", kit.NoticeOptions{Tone: kit.ErrorTone})
+			})
+		})
+	}, 400, 240, ui.TesterOptions{})
+	checkRetained(test, tester)
+	tester.UseScreenReader()
+	message.Set("Saved")
+	tester.Frame()
+	if notices := tester.Announcements(); !slices.Contains(notices, "Saved") {
+		test.Fatalf("missing polite status: %v", notices)
+	}
+	warning.Set(true)
+	tester.Frame()
+	if alerts := tester.Alerts(); !slices.Equal(alerts, []string{"Connection lost"}) {
+		test.Fatalf("expected one urgent announcement: %v", alerts)
+	}
+}
+
+func TestFeedbackActionsAndSlots(test *testing.T) {
+	var created bool
+	tester := ui.NewTesterWith(func() {
+		ui.Column().Children(func() {
+			kit.Callout("Read only", kit.NoticeOptions{
+				Tone: kit.WarningTone,
+				Icon: kit.Slot{Render: func() ui.Element { return ui.Text("!") }},
+			})
+			kit.EmptyState("No projects", kit.NoticeOptions{
+				Description: "Start with a blank project.",
+				Override: kit.Override{Trailing: func() {
+					kit.Button("Create", kit.ButtonOptions{}).OnClick(func() { created = true })
+				}},
+			})
+		})
+	}, 400, 320, ui.TesterOptions{})
+	checkRetained(test, tester)
+	if !tester.HasExactText("!") || !tester.HasExactText("Start with a blank project.") {
+		test.Fatal("missing custom icon or description")
+	}
+	tester.Key(0, ui.KeyTab)
+	tester.Key(0, ui.KeyEnter)
+	if !created {
+		test.Fatal("empty state action was unreachable by keyboard")
+	}
+}
+
+func TestProgressUpdatesWithoutReflow(test *testing.T) {
+	value := ui.NewSignal(.25)
+	tester := ui.NewTesterWith(func() {
+		kit.Progress(value, "Upload", style.Width(180))
+	}, 300, 80, ui.TesterOptions{})
+	checkRetained(test, tester)
+	before := tester.Stats()
+	value.Set(.75)
+	tester.Frame()
+	after := tester.Stats()
+	bar, found := tester.AccessByRole(ui.RoleProgress, "Upload")
+	if !found || bar.Now != .75 || bar.Bounds.W != 180 {
+		test.Fatalf("unexpected progress: %+v", bar)
+	}
+	if after.Made != before.Made || after.Arranged != before.Arranged {
+		test.Fatal("progress update recreated or reflowed the view")
+	}
+}
+
+func TestReducedMotionLoadingIndicatorsRest(test *testing.T) {
+	tester := ui.NewTesterWith(func() {
+		ui.Column().Children(func() {
+			kit.Spinner("Loading")
+			kit.Skeleton(style.Width(120))
+		})
+	}, 220, 100, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(test, tester)
+	if _, found := tester.AccessByRole(ui.RoleProgress, "Loading"); !found {
+		test.Fatal("static indicator lost its progress semantics")
+	}
+	tester.Frame()
+	if tester.FrameRequested() || tester.Timers() != 0 {
+		test.Fatal("reduced motion kept loading animations running")
+	}
+}
+
+func BenchmarkRetainedProgress(bench *testing.B) {
+	value := ui.NewSignal(.25)
+	tester := ui.NewTesterWith(func() { kit.Progress(value, "Upload") }, 260, 80, ui.TesterOptions{})
+	bench.Cleanup(tester.Close)
+	bench.ReportAllocs()
+	for bench.Loop() {
+		value.Set(1 - value.Peek())
+		tester.Frame()
+	}
+}

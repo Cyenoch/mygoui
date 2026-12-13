@@ -1,0 +1,99 @@
+package mygoui
+
+import (
+	"github.com/Cyenoch/mygoicons/lucide"
+	style "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+type NoticeTone uint8
+
+const (
+	InfoTone NoticeTone = iota
+	SuccessTone
+	WarningTone
+	ErrorTone
+)
+
+type NoticeOptions struct {
+	Tone        NoticeTone
+	Description string
+	Icon        Slot
+	Override    Override
+}
+
+var (
+	noticeIcons = [...]struct {
+		icon  func() *ui.SVG
+		color style.Color
+	}{
+		InfoTone:    {lucide.Info, style.LightDark(light.Info, dark.Info)},
+		SuccessTone: {lucide.CircleCheck, style.Palette.Success},
+		WarningTone: {lucide.TriangleAlert, style.Palette.Warning},
+		ErrorTone:   {lucide.CircleAlert, style.Palette.Danger},
+	}
+	noticeFace   = style.Of(surfaceFace, choiceRow, style.Gap(12), style.Padding(14, 16))
+	bannerFace   = style.Of(noticeFace, style.Radius(0), style.BorderWidth(0, 0, 1, 0), style.Padding(10, 16))
+	emptyFace    = style.Of(style.NoShrink(true), style.Align(style.Center), style.Padding(28), style.Gap(14), style.TextAlign(style.Center))
+	noticeText   = style.Of(style.Gap(4), style.Grow(1), style.MinWidth(0))
+	progressFace = style.Of(style.MinWidth(40), style.Height(6), style.Radius(3), style.NoShrink(true),
+		style.Background(style.Palette.Border), style.TextColor(style.Palette.Accent))
+	spinnerFace  = style.Of(style.Size(18), style.NoShrink(true), style.TextColor(style.Palette.TextMuted))
+	skeletonFace = style.Of(style.NoShrink(true), style.Height(14), style.Radius(6), style.Background(style.Palette.SurfaceHover))
+)
+
+func notice[Title ui.StringValue](title Title, options NoticeOptions, role ui.AccessRole, face style.Attr, icon func() *ui.SVG) ui.Element {
+	override := options.Override
+	if override.Content.Render == nil {
+		override.Content.Render = func() ui.Element {
+			return ui.Column().BaseStyle(noticeText).Children(func() {
+				ui.Text(title).BaseStyle(style.FontWeight(style.Semibold))
+				if options.Description != "" {
+					ui.Text(options.Description).BaseStyle(style.TextColor(style.Palette.TextMuted))
+				}
+			})
+		}
+	}
+	return labeled(ui.Box().BaseStyle(face).Role(role), title, override, func() {
+		options.Icon.build(func() ui.Element {
+			return ui.Icon(icon()).BaseStyle(style.Size(18), style.NoShrink(true),
+				style.TextColor(noticeIcons[options.Tone].color)).AccessHidden(true)
+		})
+	})
+}
+
+func Alert[Title ui.StringValue](title Title, options NoticeOptions) ui.Element {
+	return notice(title, options, ui.RoleAlert, noticeFace, noticeIcons[options.Tone].icon)
+}
+
+func Callout[Title ui.StringValue](title Title, options NoticeOptions) ui.Element {
+	return notice(title, options, ui.RoleGroup, noticeFace, noticeIcons[options.Tone].icon)
+}
+
+func Banner[Title ui.StringValue](title Title, options NoticeOptions) ui.Element {
+	return notice(title, options, ui.RoleStatus, bannerFace, noticeIcons[options.Tone].icon)
+}
+
+func EmptyState[Title ui.StringValue](title Title, options NoticeOptions) ui.Element {
+	return notice(title, options, ui.RoleGroup, emptyFace, lucide.Inbox)
+}
+
+func Progress[Value ui.FloatValue](value Value, label string, attrs ...style.Attr) ui.Element {
+	return namedControl(ui.ProgressBar(value).BaseStyle(progressFace), label, attrs)
+}
+
+func Spinner(label string, attrs ...style.Attr) ui.Element {
+	window := ui.Current()
+	root := ui.Box().BaseStyle(spinnerFace).Role(ui.RoleProgress).Range(0, 1, -1)
+	return namedControl(root, label, attrs).Children(func() {
+		ui.Show(func() bool { return window.Preferences().ReduceMotion }, func() {
+			ui.Icon(lucide.LoaderCircle()).BaseStyle(style.Size(style.Fill)).AccessHidden(true)
+		}, func() {
+			ui.Spinner().BaseStyle(style.Size(style.Fill)).AccessHidden(true)
+		})
+	})
+}
+
+func Skeleton(attrs ...style.Attr) ui.Element {
+	return ui.Box().BaseStyle(skeletonFace).Style(attrs...).AccessHidden(true).PassThrough(true)
+}

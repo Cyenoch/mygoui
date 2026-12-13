@@ -3,7 +3,7 @@
 Native UI for MyGo **v1.0.0-beta.12**. This breaking rewrite replaces the
 previous packages. The current milestone covers foundations, buttons, selection
 controls, tab navigation, text inputs, numeric controls, pickers, form validation
-and submission, debouncing, asynchronous resources and display components.
+and submission, debouncing, asynchronous resources, display and feedback components.
 The Gallery is not yet included.
 
 ## A window view
@@ -299,6 +299,30 @@ adds spacing, a resting shadow, a title row and an optional footer. Use
 using platform notation without registering a shortcut. All three support
 `Override` for content and adjacent slots. `Avatar` and `Separator` accept
 root styles; MyGo owns the avatar's image crop and initials fallback.
+
+## Feedback and loading
+
+Use `Alert` for urgent announcements, `Banner` for polite status updates,
+`Callout` for persistent guidance and `EmptyState` for an empty view. Each
+accepts a reactive title and `NoticeOptions`. Tone sets the icon and color,
+not the urgency. Use `Icon` for a custom mark, `Override.Content` to replace
+the title and description together, and `Override.Trailing` for actions.
+
+```go
+kit.EmptyState("No projects", kit.NoticeOptions{
+    Description: "Start with a blank project.",
+    Override: kit.Override{Trailing: func() {
+        kit.Button("Create", kit.ButtonOptions{}).OnClick(createProject)
+    }},
+})
+```
+
+`Progress` uses MyGo's native bar for fractions from 0 to 1. Its track and
+fill follow `Background` and `TextColor`. Use `Spinner` for unknown duration:
+it switches to a static icon when motion is reduced. `Skeleton` reserves
+space without taking pointer input or appearing in the accessibility tree.
+Give the progress indicator an accessible name; don't rely on skeletons
+alone to announce loading.
 
 ## Verification
 
