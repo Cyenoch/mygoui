@@ -5,12 +5,52 @@ import (
 	"slices"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	kit "github.com/Cyenoch/mygoui"
 	"github.com/egoist/mygo"
 	style "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
+
+func TestFileDropzoneDragOverridesRestBorder(test *testing.T) {
+	theme := kit.Palette(false, kit.Blue).Theme()
+	rest := style.Hex("#aa2266")
+	tester := ui.NewTesterWith(func() {
+		kit.ThemeScope(theme, func() {
+			kit.FileDropzone("Import", func([]string, error) {}, kit.FileDropOptions{Override: kit.Override{
+				Style: []style.Attr{style.Width(240), style.BorderWidth(4), style.BorderStyle(style.Dashed), style.BorderColor(rest)},
+			}})
+		})
+	}, 320, 160, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(test, tester)
+	zone, found := tester.Find("Import")
+	if !found {
+		test.Fatal("missing drop target")
+	}
+	checkBorder := func(want style.Color, solid bool) {
+		test.Helper()
+		tester.Advance(time.Second)
+		frame := tester.Image()
+		matches := 0
+		for offset := range 80 {
+			pixel := frame.RGBAAt(int(zone.Center().X)-40+offset, int(zone.Y)+2)
+			if pixel.R == want.R && pixel.G == want.G && pixel.B == want.B {
+				matches++
+			}
+		}
+		if matches == 0 || (matches == 80) != solid {
+			test.Fatalf("%d/80 border pixels match %v, want solid=%v", matches, want, solid)
+		}
+	}
+	checkBorder(rest, false)
+	if !tester.DragFiles(zone.Center()) {
+		test.Fatal("drag did not reach drop target")
+	}
+	checkBorder(theme.Focus, true)
+	tester.DragFilesOut()
+	checkBorder(rest, false)
+}
 
 func TestFileDropzonePaths(test *testing.T) {
 	disabled := ui.NewSignal(false)

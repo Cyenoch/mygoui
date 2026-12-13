@@ -25,9 +25,8 @@ func FileDropzone(label string, receive func([]string, error), options FileDropO
 	}
 	over := ui.NewSignal(false)
 	picking := ui.NewSignal(false)
-	root := ui.ButtonBase().BaseStyle(dropFace).Style(style.When(over,
-		style.BorderStyle(style.Solid), style.BorderColor(style.Palette.Focus)))
-	zone := labeled(root, label, options.Override, nil).Busy(picking)
+	zone := labeled(ui.ButtonBase().BaseStyle(dropFace), label, options.Override, nil).Busy(picking)
+	zone.Style(style.When(over, style.BorderStyle(style.Solid), style.BorderColor(style.Palette.Focus)))
 	zone.OnFileDragOver(over.Set).OnFileDrop(func(paths []string) { receive(paths, nil) })
 	return zone.OnClick(func() {
 		if picking.Peek() {
