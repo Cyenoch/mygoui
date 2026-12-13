@@ -149,13 +149,19 @@ func TestTreeViewVirtualChildren(test *testing.T) {
 }
 
 func BenchmarkVirtualList(bench *testing.B) {
+	benchmarkRows(bench, func(rows []int, selected *ui.Signal[int]) *ui.ListElement[int, int] {
+		return kit.VirtualList(rows, rowKey, numberRow, kit.ListOptions{RowHeight: 32}).Select(selected)
+	})
+}
+
+func benchmarkRows(bench *testing.B, build func([]int, *ui.Signal[int]) *ui.ListElement[int, int]) {
 	for _, count := range []int{10_000, 1_000_000} {
 		bench.Run(strconv.Itoa(count), func(bench *testing.B) {
 			selected := ui.NewSignal(1)
 			rows := numberedRows(count)
 			var list *ui.ListElement[int, int]
 			tester := ui.NewTesterWith(func() {
-				list = kit.VirtualList(rows, rowKey, numberRow, kit.ListOptions{RowHeight: 32}).Select(selected)
+				list = build(rows, selected)
 			}, 360, 192, ui.TesterOptions{})
 			bench.Cleanup(tester.Close)
 			bench.Run("Select", func(bench *testing.B) {
@@ -166,10 +172,11 @@ func BenchmarkVirtualList(bench *testing.B) {
 				}
 			})
 			bench.Run("Jump", func(bench *testing.B) {
-				index := 0
+				first, last := list.Visible()
+				index := first
 				bench.ReportAllocs()
 				for bench.Loop() {
-					index = count - 6 - index
+					index = count - (last - first) - index
 					list.ScrollTo(index, style.Start)
 					tester.Frame()
 				}

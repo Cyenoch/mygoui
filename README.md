@@ -4,7 +4,7 @@ Native UI for MyGo **v1.0.0-beta.12**. This breaking rewrite replaces the
 previous packages. The current milestone covers foundations, buttons, selection
 controls, tab navigation, text inputs, numeric controls, pickers, form validation
 and submission, debouncing, asynchronous resources, display, feedback, navigation,
-overlays, menus, command search, file drops, virtual lists and trees.
+overlays, menus, command search, file drops, virtual lists, trees and tables.
 The Gallery is not yet included.
 
 ## A window view
@@ -525,6 +525,58 @@ expansion. `Prefix` replaces the native indent, arrow and row styling;
 configure it before any further native row styles. MyGo mounts only viewport
 rows plus overscan, but rebuilding the flattened tree visits every node
 outside collapsed branches, not just those on screen.
+
+## Data tables
+
+```go
+names := []string{"Jane", "Alex", "Sam"}
+query := ui.NewSignal("")
+order := ui.NewSignal(ui.SortOrder{})
+selected := ui.NewSignal("")
+kit.SearchInput(query, kit.InputOptions{Label: "Filter names"})
+rows := func() []string {
+    prefix := query.Get()
+    var match func(string) bool
+    if prefix != "" {
+        match = func(name string) bool { return strings.HasPrefix(name, prefix) }
+    }
+    return kit.TableRows(names, match, order.Get(), func(column, left, right string) int {
+        return strings.Compare(left, right)
+    })
+}
+columns := []ui.TableColumn{{Title: "Name", ID: "name", Sortable: true}}
+kit.DataTable(rows, func(name string) string { return name }, columns,
+    func(name string, column int) { ui.Text(name) }, kit.TableOptions{
+        Label: "People", Style: []s.Attr{s.Height(320)},
+        Empty: func() { kit.EmptyState("No matches", kit.NoticeOptions{}) },
+    }).Sort(order).Select(selected)
+```
+
+Compose a search field or toolbar above the bounded table. Use unique,
+stable keys independent of editable values. `Sort` updates the header and
+order signal, not the data. `TableRows` filters then stably sorts a copy by
+column ID (title by default); provide a comparator for every active order.
+With no predicate or sort it returns the original slice. Filtering scans the
+source and sorting processes all matches; neither runs on scroll or selection
+unless your source reads those signals. For remote sorting pass the results
+directly. `Empty` replaces the body while keeping the headers mounted.
+
+`Style`, `HeaderStyle` and constant `RowStyle` customize the table, header
+cells and rows. `HeaderCell` adds content after the native title and sort
+arrow. The cell callback styles its own content; MyGo owns the cell box,
+alignment, padding and editing controls. Leave `RowHeight` zero for native
+theme-scaled rows or chain `.RowHeight(0)` for measured, wrapping rows.
+Use `Columns` to persist native resizing and reordering.
+
+Rows are virtual by default. For wide read-only tables set every column's
+`Width` and chain `VirtualColumns()` to limit body cells to the horizontal
+viewport plus overscan. Headers are still built for every column. In beta.12
+enabling `VirtualColumns()` prevented `TypeToEdit()` from activating the
+selected cell's editor in testing. For spreadsheets omit `VirtualColumns`,
+render `ui.EditableText` with a per-cell signal, then chain
+`SelectMany(rows).CellSelect(cells).TypeToEdit()` with a `ui.Set` of row
+keys and a `ui.Signal[ui.ColumnRange]`. Typing replaces the cursor cell's
+text instead of using type-ahead. Enter commits and Escape cancels.
 
 ## Verification
 

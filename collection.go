@@ -16,9 +16,9 @@ type ListOptions struct {
 var (
 	listFace = style.Of(style.Overflow(style.Scroll), style.MinHeight(0), style.Radius(10),
 		style.Background(style.Palette.Surface))
-	listRow = style.Of(choiceRow, style.Gap(8), style.Padding(6, 10), style.Radius(8),
-		style.BorderWidth(1), style.BorderColor(style.Transparent),
+	rowHover = style.Of(style.BorderColor(style.Transparent),
 		style.Hover(style.BorderColor(style.Palette.BorderStrong)))
+	listRow = style.Of(choiceRow, style.Gap(8), style.Padding(6, 10), style.Radius(8), style.BorderWidth(1), rowHover)
 )
 
 func styleList[Item any, Key comparable](list *ui.ListElement[Item, Key], options ListOptions) {
