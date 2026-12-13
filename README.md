@@ -349,6 +349,26 @@ bounds with an exclusive end. An empty collection has page zero and bounds
 `[0:0]`. `Previous`, `Next` and `Summary` customize the controls without
 creating a button for every page.
 
+## Toasts and clipboard feedback
+
+Install `kit.ToastStack(kit.ToastOptions{})` once in the window view, before
+posting notifications. MyGo owns the queue, timers, live announcements and
+keyboard handling. Call `ui.Current().AddToast(ui.Toast{Title: "Saved"})`
+from a handler and keep the returned ID to update or close that message.
+The newest three are visible. Older entries still expire; hovering the stack
+or focusing a toast button pauses timers. Zero timeout means four seconds,
+negative means persistent. Escape dismisses the toast containing focus.
+
+`ToastOptions.Style` positions the viewport. `RowStyle`, `Body`, `Action`
+and `Close` customize each toast. Set `CloseLabel` for localization. The
+native action closes the toast before running `OnAction`.
+
+`kit.CopyButton("Copy", text.Peek, kit.CopyOptions{})` reads the value when
+clicked. Each button updates its own toast after the clipboard confirms or
+rejects the write. `Success` and `Failure` replace the default messages;
+`OnError` receives the original error. Only the latest attempt on a still
+mounted button reports feedback.
+
 ## Verification
 
 ```sh

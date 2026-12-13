@@ -43,17 +43,19 @@ var (
 	skeletonFace = style.Of(style.NoShrink(true), style.Height(14), style.Radius(6), style.Background(style.Palette.SurfaceHover))
 )
 
+func noticeBody[Title ui.StringValue](title Title, description string, face style.Attr) ui.Element {
+	return ui.Column().BaseStyle(face).Children(func() {
+		ui.Text(title).BaseStyle(style.FontWeight(style.Semibold))
+		if description != "" {
+			ui.Text(description).BaseStyle(style.TextColor(style.Palette.TextMuted))
+		}
+	})
+}
+
 func notice[Title ui.StringValue](title Title, options NoticeOptions, role ui.AccessRole, face, textFace style.Attr, icon func() *ui.SVG) ui.Element {
 	override := options.Override
 	if override.Content.Render == nil {
-		override.Content.Render = func() ui.Element {
-			return ui.Column().BaseStyle(textFace).Children(func() {
-				ui.Text(title).BaseStyle(style.FontWeight(style.Semibold))
-				if options.Description != "" {
-					ui.Text(options.Description).BaseStyle(style.TextColor(style.Palette.TextMuted))
-				}
-			})
-		}
+		override.Content.Render = func() ui.Element { return noticeBody(title, options.Description, textFace) }
 	}
 	return labeled(ui.Box().BaseStyle(face).Role(role), title, override, func() {
 		options.Icon.build(func() ui.Element {
