@@ -112,7 +112,6 @@ func Tour(state *TourState, steps []TourStep, o TourOptions) ui.Element {
 	}
 	c := ui.Current()
 	winSize := c.Size()
-	rtl := c.Direction() == ui.RightToLeft
 	last := len(steps) - 1
 	active := func() bool {
 		if !state.Open.Get() {
@@ -164,14 +163,20 @@ func Tour(state *TourState, steps []TourStep, o TourOptions) ui.Element {
 				}
 			}
 
-			forwardKey, backKey := ui.KeyRight, ui.KeyLeft
-			if rtl {
-				forwardKey, backKey = backKey, forwardKey
+			stepArrow := func(forward bool) {
+				if c.Direction() == ui.RightToLeft {
+					forward = !forward
+				}
+				if forward {
+					next()
+				} else {
+					back()
+				}
 			}
 			scrim.OnShortcut(0, ui.KeyEscape, skip)
-			scrim.OnShortcut(0, forwardKey, next)
+			scrim.OnShortcut(0, ui.KeyRight, func() { stepArrow(true) })
 			scrim.OnShortcut(0, ui.KeyEnter, next)
-			scrim.OnShortcut(0, backKey, back)
+			scrim.OnShortcut(0, ui.KeyLeft, func() { stepArrow(false) })
 
 			var shownGeo func() (tourGeometry, mygoui.Side)
 
@@ -209,7 +214,7 @@ func Tour(state *TourState, steps []TourStep, o TourOptions) ui.Element {
 					if step.Anchor != nil && step.Anchor.Valid() {
 						bounds = step.Anchor.Bounds()
 					}
-					geo, sd := tourPlace(step.Placement, bounds, pw, ph, sz.Width, sz.Height, rtl)
+					geo, sd := tourPlace(step.Placement, bounds, pw, ph, sz.Width, sz.Height, c.Direction() == ui.RightToLeft)
 					return tourStepPlacement{geo: geo, side: sd}
 				})
 
@@ -271,9 +276,9 @@ func Tour(state *TourState, steps []TourStep, o TourOptions) ui.Element {
 					return steps[max(0, min(state.Step.Get(), last))].Body
 				})
 				p.OnShortcut(0, ui.KeyEscape, skip)
-				p.OnShortcut(0, forwardKey, next)
+				p.OnShortcut(0, ui.KeyRight, func() { stepArrow(true) })
 				p.OnShortcut(0, ui.KeyEnter, next)
-				p.OnShortcut(0, backKey, back)
+				p.OnShortcut(0, ui.KeyLeft, func() { stepArrow(false) })
 				anchored.Surface(p, theme.RadiusScale().LG)
 				p.Draw(func(dp *ui.Painter, r ui.Rect) {
 					shown, placed := shownGeo()

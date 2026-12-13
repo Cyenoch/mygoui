@@ -40,7 +40,7 @@ func masked() {
 }
 ```
 
-Limits every effect shares, read from MyGo v0.11.1 `ui/effect.go`:
+Limits every effect shares, read from MyGo v1.0.0-beta.12 `ui/effect.go`:
 
 - **One effect per element.** Applying an effect replaces the one the
   element had, including the one a mask `ScrollFade` or a `SkeletonGroup`

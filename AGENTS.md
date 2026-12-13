@@ -1,6 +1,6 @@
 # mygoui
 
-A complete native UI solution for MyGo applications: theme tokens, a component library, a design and behavior reference, and agent skills. Read `docs/design.md` for ownership, `docs/components.md` for capabilities and `docs/mygo-0.11.md` before dependency work. Public APIs live at the module root and in coherent family packages. `internal/gallery` and `examples/` are consumers.
+A complete native UI solution for MyGo applications: theme tokens, a component library, a design and behavior reference, and agent skills. Read `docs/design.md` for ownership, `docs/components.md` for capabilities and `docs/mygo-1.0.md` before dependency work. Public APIs live at the module root and in coherent family packages. `internal/gallery` and `examples/` are consumers.
 
 ## Working Agreement
 
@@ -50,7 +50,7 @@ A complete native UI solution for MyGo applications: theme tokens, a component l
 
 ## Skills
 
-Read `.agents/skills/mygo-maintenance/SKILL.md` for UI changes and upgrades. Use the copied Go skills for code, errors, naming, tests, dependencies, lint and CI as relevant. Project rules and the user's authorized scope take precedence over generic skill examples.
+Read `.agents/skills/mygo-skills/SKILL.md` (`go tool mygo skills get maintenance`) for UI changes and upgrades. Use the copied Go skills for code, errors, naming, tests, dependencies, lint and CI as relevant. Project rules and the user's authorized scope take precedence over generic skill examples.
 
 The published `mygoui-*` skills live in `skills/` and are linked into `.agents/skills`; edit them in `skills/`. A change to public behavior they describe updates them in the same change (`docs/agent-workflow.md`).
 

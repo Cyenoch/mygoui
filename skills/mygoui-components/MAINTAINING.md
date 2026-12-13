@@ -5,7 +5,7 @@ For work inside the mygoui repository. Paths are relative to its root.
 ## Before changing a component
 
 - A new component or a public behavior or API change is an OpenSpec change: read `docs/agent-workflow.md` and `openspec/specs/native-library/spec.md` (plus `native-charts` or `overlay-flyouts` where relevant).
-- Read the `mygo-maintenance` skill for MyGo lifetime, identity and testing rules, and `docs/design.md` for the package dependency direction: no package imports one that imports it.
+- Read the `mygo-skills` maintenance guide (`go tool mygo skills get maintenance`) for MyGo lifetime, identity and testing rules, and `docs/design.md` for the package dependency direction: no package imports one that imports it.
 - Visual changes go through the `impeccable` skill against `DESIGN.md`.
 
 ## Shared internals

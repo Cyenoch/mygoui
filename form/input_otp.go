@@ -243,6 +243,9 @@ func InputOTP(state *OTPState, o OTPOptions) ui.Element {
 
 			previous := state.val.Peek()
 			ed = ui.TextInputBase(state.val)
+			if o.Filter == nil {
+				ed.Keyboard(ui.KeyboardASCII)
+			}
 			if o.ReadOnly {
 				ed.ReadOnly(true)
 			}

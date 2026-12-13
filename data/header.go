@@ -27,7 +27,6 @@ func (tl *tableLayout) decorateHeaderCell(cell ui.Element, col int, cols []ui.Ta
 	}
 
 	c := ui.Current()
-	rtl := c.Direction() == ui.RightToLeft
 	dragging := ui.NewSignal(false)
 	gripHover := ui.NewSignal(false)
 	var pressX float32
@@ -53,6 +52,7 @@ func (tl *tableLayout) decorateHeaderCell(cell ui.Element, col int, cols []ui.Ta
 	cell.OnPointerMove(func(x, y float32) {
 		size := cell.Size().Peek()
 		inY := y >= 0 && y < theme.Space(8)
+		rtl := c.Direction() == ui.RightToLeft
 		inEdge := (!rtl && x >= size.Width-8 && x < size.Width) || (rtl && x >= 0 && x < 8)
 		gripHover.Set(inY && inEdge)
 	})
@@ -88,12 +88,14 @@ func (tl *tableLayout) decorateHeaderCell(cell ui.Element, col int, cols []ui.Ta
 		if tl.st.Columns != nil {
 			widths = tl.st.Columns.Peek().Widths
 		}
-		if tc.Width == 0 && widths[tc.ID] == 0 && boardRect.W > 0 &&
-			(!rtl && r.X+r.W >= boardRect.X+boardRect.W || rtl && r.X <= boardRect.X) {
-			return
+		if tc.Width == 0 && widths[tc.ID] == 0 && boardRect.W > 0 {
+			rtl := c.Direction() == ui.RightToLeft
+			if !rtl && r.X+r.W >= boardRect.X+boardRect.W || rtl && r.X <= boardRect.X {
+				return
+			}
 		}
 		end := r.X + r.W
-		if rtl {
+		if c.Direction() == ui.RightToLeft {
 			end = r.X + 1
 		}
 		color := original.Border

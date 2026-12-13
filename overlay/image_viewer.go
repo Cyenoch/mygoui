@@ -261,9 +261,9 @@ func ImageViewer(open *ui.Signal[bool], o ImageViewerOptions) ui.Element {
 
 func viewerControls(c *ui.Context, cam *ui.Signal[viewerCamera], index *ui.Signal[int], n int, step func(int), stepZoom func(float32), restore, closeFn func()) {
 	msg := locale.M()
-	button := func(icon *ui.SVG, label string, disabled func() bool, fn func()) {
+	button := func(icon *ui.SVG, iconFunc func() *ui.SVG, label string, disabled func() bool, fn func()) {
 		mygoui.Button(mygoui.ButtonOptions{
-			Label: label, Icon: icon, IconOnly: true, Variant: mygoui.ButtonGhost,
+			Label: label, Icon: icon, IconFunc: iconFunc, IconOnly: true, Variant: mygoui.ButtonGhost,
 			Size: theme.ButtonSmall, DisabledFunc: disabled, OnClick: fn,
 		})
 	}
@@ -274,31 +274,35 @@ func viewerControls(c *ui.Context, cam *ui.Signal[viewerCamera], index *ui.Signa
 	edge := float32(theme.Space(4))
 
 	pill().Style(s.Position(s.Absolute), s.Top(edge), s.InsetEnd(edge)).Children(func() {
-		button(lucide.X(), msg.Close, nil, closeFn)
+		button(lucide.X(), nil, msg.Close, nil, closeFn)
 	})
 	if n > 1 {
 		side := func() ui.Element {
 			return ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Justify(s.Center)).PassThrough(true)
 		}
-		previous, next := lucide.ChevronLeft(), lucide.ChevronRight()
-		if c.Direction() == ui.RightToLeft {
-			previous, next = next, previous
+		dirIcon := func(forward bool) func() *ui.SVG {
+			return func() *ui.SVG {
+				if forward != (c.Direction() == ui.RightToLeft) {
+					return lucide.ChevronRight()
+				}
+				return lucide.ChevronLeft()
+			}
 		}
 		side().Style(s.InsetStart(edge)).Children(func() {
 			pill().Children(func() {
-				button(previous, msg.Previous, func() bool { return index.Get() <= 0 }, func() { step(-1) })
+				button(nil, dirIcon(false), msg.Previous, func() bool { return index.Get() <= 0 }, func() { step(-1) })
 			})
 		})
 		side().Style(s.InsetEnd(edge)).Children(func() {
 			pill().Children(func() {
-				button(next, msg.Next, func() bool { return index.Get() >= n-1 }, func() { step(1) })
+				button(nil, dirIcon(true), msg.Next, func() bool { return index.Get() >= n-1 }, func() { step(1) })
 			})
 		})
 	}
 	bar := ui.Row().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(edge), s.Justify(s.Center)).PassThrough(true)
 	bar.Children(func() {
 		pill().Role(ui.RoleToolbar).Children(func() {
-			button(lucide.ZoomOut(), msg.ZoomOut, nil, func() { stepZoom(cam.Peek().zoom / viewerZoomStep) })
+			button(lucide.ZoomOut(), nil, msg.ZoomOut, nil, func() { stepZoom(cam.Peek().zoom / viewerZoomStep) })
 			style.Text(ui.Text(func() string {
 				return strconv.Itoa(int(math.Round(float64(cam.Get().zoom)*100))) + "%"
 			}), theme.XS()).Style(
@@ -307,8 +311,8 @@ func viewerControls(c *ui.Context, cam *ui.Signal[viewerCamera], index *ui.Signa
 				s.Width(theme.ScaleFor(c, theme.Space(12))),
 				s.TextColor(func() s.Color { return theme.ColorsFor(c).MutedForeground }),
 			)
-			button(lucide.ZoomIn(), msg.ZoomIn, nil, func() { stepZoom(cam.Peek().zoom * viewerZoomStep) })
-			button(lucide.RotateCcw(), msg.ResetZoom, nil, restore)
+			button(lucide.ZoomIn(), nil, msg.ZoomIn, nil, func() { stepZoom(cam.Peek().zoom * viewerZoomStep) })
+			button(lucide.RotateCcw(), nil, msg.ResetZoom, nil, restore)
 		})
 	})
 }

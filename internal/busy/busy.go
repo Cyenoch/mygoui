@@ -16,8 +16,8 @@ import (
 // LineHeight is the height of the refresh line, before scaling.
 const LineHeight = 2
 
-// frameRate caps the indicators' redraws per second.
-const frameRate = 60
+// FrameRate caps the loading indicators' redraws per second.
+const FrameRate = 60
 
 // fade is the crossfade between content and its indicator: a state change
 // in place.
@@ -70,6 +70,7 @@ func Dimmed(shown float32) float32 { return 1 - (1-theme.Effects().RefreshOpacit
 func Spinner(size float32, ink s.Color) ui.Element {
 	return loading.Arc(loading.Options{
 		Size: theme.Scale(size), Color: ink, Duration: theme.Effects().SpinnerPeriod,
+		FrameRate: FrameRate,
 	}).Label(locale.M().Loading)
 }
 
@@ -82,7 +83,7 @@ func PaintSpinner(p *ui.Painter, x, y, size float32, ink s.Color, still bool) {
 	if !still {
 		period := theme.Effects().SpinnerPeriod.Milliseconds()
 		turn = float64(p.Now().UnixMilli()%period) / float64(period) * 2 * math.Pi
-		p.AnimationFrameRate(frameRate)
+		p.AnimationFrameRate(FrameRate)
 	}
 	width := size * 2.5 / 24
 	radius := float64(size/2 - width/2)
@@ -132,7 +133,7 @@ func Line(shown *ui.Animated, inset float32) {
 				p.Fill(ui.Rect{X: left, Y: r.Y, W: right - left, H: r.H}, ink, r.H/2)
 			}
 			if !reduced {
-				p.AnimationFrameRate(frameRate)
+				p.AnimationFrameRate(FrameRate)
 			}
 		})
 	})

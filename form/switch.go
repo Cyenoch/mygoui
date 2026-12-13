@@ -158,7 +158,6 @@ func switchMetrics(size SwitchSize) switchDimensions {
 func switchIndicator(on *ui.Signal[bool], size SwitchSize, disabled bool, isLoading func() bool, owner ui.Element) ui.Element {
 	c := ui.Current()
 	m := switchMetrics(size)
-	rtl := c.Direction() == ui.RightToLeft
 	track := ui.Box().Style(s.Width(m.w), s.Height(m.h), s.NoShrink(true))
 
 	mot := theme.Motion()
@@ -188,6 +187,7 @@ func switchIndicator(on *ui.Signal[bool], size SwitchSize, disabled bool, isLoad
 		_ = pos.Get()
 		_ = fill.Get()
 		_ = stretch.Get()
+		_ = c.Direction()
 		_ = theme.ColorsFor(c)
 		if owner.Valid() {
 			_ = owner.FocusVisible()
@@ -196,6 +196,7 @@ func switchIndicator(on *ui.Signal[bool], size SwitchSize, disabled bool, isLoad
 	})
 	track.Draw(func(p *ui.Painter, r ui.Rect) {
 		t := theme.ColorsFor(c)
+		rtl := c.Direction() == ui.RightToLeft
 		p.Fill(r, fill.Peek(), m.radius)
 		off, end := m.inset, r.W-m.inset-m.thumbW
 		if rtl {
@@ -221,7 +222,7 @@ func switchIndicator(on *ui.Signal[bool], size SwitchSize, disabled bool, isLoad
 		sz := m.thumbW * 0.625
 		spinnerX := func() s.Length {
 			x := m.inset + (m.w-2*m.inset-m.thumbW)*pos.Get() + (m.thumbW-sz)/2
-			if rtl {
+			if c.Direction() == ui.RightToLeft {
 				x = m.w - x - sz
 			}
 			return s.Px(x)

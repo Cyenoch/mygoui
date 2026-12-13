@@ -1,6 +1,7 @@
 package mygoui
 
 import (
+	"github.com/Cyenoch/mygoui/internal/busy"
 	"github.com/Cyenoch/mygoui/locale"
 	"github.com/Cyenoch/mygoui/theme"
 	"github.com/egoist/mygo/plugins/loading"
@@ -45,7 +46,7 @@ func Spinner(o SpinnerOptions) ui.Element {
 	}
 	return loading.Arc(loading.Options{
 		Size: theme.ScaleFor(c, size), Color: statusForeground(theme.ColorsFor(c), o.Color),
-		Duration: theme.Effects().SpinnerPeriod,
+		Duration: theme.Effects().SpinnerPeriod, FrameRate: busy.FrameRate,
 	}).Label(label)
 }
 

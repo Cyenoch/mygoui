@@ -92,7 +92,7 @@ func Flyout(host *mygoui.FlyoutHost, anchor ui.Element, open *ui.Signal[bool], s
 		anchorEl: anchor,
 		spec:     spec,
 		bounds:   ui.NewSignal([2]float32{}),
-		dark:     ui.NewSignal(c.Theme().Dark),
+		dark:     ui.NewSignal(ui.Untrack(func() bool { return c.Theme().Dark })),
 	}
 	syncAnchor := func() {
 		if st.disposed.Load() || !open.Peek() || st.win == nil {

@@ -168,11 +168,12 @@ func passwordStrength(value *ui.Signal[string], o PasswordFieldOptions) {
 			for i := range fills {
 				_ = fills[i].Get()
 			}
+			_ = c.Direction()
 			bar.Repaint()
 		})
 		gap := theme.Scale(theme.Space(1))
-		rtl := c.Direction() == ui.RightToLeft
 		bar.Draw(func(p *ui.Painter, r ui.Rect) {
+			rtl := c.Direction() == ui.RightToLeft
 			w := (r.W - gap*(PasswordStrengthLevels-1)) / PasswordStrengthLevels
 			for i := range fills {
 				x := r.X + float32(i)*(w+gap)

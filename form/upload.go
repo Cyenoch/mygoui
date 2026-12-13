@@ -136,8 +136,9 @@ func uploadZone(o UploadOptions) {
 			s.BorderWidth(theme.Hairline),
 			s.BorderColor(func() s.Color { return theme.ColorsFor(c).Border }),
 			s.Background(func() s.Color { return theme.ColorsFor(c).Card }),
+			s.Shadow(func() []s.BoxShadow { return style.BoxShadows(theme.SurfaceShadows(c.Theme().Dark)) }),
 		)
-		style.Shadow(icon, theme.SurfaceShadows(c.Theme().Dark)).Children(func() {
+		icon.Children(func() {
 			sz18 := theme.Scale(18)
 			ui.Icon(lucide.Upload()).Style(
 				s.Width(sz18),

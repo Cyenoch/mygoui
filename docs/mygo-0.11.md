@@ -1,6 +1,7 @@
 # MyGo 0.11.1 integration
 
-The library and `go tool mygo` both resolve `github.com/egoist/mygo v0.11.1`.
+Historical: superseded by [the 1.0 integration record](mygo-1.0.md).
+The library and `go tool mygo` both resolved `github.com/egoist/mygo v0.11.1`.
 The minimum Go version stays 1.27.3. The [0.10.0 record](mygo-0.10.md)
 is historical; earlier ownership, flyout and automation guidance still applies
 unless this page says otherwise.

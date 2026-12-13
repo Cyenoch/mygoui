@@ -352,7 +352,7 @@ func ProgressCircle(o ProgressCircleOptions) ui.Element {
 	}
 	if o.Indeterminate {
 		return ui.Box().Style(s.Width(size), s.Height(size), s.NoShrink(true)).Children(func() {
-			loading.Ring(loading.Options{Size: size, Color: indicatorFill(c, o.Color)}).Label(label())
+			loading.Ring(loading.Options{Size: size, Color: indicatorFill(c, o.Color), FrameRate: busy.FrameRate}).Label(label())
 		})
 	}
 	e := ui.Box().Style(s.Width(size), s.Height(size), s.NoShrink(true)).Role(ui.RoleProgress)

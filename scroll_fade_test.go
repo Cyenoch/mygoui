@@ -214,7 +214,7 @@ func TestScrollAreaKeepsNativeAxesAndWheel(t *testing.T) {
 			if viewport.W != 120 || viewport.H != 100 {
 				t.Fatalf("viewport = %+v, want 120 x 100 DIP", viewport)
 			}
-			if (state.MaxX() > 0) != tc.x || (state.MaxY() > 0) != tc.y {
+			if tc.x && state.MaxX() <= 0 || tc.y && state.MaxY() <= 0 {
 				t.Fatalf("scroll ranges = (%v, %v), want horizontal=%v vertical=%v", state.MaxX(), state.MaxY(), tc.x, tc.y)
 			}
 			dx, dy := float32(0), float32(0)
@@ -224,16 +224,16 @@ func TestScrollAreaKeepsNativeAxesAndWheel(t *testing.T) {
 			if tc.y {
 				dy = 40
 			}
-			tt.Scroll(ui.Point{X: 60, Y: 50}, dx, dy)
+			tt.Scroll(ui.Point{X: 60, Y: 50}, 30, 40)
 			if state.X() != dx || state.Y() != dy {
 				t.Fatalf("native wheel position = (%v, %v), want (%v, %v)", state.X(), state.Y(), dx, dy)
 			}
+			tt.Key(0, ui.KeyRight)
 			if tc.x {
-				tt.Key(0, ui.KeyRight)
 				dx += 40
 			}
+			tt.Key(0, ui.KeyDown)
 			if tc.y {
-				tt.Key(0, ui.KeyDown)
 				dy += 40
 			}
 			if state.X() != dx || state.Y() != dy {
@@ -276,6 +276,29 @@ func TestScrollAreaFadePreservesChildActivationAndFocus(t *testing.T) {
 	tt.Scroll(ui.Point{X: 180, Y: 50}, 0, 40)
 	if state.Y() != 40 {
 		t.Fatalf("fade swallowed wheel input: Y=%v", state.Y())
+	}
+}
+
+func TestScrollAreaVerticalDefaultsFadeToVerticalEdges(t *testing.T) {
+	state := ui.NewScrollState()
+	tt := ui.NewTester(func() {
+		theme.ApplyMode(false)
+		mygoui.ScrollArea(state, mygoui.ScrollAreaOptions{
+			Axis:   mygoui.ScrollVertical,
+			Height: 100,
+			Label:  "Viewport",
+			Fade: &mygoui.ScrollFadeOptions{
+				Mode: mygoui.SurfaceFade, Surface: fadeSurface,
+			},
+		}, func() {
+			ui.Box().Style(s.Width(360), s.Height(300), s.NoShrink(true), s.Background(fadeContent))
+		}).Style(s.Width(120))
+	}, 160, 140)
+	tt.Frame()
+	img := tt.Image()
+	wantPixel(t, img, 119, 50, fadeContent, "vertical-only ScrollArea must not fade horizontal edge")
+	if got := pixel(img, 60, 99); !closeTo(got, fadeSurface, 6) {
+		t.Fatalf("bottom edge = %v, want fade toward %v", got, fadeSurface)
 	}
 }
 

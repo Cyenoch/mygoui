@@ -846,18 +846,19 @@ func newTableLayout(o TableOptions, st *TableState, t theme.Palette) *tableLayou
 	if o.RowActions != nil {
 		tl.actions = len(tl.columns)
 	}
-	tl.padX = c.Theme().Space(2.5)
+	th := ui.Untrack(c.Theme)
+	tl.padX = th.Space(2.5)
 	if st.RowHeight <= 0 {
-		tl.padY = c.Theme().Space(1.5)
+		tl.padY = th.Space(1.5)
 	}
 	base := t.Background
 	if o.Variant == TableSecondary {
 		base = t.Card
-		tl.hoverColor = c.Theme().SurfaceHover
+		tl.hoverColor = th.SurfaceHover
 		tl.unfocusedFill, tl.unfocusedInk = unfocusedCardColors(t.Background, t.Card, t.CardForeground)
 	}
 	tint := mygostyle.RGB(0, 0, 0)
-	if c.Theme().Dark {
+	if th.Dark {
 		tint = mygostyle.RGB(255, 255, 255)
 	}
 	tl.selectedTint = base.Mix(tint, 0.04)

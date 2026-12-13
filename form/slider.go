@@ -104,7 +104,6 @@ func Slider(o SliderOptions) ui.Element {
 	if o.Format == nil {
 		o.Format = sliderNumberFormat(step)
 	}
-	rtl := c.Direction() == ui.RightToLeft
 
 	gap := theme.Space(1)
 	if o.Vertical && !state.IsRange() {
@@ -137,12 +136,12 @@ func Slider(o SliderOptions) ui.Element {
 			})
 		}
 		if state.IsRange() {
-			sliderRange(c, o, state, min, max, step, disabled, errText, rtl)
+			sliderRange(c, o, state, min, max, step, disabled, errText)
 		} else {
-			sliderSingle(c, o, state, min, max, step, disabled, errText, rtl)
+			sliderSingle(c, o, state, min, max, step, disabled, errText)
 		}
 		if len(o.Marks) > 0 {
-			sliderMarks(c, o, min, max, rtl, sliderEdgePad(state.IsRange()))
+			sliderMarks(c, o, min, max, sliderEdgePad(state.IsRange()))
 		}
 		if o.Description != "" {
 			Description(o.Description)
@@ -155,7 +154,7 @@ func Slider(o SliderOptions) ui.Element {
 }
 
 // sliderSingle builds a one-thumb horizontal track.
-func sliderSingle(c *ui.Context, o SliderOptions, state SliderState, min, max, step float64, disabled bool, errText string, rtl bool) {
+func sliderSingle(c *ui.Context, o SliderOptions, state SliderState, min, max, step float64, disabled bool, errText string) {
 	pad := sliderEdgePad(false)
 	trackH := theme.Scale(20)
 	knobW := theme.Scale(16)
@@ -203,7 +202,7 @@ func sliderSingle(c *ui.Context, o SliderOptions, state SliderState, min, max, s
 
 // sliderRange builds a two-thumb track over the native range slider, whose
 // knobs carry the keyboard and drag input.
-func sliderRange(c *ui.Context, o SliderOptions, state SliderState, min, max, step float64, disabled bool, errText string, rtl bool) {
+func sliderRange(c *ui.Context, o SliderOptions, state SliderState, min, max, step float64, disabled bool, errText string) {
 	pad := sliderEdgePad(true)
 	trackH := theme.Scale(20)
 	knobW := theme.Scale(16)
@@ -399,7 +398,7 @@ func sliderPaintThumb(p *ui.Painter, t theme.Palette, thumb ui.Rect, innerW, inn
 // sliderMarks draws labelled ticks below a horizontal slider, each label
 // under its tick. The ticks and labels sit in a row inset by the track's horizontal padding, so a mark at a
 // value lines up with the thumb there instead of with the track's edge.
-func sliderMarks(c *ui.Context, o SliderOptions, min, max float64, rtl bool, pad float32) {
+func sliderMarks(c *ui.Context, o SliderOptions, min, max float64, pad float32) {
 	tickH := theme.Scale(4)
 	labelTop := tickH + theme.Scale(theme.Space(1))
 	height := labelTop + theme.Scale(16)
@@ -409,8 +408,14 @@ func sliderMarks(c *ui.Context, o SliderOptions, min, max float64, rtl bool, pad
 	}
 	ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(height), mygostyle.Padding(0, pad, 0, pad)).Children(func() {
 		row := ui.Box().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(height))
+		ui.Effect(func() {
+			_ = c.Direction()
+			_ = theme.ColorsFor(c)
+			row.Repaint()
+		})
 		row.Draw(func(p *ui.Painter, r ui.Rect) {
 			t := theme.ColorsFor(c)
+			rtl := c.Direction() == ui.RightToLeft
 			for _, f := range fracs {
 				x := r.X + r.W*f
 				if rtl {

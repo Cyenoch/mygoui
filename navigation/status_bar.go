@@ -355,10 +355,12 @@ func buildStatusBarItem(o StatusBarItemOptions, faceOf func() (face, ink s.Color
 		if p := o.Progress; p != nil {
 			// A toned face keeps one ink in both appearances, so the track
 			// follows the ink, not the window's appearance.
-			onFace := *c.Theme()
-			_, ink, _ := faceOf()
-			onFace.Dark = ink == s.RGB(255, 255, 255) || (tone == StatusBarNeutral && onFace.Dark)
-			ui.Themed(&onFace).Style(
+			ui.Themed(func() *ui.Theme {
+				onFace := *c.Theme()
+				_, ink, _ := faceOf()
+				onFace.Dark = ink == s.RGB(255, 255, 255) || (tone == StatusBarNeutral && onFace.Dark)
+				return &onFace
+			}).Style(
 				s.Background(s.Transparent), s.Width(scale(64)), s.NoShrink(true),
 			).Children(func() {
 				mygoui.ProgressBar(mygoui.ProgressOptions{

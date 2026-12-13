@@ -298,16 +298,11 @@ func Carousel(o CarouselOptions) ui.Element {
 			}
 		})
 		row.Children(func() {
-			rtl := c.Direction() == ui.RightToLeft
-			prevSide, nextSide := -1, 1
-			if rtl {
-				prevSide, nextSide = 1, -1
-			}
-			carouselArrow(st, &st.prevBtn, locale.M().Previous, prevSide,
+			carouselArrow(c, st, &st.prevBtn, locale.M().Previous, -1,
 				func() bool { return !loopOf() && current.Get() <= 0 },
 				func() { step(-1) })
 			carouselSlides(c, o, st, current, perView, forwardOf, target, step, goTo)
-			carouselArrow(st, &st.nextBtn, locale.M().Next, nextSide,
+			carouselArrow(c, st, &st.nextBtn, locale.M().Next, 1,
 				func() bool { return !loopOf() && current.Get() >= last },
 				func() { step(1) })
 		})
@@ -333,14 +328,20 @@ func Carousel(o CarouselOptions) ui.Element {
 }
 
 // carouselArrow builds a step button whose chevron points toward side: -1
-// left, 1 right.
-func carouselArrow(_ *carouselState, ref *ui.Element, label string, side int, disabled func() bool, onClick func()) {
-	icon := lucide.ChevronRight()
-	if side < 0 {
-		icon = lucide.ChevronLeft()
+// backward, 1 forward (flipped in right-to-left layout).
+func carouselArrow(c *ui.Context, _ *carouselState, ref *ui.Element, label string, side int, disabled func() bool, onClick func()) {
+	icon := func() *ui.SVG {
+		s := side
+		if c.Direction() == ui.RightToLeft {
+			s = -s
+		}
+		if s < 0 {
+			return lucide.ChevronLeft()
+		}
+		return lucide.ChevronRight()
 	}
 	mygoui.Button(mygoui.ButtonOptions{
-		Label: label, Icon: icon, IconOnly: true, Variant: mygoui.ButtonOutline,
+		Label: label, IconFunc: icon, IconOnly: true, Variant: mygoui.ButtonOutline,
 		Size: theme.ButtonSmall, DisabledFunc: disabled, OnClick: onClick, Ref: ref,
 	}).Style(s.AlignSelf(s.Center))
 }

@@ -12,7 +12,7 @@ import (
 // edgeOffset is the translation that moves a panel distance out through its
 // edge. Left and right follow the layout direction, as the panel's place does.
 func edgeOffset(c *ui.Context, side mygoui.Side, distance float32) (float32, float32) {
-	if c.Direction() == ui.RightToLeft {
+	if ui.Untrack(c.Direction) == ui.RightToLeft {
 		switch side {
 		case mygoui.SideLeft:
 			side = mygoui.SideRight

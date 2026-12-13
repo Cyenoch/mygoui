@@ -24,6 +24,9 @@ func TestInputOTPFiltersASCIIAndCompletesOnce(t *testing.T) {
 		})
 	})
 	formTextClick(t, tester, "Verification code")
+	if got := tester.TextInputState().Traits.Keyboard; got != ui.KeyboardASCII {
+		t.Fatalf("default InputOTP keyboard = %v, want KeyboardASCII", got)
+	}
 	tester.Type("12é34")
 	if state.Value() != "1234" {
 		t.Fatalf("OTP kept %q", state.Value())
@@ -91,6 +94,9 @@ func TestInputOTPCountsRunesWithCustomFilter(t *testing.T) {
 		})
 	})
 	formTextClick(t, tester, "Nickname code")
+	if got := tester.TextInputState().Traits.Keyboard; got != ui.KeyboardDefault {
+		t.Fatalf("custom-filter InputOTP keyboard = %v, want KeyboardDefault", got)
+	}
 	tester.Type("好a")
 	if state.Value() != "好a" || !state.Complete() {
 		t.Fatalf("two runes: value %q, complete %v", state.Value(), state.Complete())

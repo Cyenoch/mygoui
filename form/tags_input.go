@@ -151,7 +151,6 @@ func tagsShell(tags *ui.Signal[[]string], o TagsInputOptions, editorOut *ui.Elem
 	refusing := ui.NewMemo(func() bool {
 		return st.attempt.Get() && (duplicate.Get() >= 0 || full.Get())
 	})
-	rtl := c.Direction() == ui.RightToLeft
 
 	var editor ui.Element
 	chipEls := make(map[tagsTokenKey]ui.Element)
@@ -219,13 +218,13 @@ func tagsShell(tags *ui.Signal[[]string], o TagsInputOptions, editorOut *ui.Elem
 					chip.AutoFocus()
 					st.focusTo = tagsFocusNone
 				}
-				back, forward := ui.KeyLeft, ui.KeyRight
-				if rtl {
-					back, forward = forward, back
-				}
 				chip.OnKey(func(ev ui.KeyEvent) bool {
 					if ev.Mods != 0 {
 						return false
+					}
+					back, forward := ui.KeyLeft, ui.KeyRight
+					if c.Direction() == ui.RightToLeft {
+						back, forward = forward, back
 					}
 					cur := it.Peek()
 					list := tags.Peek()
@@ -306,13 +305,13 @@ func tagsEditor(tags *ui.Signal[[]string], st *tagsState, o TagsInputOptions, fu
 		return ""
 	})
 	ed.ReadOnly(full)
-	back := ui.KeyLeft
-	if c.Direction() == ui.RightToLeft {
-		back = ui.KeyRight
-	}
 	ed.OnTextKey(func(k ui.TextKey) bool {
 		if k.Mods != 0 {
 			return false
+		}
+		back := ui.KeyLeft
+		if c.Direction() == ui.RightToLeft {
+			back = ui.KeyRight
 		}
 		list := tags.Peek()
 		switch {

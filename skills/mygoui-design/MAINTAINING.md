@@ -20,7 +20,7 @@ For work inside the mygoui repository. Paths are relative to its root.
 
 - Design work uses the `impeccable` skill: `make design-context TARGET=<path>` once per session, then the playbook the finding needs (`docs/agent-workflow.md` has the table). The gallery is an Operate surface; its brief is under `.impeccable/surfaces/`.
 - Web detectors and browser live mode do not analyze Go UI. Use `ui.NewTester`, `make design-artifacts` and real windows; record OS, GPU and screen-reader observations separately in `VALIDATION.md`.
-- Behavior checks follow `mygo-maintenance` and the existing tests' patterns: drive input, read `Access`, advance the clock, assert `FramePending`.
+- Behavior checks follow `mygo-skills` (`go tool mygo skills get maintenance`) and the existing tests' patterns: drive input, read `Access`, advance the clock, assert `FramePending`.
 
 ## Keep this skill current
 

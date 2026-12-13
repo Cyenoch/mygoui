@@ -263,7 +263,16 @@ func ScrollArea(state *ui.ScrollState, o ScrollAreaOptions, body func()) ui.Elem
 	e = e.TrackScroll(state).Label(o.Label).FocusRing(true)
 	e.Children(body)
 	if o.Fade != nil {
-		e = ScrollFade(e, state, *o.Fade)
+		fade := *o.Fade
+		if fade.Edges == 0 {
+			switch o.Axis {
+			case ScrollVertical:
+				fade.Edges = FadeTop | FadeBottom
+			case ScrollHorizontal:
+				fade.Edges = FadeLeft | FadeRight
+			}
+		}
+		e = ScrollFade(e, state, fade)
 	}
 	return e
 }

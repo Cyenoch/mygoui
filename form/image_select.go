@@ -131,7 +131,6 @@ func imageSelectTile(tile ui.Element, it ImageSelectItem, on func() bool, o Imag
 			}
 		})
 		badge := theme.Scale(16)
-		rtl := c.Direction() == ui.RightToLeft
 		// The ring fades and the check draws in as the tile is chosen; both
 		// leave by fading.
 		hovered := trackHover(tile)
@@ -140,11 +139,13 @@ func imageSelectTile(tile ui.Element, it ImageSelectItem, on func() bool, o Imag
 			_ = chosen.Get()
 			_ = hovered.Get()
 			_ = tile.FocusVisible()
+			_ = c.Direction()
 			_ = theme.ColorsFor(c)
 			frame.Repaint()
 		})
 		frame.DrawOver(func(p *ui.Painter, r ui.Rect) {
 			t := theme.ColorsFor(c)
+			rtl := c.Direction() == ui.RightToLeft
 			switch {
 			case hovered.Peek():
 				p.Border(r, t.Ring, theme.Hairline, radius)

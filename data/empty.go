@@ -23,7 +23,7 @@ func buildEmpty(o TableOptions, st *TableState, tl *tableLayout, cols []ui.Table
 	}
 	board.Children(func() {
 		if len(cols) > 0 {
-			original := c.Theme()
+			original := ui.Untrack(c.Theme)
 			makeHeader := func() {
 				height := theme.Space(8) + theme.Hairline
 				if o.Variant == TableSecondary {

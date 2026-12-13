@@ -180,14 +180,13 @@ func TestStateChangesFadeThroughAnIntermediateFrame(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				newTester := func(start bool) (*ui.Tester, *ui.Signal[bool]) {
 					on := ui.NewSignal(start)
-					tt := ui.NewTester(func() {
+					tt := ui.NewTesterWith(func() {
 						c := ui.Current()
 						theme.ApplyMode(tc.dark)
 						ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Background(func() s.Color { return theme.ColorsFor(c).Background })).Children(func() {
 							tc.build(on)
 						})
-					}, 240, 160)
-					tt.SetReduceMotion(reduced)
+					}, 240, 160, ui.TesterOptions{ReduceMotion: reduced})
 					return tt, on
 				}
 				snapshot := func(tt *ui.Tester) image.RGBA {
