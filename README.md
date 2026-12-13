@@ -1,12 +1,48 @@
 # mygoui
 
-Native UI for MyGo **v1.0.0-beta.12**. This breaking rewrite replaces the
-previous packages. The current milestone covers foundations, buttons, selection
-controls, tab navigation, text inputs, numeric controls, pickers, form validation
-and submission, debouncing, asynchronous resources, display, feedback, navigation,
-overlays, menus, command search, file drops, virtual lists, trees, tables,
-desktop layouts and application blocks.
-The Gallery is not yet included.
+Native, retained Go UI for MyGo **v1.0.0-beta.12**, with a desktop and
+WebAssembly gallery. This rewrite replaces the previous packages.
+
+## Quick start
+
+From this checkout with Go 1.27.3 or newer:
+
+```sh
+go run ./cmd/gallery
+```
+
+Use **Cmd/Ctrl+K** or **Find** to jump to an example. Filter the sidebar by
+name or keyword. Change the accent, density, reveal or motion settings in
+the toolbar. **Copy Go** copies a usage snippet for the current example;
+the snippets assume the imports and application state shown in this guide.
+The form simulates validation and submission locally; it sends no data.
+Changing pages resets demo state, not the global appearance.
+
+For a static browser build, serve the generated directory over HTTP:
+
+```sh
+go tool mygo build -platform web -o "$PWD/dist" ./cmd/gallery
+python3 -m http.server 8080 --directory dist/web
+```
+
+Visit `http://localhost:8080/`. The Pages workflow publishes `dist/web` on
+pushes to `main` or manual dispatch when GitHub Actions is the Pages source.
+Browsers do not expose native desktop file paths. Clipboard access depends
+on browser permissions and a secure context (HTTPS or localhost).
+
+## Kit map
+
+| Area | Components and helpers |
+| --- | --- |
+| Appearance | [KitProvider, ThemeScope, ThemeSwitch, palette, motion, Override and Slot](#customization) |
+| Actions | [Button, Checkbox, Switch, radio, segmented controls, chips, tabs](#choices-and-navigation), [menus and SplitButton](#menus-and-split-actions) |
+| Editors | [Text, search, password, multiline](#text-editing), [numbers, steps, sliders, rating](#numeric-controls), [select, suggestions and tags](#selection-and-suggestions), [date, time and color](#dates-times-and-colors) |
+| Workflows | [Fields and forms](#form-validation), [async validation and submission](#asynchronous-validation-and-submission), [Resource and Debounce](#asynchronous-resources), [file drop and picker](#file-drops-and-picking) |
+| Display | [Surface, Card, Badge, Tag, Avatar, Kbd, Separator](#surfaces-and-display), [alerts, progress and empty states](#feedback-and-loading), [toast and clipboard](#toasts-and-clipboard-feedback) |
+| Navigation | [Disclosure, accordion, breadcrumb and pagination](#disclosure-and-navigation), [dialogs, drawers, sheets, popovers and tips](#modal-and-anchored-overlays), [command palette](#command-palette) |
+| Collections | [VirtualList, FollowEnd and TreeView](#virtual-lists-and-trees), [DataTable, filtering, sorting and editing](#data-tables) |
+| Desktop | [SplitPane, ZStack, sidebar, toolbar, status, back gestures and shortcuts](#desktop-layout-and-navigation) |
+| Blocks | [Stats, properties, page header, settings, filterable collection, master-detail and confirmation](#application-blocks) |
 
 ## A window view
 
@@ -33,7 +69,8 @@ func view() {
 ```
 
 Use `ui.View(view)` for window content. Mount `KitProvider` once per window.
-`Dark`, `Accent`, `ReduceMotion` and `Reveal` are independent signals. The
+`Dark`, `Accent`, `Spacing`, `ReduceMotion` and `Reveal` are independent signals.
+`Spacing` defaults to 4; the Gallery also offers 3.5 and 4.5. The
 motion switch can reduce motion but cannot override a desktop request for
 less motion. The four reveals (crossfade, eclipse, split, rise) draw the
 previous background over the new appearance, without a second view tree.
@@ -661,6 +698,20 @@ dialog. Supply `Title`, `Confirm` and `Cancel` labels. With `Destructive`
 set, Enter defaults to cancellation. `Disabled` gates the trigger and
 closes a pending prompt. For async work, start the operation in `run` and
 bind `Disabled` to its pending state (for example, `SubmitRunning`).
+
+## Performance
+
+Representative headless measurements on an Apple M5 Pro (darwin/arm64,
+Go 1.27.4). Run `go test -bench='VirtualList|DataTable' -benchmem .` to
+compare on your own machine. These measure a selection change or a viewport
+jump after mount, not loading, sorting or filtering the entire source.
+
+| Operation | 10,000 rows | 1,000,000 rows | Allocations/op |
+| --- | ---: | ---: | ---: |
+| VirtualList select | 2.77 µs | 2.76 µs | 0 |
+| VirtualList jump | 10.15 µs | 9.67 µs | 104 |
+| DataTable select | 3.07 µs | 3.03 µs | 0 |
+| DataTable jump | 18.74 µs | 17.87 µs | 164 |
 
 ## Verification
 

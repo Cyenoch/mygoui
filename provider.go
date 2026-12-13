@@ -21,11 +21,12 @@ type Appearance struct {
 	Dark, ReduceMotion *ui.Signal[bool]
 	Accent             *ui.Signal[Accent]
 	Reveal             *ui.Signal[Reveal]
+	Spacing            *ui.Signal[float32]
 }
 
 func NewAppearance(isDark bool, accent Accent) *Appearance {
 	return &Appearance{Dark: ui.NewSignal(isDark), Accent: ui.NewSignal(accent),
-		ReduceMotion: ui.NewSignal(false), Reveal: ui.NewSignal(Crossfade)}
+		ReduceMotion: ui.NewSignal(false), Reveal: ui.NewSignal(Crossfade), Spacing: ui.NewSignal[float32](4)}
 }
 
 // KitProvider owns the window theme and motion settings for its lifetime.
@@ -56,12 +57,18 @@ func KitProvider(appearance *Appearance, content func()) ui.Element {
 		accent       Accent
 		highContrast bool
 		textScale    float32
+		spacing      float32
 	}
 	ui.Watch(func() themeKey {
 		preferences := window.Preferences()
-		return themeKey{appearance.Dark.Get(), appearance.Accent.Get(), preferences.HighContrast, preferences.TextScale}
+		spacing := float32(4)
+		if appearance.Spacing != nil {
+			spacing = appearance.Spacing.Get()
+		}
+		return themeKey{appearance.Dark.Get(), appearance.Accent.Get(), preferences.HighContrast, preferences.TextScale, spacing}
 	}, func(key, _ themeKey) {
 		theme := Palette(key.dark, key.accent).Theme()
+		theme.Spacing = key.spacing
 		window.SetTheme(theme.WithPreferences(ui.Preferences{HighContrast: key.highContrast, TextScale: key.textScale}))
 	})
 	ui.Effect(func() {
