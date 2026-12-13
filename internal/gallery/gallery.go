@@ -131,13 +131,17 @@ func navigation(current, query *ui.Signal[string]) {
 var densities = map[float32]string{3.5: "Compact", 4: "Regular", 4.5: "Relaxed"}
 
 func toolbar(appearance *kit.Appearance, palette *command.State) {
-	kit.Toolbar("Appearance", func() {
+	size := ui.Current().Size()
+	brand := func() {
 		ui.Icon(lucide.Layers()).Style(style.Size(22), style.TextColor(style.Palette.Accent))
 		ui.Text("mygoui").Style(style.FontWeight(style.Bold), style.FontSize(18))
-		ui.Spacer()
+	}
+	find := func() {
 		kit.Button("Find", kit.ButtonOptions{Size: kit.Small, Variant: kit.Secondary, Override: kit.Override{Trailing: func() {
 			kit.Kbd(ui.KeyShortcut{Mods: ui.Cmd, Key: ui.KeyK}, kit.Override{})
 		}}}).OnClick(func() { palette.Open.Set(true) })
+	}
+	menus := func() {
 		menu := kit.DropdownOptions{Trigger: small}
 		kit.DropdownMenu("Accent", func(menu *ui.Menu) {
 			for accent := kit.Neutral; accent <= kit.Rose; accent++ {
@@ -154,7 +158,27 @@ func toolbar(appearance *kit.Appearance, palette *command.State) {
 				kit.MenuRadio(menu, name, appearance.Reveal, kit.Reveal(index))
 			}
 		}, menu)
+	}
+	switches := func() {
 		kit.Switch(appearance.ReduceMotion, "Reduce motion", kit.CheckOptions{})
 		kit.ThemeSwitch(appearance, kit.Override{})
-	}, style.Padding(10, 16), style.Gap(10))
+	}
+	ui.Show(func() bool { return size.Get().Width < 840 }, func() {
+		ui.Column().BaseStyle(style.NoShrink(true), style.Padding(8, 12), style.Gap(6),
+			style.Background(style.Palette.Surface), style.BorderWidth(0, 0, 1, 0), style.BorderColor(style.Palette.Border)).Children(func() {
+			ui.Row().BaseStyle(line, style.Wrap(true), style.Justify(style.SpaceBetween)).Children(func() {
+				row(func() { brand(); find() })
+				row(switches)
+			})
+			row(menus)
+		})
+	}, func() {
+		kit.Toolbar("Appearance", func() {
+			brand()
+			ui.Spacer()
+			find()
+			menus()
+			switches()
+		}, style.Padding(10, 16), style.Gap(10))
+	})
 }

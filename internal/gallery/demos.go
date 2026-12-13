@@ -51,7 +51,7 @@ func overview() {
 		row(func() {
 			kit.Avatar("Maya Lin", nil)
 			ui.Text("Maya Lin").Style(style.FontWeight(style.Semibold))
-			kit.Tag("Design", kit.Override{})
+			kit.Tag("Design", kit.Override{Style: []style.Attr{style.AlignSelf(style.Center)}})
 			ui.Spacer()
 			kit.SegmentedControl(level, kit.Choices{Label: "Access", Items: []kit.Choice{{Label: "Read"}, {Label: "Write"}, {Label: "Admin"}}})
 		})
@@ -207,7 +207,7 @@ ui.Current().Toast("Changes saved")`, func() {
 				ui.Current().ToastAction("Message archived", "Undo", notify("Restored"))
 			})
 			kit.Spinner("Syncing")
-			kit.Badge("Syncing", kit.Override{})
+			kit.Badge("Syncing", kit.Override{Style: []style.Attr{style.AlignSelf(style.Center)}})
 		})
 	})
 	demo("Progress", `kit.Progress(progress, "Upload")`, func() {
@@ -228,7 +228,7 @@ func overlays() {
 				kit.Button(modal.name, kit.ButtonOptions{Variant: kit.Secondary}).OnClick(func() { open.Set(true) })
 				modal.show(open, kit.ModalOptions{Label: modal.name}, func() {
 					kit.PageHeader(modal.name, "Press Escape to dismiss.", kit.Override{})
-					kit.Button("Done", kit.ButtonOptions{}).OnClick(func() { open.Set(false) })
+					kit.Button("Done", kit.ButtonOptions{}).Style(style.AlignSelf(style.Start)).OnClick(func() { open.Set(false) })
 				})
 			}
 			kit.ConfirmFlow("Delete", kit.ConfirmOptions{Title: "Delete this draft?", Confirm: "Delete draft", Cancel: "Keep", Destructive: true, Trigger: kit.ButtonOptions{Variant: kit.Danger}}, notify("Draft deleted"))

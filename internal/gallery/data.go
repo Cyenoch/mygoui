@@ -111,7 +111,7 @@ func inbox() {
 				ui.Column().Style(style.Padding(16), style.Gap(14)).Children(func() {
 					ui.Text(func() string { return messages[selected.Get()].subject }).Style(style.FontSize(18), style.FontWeight(style.Semibold))
 					ui.Text(func() string { return messages[selected.Get()].body })
-					kit.Button("Close message", small).OnClick(func() { selected.Set(-1) })
+					kit.Button("Close message", small).Style(style.AlignSelf(style.Start)).OnClick(func() { selected.Set(-1) })
 				})
 			},
 		}).Limits(ui.SplitLimits{FirstMin: 145, SecondMin: 190})
