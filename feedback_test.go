@@ -9,6 +9,59 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func TestInfoTonePaintsSkyIconInLightAndDark(test *testing.T) {
+	appearance := kit.NewAppearance(false, kit.Blue)
+	tester := ui.NewTesterWith(func() {
+		kit.KitProvider(appearance, func() {
+			ui.Column().Style(style.Gap(8)).Children(func() {
+				kit.Alert("Info alert", kit.NoticeOptions{Tone: kit.InfoTone})
+				kit.Callout("Info callout", kit.NoticeOptions{Tone: kit.InfoTone})
+				kit.Banner("Info banner", kit.NoticeOptions{Tone: kit.InfoTone})
+			})
+		})
+	}, 320, 260, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(test, tester)
+	findIconPixel := func(label string, want style.Color) (int, int) {
+		test.Helper()
+		box, found := tester.Find(label)
+		if !found {
+			test.Fatalf("missing %s", label)
+		}
+		frame := tester.Image()
+		minX, maxX := int(box.X)+12, int(box.X)+38
+		minY, maxY := int(box.Y), int(box.Y+box.H)
+		for y := minY; y < maxY; y++ {
+			for x := minX; x < maxX; x++ {
+				pixel := frame.RGBAAt(x, y)
+				if pixel.R == want.R && pixel.G == want.G && pixel.B == want.B {
+					return x, y
+				}
+			}
+		}
+		test.Fatalf("%s: no pixel matched Sky info color %v in icon area (%d..%d, %d..%d)",
+			label, want, minX, maxX, minY, maxY)
+		return 0, 0
+	}
+	labels := []string{"Info alert", "Info callout", "Info banner"}
+	coords := make([][2]int, len(labels))
+	lightWant := kit.Palette(false, kit.Blue).Info
+	for i, label := range labels {
+		x, y := findIconPixel(label, lightWant)
+		coords[i] = [2]int{x, y}
+		checkColor(test, tester, x, y, lightWant)
+	}
+	before := tester.Stats().Made
+	appearance.Dark.Set(true)
+	tester.Frame()
+	if tester.Stats().Made != before {
+		test.Fatal("theme switch remounted info notices")
+	}
+	darkWant := kit.Palette(true, kit.Blue).Info
+	for i := range labels {
+		checkColor(test, tester, coords[i][0], coords[i][1], darkWant)
+	}
+}
+
 func TestFeedbackAnnouncements(test *testing.T) {
 	message := ui.NewSignal("Saving")
 	warning := ui.NewSignal(false)

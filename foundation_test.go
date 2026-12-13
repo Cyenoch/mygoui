@@ -47,6 +47,75 @@ func TestContrast(t *testing.T) {
 	}
 }
 
+func TestBaseTokensInitializeAllSemanticColors(t *testing.T) {
+	for _, isDark := range []bool{false, true} {
+		base := kit.BaseTokens(isDark)
+		if base.Dark != isDark {
+			t.Fatalf("isDark=%v: got Dark=%v", isDark, base.Dark)
+		}
+		nonAccent := []struct {
+			name  string
+			color s.Color
+		}{
+			{"Background", base.Background},
+			{"Surface", base.Surface},
+			{"SurfaceRaised", base.SurfaceRaised},
+			{"SurfaceMuted", base.SurfaceMuted},
+			{"BorderSubtle", base.BorderSubtle},
+			{"Border", base.Border},
+			{"BorderStrong", base.BorderStrong},
+			{"Foreground", base.Foreground},
+			{"TextSecondary", base.TextSecondary},
+			{"TextMuted", base.TextMuted},
+			{"Success", base.Success},
+			{"Warning", base.Warning},
+			{"Danger", base.Danger},
+			{"Info", base.Info},
+			{"Tones.Teal", base.Tones.Teal},
+			{"Tones.Sky", base.Tones.Sky},
+			{"Tones.Orchid", base.Tones.Orchid},
+			{"Tones.Violet", base.Tones.Violet},
+			{"Tones.Rose", base.Tones.Rose},
+			{"Tones.Amber", base.Tones.Amber},
+			{"Tones.Green", base.Tones.Green},
+			{"Resting.Color", base.Resting.Color},
+			{"Raised.Color", base.Raised.Color},
+			{"Floating.Color", base.Floating.Color},
+		}
+		for _, field := range nonAccent {
+			if field.color.A == 0 {
+				t.Errorf("isDark=%v: %s has zero alpha (%v)", isDark, field.name, field.color)
+			}
+		}
+		if base.Success != base.Tones.Green || base.Warning != base.Tones.Amber ||
+			base.Danger != base.Tones.Rose || base.Info != base.Tones.Sky {
+			t.Errorf("isDark=%v: semantic tokens (%v, %v, %v, %v) do not match Tones (%v, %v, %v, %v)",
+				isDark, base.Success, base.Warning, base.Danger, base.Info,
+				base.Tones.Green, base.Tones.Amber, base.Tones.Rose, base.Tones.Sky)
+		}
+		for accent := kit.Neutral; accent <= kit.Rose; accent++ {
+			palette := kit.Palette(isDark, accent)
+			for _, field := range []struct {
+				name  string
+				color s.Color
+			}{
+				{"Accent", palette.Accent},
+				{"AccentStrong", palette.AccentStrong},
+				{"AccentSubtle", palette.AccentSubtle},
+				{"AccentForeground", palette.AccentForeground},
+			} {
+				if field.color.A == 0 {
+					t.Errorf("isDark=%v accent=%v: %s has zero alpha (%v)", isDark, accent, field.name, field.color)
+				}
+			}
+			if palette.Success != base.Tones.Green || palette.Warning != base.Tones.Amber ||
+				palette.Danger != base.Tones.Rose || palette.Info != base.Tones.Sky {
+				t.Errorf("isDark=%v accent=%v: palette semantic tokens mismatch Tones", isDark, accent)
+			}
+		}
+	}
+}
+
 func TestUnknownAccentName(t *testing.T) {
 	if got := kit.Accent(255).String(); got != "Accent(255)" {
 		t.Fatalf("unexpected accent name %q", got)

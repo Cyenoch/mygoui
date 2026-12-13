@@ -59,7 +59,13 @@ func shadow(offset, blur, alpha float32) s.BoxShadow {
 	return s.BoxShadow{Y: offset, Blur: blur, Color: s.RGB(0, 0, 0).Alpha(alpha)}
 }
 
-var light = Tokens{
+func withSemanticTokens(tokens Tokens) Tokens {
+	tokens.Success, tokens.Warning = tokens.Tones.Green, tokens.Tones.Amber
+	tokens.Danger, tokens.Info = tokens.Tones.Rose, tokens.Tones.Sky
+	return tokens
+}
+
+var light = withSemanticTokens(Tokens{
 	Background: neutrals[0], Surface: neutrals[0], SurfaceRaised: neutrals[0], SurfaceMuted: neutrals[2],
 	BorderSubtle: gray(.965), Border: gray(.935), BorderStrong: gray(.82),
 	Foreground: neutrals[11], TextSecondary: neutrals[8], TextMuted: gray(.55),
@@ -69,9 +75,9 @@ var light = Tokens{
 		Amber: s.Oklch(.545, .12, 68), Green: s.Oklch(.50, .12, 162),
 	},
 	Resting: shadow(1, 2, .035), Raised: shadow(6, 18, .065), Floating: shadow(20, 48, .105),
-}
+})
 
-var dark = Tokens{
+var dark = withSemanticTokens(Tokens{
 	Dark:       true,
 	Background: gray(.19), Surface: gray(.215), SurfaceRaised: gray(.24), SurfaceMuted: gray(.26),
 	BorderSubtle: gray(.25), Border: gray(.29), BorderStrong: gray(.40),
@@ -82,7 +88,7 @@ var dark = Tokens{
 		Amber: s.Oklch(.83, .12, 78), Green: s.Oklch(.79, .14, 162),
 	},
 	Resting: shadow(1, 2, .18), Raised: shadow(8, 22, .22), Floating: shadow(22, 55, .34),
-}
+})
 
 var accents = [...]struct{ day, dayStrong, ink, night, nightStrong s.Color }{
 	Neutral: {gray(.33), gray(.24), neutrals[0], gray(.80), gray(.91)},
@@ -108,8 +114,6 @@ func Palette(isDark bool, accent Accent) Tokens {
 		palette.Accent, palette.AccentStrong, palette.AccentForeground = colors.day, colors.dayStrong, colors.ink
 		palette.AccentSubtle = colors.day.Alpha(.12)
 	}
-	palette.Success, palette.Warning = palette.Tones.Green, palette.Tones.Amber
-	palette.Danger, palette.Info = palette.Tones.Rose, palette.Tones.Sky
 	return palette
 }
 
