@@ -25,16 +25,20 @@ type ToggleItem struct {
 
 var (
 	radioFace    = s.Of(markFace, s.Radius(9))
-	radioDot     = s.Of(s.Size(8), s.Radius(4), s.Background(s.Palette.AccentText))
+	radioDot     = s.Of(markGlyph, s.Size(8), s.Radius(4), s.Background(s.Palette.AccentText))
+	choiceRow    = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.NoShrink(true))
+	tabList      = s.Of(choiceRow, s.Gap(4))
+	chipRow      = s.Of(s.Direction(s.Horizontal), s.Gap(6), s.Wrap(true))
 	choiceButton = s.Of(buttonStyle, buttonSizes[Small], buttonFaces[Ghost], s.TextColor(s.Palette.TextMuted),
 		s.Hover(s.TextColor(s.Palette.Text)), s.Checked(s.TextColor(s.Palette.Text)))
 	tabFace = s.Of(choiceButton, s.Radius(0), s.BorderWidth(0, 0, 2, 0), s.BorderColor(s.Transparent),
 		s.Checked(s.BorderColor(s.Palette.Focus)))
-	tray        = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(3), s.Padding(3), s.Radius(12), s.Background(s.Palette.SurfaceHover))
-	segmentFace = s.Of(choiceButton, s.Checked(s.Background(s.Palette.Surface), s.Shadow(s.BoxShadow{Y: 1, Blur: 3, Color: s.Palette.Text.Alpha(.09)})))
-	chipFace    = s.Of(choiceButton, s.Radius(18), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+	tray        = s.Of(choiceRow, s.Gap(3), s.Padding(3), s.Radius(12), s.Background(s.LightDark(s.Palette.SurfaceHover, s.Palette.Surface)))
+	segmentFace = s.Of(choiceButton, s.Hover(s.Background(s.LightDark(s.Palette.SurfacePressed, s.Palette.SurfaceHover))),
+		s.Checked(s.Background(s.LightDark(s.Palette.Surface, s.Palette.SurfacePressed)), s.Shadow(s.BoxShadow{Y: 1, Blur: 3, Color: s.RGB(0, 0, 0).Alpha(.09)})))
+	chipFace = s.Of(choiceButton, s.Radius(18), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 		s.Checked(s.Background(s.Palette.Accent.Alpha(.10)), s.BorderColor(s.Palette.Focus)))
-	cardFace = s.Of(s.Padding(14), s.Radius(14), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+	radioCardRow = s.Of(checkRow, s.Padding(14), s.Radius(14), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 		s.Background(s.Palette.Surface), s.Hover(s.Background(s.Palette.SurfaceHover)),
 		s.Checked(s.Background(s.Palette.Accent.Alpha(.06)), s.BorderColor(s.Palette.Focus)), checkMotion)
 )
@@ -60,7 +64,7 @@ func (choices Choices) row(root ui.Element, item func() ui.Element, face s.Attr)
 
 func Tabs(selected *ui.Signal[int], choices Choices) ui.Element {
 	parts := ui.TabsBase(selected)
-	return choices.row(parts.List.Style(s.Gap(4)), parts.Tab, tabFace)
+	return choices.row(parts.List.BaseStyle(tabList), parts.Tab, tabFace)
 }
 
 func SegmentedControl(selected *ui.Signal[int], choices Choices) ui.Element {
@@ -69,29 +73,26 @@ func SegmentedControl(selected *ui.Signal[int], choices Choices) ui.Element {
 }
 
 func RadioGroup(selected *ui.Signal[int], choices Choices) ui.Element {
-	return radios(selected, choices, false)
+	return radios(selected, choices, checkRow)
 }
 
 func RadioCards(selected *ui.Signal[int], choices Choices) ui.Element {
-	return radios(selected, choices, true)
+	return radios(selected, choices, radioCardRow)
 }
 
-func radios(selected *ui.Signal[int], choices Choices, cards bool) ui.Element {
+func radios(selected *ui.Signal[int], choices Choices, row s.Attr) ui.Element {
 	active := ui.NewSelector(selected)
 	return ui.RadioGroup(func() {
 		for index, choice := range choices.Items {
 			root := choice.setup(ui.RadioBase(selected, index))
-			if cards {
-				root.Style(cardFace)
-			}
 			options := CheckOptions{Override: choice.Override, Indicator: choice.RadioIndicator}
-			options.build(root, choice.Label, func() ui.Element {
+			options.build(root, choice.Label, row, func() ui.Element {
 				return selectionMark(func() bool { return active.Is(index) }, radioFace, func() ui.Element {
 					return ui.Box().BaseStyle(radioDot)
 				})
 			})
 		}
-	}).Label(choices.Label).Style(s.Gap(8)).Style(choices.Style...)
+	}).Label(choices.Label).Style(choices.Style...)
 }
 
 func ToggleGroup(label string, items []ToggleItem, style ...s.Attr) ui.Element {
@@ -100,7 +101,7 @@ func ToggleGroup(label string, items []ToggleItem, style ...s.Attr) ui.Element {
 }
 
 func ChipGroup(label string, items []ToggleItem, style ...s.Attr) ui.Element {
-	return ui.Row().Role(ui.RoleGroup).Label(label).FocusGroup(ui.Horizontal).Style(s.Gap(6), s.Wrap(true)).Style(style...).Children(func() {
+	return ui.Row().Role(ui.RoleGroup).Label(label).FocusGroup(ui.Horizontal).BaseStyle(chipRow).Style(style...).Children(func() {
 		buildToggles(items, chipFace)
 	})
 }
