@@ -15,6 +15,69 @@ func settleForm(tester *ui.Tester) {
 	tester.Frame()
 }
 
+func TestAsyncFieldDoesNotSuspendForm(test *testing.T) {
+	synctest.Test(test, func(test *testing.T) {
+		name := ui.NewSignal("Ada")
+		tester := ui.NewTesterWith(func() {
+			ui.Loading(func() { ui.Text("Loading profile") }, func() {
+				field := kit.NewAsyncField(name, requiredName, func(ctx context.Context, _ string) string {
+					<-ctx.Done()
+					return ""
+				})
+				kit.Field("Name", kit.FieldOptions{State: field}, func() { kit.TextInput(name, kit.InputOptions{}) })
+			})
+		}, 320, 160, ui.TesterOptions{})
+		checkRetained(test, tester)
+		if tester.HasExactText("Loading profile") {
+			test.Fatal("validation suspended the enclosing form")
+		}
+		if err := tester.Click("Name"); err != nil {
+			test.Fatal(err)
+		}
+		tester.Key(ui.Cmd, ui.KeyA)
+		tester.Type("Grace")
+		if name.Peek() != "Grace" {
+			test.Fatal("editor unavailable during validation")
+		}
+	})
+}
+
+func TestSubmissionDropsLateResultAfterUnmount(test *testing.T) {
+	synctest.Test(test, func(test *testing.T) {
+		visible := ui.NewSignal(true)
+		name := ui.NewSignal("Ada")
+		started := make(chan context.Context, 1)
+		release := make(chan struct{})
+		var save *kit.Submission
+		tester := ui.NewTesterWith(func() {
+			ui.Show(visible, func() {
+				form := kit.NewForm(kit.NewField(name, requiredName))
+				save = kit.NewSubmission(form, name.Get, func(ctx context.Context, _ string) error {
+					started <- ctx
+					<-release
+					return errors.New("late result")
+				})
+			})
+		}, 320, 120, ui.TesterOptions{})
+		checkRetained(test, tester)
+		save.Submit()
+		tester.Frame()
+		request := <-started
+		visible.Set(false)
+		tester.Frame()
+		if request.Err() == nil {
+			test.Error("unmount did not cancel submission")
+		}
+		visible.Set(true)
+		tester.Frame()
+		close(release)
+		settleForm(tester)
+		if save.Phase() != kit.SubmitIdle || save.Err() != nil {
+			test.Fatal("late result reached the remounted form")
+		}
+	})
+}
+
 func TestAsyncFieldRejectsObsoleteValidation(test *testing.T) {
 	synctest.Test(test, func(test *testing.T) {
 		name := ui.NewSignal("first")

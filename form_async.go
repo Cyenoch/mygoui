@@ -16,16 +16,23 @@ func newRequest[Value, Result any](value Value) *formRequest[Value, Result] {
 }
 
 func watchRequest[Value, Result any](source func() *formRequest[Value, Result], work func(context.Context, Value) Result) {
+	window := ui.Current()
 	ui.Watch(source, func(request, _ *formRequest[Value, Result]) {
 		if request == nil {
 			return
 		}
+		ctx, cancel := context.WithCancel(context.Background())
+		ui.OnCleanup(cancel)
 		value := request.value
-		result := ui.NewAsync[struct{}](nil, func(ctx context.Context, _ struct{}) (*Result, error) {
+		go func() {
 			answer := work(ctx, value)
-			return &answer, nil
-		})
-		ui.Watch(result.Get, func(answer, _ *Result) { request.result.Set(answer) })
+			window.Post(func() {
+				defer cancel()
+				if ctx.Err() == nil {
+					request.result.Set(&answer)
+				}
+			})
+		}()
 	})
 }
 
