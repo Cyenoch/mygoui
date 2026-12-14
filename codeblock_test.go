@@ -99,19 +99,24 @@ func TestCodeBlockSyntaxLineNumbersHighlightSearchAndCollapse(t *testing.T) {
 		t.Fatalf("expected expanded CodeBlock to show all 8 lines, texts=%v", tester.Texts())
 	}
 
-	// Highlighted line 6 should have AccentSubtle background tint (under Blue accent, B > R).
-	lineSix, ok := tester.Find("6")
-	if !ok {
-		t.Fatal("missing line number 6")
+	// Sample each row's right padding, clear of glyphs and search matches.
+	img := tester.Image()
+	background := func(line string) color.RGBA {
+		t.Helper()
+		r, ok := tester.Find(line)
+		if !ok {
+			t.Fatalf("missing code line %q", line)
+		}
+		return img.RGBAAt(int(r.X+r.W+8), int(r.Center().Y))
 	}
-	bgPx := tester.Image().RGBAAt(int(lineSix.X+40), int(lineSix.Center().Y))
-	if bgPx.B <= bgPx.R {
-		t.Fatalf("expected highlighted line 6 to carry Blue AccentSubtle tint, got %v", bgPx)
+	bgPx := background(`func greet(name string) {`)
+	plain := background(`	fmt.Println("hello", name, 42)`)
+	if bgPx.B <= bgPx.R || bgPx.R >= plain.R || plain.B != plain.R {
+		t.Fatalf("expected Blue AccentSubtle on line 6 and a neutral line 7, got %v and %v", bgPx, plain)
 	}
 
 	// Verify syntax highlighting produces chromatic token pixels (not monochrome).
 	hasChromaticToken := false
-	img := tester.Image()
 	b := img.Bounds()
 	for y := b.Min.Y; y < b.Max.Y; y++ {
 		for x := b.Min.X; x < b.Max.X; x++ {
