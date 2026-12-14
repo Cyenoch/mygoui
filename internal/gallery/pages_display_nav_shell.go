@@ -570,6 +570,60 @@ func main() {
 				})
 			},
 		},
+		{
+			ID:       "Timeline",
+			Title:    "Timeline",
+			Summary:  "Vertical activity timeline with 1px connectors, semantic icon/dot nodes, tabular monospace timestamps, and custom slots.",
+			Keywords: "timeline activity feed audit log events history",
+			Tag:      "New",
+			Code: `kit.Timeline([]kit.TimelineItem{
+	{Actor: "CI Runner", Title: "verified 428 unit & race tests", Time: "14:22", Tone: kit.TimelineSuccess, Icon: lucide.Check()},
+	{Actor: "Alex", Title: "pushed commit 8a18e74 to main", Time: "14:18", Tone: kit.TimelineInfo, Icon: lucide.GitCommitHorizontal()},
+}, kit.TimelineOptions{Label: "Deployment timeline"})`,
+			WhenToUse: []string{
+				"Display chronological activity, audit logs, or deployment stages with clear visual hierarchy.",
+			},
+			API: []apiRow{
+				{"Items", "[]TimelineItem", "Events with Actor, Title, Time, Tone, Icon/Avatar, and Content slot"},
+				{"Pending", "bool", "Renders the trailing item with a dashed line and Spinner"},
+				{"Expandable", "bool", "Allows collapsing/expanding item Content slot"},
+			},
+			Preview: func(_ int) {
+				kit.Timeline([]kit.TimelineItem{
+					{
+						Actor:       "Production",
+						Title:       "rollout reached 100% of edge regions",
+						Description: "Zero 5xx regressions detected across 120k requests.",
+						Time:        "14:30",
+						Tone:        kit.TimelineSuccess,
+						Icon:        lucide.Check(),
+						Content: func() {
+							kit.BadgeWith("v0.5.0-rc2", kit.BadgeOptions{Tone: kit.BadgeSuccess, Pill: true})
+						},
+					},
+					{
+						Actor:       "Elena",
+						Title:       "promoted canary build #419",
+						Description: "Verified Oklab contrast and ReduceMotion transitions.",
+						Time:        "14:18",
+						Tone:        kit.TimelineInfo,
+						Icon:        lucide.Rocket(),
+					},
+					{
+						Actor: "Security scan",
+						Title: "flagged outdated transitive checksum",
+						Time:  "13:52",
+						Tone:  kit.TimelineWarning,
+					},
+					{
+						Actor: "Build agent",
+						Title: "signing macOS universal binary...",
+						Time:  "Now",
+						Tone:  kit.TimelineNeutral,
+					},
+				}, kit.TimelineOptions{Label: "Release activity", Pending: true})
+			},
+		},
 	}
 }
 
@@ -718,6 +772,127 @@ kit.Collapsible(kit.Disclosure{
 							kit.KeyValue("UI kit", "mygoui v0.5.0", kit.Override{})
 						})
 					},
+				})
+			},
+		},
+		{
+			ID:       "Steps",
+			Title:    "Steps",
+			Summary:  "Horizontal and vertical multi-step wizard indicator with completed checkmarks, current ring, and error states.",
+			Keywords: "steps stepper wizard onboarding progress flow",
+			Tag:      "New",
+			Code: `step := ui.NewSignal(1)
+kit.Steps([]kit.StepItem{
+	{Title: "Account", Description: "Configure workspace"},
+	{Title: "Security", Description: "Verify 2FA device"},
+	{Title: "Deploy", Description: "Launch cluster"},
+}, step, kit.StepsOptions{
+	Label:    "Onboarding steps",
+	OnSelect: func(i int) { step.Set(i) },
+})`,
+			WhenToUse: []string{
+				"Guide users through linear multi-step onboarding, setup, or checkout flows.",
+			},
+			WhenNotToUse: []string{
+				"Use Stepper for numeric value adjustments (- / +) inside forms.",
+			},
+			API: []apiRow{
+				{"current", "IntValue", "Active step index (int or reactive reader); len(items) completes all"},
+				{"Orientation", "StepsOrientation", "StepsHorizontal or StepsVertical"},
+				{"OnSelect", "func(int)", "Makes completed steps clickable for stepping back"},
+			},
+			Keyboard: []keyRow{
+				{"Arrows / Home / End", "Move focus between step triggers"},
+				{"Enter / Space", "Return to a completed step"},
+			},
+			Preview: func(_ int) {
+				step := ui.NewSignal(1)
+				items := []kit.StepItem{
+					{ID: "plan", Title: "Workspace", Description: "Name and region"},
+					{ID: "auth", Title: "Access keys", Description: "Token scopes"},
+					{ID: "ship", Title: "Deploy", Description: "Verify rollout"},
+				}
+				demoStack(func() {
+					kit.Steps(items, step, kit.StepsOptions{
+						Label:    "Setup progress",
+						OnSelect: func(i int) { step.Set(i) },
+					})
+					demoRow(func() {
+						kit.Button("Back", kit.ButtonOptions{Size: kit.Small, Variant: kit.Secondary}).
+							Disabled(func() bool { return step.Get() <= 0 }).
+							OnClick(func() { step.Set(max(0, step.Peek()-1)) })
+						kit.Button("Next step", kit.ButtonOptions{Size: kit.Small, Variant: kit.Primary}).
+							Disabled(func() bool { return step.Get() >= len(items) }).
+							OnClick(func() { step.Set(min(len(items), step.Peek()+1)) })
+					})
+				})
+			},
+			Variants: func(_ int) {
+				demoPanel("Vertical with error state", func() {
+					kit.Steps([]kit.StepItem{
+						{Title: "Clone repository", Description: "Fetched 124 objects"},
+						{Title: "Compile binary", Error: "Missing CGO toolchain"},
+						{Title: "Publish artifact", Description: "Pending build"},
+					}, 1, kit.StepsOptions{Orientation: kit.StepsVertical, Label: "Build pipeline"})
+				})
+			},
+		},
+		{
+			ID:       "DocumentTabs",
+			Title:    "Document tabs",
+			Summary:  "IDE-style reorderable document tab strip built on beta.13 TabsBase with close buttons, dirty dots, pinned tabs, and + button.",
+			Keywords: "document tabs editor strip drag reorder close dirty pinned",
+			Tag:      "New",
+			Code: `tabs := ui.NewSignalFunc([]kit.DocumentTab{
+	{Key: "main.go", Title: "main.go", Icon: lucide.FileCode2(), Dirty: true},
+	{Key: "tokens.go", Title: "tokens.go", Icon: lucide.Palette()},
+}, nil)
+selected := ui.NewSignal(0)
+kit.DocumentTabs(tabs, selected, kit.DocumentTabsOptions{Label: "Open files"})`,
+			WhenToUse: []string{
+				"Manage open editors, query buffers, or workspaces with drag reordering and close buttons.",
+			},
+			API: []apiRow{
+				{"NoReorder / NoClose", "bool", "Disable beta.13 TabsBase drag reorder or close buttons"},
+				{"Dirty / Pinned", "bool", "Show unsaved indicator dot or lock icon-only pinned tab"},
+				{"OnAdd", "func()", "Shows trailing + new-tab action button"},
+			},
+			Keyboard: []keyRow{
+				{"Left / Right / Home / End", "Navigate between open tabs"},
+				{"Delete / Backspace", "Close focused unpinned tab"},
+			},
+			Preview: func(_ int) {
+				counter := 3
+				tabs := ui.NewSignalFunc([]kit.DocumentTab{
+					{Key: "readme", Title: "README.md", Icon: lucide.FileText(), Pinned: true},
+					{Key: "actions.go", Title: "actions.go", Icon: lucide.FileCode2(), Dirty: true},
+					{Key: "tokens.go", Title: "tokens.go", Icon: lucide.Palette()},
+					{Key: "gallery.go", Title: "gallery.go", Icon: lucide.Layers()},
+				}, nil)
+				selected := ui.NewSignal(1)
+				demoStack(func() {
+					kit.DocumentTabs(tabs, selected, kit.DocumentTabsOptions{
+						Label: "Editor tabs",
+						OnAdd: func() {
+							counter++
+							next := append(slices.Clone(tabs.Peek()), kit.DocumentTab{
+								Key:   fmt.Sprintf("untitled-%d", counter),
+								Title: fmt.Sprintf("untitled-%d.go", counter),
+								Icon:  lucide.FileCode2(),
+								Dirty: true,
+							})
+							tabs.Set(next)
+							selected.Set(len(next) - 1)
+						},
+					})
+					ui.Text(func() string {
+						list := tabs.Get()
+						idx := selected.Get()
+						if idx >= 0 && idx < len(list) {
+							return "Active document: " + list[idx].Title
+						}
+						return "No active document"
+					}).BaseStyle(s.FontSize(kit.TypeScale.XS))
 				})
 			},
 		},

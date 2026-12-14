@@ -8,6 +8,7 @@ import (
 
 	"github.com/Cyenoch/mygoicons/lucide"
 	kit "github.com/Cyenoch/mygoui"
+	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -495,6 +496,183 @@ kit.Tabs(tab, kit.Choices{
 				})
 			},
 		},
+		{
+			ID:       "ButtonGroup",
+			Title:    "Button group",
+			Summary:  "Joined horizontal or vertical button strip sharing 1px borders, outer Radii.Control corners, and hover/focus z-index lift.",
+			Keywords: "button group segmented split outline solid toolbar",
+			Tag:      "New",
+			Code: `kit.ButtonGroup([]kit.ButtonGroupItem{
+	{Label: "Cut", Icon: lucide.Scissors(), OnClick: func() {}},
+	{Label: "Copy", Icon: lucide.Copy(), OnClick: func() {}},
+	{Label: "Paste", Icon: lucide.Clipboard(), OnClick: func() {}},
+}, kit.ButtonGroupOptions{Label: "Edit actions"})`,
+			WhenToUse: []string{
+				"Join closely related actions into a single bordered unit without double seams.",
+				"Use Solid variant for high-emphasis primary action bars.",
+			},
+			API: []apiRow{
+				{"Orientation", "ButtonGroupOrientation", "ButtonGroupHorizontal or ButtonGroupVertical"},
+				{"Variant", "ButtonGroupVariant", "ButtonGroupOutline or ButtonGroupSolid"},
+				{"Size", "Size", "Small, Medium, or Large"},
+				{"IconOnly", "bool", "Render square icon-only segment using Label for accessibility"},
+			},
+			Keyboard: []keyRow{
+				{"Tab", "Move between segments"},
+				{"Enter / Space", "Activate the focused segment"},
+			},
+			Preview: func(_ int) {
+				demoStack(func() {
+					demoRow(func() {
+						kit.ButtonGroup([]kit.ButtonGroupItem{
+							{Label: "Day", OnClick: notifyAction("Day view")},
+							{Label: "Week", OnClick: notifyAction("Week view")},
+							{Label: "Month", OnClick: notifyAction("Month view")},
+						}, kit.ButtonGroupOptions{Label: "Range selector"})
+						kit.ButtonGroup([]kit.ButtonGroupItem{
+							{Label: "Deploy", Icon: lucide.Rocket(), OnClick: notifyAction("Deploying")},
+							{Label: "More options", Icon: lucide.ChevronDown(), IconOnly: true, OnClick: notifyAction("More options")},
+						}, kit.ButtonGroupOptions{Label: "Deploy group", Variant: kit.ButtonGroupSolid})
+					})
+				})
+			},
+			Variants: func(_ int) {
+				demoRow(func() {
+					kit.ButtonGroup([]kit.ButtonGroupItem{
+						{Label: "Profile", Icon: lucide.User()},
+						{Label: "Billing", Icon: lucide.CreditCard()},
+						{Label: "Tokens", Icon: lucide.KeyRound()},
+					}, kit.ButtonGroupOptions{Label: "Vertical group", Orientation: kit.ButtonGroupVertical, Size: kit.Small})
+				})
+			},
+		},
+		{
+			ID:       "ActionButton",
+			Title:    "Action button",
+			Summary:  "Async-aware button with explicit Idle/Loading/Success/Error state machine, re-entry lock, and auto-reset.",
+			Keywords: "action button async spinner loading success error",
+			Tag:      "New",
+			Code: `kit.ActionButton("Save changes", func(ctx context.Context) error {
+	return saveRecord(ctx)
+}, kit.ActionButtonOptions{
+	LoadingLabel: "Saving...",
+	SuccessLabel: "Saved",
+	ErrorLabel:   "Failed",
+})`,
+			WhenToUse: []string{
+				"Run single async mutations with immediate inline spinner and success/error feedback.",
+				"Prevent accidental duplicate submissions while preserving keyboard focus.",
+			},
+			API: []apiRow{
+				{"Phase", "*ui.Signal[ActionPhase]", "Optional external state signal (ActionIdle/Loading/Success/Error)"},
+				{"ResetAfter", "time.Duration", "Auto-reset delay after completion (default 2.2s; <0 disables)"},
+				{"MinWidth", "float32", "Minimum width floor preventing layout jitter across states"},
+			},
+			Keyboard: []keyRow{
+				{"Enter / Space", "Trigger async callback when idle"},
+			},
+			Preview: func(_ int) {
+				shouldFail := ui.NewSignal(false)
+				demoStack(func() {
+					demoRow(func() {
+						kit.ActionButton("Publish release", func(ctx context.Context) error {
+							select {
+							case <-time.After(350 * time.Millisecond):
+								if shouldFail.Peek() {
+									return fmt.Errorf("upstream timeout")
+								}
+								return nil
+							case <-ctx.Done():
+								return ctx.Err()
+							}
+						}, kit.ActionButtonOptions{
+							Variant:      kit.Primary,
+							LoadingLabel: "Publishing...",
+							SuccessLabel: "Published",
+							ErrorLabel:   "Retry failed",
+						})
+						kit.Checkbox(shouldFail, "Simulate error", kit.CheckOptions{})
+					})
+				})
+			},
+			Variants: func(_ int) {
+				demoPanel("Explicit ActionPhase states", func() {
+					demoRow(func() {
+						kit.ActionButton("Idle", nil, kit.ActionButtonOptions{Variant: kit.Secondary, Phase: ui.NewSignal(kit.ActionIdle)})
+						kit.ActionButton("Syncing", nil, kit.ActionButtonOptions{Variant: kit.Secondary, LoadingLabel: "Syncing...", Phase: ui.NewSignal(kit.ActionLoading)})
+						kit.ActionButton("Done", nil, kit.ActionButtonOptions{Variant: kit.Secondary, SuccessLabel: "Synced", Phase: ui.NewSignal(kit.ActionSuccess)})
+						kit.ActionButton("Error", nil, kit.ActionButtonOptions{Variant: kit.Secondary, ErrorLabel: "Failed", Phase: ui.NewSignal(kit.ActionError)})
+					})
+				})
+			},
+		},
+		{
+			ID:       "ConfirmMorph",
+			Title:    "Confirm morph",
+			Summary:  "In-place morphing confirmation pill that expands smoothly into Confirm/Cancel without a modal dialog.",
+			Keywords: "confirm morph inline destructive delete cancel",
+			Tag:      "New",
+			Code: `kit.ConfirmMorph("Delete project", func(ctx context.Context) error {
+	return deleteProject(ctx)
+}, kit.ConfirmMorphOptions{
+	Icon:        lucide.Trash2(),
+	Prompt:      "Delete forever?",
+	Destructive: true,
+})`,
+			WhenToUse: []string{
+				"Confirm destructive or irreversible row/card actions inline without breaking flow.",
+			},
+			WhenNotToUse: []string{
+				"Use AlertDialog when consequences require multi-sentence explanation or explicit checkbox consent.",
+			},
+			API: []apiRow{
+				{"Destructive", "bool", "Renders confirm button with high-contrast Danger fill"},
+				{"Prompt", "string", "Optional inline confirmation prompt beside actions"},
+				{"ConfirmTimeout", "time.Duration", "Timeout returning unanswered prompt to Idle (default 5s)"},
+			},
+			Keyboard: []keyRow{
+				{"Enter / Space", "Open confirmation pill or activate focused choice"},
+				{"Escape", "Cancel confirmation and return focus to trigger"},
+			},
+			Preview: func(_ int) {
+				demoRow(func() {
+					kit.ConfirmMorph("Delete workspace", func(ctx context.Context) error {
+						select {
+						case <-time.After(280 * time.Millisecond):
+							return nil
+						case <-ctx.Done():
+							return ctx.Err()
+						}
+					}, kit.ConfirmMorphOptions{
+						Icon:         lucide.Trash2(),
+						Prompt:       "Delete?",
+						ConfirmLabel: "Delete",
+						DoneLabel:    "Deleted",
+						Destructive:  true,
+					})
+					kit.ConfirmMorph("Reset tokens", nil, kit.ConfirmMorphOptions{
+						Icon:         lucide.RotateCcw(),
+						Prompt:       "Reset to defaults?",
+						ConfirmLabel: "Reset",
+					})
+				})
+			},
+			Variants: func(_ int) {
+				demoPanel("Expanded & completed states", func() {
+					demoRow(func() {
+						kit.ConfirmMorph("Revoke key", nil, kit.ConfirmMorphOptions{
+							Prompt:      "Revoke?",
+							Destructive: true,
+							Phase:       ui.NewSignal(kit.ConfirmConfirming),
+						})
+						kit.ConfirmMorph("Revoke key", nil, kit.ConfirmMorphOptions{
+							DoneLabel: "Revoked",
+							Phase:     ui.NewSignal(kit.ConfirmDone),
+						})
+					})
+				})
+			},
+		},
 	}
 }
 
@@ -917,6 +1095,202 @@ kit.Form(func() {
 						Hint: "Supports PNG, SVG, Go, and JSON files",
 					})
 					ui.Text(picked).BaseStyle(s.FontSize(kit.TypeScale.XS))
+				})
+			},
+		},
+		{
+			ID:       "InlineEdit",
+			Title:    "Inline edit",
+			Summary:  "Click-to-edit text transforming in place into a neutral Foreground-focused input with Enter commit and Escape revert.",
+			Keywords: "inline edit rename editable text field",
+			Tag:      "New",
+			Code: `title := ui.NewSignal("Production cluster")
+kit.InlineEdit(title, kit.InlineEditOptions{
+	Label:       "Cluster name",
+	Placeholder: "Untitled cluster",
+	Variant:     kit.InlineTitle,
+	ShowActions: true,
+})`,
+			WhenToUse: []string{
+				"Allow quick renaming of titles, descriptions, or table labels without opening a dialog.",
+			},
+			API: []apiRow{
+				{"BlurAction", "InlineEditBlurAction", "InlineBlurCommit (default) or InlineBlurCancel"},
+				{"Variant", "InlineEditVariant", "InlineBody or InlineTitle"},
+				{"Validate / OnCommit", "func(string) ...", "Inline validation error and commit callback"},
+				{"ShowActions", "bool", "Display Check/X quick action buttons while editing"},
+			},
+			Keyboard: []keyRow{
+				{"Enter / Space / F2", "Enter edit mode"},
+				{"Enter", "Commit draft and exit edit mode"},
+				{"Escape", "Discard draft and restore previous value"},
+			},
+			Preview: func(_ int) {
+				title := ui.NewSignal("Edge Gateway v2")
+				desc := ui.NewSignal("Click to edit this environment summary in place.")
+				demoStack(func() {
+					kit.InlineEdit(title, kit.InlineEditOptions{
+						Label:       "Service title",
+						Placeholder: "Untitled service",
+						Variant:     kit.InlineTitle,
+						ShowActions: true,
+						Validate: func(v string) string {
+							if strings.TrimSpace(v) == "" {
+								return "Service title cannot be empty."
+							}
+							return ""
+						},
+					})
+					kit.InlineEdit(desc, kit.InlineEditOptions{
+						Label:       "Service description",
+						Placeholder: "Add a description...",
+						BlurAction:  kit.InlineBlurCancel,
+					})
+				})
+			},
+		},
+		{
+			ID:       "OTPInput",
+			Title:    "OTP input",
+			Summary:  "Segmented verification code input backed by beta.13 ui.OneTimeCodeInput with tabular numerals and neutral focus.",
+			Keywords: "otp verification code pin mfa 2fa digits",
+			Tag:      "New",
+			Code: `code := ui.NewSignal("")
+kit.OTPInput(code, kit.OTPInputOptions{
+	Label:  "Verification code",
+	Groups: []int{3, 3},
+})`,
+			WhenToUse: []string{
+				"Collect fixed-length multi-factor or email verification codes with paste splitting.",
+			},
+			API: []apiRow{
+				{"Length", "int", "Number of character slots (default 6)"},
+				{"Groups", "[]int", "Optional dash-separated groupings (e.g. []int{3, 3})"},
+				{"Alphanumeric / Masked", "bool", "Accept letters+digits or mask characters like a password"},
+				{"Error / Disabled", "string / bool", "Validation error message or disabled state"},
+			},
+			Keyboard: []keyRow{
+				{"0-9 / Paste", "Fill slots left-to-right and distribute pasted codes"},
+				{"Backspace", "Step back and clear previous slot"},
+				{"Left / Right", "Move between code slots"},
+			},
+			Preview: func(_ int) {
+				code := ui.NewSignal("482")
+				doneMsg := ui.NewSignal("Enter 6 digits or paste a code (e.g. 482910)")
+				demoStack(func() {
+					kit.OTPInput(code, kit.OTPInputOptions{
+						Label:  "Two-factor code",
+						Groups: []int{3, 3},
+						OnComplete: func(val string) {
+							doneMsg.Set("Completed code: " + val)
+						},
+					})
+					ui.Text(doneMsg).BaseStyle(s.FontSize(kit.TypeScale.XS))
+				})
+			},
+			Variants: func(_ int) {
+				demoStack(func() {
+					demoPanel("Error & Disabled", func() {
+						demoStack(func() {
+							kit.OTPInput(ui.NewSignal("12"), kit.OTPInputOptions{
+								Label:  "Invalid code",
+								Length: 4,
+								Error:  "Verification code expired.",
+							})
+							kit.OTPInput(ui.NewSignal("9042"), kit.OTPInputOptions{
+								Label:    "Disabled code",
+								Length:   4,
+								Disabled: true,
+							})
+						})
+					})
+				})
+			},
+		},
+		{
+			ID:       "ShortcutRecorder",
+			Title:    "Shortcut recorder",
+			Summary:  "Native beta.13 ShortcutRecorder wrapped in M3b flat centered Kbd keycaps with recording status and clear button.",
+			Keywords: "shortcut hotkey keybinding recorder kbd",
+			Tag:      "New",
+			Code: `hotkey := ui.NewSignal(ui.KeyShortcut{Mods: ui.Cmd | ui.Shift, Key: ui.KeyK})
+kit.ShortcutRecorder(hotkey, kit.ShortcutRecorderOptions{
+	Label: "Open command palette",
+})`,
+			WhenToUse: []string{
+				"Let users bind custom global or window keyboard shortcuts in settings.",
+			},
+			API: []apiRow{
+				{"Placeholder / RecordingPrompt", "string", "Idle and active recording prompt text"},
+				{"Validate", "func(ui.KeyShortcut) error", "Reject conflicting or reserved key chords"},
+				{"OnRecording", "func(bool)", "Notified when recording starts or ends"},
+			},
+			Keyboard: []keyRow{
+				{"Click / Enter / Space", "Start recording next key chord"},
+				{"Escape", "Cancel recording without changing the shortcut"},
+				{"Backspace / Delete", "Clear recorded shortcut"},
+			},
+			Preview: func(_ int) {
+				shortcut := ui.NewSignal(ui.KeyShortcut{Mods: ui.Cmd | ui.Shift, Key: ui.KeyP})
+				status := ui.NewSignal("")
+				demoStack(func() {
+					kit.ShortcutRecorder(shortcut, kit.ShortcutRecorderOptions{
+						Label: "Quick action shortcut",
+						OnRecording: func(on bool) {
+							if on {
+								status.Set("Listening for shortcut (Esc to cancel)...")
+							} else {
+								status.Set("")
+							}
+						},
+					})
+					ui.Text(func() string {
+						if s := status.Get(); s != "" {
+							return s
+						}
+						if k := shortcut.Get(); !k.IsZero() {
+							return "Accelerator: " + k.Accelerator()
+						}
+						return "No shortcut bound"
+					}).BaseStyle(s.FontSize(kit.TypeScale.XS))
+				})
+			},
+		},
+		{
+			ID:       "FileUpload",
+			Title:    "File upload",
+			Summary:  "Complete upload workflow combining FileDropzone with a reactive file queue, Progress bars, retry, and remove actions.",
+			Keywords: "file upload dropzone progress queue retry remove",
+			Tag:      "New",
+			Code: `files := ui.NewSignalFunc([]kit.FileUploadItem{
+	{ID: "1", Name: "release.tar.gz", Size: 4_820_000, Status: kit.FileUploading, Progress: 0.64},
+}, nil)
+kit.FileUpload(files, kit.FileUploadOptions{Label: "Upload artifacts"})`,
+			WhenToUse: []string{
+				"Present multi-file drag-and-drop uploads with per-file progress, validation errors, and retry.",
+			},
+			API: []apiRow{
+				{"Accept / MaxSize", "[]string / int64", "Extension filtering and per-file byte limit"},
+				{"Upload", "func(ctx, item, onProgress) error", "Optional async uploader with automatic cancellation on remove/unmount"},
+				{"OnRetry / OnRemove", "func(id string)", "Override retry and remove actions"},
+			},
+			Preview: func(_ int) {
+				items := ui.NewSignalFunc([]kit.FileUploadItem{
+					{ID: "demo-1", Name: "design-tokens.json", Size: 24_576, Status: kit.FileUploaded, Progress: 1},
+					{ID: "demo-2", Name: "bundle-darwin-arm64.tar.gz", Size: 8_420_000, Status: kit.FileUploading, Progress: 0.62},
+					{ID: "demo-3", Name: "oversized-video.mov", Size: 94_000_000, Status: kit.FileFailed, Error: "Exceeds 50 MB limit."},
+				}, nil)
+				demoStack(func() {
+					kit.FileUpload(items, kit.FileUploadOptions{
+						Label: "Release assets",
+						Hint:  "Drop archives, manifests, or screenshots",
+						Dropzone: kit.FileDropOptions{
+							Pick: func(_ mygo.OpenDialogOptions) ([]string, error) {
+								return []string{"/tmp/changelog-v0.5.md"}, nil
+							},
+						},
+						FileStat: func(_ string) (int64, error) { return 12_840, nil },
+					})
 				})
 			},
 		},

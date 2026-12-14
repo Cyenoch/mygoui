@@ -82,6 +82,7 @@ func buildCatalog() *galleryCatalog {
 		{ID: "overlays-menus", Title: "Overlays & Menus", Open: false, Pages: overlaysAndMenusPages()},
 		{ID: "display-feedback", Title: "Display & Feedback", Open: false, Pages: displayAndFeedbackPages()},
 		{ID: "navigation", Title: "Navigation", Open: false, Pages: navigationPages()},
+		{ID: "developer", Title: "Developer", Open: true, Pages: developerPages()},
 		{ID: "desktop-shell", Title: "Desktop & Shell", Open: false, Pages: desktopAndShellPages()},
 	}
 	byID := make(map[string]*docPage, 96)
