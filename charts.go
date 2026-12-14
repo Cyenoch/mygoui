@@ -1882,6 +1882,7 @@ func ActivityHeatmap(days []ActivityDay, options ActivityHeatmapOptions) ui.Elem
 			Label:       label + " grid",
 			Orientation: ScrollHorizontal,
 			FadeEdges:   true,
+			FadeColor:   s.Palette.Surface,
 			Style:       []s.Attr{s.Width(s.Fill)},
 		}, func() {
 			ui.Column().BaseStyle(s.Gap(6), s.Padding(2, 2)).Children(func() {

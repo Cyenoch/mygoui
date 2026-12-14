@@ -538,12 +538,14 @@ func SidebarWith(selected *ui.Signal[string], label string, options SidebarOptio
 	root.OnFocus(func(on bool) { state.focused.Set(on) })
 	root.OnKey(state.handleKey)
 
+	background := func() style.Color {
+		if vibrant.Get() {
+			return style.Transparent
+		}
+		return tokens().Background
+	}
 	root.Style(style.Dynamic(func() style.Attr {
 		t := tokens()
-		bg := t.Background
-		if vibrant.Get() {
-			bg = style.Transparent
-		}
 		var border style.Attr
 		if options.Borderless {
 			border = style.BorderWidth(0)
@@ -552,7 +554,7 @@ func SidebarWith(selected *ui.Signal[string], label string, options SidebarOptio
 		} else {
 			border = style.Of(style.BorderWidth(0, 1, 0, 0), style.BorderColor(t.Border))
 		}
-		return style.Of(style.Background(bg), style.TextColor(t.Foreground), border)
+		return style.Of(style.Background(background()), style.TextColor(t.Foreground), border)
 	})).Style(options.Style...)
 
 	return root.Children(func() {
@@ -560,10 +562,10 @@ func SidebarWith(selected *ui.Signal[string], label string, options SidebarOptio
 		if options.Header != nil {
 			ui.Column().BaseStyle(style.Width(style.Fill), style.NoShrink(true)).Children(options.Header)
 		}
-		ScrollArea(ScrollAreaOptions{
+		scrollArea(ScrollAreaOptions{
 			FadeEdges: options.FadeEdges,
 			Style:     []style.Attr{sidebarBodyFace},
-		}, content)
+		}, background, content)
 		if options.Footer != nil {
 			ui.Column().BaseStyle(style.Width(style.Fill), style.NoShrink(true)).
 				Style(style.Dynamic(func() style.Attr {

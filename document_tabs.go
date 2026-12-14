@@ -78,14 +78,17 @@ func DocumentTabs(tabs *ui.Signal[[]DocumentTab], selected *ui.Signal[int], opti
 		closeLabel = "Close tab"
 	}
 
+	background := func() s.Color {
+		t := tokens()
+		if t.Dark {
+			return t.Background
+		}
+		return t.SurfaceMuted
+	}
 	bar := ui.Row().BaseStyle(docTabBarFace).
 		Style(s.Dynamic(func() s.Attr {
 			t := tokens()
-			bg := t.SurfaceMuted
-			if t.Dark {
-				bg = t.Background
-			}
-			return s.Of(s.Background(bg), s.BorderColor(t.Border), s.TextColor(t.Foreground))
+			return s.Of(s.Background(background()), s.BorderColor(t.Border), s.TextColor(t.Foreground))
 		})).
 		Style(options.Style...)
 	if options.Label != "" {
@@ -93,13 +96,13 @@ func DocumentTabs(tabs *ui.Signal[[]DocumentTab], selected *ui.Signal[int], opti
 	}
 
 	return bar.Children(func() {
-		ScrollArea(ScrollAreaOptions{
+		scrollArea(ScrollAreaOptions{
 			Orientation:    ScrollHorizontal,
 			HideScrollbars: true,
 			FadeEdges:      true,
 			FadeSize:       20,
 			Style:          []s.Attr{s.Grow(1), s.MinWidth(0)},
-		}, func() {
+		}, background, func() {
 			parts := ui.TabsBase(selected)
 			if options.Label != "" {
 				parts.List.Label(options.Label)

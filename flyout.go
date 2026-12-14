@@ -312,16 +312,18 @@ func FlyoutSurface(options FlyoutSurfaceOptions) ui.Element {
 	if label == "" {
 		label = options.Title
 	}
+	background := func() s.Color {
+		if vibrant.Get() {
+			return s.Transparent
+		}
+		return tokens().SurfaceRaised
+	}
 	panel := ui.Column().BaseStyle(
 		s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0),
 		s.Radius(Radii.Control), s.BorderWidth(1), s.Overflow(s.Clip),
 	).Style(s.Dynamic(func() s.Attr {
 		t := tokens()
-		bg := t.SurfaceRaised
-		if vibrant.Get() {
-			bg = s.Transparent
-		}
-		return s.Of(s.Background(bg), s.BorderColor(t.Border), s.TextColor(t.Foreground))
+		return s.Of(s.Background(background()), s.BorderColor(t.Border), s.TextColor(t.Foreground))
 	})).Style(options.Style...)
 	if label != "" {
 		panel.Label(label)
@@ -330,7 +332,10 @@ func FlyoutSurface(options FlyoutSurfaceOptions) ui.Element {
 		panel.Description(options.Description)
 	}
 	return panel.Children(func() {
-		ScrollArea(ScrollAreaOptions{FadeEdges: true, Style: []s.Attr{s.Grow(1), s.Width(s.Fill), s.MinHeight(0)}}, func() {
+		scrollArea(ScrollAreaOptions{
+			FadeEdges: true,
+			Style:     []s.Attr{s.Grow(1), s.Width(s.Fill), s.MinHeight(0)},
+		}, background, func() {
 			ui.Column().BaseStyle(s.Width(s.Fill), s.Padding(16), s.Gap(12), s.MinWidth(0)).Children(func() {
 				if options.Header != nil || options.Title != "" || options.Description != "" {
 					ui.Column().BaseStyle(s.Gap(4), s.MinWidth(0)).Children(func() {

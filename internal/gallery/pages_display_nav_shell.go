@@ -1064,41 +1064,27 @@ kit.SplitPane(size, kit.SplitOptions{
 		{
 			ID:       "ScrollArea",
 			Title:    "Scroll area",
-			Summary:  "Overlay pill scrollbar container with dynamic edge-fade masks proportional to remaining scroll distance.",
-			Keywords: "scroll area fade mask scrollbar followend",
+			Summary:  "Edges fade only where there’s more to scroll. Try the same list on two backgrounds.",
+			Keywords: "scroll area fade FadeColor transparent scrollbar followend",
 			Code: `kit.ScrollArea(kit.ScrollAreaOptions{
 	FadeEdges: true,
+	FadeColor: s.Palette.Surface, // Omit over a gradient or image.
 	Style:     []s.Attr{s.Height(200)},
 }, content)`,
 			WhenToUse: []string{
-				"Scroll long lists, code, or documentation with crisp overlay scrollbars and top/bottom edge fades.",
+				"Scroll long lists, code, or documentation with overlay scrollbars and edge fades.",
 			},
 			API: []apiRow{
-				{"Orientation", "ScrollOrientation", "", "ScrollVertical, ScrollHorizontal, or ScrollBoth"},
-				{"FadeEdges / FadeSize", "bool / float32", "", "Applies dynamic gradient alpha masks on scrolled edges"},
+				{"Orientation", "ScrollOrientation", "ScrollVertical", "ScrollVertical, ScrollHorizontal, or ScrollBoth"},
+				{"FadeEdges", "bool", "false", "Fade up to 28 DIPs at each scrollable edge"},
+				{"FadeSize", "float32", "0", "A positive depth enables fading on its own"},
+				{"FadeColor", "s.Color", "unset", "Match an opaque background for a gradient overlay. Omit for transparency, images, or Vibrancy."},
 				{"OnEdgeChange", "func(ScrollAreaEdges)", "", "Fires when Top/Bottom/Left/Right overflow changes"},
 			},
 			Preview: func(_ int) {
-				scrollState := ui.NewScrollState()
-				demoStack(func() {
-					kit.ScrollArea(kit.ScrollAreaOptions{
-						Label:     "Scrollable items",
-						FadeEdges: true,
-						State:     scrollState,
-						Style:     []s.Attr{s.Width(s.Fill), s.Height(170), s.Radius(14), s.BorderWidth(1), s.Padding(10)},
-					}, func() {
-						for i := 1; i <= 18; i++ {
-							ui.Row().BaseStyle(s.Padding(6, 10)).Children(func() {
-								ui.Textf("Event log entry #%02d", i).BaseStyle(s.FontSize(kit.TypeScale.SM), s.FontFeatures("tnum"))
-							})
-						}
-					}).Style(s.Dynamic(func() s.Attr {
-						t := kit.CurrentTokens()()
-						return s.Of(s.Background(t.Surface), s.BorderColor(t.Border))
-					}))
-					ui.Text(func() string {
-						return fmt.Sprintf("Scroll offset — y: %.0f / %.0f px", scrollState.Y(), scrollState.MaxY())
-					}).BaseStyle(s.FontSize(kit.TypeScale.XS), s.FontFeatures("tnum"))
+				demoRow(func() {
+					scrollFadeExample("Solid surface", s.Palette.Surface)
+					scrollFadeExample("Transparent", s.Transparent)
 				})
 			},
 		},
@@ -1288,4 +1274,43 @@ kit.KitProvider(appearance, func() {
 			},
 		},
 	}
+}
+
+func scrollFadeExample(title string, color s.Color) {
+	ui.Column().BaseStyle(s.Grow(1), s.Basis(240), s.MinWidth(0), s.Gap(8)).Children(func() {
+		ui.Text(title).BaseStyle(s.FontSize(kit.TypeScale.SM), s.FontWeight(kit.TypeScale.LabelWeight))
+		frame := ui.Box().BaseStyle(s.Width(s.Fill), s.Height(212), s.Radius(14), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Overflow(s.Clip), s.Background(color))
+		if color == s.Transparent {
+			frame.Draw(func(p *ui.Painter, r ui.Rect) {
+				p.FillGradient(r, ui.LinearGradient{From: s.Hex("#44bcb2"), To: s.Hex("#a08be9"), Angle: 125}, 14)
+				p.Clip(r, 14, func() {
+					for y := float32(0); y < r.H; y += 16 {
+						for x := float32(int(y/16)%2) * 16; x < r.W; x += 32 {
+							p.Fill(ui.Rect{X: r.X + x, Y: r.Y + y, W: 16, H: 16}, s.RGB(255, 255, 255).Alpha(.22), 0)
+						}
+					}
+				})
+			})
+		}
+		frame.Children(func() {
+			state := ui.NewScrollState()
+			state.ScrollTo(0, 68)
+			kit.ScrollArea(kit.ScrollAreaOptions{
+				Label: title + " activity", FadeEdges: true, FadeColor: color, State: state,
+				Style: []s.Attr{s.Width(s.Fill), s.Height(s.Fill)},
+			}, func() {
+				ui.Column().BaseStyle(s.Width(s.Fill), s.Padding(12), s.Gap(6)).Children(func() {
+					for i, event := range []string{"Review requested", "Build started", "Tests passed", "Release approved", "Deploy started", "Health check passed", "Deploy complete", "Release published", "Branch archived"} {
+						ui.Row().BaseStyle(
+							s.Direction(s.Horizontal), s.Width(s.Fill), s.Height(38), s.Align(s.Center), s.Padding(0, 10), s.Gap(10),
+							s.Radius(8), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+						).Children(func() {
+							ui.Textf("09:%02d", 12+4*i).BaseStyle(s.FontSize(kit.TypeScale.XS), s.FontFeatures("tnum"), s.TextColor(s.Palette.TextMuted))
+							ui.Text(event).BaseStyle(s.FontSize(kit.TypeScale.SM), s.SingleLine(true), s.MinWidth(0))
+						})
+					}
+				})
+			})
+		})
+	})
 }

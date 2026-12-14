@@ -477,7 +477,12 @@ func CodeBlock[Code ui.StringValue](code Code, options CodeBlockOptions) ui.Elem
 			if options.Wrap {
 				renderLines()
 			} else {
-				ScrollArea(ScrollAreaOptions{Orientation: ScrollHorizontal, Style: []s.Attr{s.Width(s.Fill)}}, renderLines)
+				ScrollArea(ScrollAreaOptions{
+					Orientation: ScrollHorizontal,
+					FadeEdges:   true,
+					FadeColor:   s.Palette.Surface,
+					Style:       []s.Attr{s.Width(s.Fill)},
+				}, renderLines)
 			}
 			if !showHeader && !options.NoCopy {
 				ui.Box().BaseStyle(s.Position(s.Absolute), s.Top(10), s.Right(10)).Children(func() {

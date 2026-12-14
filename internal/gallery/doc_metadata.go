@@ -54,6 +54,12 @@ func inferGoDefault(typ string) string {
 }
 
 var coreRichDocs = map[string]richDocSpec{
+	"ScrollArea": {
+		Performance: []string{
+			"Set FadeColor to the opaque surface behind the list for a GPU gradient overlay. Leave it unset over images, gradients, or Vibrancy to fade the composited content.",
+			"Keep the viewport rectangular. Round the fixed frame around it to avoid intersecting moving clips.",
+		},
+	},
 	"Button": {
 		API: []apiRow{
 			{"label", "ui.StringValue", "—", "Static string or reactive reader; empty string with Override renders an icon-only button."},

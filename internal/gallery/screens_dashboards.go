@@ -328,8 +328,10 @@ func renderMetricsDashboardScreen() {
 			},
 			Content: func() {
 				kit.ScrollArea(kit.ScrollAreaOptions{
-					Label: "Metrics workspace",
-					Style: []s.Attr{s.Grow(1), s.Width(s.Fill), s.MinHeight(0)},
+					FadeEdges: true,
+					FadeColor: s.Palette.Background,
+					Label:     "Metrics workspace",
+					Style:     []s.Attr{s.Grow(1), s.Width(s.Fill), s.MinHeight(0)},
 				}, func() {
 					ui.Column().BaseStyle(s.Width(s.Fill), s.Padding(16), s.Gap(14), s.MinWidth(0)).Children(func() {
 						// 5 clickable KPI cards
@@ -758,8 +760,10 @@ func renderMarketTerminalScreen() {
 			},
 			Content: func() {
 				kit.ScrollArea(kit.ScrollAreaOptions{
-					Label: "Market workspace",
-					Style: []s.Attr{s.Grow(1), s.Width(s.Fill), s.MinHeight(0)},
+					FadeEdges: true,
+					FadeColor: s.Palette.Background,
+					Label:     "Market workspace",
+					Style:     []s.Attr{s.Grow(1), s.Width(s.Fill), s.MinHeight(0)},
 				}, func() {
 					ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Wrap(true), s.Align(s.Start), s.Width(s.Fill), s.Padding(16), s.Gap(14), s.MinWidth(0)).Children(func() {
 						// Left/Main quote + chart column

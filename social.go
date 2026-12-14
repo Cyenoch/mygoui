@@ -139,6 +139,7 @@ func ChatThread[Messages ui.ListValue[ChatMessage]](messages Messages, options C
 			Label:     label + " messages",
 			FollowEnd: true,
 			FadeEdges: true,
+			FadeColor: s.Palette.Surface,
 			State:     scrollState,
 			Style:     []s.Attr{s.Width(s.Fill), s.Grow(1), s.MinHeight(0)},
 		}, func() {
@@ -914,11 +915,11 @@ func NotificationCenter(items *ui.Signal[[]NotificationItem], options Notificati
 			return out
 		}, nil)
 
-		ScrollArea(ScrollAreaOptions{
+		scrollArea(ScrollAreaOptions{
 			Label:     label + " list",
 			FadeEdges: true,
 			Style:     []s.Attr{s.Width(s.Fill), s.MaxHeight(310)},
-		}, func() {
+		}, func() s.Color { return tokens().SurfaceRaised }, func() {
 			ui.Column().BaseStyle(s.Width(s.Fill), s.Padding(8), s.Gap(4)).Children(func() {
 				ui.Show(func() bool { return len(visibleMemo.Get()) == 0 }, func() {
 					ui.Show(func() bool { return filterIdx.Get() == 1 && len(items.Get()) > 0 }, func() {

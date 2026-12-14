@@ -34,7 +34,7 @@ func TestScrollAreaEdgeFadesAndCallbacks(t *testing.T) {
 	}, 260, 180, ui.TesterOptions{ReduceMotion: true})
 	checkRetained(t, tester)
 
-	// Frame 2 lets TrackScroll report MaxY and Effect update Mask & edges.
+	// TrackScroll reports the scroll range after the first frame.
 	tester.Frame()
 	if len(edges) == 0 {
 		t.Fatal("expected initial OnEdgeChange callback")
@@ -68,6 +68,120 @@ func TestScrollAreaEdgeFadesAndCallbacks(t *testing.T) {
 	end := edges[len(edges)-1]
 	if !end.Top || end.Bottom {
 		t.Fatalf("expected Top=true Bottom=false at end, got %+v", end)
+	}
+}
+
+func TestScrollAreaSolidFadeFollowsTheme(t *testing.T) {
+	appearance := kit.NewAppearance(false, kit.Neutral)
+	state := ui.NewScrollState()
+	tester := ui.NewTesterWith(func() {
+		kit.KitProvider(appearance, func() {
+			kit.ScrollArea(kit.ScrollAreaOptions{
+				Orientation: kit.ScrollHorizontal, FadeSize: 20, State: state,
+				FadeColor: s.Palette.Background, HideScrollbars: true,
+				Style: []s.Attr{s.Width(120), s.Height(48)},
+			}, func() {
+				ui.Box().Style(s.Width(300), s.Height(48), s.NoShrink(true), s.Background(s.RGB(220, 0, 0)))
+			})
+		})
+	}, 140, 48, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+	for _, dark := range []bool{false, true} {
+		appearance.Dark.Set(dark)
+		tester.Frame()
+		tester.Frame()
+		img := tester.Image()
+		bg := img.RGBAAt(130, 20)
+		if edge := img.RGBAAt(119, 20); math.Abs(float64(edge.G)-float64(bg.G)) > 3 || img.RGBAAt(0, 20).G != 0 {
+			t.Fatalf("dark=%t: leading and trailing edges %v / %v, background %v", dark, img.RGBAAt(0, 20), edge, bg)
+		}
+	}
+	state.ScrollTo(math.MaxFloat32, 0)
+	tester.Frame()
+	tester.Frame()
+	if img := tester.Image(); img.RGBAAt(0, 20).G == 0 || img.RGBAAt(119, 20).G != 0 {
+		t.Fatal("only the leading edge should fade at the horizontal end")
+	}
+}
+
+func TestScrollAreaRevealsBackdropAndKeepsEdgeClickable(t *testing.T) {
+	state := ui.NewScrollState()
+	state.ScrollTo(0, 60)
+	clicks := 0
+	tester := ui.NewTester(func() {
+		ui.Box().Style(s.Width(120), s.Height(80), ui.GradientFill(ui.LinearGradient{
+			Angle: 90, From: s.RGB(255, 0, 0), To: s.RGB(0, 0, 255),
+		})).Children(func() {
+			kit.ScrollArea(kit.ScrollAreaOptions{
+				FadeEdges: true, FadeColor: s.RGB(0, 255, 0).Alpha(.5), State: state,
+				Style: []s.Attr{s.Width(s.Fill), s.Height(s.Fill)},
+			}, func() {
+				ui.Box().Style(s.Width(s.Fill), s.Height(240), s.NoShrink(true), s.Background(s.RGB(0, 255, 0))).
+					OnClick(func() { clicks++ })
+			})
+		})
+	}, 120, 80)
+	checkRetained(t, tester)
+	tester.Frame()
+	img := tester.Image()
+	left, right := img.RGBAAt(10, 0), img.RGBAAt(110, 0)
+	if left.R < 225 || right.B < 225 || img.RGBAAt(10, 40).G != 255 {
+		t.Fatalf("expected the gradient behind the faded content, got %v and %v", left, right)
+	}
+	tester.ClickAt(ui.Point{X: 40, Y: 1})
+	if clicks != 1 {
+		t.Fatalf("edge clicks = %d", clicks)
+	}
+	tester.Frame()
+	if tester.FrameRequested() || tester.Timers() != 0 {
+		t.Fatal("idle fades kept scheduling work")
+	}
+}
+
+func TestScrollAreaFadeTracksScopedSurface(t *testing.T) {
+	local := ui.NewSignal(kit.Palette(false, kit.Neutral).Theme())
+	tester := ui.NewTester(func() {
+		kit.ThemeScope(local, func() {
+			kit.ScrollArea(kit.ScrollAreaOptions{
+				FadeEdges: true, FadeColor: s.Palette.Background,
+				Style: []s.Attr{s.Width(100), s.Height(60)},
+			}, func() {
+				ui.Box().Style(s.Width(100), s.Height(150), s.NoShrink(true), s.Background(s.RGB(255, 0, 0)))
+			})
+		}).Style(s.Width(120), s.Height(60))
+	}, 120, 60)
+	checkRetained(t, tester)
+	local.Set(kit.Palette(true, kit.Neutral).Theme())
+	tester.Frame()
+	tester.Frame()
+	img := tester.Image()
+	if edge, bg := img.RGBAAt(40, 59), img.RGBAAt(110, 59); math.Abs(float64(edge.G)-float64(bg.G)) > 3 {
+		t.Fatalf("fade %v diverged from the scoped background %v", edge, bg)
+	}
+}
+
+func TestScrollAreaSwitchesBetweenSolidAndTransparentFade(t *testing.T) {
+	state := ui.NewScrollState()
+	state.ScrollTo(0, 60)
+	tester := ui.NewTester(func() {
+		ui.Current().Root().Style(s.Background(s.Transparent))
+		kit.ScrollArea(kit.ScrollAreaOptions{
+			FadeEdges: true, State: state,
+			FadeColor: s.LightDark(s.RGB(255, 255, 255), s.Transparent),
+			Style:     []s.Attr{s.Width(100), s.Height(80)},
+		}, func() {
+			ui.Box().Style(s.Width(100), s.Height(240), s.NoShrink(true), s.Background(s.RGB(0, 0, 0)))
+		})
+	}, 100, 80)
+	checkRetained(t, tester)
+	for _, dark := range []bool{false, true, false} {
+		tester.SetDark(dark)
+		tester.Frame()
+		tester.Frame()
+		edge := tester.Image().RGBAAt(50, 0)
+		if dark && edge.A > 2 || !dark && (edge.A != 255 || edge.R < 250) {
+			t.Fatalf("dark=%t: unexpected edge after switching backgrounds: %v", dark, edge)
+		}
 	}
 }
 
@@ -141,5 +255,42 @@ func TestScrollAreaBothAxesEdges(t *testing.T) {
 	tester.Frame()
 	if !last.Top || !last.Bottom || !last.Left || !last.Right {
 		t.Fatalf("expected all 4 edges active after scrolling into middle, got %+v", last)
+	}
+	img := tester.Image()
+	for _, edge := range [][2]int{{100, 0}, {100, 149}, {0, 75}, {199, 75}} {
+		if pixel := img.RGBAAt(edge[0], edge[1]); pixel.R < 210 {
+			t.Errorf("expected fade at %v, got %v", edge, pixel)
+		}
+	}
+	state.ScrollTo(math.MaxFloat32, math.MaxFloat32)
+	tester.Frame()
+	tester.Frame()
+	img = tester.Image()
+	if img.RGBAAt(199, 75).R != 34 || img.RGBAAt(100, 149).R != 34 {
+		t.Fatal("bottom and right edges should be fully visible at the end")
+	}
+}
+
+func TestScrollAreaFadeResizesWithViewport(t *testing.T) {
+	state := ui.NewScrollState()
+	state.ScrollTo(0, 80)
+	tester := ui.NewTester(func() {
+		kit.ScrollArea(kit.ScrollAreaOptions{
+			FadeSize: 60, State: state, HideScrollbars: true,
+			Style: []s.Attr{s.Width(s.Fill), s.Height(s.Fill)},
+		}, func() {
+			ui.Box().Style(s.Height(300), s.Width(s.Fill), s.NoShrink(true), s.Background(s.RGB(0, 0, 0)))
+		})
+	}, 120, 120)
+	checkRetained(t, tester)
+	tester.Frame()
+	if tester.Image().RGBAAt(60, 20).R < 100 {
+		t.Fatal("expected a deep fade before shrinking")
+	}
+	tester.Resize(120, 40)
+	tester.Frame()
+	tester.Frame()
+	if tester.Image().RGBAAt(60, 20).R > 2 {
+		t.Fatal("opposing fades overlapped in a short viewport")
 	}
 }

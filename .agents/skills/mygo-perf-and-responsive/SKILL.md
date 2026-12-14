@@ -19,9 +19,10 @@ description: >-
 
 ## 2. Verified MyGo (`v1.0.0-beta.13`) Rendering & Runtime Pitfalls
 
-- **Never enable `ScrollArea` `FadeEdges` (`s.Mask`) on large or high-frequency scroll containers**:
-  - A linear-gradient mask over moving rounded clips misses MyGo's GPU clip-mask cache (`ui/mask.go`, `internal/gpu/transform.go`, `internal/raster/clipmask.go`), forcing per-frame CPU pixel rasterization (Go CPU profile cumulative shares of 46.39% for `fill` and 25.90% for `clipCoverage`, with overlapping call stacks) and giant RGBA texture uploads on high-DPR mobile WebGL 2 (observed median synchronous RAF callback time on the Screens overview `265 ms → 3.2 ms` (**83× speedup**) after disabling `FadeEdges` on main stage, modal scroll bodies, code scrollers, sidebars, and embedded screens).
-  - Keep `FadeEdges` opt-in for small, low-cost containers only.
+- **Use the two GPU paths for `ScrollArea` edge fades (v0.5.4)**:
+  - For a matching opaque background set `FadeEdges: true, FadeColor: s.Palette.Surface` (or `s.Palette.Background`). `DrawOver` paints smooth gradient strips without a framebuffer. Omit `FadeColor` over images, gradients or Vibrancy to fade the composited layer via `ColorEffect`.
+  - The 36-card Chrome WebGL 2 prototype (390×844, DPR 3, M5 Pro) measured median synchronous wheel RAF times of 0.7 ms for a matching solid overlay and 2.6 ms for `ColorEffect` on a checkerboard. Profile the actual screen on target hardware.
+  - Keep the scrolling viewport rectangular and round the fixed outer frame. `Element.Mask` over moving rounded clips can miss the GPU mask cache every frame, forcing CPU `raster.ClipMask` and large RGBA uploads. Both fade paths replace that mask.
 - **Batch dense styled text & memoize tokenization (`CodeBlock`)**:
   - Never create `O(tokens)` `ui.Element` nodes. Cache lexing on source text alone so theme switches only recolor without retokenizing.
   - Render code via batched `ui.Spans` (~8 lines per batch balances low node count with off-screen scroll culling; observed 40-line nodes `219 → 44`, theme allocs `2,380 → 179`).

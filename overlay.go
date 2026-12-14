@@ -260,11 +260,11 @@ func renderStructuredModalBody(open *ui.Signal[bool], options ModalOptions, isSh
 			})
 	}
 
-	body := ui.ScrollView().BaseStyle(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), style.Overflow(style.Scroll))
+	bodyStyle := []style.Attr{style.Width(style.Fill), style.Grow(1), style.MinHeight(0)}
 	if options.Footer == nil {
-		body.Style(style.When(compactWindow, style.MarginBottom(16)))
+		bodyStyle = append(bodyStyle, style.When(compactWindow, style.MarginBottom(16)))
 	}
-	body.Children(func() {
+	scrollArea(ScrollAreaOptions{FadeEdges: true, Style: bodyStyle}, func() style.Color { return tokens().SurfaceRaised }, func() {
 		ui.Column().BaseStyle(style.Width(style.Fill), style.Padding(20), style.Gap(12)).Style(style.When(compactWindow, style.Padding(10, 8, 16, 8))).Children(func() {
 			if content != nil {
 				content()

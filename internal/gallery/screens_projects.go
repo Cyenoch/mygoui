@@ -251,8 +251,10 @@ func renderKanbanBoardScreen() {
 
 					// 4-column responsive board (4-up on desktop stage & fullscreen, wraps cleanly on narrow/phone)
 					kit.ScrollArea(kit.ScrollAreaOptions{
-						Label: "Kanban columns",
-						Style: []s.Attr{s.Width(s.Fill), s.Grow(1), s.MinHeight(0)},
+						FadeEdges: true,
+						FadeColor: s.Palette.Background,
+						Label:     "Kanban columns",
+						Style:     []s.Attr{s.Width(s.Fill), s.Grow(1), s.MinHeight(0)},
 					}, func() {
 						ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Wrap(true), s.Align(s.Stretch), s.Gap(8), s.Width(s.Fill), s.MinWidth(0)).Children(func() {
 							for colIdx, colTitle := range colNames {
@@ -501,8 +503,10 @@ func renderProjectOverviewScreen() {
 			},
 			Content: func() {
 				kit.ScrollArea(kit.ScrollAreaOptions{
-					Label: "Project overview workspace",
-					Style: []s.Attr{s.Grow(1), s.Width(s.Fill), s.MinHeight(0)},
+					FadeEdges: true,
+					FadeColor: s.Palette.Background,
+					Label:     "Project overview workspace",
+					Style:     []s.Attr{s.Grow(1), s.Width(s.Fill), s.MinHeight(0)},
 				}, func() {
 					ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Wrap(true), s.Align(s.Start), s.Width(s.Fill), s.Padding(16), s.Gap(16), s.MinWidth(0)).Children(func() {
 						// Main column

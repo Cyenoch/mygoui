@@ -31,10 +31,10 @@ func screenWindowFrame(height float32, content func()) ui.Element {
 func screenEmbeddedSidebar(selected *ui.Signal[string], label string, header, footer, content func()) ui.Element {
 	return kit.SidebarWith(selected, label, kit.SidebarOptions{
 		Borderless: true,
-
-		Header: header,
-		Footer: footer,
-		Style:  []s.Attr{s.Width(s.Fill), s.Grow(1), s.MinHeight(0)},
+		FadeEdges:  true,
+		Header:     header,
+		Footer:     footer,
+		Style:      []s.Attr{s.Width(s.Fill), s.Grow(1), s.MinHeight(0)},
 	}, content)
 }
 

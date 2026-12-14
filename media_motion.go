@@ -211,7 +211,7 @@ func Carousel(slides []func(), options CarouselOptions) ui.Element {
 		})
 
 	return root.Children(func() {
-		// Horizontal snap-paged viewport with ScrollFade edge masks
+		// The carousel inherits its backdrop from the host.
 		ScrollArea(ScrollAreaOptions{
 			Orientation:    ScrollHorizontal,
 			FadeEdges:      true,

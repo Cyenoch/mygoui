@@ -471,8 +471,8 @@ func renderCatalogSidebar(
 	tokens := kit.CurrentTokens()
 	return kit.SidebarWith(selected, ariaLabel, kit.SidebarOptions{
 		Borderless: borderless,
-
-		Style: []s.Attr{s.Width(s.Fill), s.Grow(1), s.MinHeight(0)},
+		FadeEdges:  true,
+		Style:      []s.Attr{s.Width(s.Fill), s.Grow(1), s.MinHeight(0)},
 		Header: func() {
 			ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Width(s.Fill), s.Padding(12, 12, 8, 12), s.Gap(8)).Children(func() {
 				kit.SearchInput(query, kit.InputOptions{

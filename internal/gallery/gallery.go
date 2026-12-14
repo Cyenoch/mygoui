@@ -472,9 +472,11 @@ func viewWith(opts Options, history *browserHistory) {
 				centerAndInspector := func() {
 					ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0)).Children(func() {
 						scroll := kit.ScrollArea(kit.ScrollAreaOptions{
-							Label: "Documentation stage",
-							State: state.scrollState,
-							Style: []s.Attr{s.Grow(1), s.MinWidth(0), s.Height(s.Fill)},
+							Label:     "Documentation stage",
+							FadeEdges: true,
+							FadeColor: s.Palette.Background,
+							State:     state.scrollState,
+							Style:     []s.Attr{s.Grow(1), s.MinWidth(0), s.Height(s.Fill)},
 						}, func() {
 							ui.Column().BaseStyle(s.Width(s.Fill), s.MinWidth(0), s.Align(s.Center)).Children(func() {
 								ui.For(activePageMemo, func(item pageInstance) string {

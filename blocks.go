@@ -156,6 +156,7 @@ func SettingsShell(width *ui.Signal[float32], selected *ui.Signal[string], optio
 	return SplitPane(width, options.Split, func() {
 		Sidebar(selected, options.Label, navigation, options.SidebarStyle...).BaseStyle(sidebarFace, style.Width(style.Fill), style.Height(style.Fill))
 	}, func() {
+		// The split pane can sit over a custom or translucent backdrop.
 		ScrollArea(ScrollAreaOptions{
 			FadeEdges: true,
 			Style:     append([]style.Attr{pageBody}, options.BodyStyle...),

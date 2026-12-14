@@ -309,8 +309,10 @@ shell.Style(s.FocusWithin(s.BorderColor(t.Foreground)))`,
 			},
 			Content: func() {
 				kit.ScrollArea(kit.ScrollAreaOptions{
-					Label: "AI workbench body",
-					Style: []s.Attr{s.Grow(1), s.Width(s.Fill), s.MinHeight(0)},
+					FadeEdges: true,
+					FadeColor: s.Palette.Background,
+					Label:     "AI workbench body",
+					Style:     []s.Attr{s.Grow(1), s.Width(s.Fill), s.MinHeight(0)},
 				}, func() {
 					ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Wrap(true), s.Align(s.Start), s.Width(s.Fill), s.Padding(14), s.Gap(14), s.MinWidth(0)).Children(func() {
 						// Center conversation + code artifact
@@ -673,8 +675,10 @@ func renderDesktopSettingsScreen() {
 			Content: func() {
 				ui.Column().BaseStyle(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
 					kit.ScrollArea(kit.ScrollAreaOptions{
-						Label: "Preferences form",
-						Style: []s.Attr{s.Width(s.Fill), s.Grow(1), s.MinHeight(0)},
+						FadeEdges: true,
+						FadeColor: s.Palette.Background,
+						Label:     "Preferences form",
+						Style:     []s.Attr{s.Width(s.Fill), s.Grow(1), s.MinHeight(0)},
 					}, func() {
 						ui.Column().BaseStyle(s.Width(s.Fill), s.Padding(18), s.Gap(16), s.MinWidth(0)).Children(func() {
 							ui.Show(func() bool { return !hasAnyMatch.Get() }, func() {
