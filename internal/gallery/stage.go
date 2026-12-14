@@ -125,10 +125,19 @@ func renderDocStage(state *galleryState, rootSection string, page *docPage, rese
 	tokens := kit.CurrentTokens()
 	clear(state.sectionEls)
 
+	stageW := stageMaxWidth
+	stagePadX := float32(36)
+	canvasPad := previewCanvasPad
+	if rootSection == "Screens" {
+		stageW = 1004
+		stagePadX = 24
+		canvasPad = 14
+	}
+
 	ui.Column().
 		BaseStyle(
-			s.Width(s.Fill), s.MaxWidth(stageMaxWidth), s.AlignSelf(s.Center),
-			s.Padding(28, 36, 64, 36), s.Gap(docSectionGap), s.MinWidth(0),
+			s.Width(s.Fill), s.MaxWidth(stageW), s.AlignSelf(s.Center),
+			s.Padding(28, stagePadX, 64, stagePadX), s.Gap(docSectionGap), s.MinWidth(0),
 			ui.Animate(&ui.Transition{Animation: kit.MotionTokens().Spring.Smooth, Opacity: true, Pose: true}),
 			s.Enter(s.Opacity(0), s.Y(6)),
 			s.Exit(s.Opacity(0)),
@@ -142,15 +151,20 @@ func renderDocStage(state *galleryState, rootSection string, page *docPage, rese
 					func(idx int) {
 						switch idx {
 						case 0:
-							if rootSection == "Blocks" {
+							switch rootSection {
+							case "Blocks":
 								state.blockQuery.Set("")
 								state.activeSection.Set("Blocks")
 								state.selectBlock("")
-								return
+							case "Screens":
+								state.screenQuery.Set("")
+								state.activeSection.Set("Screens")
+								state.selectScreen("")
+							default:
+								state.sidebarQuery.Set("")
+								state.activeSection.Set("Components")
+								state.selectPage("TreeTable")
 							}
-							state.sidebarQuery.Set("")
-							state.activeSection.Set("Components")
-							state.selectPage("TreeTable")
 						case 1:
 							state.openCategoryAndSelectFirst(rootSection, page.Category)
 						}
@@ -195,7 +209,7 @@ func renderDocStage(state *galleryState, rootSection string, page *docPage, rese
 						BaseStyle(
 							s.Width(s.Fill), s.MinWidth(0), s.MinHeight(240),
 							s.Radius(previewCanvasRad), s.BorderWidth(1),
-							s.Padding(previewCanvasPad), s.Align(s.Center), s.Justify(s.Center),
+							s.Padding(canvasPad), s.Align(s.Center), s.Justify(s.Center),
 						).
 						Style(s.Dynamic(func() s.Attr {
 							t := tokens()
@@ -373,10 +387,14 @@ func renderStageTabBar(state *galleryState) {
 			ui.Spacer()
 			ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.Wrap(true), s.Padding(0, 0, 4, 0)).Children(func() {
 				ui.Text(func() string {
-					if state.activeSection.Get() == "Blocks" {
+					switch state.activeSection.Get() {
+					case "Blocks":
 						return "Live block · sample data"
+					case "Screens":
+						return "Live screen · desktop size"
+					default:
+						return "Live · keyboard ready"
 					}
-					return "Live · keyboard ready"
 				}).BaseStyle(s.FontSize(kit.TypeScale.XS), s.NoWrap(true)).
 					Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
 
@@ -422,21 +440,26 @@ func renderFullscreenPreviewDialog(state *galleryState) {
 	kit.Dialog(state.fullscreenOpen, kit.ModalOptions{
 		Title: "Fullscreen preview",
 		Label: "Fullscreen preview",
-		Style: []s.Attr{s.Width(s.Percent(90)), s.MaxWidth(1160), s.MaxHeight(s.Percent(88))},
+		Style: []s.Attr{s.Width(s.Percent(92)), s.MaxWidth(1220), s.MaxHeight(s.Percent(90))},
 	}, func() {
 		var p *docPage
-		if state.activeSection.Peek() == "Blocks" {
+		var pad float32 = 28
+		switch state.activeSection.Peek() {
+		case "Blocks":
 			p = state.catalog.findBlock(ui.Untrack(state.activeBlock.Get))
-		} else {
+		case "Screens":
+			p = state.catalog.findScreen(ui.Untrack(state.activeScreen.Get))
+			pad = 16
+		default:
 			p = state.catalog.find(ui.Untrack(state.activePage.Get))
 		}
 		reset := ui.Untrack(state.resetNonce.Get)
 		kit.ScrollArea(kit.ScrollAreaOptions{
 			Label:     "Fullscreen preview canvas",
 			FadeEdges: true,
-			Style:     []s.Attr{s.Width(s.Fill), s.MaxHeight(720)},
+			Style:     []s.Attr{s.Width(s.Fill), s.MaxHeight(760)},
 		}, func() {
-			ui.Column().BaseStyle(s.Width(s.Fill), s.Padding(28), s.Gap(16)).Children(func() {
+			ui.Column().BaseStyle(s.Width(s.Fill), s.Padding(pad), s.Gap(16)).Children(func() {
 				if p != nil && p.Preview != nil {
 					p.Preview(reset)
 				}

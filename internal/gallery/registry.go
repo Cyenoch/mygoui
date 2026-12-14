@@ -51,12 +51,15 @@ type categorySpec struct {
 }
 
 type galleryCatalog struct {
-	Categories      []*categorySpec
-	ByID            map[string]*docPage
-	AllPages        []*docPage
-	BlockCategories []*categorySpec
-	BlocksByID      map[string]*docPage
-	AllBlocks       []*docPage
+	Categories       []*categorySpec
+	ByID             map[string]*docPage
+	AllPages         []*docPage
+	BlockCategories  []*categorySpec
+	BlocksByID       map[string]*docPage
+	AllBlocks        []*docPage
+	ScreenCategories []*categorySpec
+	ScreensByID      map[string]*docPage
+	AllScreens       []*docPage
 }
 
 func indexCategories(cats []*categorySpec) (map[string]*docPage, []*docPage) {
@@ -91,15 +94,20 @@ func buildCatalog() *galleryCatalog {
 		{ID: "desktop-shell", Title: "Desktop & Shell", Open: false, Pages: desktopAndShellPages()},
 	}
 	blockCats := buildBlockCategories()
+	screenCats := buildScreenCategories()
 	byID, all := indexCategories(cats)
 	blocksByID, allBlocks := indexCategories(blockCats)
+	screensByID, allScreens := indexCategories(screenCats)
 	return &galleryCatalog{
-		Categories:      cats,
-		ByID:            byID,
-		AllPages:        all,
-		BlockCategories: blockCats,
-		BlocksByID:      blocksByID,
-		AllBlocks:       allBlocks,
+		Categories:       cats,
+		ByID:             byID,
+		AllPages:         all,
+		BlockCategories:  blockCats,
+		BlocksByID:       blocksByID,
+		AllBlocks:        allBlocks,
+		ScreenCategories: screenCats,
+		ScreensByID:      screensByID,
+		AllScreens:       allScreens,
 	}
 }
 
@@ -121,6 +129,16 @@ func (c *galleryCatalog) findBlock(id string) *docPage {
 		return nil
 	}
 	if p, ok := c.BlocksByID[id]; ok {
+		return p
+	}
+	return nil
+}
+
+func (c *galleryCatalog) findScreen(id string) *docPage {
+	if id == "" {
+		return nil
+	}
+	if p, ok := c.ScreensByID[id]; ok {
 		return p
 	}
 	return nil
@@ -215,6 +233,26 @@ func BlockCategories() []string {
 	cat := buildCatalog()
 	names := make([]string, len(cat.BlockCategories))
 	for i, c := range cat.BlockCategories {
+		names[i] = c.Title
+	}
+	return names
+}
+
+// Screens returns all registered screen IDs in catalog order.
+func Screens() []string {
+	cat := buildCatalog()
+	ids := make([]string, len(cat.AllScreens))
+	for i, s := range cat.AllScreens {
+		ids[i] = s.ID
+	}
+	return ids
+}
+
+// ScreenCategories returns the Screens sidebar category names in catalog order.
+func ScreenCategories() []string {
+	cat := buildCatalog()
+	names := make([]string, len(cat.ScreenCategories))
+	for i, c := range cat.ScreenCategories {
 		names[i] = c.Title
 	}
 	return names

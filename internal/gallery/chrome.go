@@ -54,8 +54,11 @@ func renderTopBar(state *galleryState) {
 				)
 			})).
 			OnClick(func() {
-				if section == "Blocks" {
+				switch section {
+				case "Blocks":
 					state.activeBlock.Set("")
+				case "Screens":
+					state.activeScreen.Set("")
 				}
 				state.activeSection.Set(section)
 			}).
@@ -129,6 +132,9 @@ func renderTopBar(state *galleryState) {
 
 			ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.NoShrink(true)).
 				Style(s.Dynamic(func() s.Attr {
+					if isCompact() {
+						return s.Of(s.Gap(4), s.Margin(0, 0, 0, 2))
+					}
 					if isNarrowBar() {
 						return s.Of(s.Gap(8), s.Margin(0, 0, 0, 4))
 					}
@@ -137,6 +143,7 @@ func renderTopBar(state *galleryState) {
 				Children(func() {
 					navTab("Components", "Components")
 					navTab("Blocks", "Blocks")
+					navTab("Screens", "Screens")
 					navTab("Icons", "Icons")
 				})
 		},
@@ -153,7 +160,7 @@ func renderTopBar(state *galleryState) {
 					t := tokens()
 					w := float32(200)
 					if isCompact() {
-						w = 104
+						w = 84
 					} else if isNarrowBar() {
 						w = 148
 					}
@@ -427,6 +434,8 @@ func renderSidebar(state *galleryState, borderless bool) {
 		Hidden(func() bool { return state.activeSection.Get() != "Components" })
 	renderCatalogSidebar(state, state.catalog.BlockCategories, state.activeBlock, state.blockQuery, "Blocks directory", "Filter blocks", true, borderless).
 		Hidden(func() bool { return state.activeSection.Get() != "Blocks" })
+	renderCatalogSidebar(state, state.catalog.ScreenCategories, state.activeScreen, state.screenQuery, "Screens directory", "Filter screens", true, borderless).
+		Hidden(func() bool { return state.activeSection.Get() != "Screens" })
 }
 
 func renderCatalogSidebar(
@@ -436,7 +445,7 @@ func renderCatalogSidebar(
 	query *ui.Signal[string],
 	ariaLabel string,
 	placeholder string,
-	isBlocks bool,
+	hasOverview bool,
 	borderless bool,
 ) ui.Element {
 	tokens := kit.CurrentTokens()
@@ -482,8 +491,8 @@ func renderCatalogSidebar(
 			})
 		},
 	}, func() {
-		if isBlocks {
-			// Overview shortcut row at top of Blocks directory (10px inset via SidebarItem).
+		if hasOverview {
+			// Overview shortcut row at top of Blocks/Screens directory (10px inset via SidebarItem).
 			kit.SidebarItem("", "Overview", kit.SidebarItemOptions{}).Hidden(func() bool {
 				return strings.TrimSpace(query.Get()) != ""
 			})
@@ -581,9 +590,12 @@ func renderInspector(state *galleryState) {
 							}).
 							Hidden(func() bool {
 								var active *docPage
-								if state.activeSection.Get() == "Blocks" {
+								switch state.activeSection.Get() {
+								case "Blocks":
 									active = state.catalog.findBlock(state.activeBlock.Get())
-								} else {
+								case "Screens":
+									active = state.catalog.findScreen(state.activeScreen.Get())
+								default:
 									active = state.catalog.find(state.activePage.Get())
 								}
 								return !active.hasSection(entry.ID)
@@ -621,6 +633,7 @@ func renderCommandPalette(state *galleryState) {
 				{ID: "action:theme", Title: "Toggle Light / Dark mode", Keywords: "theme dark light appearance"},
 				{ID: "action:neutral", Title: "Reset accent to Neutral", Keywords: "accent neutral default"},
 				{ID: "action:blocks", Title: "Open Blocks showcase", Keywords: "blocks kpi drilldown uptime metric account billing waterfall team settings auth copilot deployments webhooks desktop shell notifications"},
+				{ID: "action:screens", Title: "Open Screens showcase", Keywords: "screens full app desktop dashboard market terminal trading kanban project overview ai workbench settings"},
 				{ID: "action:icons", Title: "Browse Lucide Icons", Keywords: "icons lucide svg catalog"},
 				{ID: "action:sidebar", Title: "Toggle component sidebar", Keywords: "sidebar collapse drawer"},
 				{ID: "action:zoom-in", Title: "Zoom In (Cmd+=)", Keywords: "zoom scale larger"},
@@ -665,6 +678,17 @@ func renderCommandPalette(state *galleryState) {
 	}
 	groups = append(groups, kit.CommandGroup{Label: "Blocks", Items: blockItems})
 
+	// Screens
+	screenItems := make([]command.Item, 0, len(state.catalog.AllScreens))
+	for _, sc := range state.catalog.AllScreens {
+		screenItems = append(screenItems, command.Item{
+			ID:       "screen:" + sc.ID,
+			Title:    sc.Title,
+			Keywords: "screens " + strings.ToLower(sc.Category+" "+sc.Summary+" "+sc.Keywords),
+		})
+	}
+	groups = append(groups, kit.CommandGroup{Label: "Screens", Items: screenItems})
+
 	kit.CommandPalette(state.palette, kit.GroupCommands(groups...), func(id string) {
 		switch {
 		case id == "action:theme":
@@ -674,6 +698,9 @@ func renderCommandPalette(state *galleryState) {
 		case id == "action:blocks":
 			state.activeBlock.Set("")
 			state.activeSection.Set("Blocks")
+		case id == "action:screens":
+			state.activeScreen.Set("")
+			state.activeSection.Set("Screens")
 		case id == "action:icons":
 			state.activeSection.Set("Icons")
 		case id == "action:sidebar":
@@ -694,6 +721,11 @@ func renderCommandPalette(state *galleryState) {
 			state.blockQuery.Set("")
 			state.activeSection.Set("Blocks")
 			state.selectBlock(blockID)
+		case strings.HasPrefix(id, "screen:"):
+			screenID := strings.TrimPrefix(id, "screen:")
+			state.screenQuery.Set("")
+			state.activeSection.Set("Screens")
+			state.selectScreen(screenID)
 		case strings.HasPrefix(id, "page:"):
 			pageID := strings.TrimPrefix(id, "page:")
 			state.sidebarQuery.Set("")

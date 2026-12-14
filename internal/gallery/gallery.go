@@ -38,12 +38,14 @@ type galleryState struct {
 	activeSection    *ui.Signal[string]
 	activePage       *ui.Signal[string]
 	activeBlock      *ui.Signal[string]
+	activeScreen     *ui.Signal[string]
 	viewTab          *ui.Signal[int]
 	previewWidth     *ui.Signal[int]
 	resetNonce       *ui.Signal[int]
 	fullscreenOpen   *ui.Signal[bool]
 	sidebarQuery     *ui.Signal[string]
 	blockQuery       *ui.Signal[string]
+	screenQuery      *ui.Signal[string]
 	sidebarWidth     *ui.Signal[float32]
 	sidebarCollapsed *ui.Signal[bool]
 	compactDrawer    *ui.Signal[bool]
@@ -61,6 +63,23 @@ type galleryState struct {
 	iconGroup        *ui.Signal[string]
 }
 
+func (g *galleryState) selectCatalogEntry(target *ui.Signal[string], cats []*categorySpec, find func(string) *docPage, id string) {
+	if id == "" {
+		target.Set("")
+		g.activeAnchor.Set("preview")
+		g.scrollState.ScrollTo(0, 0)
+		return
+	}
+	entry := find(id)
+	if entry == nil {
+		return
+	}
+	target.Set(entry.ID)
+	g.openCategory(cats, entry.Category)
+	g.activeAnchor.Set("preview")
+	g.scrollState.ScrollTo(0, 0)
+}
+
 func (g *galleryState) selectPage(id string) {
 	p := g.catalog.find(id)
 	if p == nil {
@@ -73,20 +92,11 @@ func (g *galleryState) selectPage(id string) {
 }
 
 func (g *galleryState) selectBlock(id string) {
-	if id == "" {
-		g.activeBlock.Set("")
-		g.activeAnchor.Set("preview")
-		g.scrollState.ScrollTo(0, 0)
-		return
-	}
-	b := g.catalog.findBlock(id)
-	if b == nil {
-		return
-	}
-	g.activeBlock.Set(b.ID)
-	g.openCategory(g.catalog.BlockCategories, b.Category)
-	g.activeAnchor.Set("preview")
-	g.scrollState.ScrollTo(0, 0)
+	g.selectCatalogEntry(g.activeBlock, g.catalog.BlockCategories, g.catalog.findBlock, id)
+}
+
+func (g *galleryState) selectScreen(id string) {
+	g.selectCatalogEntry(g.activeScreen, g.catalog.ScreenCategories, g.catalog.findScreen, id)
 }
 
 func (g *galleryState) openCategory(cats []*categorySpec, title string) {
@@ -101,11 +111,22 @@ func (g *galleryState) openCategory(cats []*categorySpec, title string) {
 
 func (g *galleryState) openCategoryAndSelectFirst(section, title string) {
 	cats := g.catalog.Categories
-	if section == "Blocks" {
+	activeSig := g.activePage
+	selectFn := g.selectPage
+	switch section {
+	case "Blocks":
 		g.blockQuery.Set("")
 		g.activeSection.Set("Blocks")
 		cats = g.catalog.BlockCategories
-	} else {
+		activeSig = g.activeBlock
+		selectFn = g.selectBlock
+	case "Screens":
+		g.screenQuery.Set("")
+		g.activeSection.Set("Screens")
+		cats = g.catalog.ScreenCategories
+		activeSig = g.activeScreen
+		selectFn = g.selectScreen
+	default:
 		g.sidebarQuery.Set("")
 		g.activeSection.Set("Components")
 	}
@@ -121,18 +142,11 @@ func (g *galleryState) openCategoryAndSelectFirst(section, title string) {
 		}
 		if len(cat.Pages) > 0 {
 			firstID := cat.Pages[0].ID
-			if section == "Blocks" {
-				if g.activeBlock.Peek() == firstID {
-					g.activeAnchor.Set("preview")
-					g.scrollState.ScrollTo(0, 0)
-				} else {
-					g.selectBlock(firstID)
-				}
-			} else if g.activePage.Peek() == firstID {
+			if activeSig.Peek() == firstID {
 				g.activeAnchor.Set("preview")
 				g.scrollState.ScrollTo(0, 0)
 			} else {
-				g.selectPage(firstID)
+				selectFn(firstID)
 			}
 		}
 		return
@@ -191,17 +205,25 @@ func ViewWith(opts Options) {
 	}
 	pageID := "TreeTable"
 	blockID := ""
-	if section == "Blocks" {
+	screenID := ""
+	switch section {
+	case "Blocks":
 		if b := catalog.findBlock(opts.Page); b != nil {
 			blockID = b.ID
 		}
-	} else if opts.Page != "" {
-		pageID = catalog.find(opts.Page).ID
-	} else {
-		pageID = catalog.find(pageID).ID
+	case "Screens":
+		if sc := catalog.findScreen(opts.Page); sc != nil {
+			screenID = sc.ID
+		}
+	default:
+		if opts.Page != "" {
+			pageID = catalog.find(opts.Page).ID
+		} else {
+			pageID = catalog.find(pageID).ID
+		}
 	}
 
-	totalCats := len(catalog.Categories) + len(catalog.BlockCategories)
+	totalCats := len(catalog.Categories) + len(catalog.BlockCategories) + len(catalog.ScreenCategories)
 	sectionOpen := make(map[string]*ui.Signal[bool], totalCats)
 	savedSectionOpen := make(map[string]bool, totalCats)
 	initCats := func(cats []*categorySpec, activeID string) {
@@ -218,9 +240,10 @@ func ViewWith(opts Options) {
 	}
 	initCats(catalog.Categories, pageID)
 	initCats(catalog.BlockCategories, blockID)
+	initCats(catalog.ScreenCategories, screenID)
 
 	palette := command.NewState()
-	palette.Placeholder = "Search components, blocks, or actions"
+	palette.Placeholder = "Search components, blocks, screens, or actions"
 	if opts.OpenPalette {
 		palette.Open = ui.NewSignal(true)
 	}
@@ -237,12 +260,14 @@ func ViewWith(opts Options) {
 		activeSection:    ui.NewSignal(section),
 		activePage:       ui.NewSignal(pageID),
 		activeBlock:      ui.NewSignal(blockID),
+		activeScreen:     ui.NewSignal(screenID),
 		viewTab:          ui.NewSignal(opts.Tab),
 		previewWidth:     ui.NewSignal(initPreviewWidth),
 		resetNonce:       ui.NewSignal(0),
 		fullscreenOpen:   ui.NewSignal(false),
 		sidebarQuery:     ui.NewSignal(""),
 		blockQuery:       ui.NewSignal(""),
+		screenQuery:      ui.NewSignal(""),
 		sidebarWidth:     ui.NewSignal[float32](248),
 		sidebarCollapsed: ui.NewSignal(opts.SidebarCollapsed),
 		compactDrawer:    ui.NewSignal(false),
@@ -267,7 +292,9 @@ func ViewWith(opts Options) {
 			return false
 		}
 		sec := state.activeSection.Get()
-		return sec == "Components" || (sec == "Blocks" && state.activeBlock.Get() != "")
+		return sec == "Components" ||
+			(sec == "Blocks" && state.activeBlock.Get() != "") ||
+			(sec == "Screens" && state.activeScreen.Get() != "")
 	}
 	sidebarHidden := func() bool {
 		return isCompact() || state.sidebarCollapsed.Get()
@@ -303,37 +330,30 @@ func ViewWith(opts Options) {
 	}
 	watchCategoryFilter(catalog.Categories, state.sidebarQuery)
 	watchCategoryFilter(catalog.BlockCategories, state.blockQuery)
+	watchCategoryFilter(catalog.ScreenCategories, state.screenQuery)
 	ui.Watch(isCompact, func(compact, _ bool) {
 		if !compact && state.compactDrawer.Peek() {
 			state.compactDrawer.Set(false)
 		}
 	})
-	ui.Watch(state.activePage.Get, func(id, prev string) {
-		if id == prev {
-			return
-		}
-		if p := state.catalog.find(id); p != nil {
-			state.openCategory(state.catalog.Categories, p.Category)
-		}
-		state.activeAnchor.Set("preview")
-		state.scrollState.ScrollTo(0, 0)
-		if isCompact() && state.compactDrawer.Peek() {
-			state.compactDrawer.Set(false)
-		}
-	})
-	ui.Watch(state.activeBlock.Get, func(id, prev string) {
-		if id == prev {
-			return
-		}
-		if b := state.catalog.findBlock(id); b != nil {
-			state.openCategory(state.catalog.BlockCategories, b.Category)
-		}
-		state.activeAnchor.Set("preview")
-		state.scrollState.ScrollTo(0, 0)
-		if isCompact() && state.compactDrawer.Peek() {
-			state.compactDrawer.Set(false)
-		}
-	})
+	watchSelection := func(sig *ui.Signal[string], cats []*categorySpec, find func(string) *docPage) {
+		ui.Watch(sig.Get, func(id, prev string) {
+			if id == prev {
+				return
+			}
+			if p := find(id); p != nil {
+				state.openCategory(cats, p.Category)
+			}
+			state.activeAnchor.Set("preview")
+			state.scrollState.ScrollTo(0, 0)
+			if isCompact() && state.compactDrawer.Peek() {
+				state.compactDrawer.Set(false)
+			}
+		})
+	}
+	watchSelection(state.activePage, state.catalog.Categories, state.catalog.find)
+	watchSelection(state.activeBlock, state.catalog.BlockCategories, state.catalog.findBlock)
+	watchSelection(state.activeScreen, state.catalog.ScreenCategories, state.catalog.findScreen)
 
 	// Global keyboard shortcuts: Cmd+K command palette + Cmd+/-/0 zoom
 	ui.Shortcut(ui.Cmd, ui.KeyK, func() {
@@ -363,6 +383,19 @@ func ViewWith(opts Options) {
 			return nil
 		}
 		id := state.activeBlock.Get()
+		if id == "" {
+			return nil
+		}
+		return []pageInstance{{
+			id:    id,
+			reset: state.resetNonce.Get(),
+		}}
+	}, nil)
+	activeScreenMemo := ui.NewMemoFunc(func() []pageInstance {
+		if state.activeSection.Get() != "Screens" {
+			return nil
+		}
+		id := state.activeScreen.Get()
 		if id == "" {
 			return nil
 		}
@@ -421,6 +454,20 @@ func ViewWith(opts Options) {
 								}, func(item pageInstance) {
 									if b := state.catalog.findBlock(item.id); b != nil {
 										renderDocStage(state, "Blocks", b, item.reset)
+									}
+								})
+
+								ui.Show(func() bool {
+									return state.activeSection.Get() == "Screens" && state.activeScreen.Get() == ""
+								}, func() {
+									renderScreensOverview(state)
+								})
+
+								ui.For(activeScreenMemo, func(item pageInstance) string {
+									return fmt.Sprintf("screen:%s#%d", item.id, item.reset)
+								}, func(item pageInstance) {
+									if sc := state.catalog.findScreen(item.id); sc != nil {
+										renderDocStage(state, "Screens", sc, item.reset)
 									}
 								})
 							})

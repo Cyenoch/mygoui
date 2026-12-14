@@ -833,3 +833,291 @@ func TestGalleryWorkspaceSettingsSaveTeamInviteValidationAndInteractiveBlocks(t 
 		}
 	})
 }
+
+func TestGalleryScreensNavigationOverviewAndAllSixMount(t *testing.T) {
+	screens := gallery.Screens()
+	if len(screens) != 6 {
+		t.Fatalf("expected 6 registered screens, got %d (%v)", len(screens), screens)
+	}
+	cats := gallery.ScreenCategories()
+	if len(cats) != 3 {
+		t.Fatalf("expected 3 screen categories, got %d (%v)", len(cats), cats)
+	}
+
+	// 1. Navigate to Screens via top bar tab and verify Overview grid + sidebar alignment + search + palette jump.
+	tester := ui.NewTesterWith(gallery.View, 1440, 900, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+	tester.Frame()
+
+	if err := tester.Click("Screens"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	for _, want := range []string{"Dashboards", "Projects", "Workspace & AI", "Metrics dashboard", "Market terminal", "Kanban board", "Project overview", "AI Workbench", "Desktop Settings App"} {
+		if !tester.HasText(want) {
+			t.Fatalf("missing %q on Screens overview", want)
+		}
+	}
+	if tester.HasExactText("Get Pro") || tester.HasExactText("Sign in") || tester.HasExactText("Pro") {
+		t.Fatal("unexpected commercial badge/button on Screens overview")
+	}
+
+	// Verify 0px left alignment between Screens sidebar category heading and child item text.
+	secRect, okSec := tester.Find("Dashboards")
+	itemRect, okItem := tester.Find("Metrics dashboard")
+	if !okSec || !okItem {
+		t.Fatalf("missing Dashboards (%v) or Metrics dashboard (%v) in Screens sidebar", okSec, okItem)
+	}
+	titleTextX := secRect.X + 8 + 13 + 6
+	if math.Abs(float64(titleTextX-itemRect.X)) > 1.0 || itemRect.X <= secRect.X+20 {
+		t.Fatalf("Screens sidebar item misaligned with section heading: titleX=%.1f itemX=%.1f", titleTextX, itemRect.X)
+	}
+
+	// Filter screens in sidebar, click Kanban board, then test breadcrumb navigation.
+	if err := tester.Click("Filter screens"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Type("Kanban")
+	tester.Frame()
+	if err := tester.Click("Kanban board"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	if _, ok := tester.AccessByRole(ui.RoleHeading, "Kanban board"); !ok {
+		t.Fatal("clicking filtered Kanban board did not open Kanban board stage")
+	}
+	if !tester.HasExactText("Live screen · desktop size") {
+		t.Fatal("missing Live screen · desktop size label on Screen detail page")
+	}
+
+	// Cmd+K CommandPalette jump to Market terminal.
+	tester.Key(ui.Cmd, ui.KeyK)
+	tester.Frame()
+	tester.Type("Market terminal")
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+	if _, ok := tester.AccessByRole(ui.RoleHeading, "Market terminal"); !ok {
+		t.Fatalf("CommandPalette did not jump to Market terminal, texts=%v", tester.Texts())
+	}
+
+	// Clicking Screens breadcrumb returns to Screens overview.
+	screensLink, ok := tester.AccessByRole(ui.RoleLink, "Screens")
+	if !ok {
+		t.Fatal("missing Screens breadcrumb link")
+	}
+	tester.ClickAt(screensLink.Bounds.Center())
+	tester.Frame()
+	if !tester.HasText("Complete app views, from a trading desk to a kanban board") {
+		t.Fatalf("clicking Screens breadcrumb did not return to Screens overview, texts=%v", tester.Texts())
+	}
+
+	// 2. Every registered Screen mounts cleanly on both Desktop (1440px) and Phone preview (390px).
+	for _, screenID := range screens {
+		id := screenID
+		t.Run(id, func(t *testing.T) {
+			desktop := ui.NewTesterWith(func() {
+				gallery.ViewWith(gallery.Options{Section: "Screens", Page: id})
+			}, 1440, 900, ui.TesterOptions{ReduceMotion: true})
+			checkRetained(t, desktop)
+			desktop.Frame()
+			if !desktop.HasExactText("Live screen · desktop size") {
+				t.Fatalf("missing Live screen · desktop size label on %s", id)
+			}
+			if desktop.HasExactText("Get Pro") || desktop.HasExactText("Sign in") || desktop.HasExactText("Pro") {
+				t.Fatalf("unexpected commercial badge/button on %s", id)
+			}
+
+			phone := ui.NewTesterWith(func() {
+				gallery.ViewWith(gallery.Options{Section: "Screens", Page: id, PhonePreview: true})
+			}, 1440, 900, ui.TesterOptions{ReduceMotion: true})
+			checkRetained(t, phone)
+			phone.Frame()
+		})
+	}
+}
+
+func TestGalleryScreensInteractiveFlows(t *testing.T) {
+	// 1. Metrics dashboard: clicking KPI card switches primary LineChart metric.
+	t.Run("MetricsDashboardKPISwitch", func(t *testing.T) {
+		tt := ui.NewTesterWith(func() {
+			gallery.ViewWith(gallery.Options{Section: "Screens", Page: "MetricsDashboard"})
+		}, 1440, 900, ui.TesterOptions{ReduceMotion: true})
+		checkRetained(t, tt)
+		tt.Frame()
+
+		if !tt.HasText("Visitors · 30d") {
+			t.Fatalf("expected initial Visitors · 30d chart, texts=%v", tt.Texts())
+		}
+		if err := tt.Click("Metric Bounce rate"); err != nil {
+			t.Fatal(err)
+		}
+		if err := tt.Click("Compare baseline"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if !tt.HasText("Bounce rate · 30d") || !tt.HasText("Prior period") {
+			t.Fatalf("clicking Bounce rate KPI and Compare did not update LineChart, texts=%v", tt.Texts())
+		}
+	})
+
+	// 2. Market terminal: clicking Watchlist ticker updates symbol & placing order adds to Open orders.
+	t.Run("MarketTerminalWatchlistAndOrder", func(t *testing.T) {
+		tt := ui.NewTesterWith(func() {
+			gallery.ViewWith(gallery.Options{Section: "Screens", Page: "MarketTerminal"})
+		}, 1440, 900, ui.TesterOptions{ReduceMotion: true})
+		checkRetained(t, tt)
+		tt.Frame()
+
+		if err := tt.Click("AAPL"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if !tt.HasText("Trade AAPL") || !tt.HasText("$268.14") {
+			t.Fatalf("clicking AAPL in Watchlist did not switch terminal to AAPL, texts=%v", tt.Texts())
+		}
+		if err := tt.Click("Buy 10 AAPL"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if !tt.HasExactText("Buy 10 AAPL") || !tt.HasExactText("Market @ $268.14") {
+			t.Fatalf("submitting order did not append Buy 10 AAPL to Open orders, texts=%v", tt.Texts())
+		}
+		if err := tt.Click("Cancel ord-3"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if tt.HasExactText("Market @ $268.14") {
+			t.Fatalf("canceling ord-3 did not remove order from Open orders, texts=%v", tt.Texts())
+		}
+	})
+
+	// 3. Kanban board: moving card across columns & creating new issue via Dialog.
+	t.Run("KanbanBoardMoveAndNewIssue", func(t *testing.T) {
+		tt := ui.NewTesterWith(func() {
+			gallery.ViewWith(gallery.Options{Section: "Screens", Page: "KanbanBoard"})
+		}, 1440, 900, ui.TesterOptions{ReduceMotion: true})
+		checkRetained(t, tt)
+		tt.Frame()
+
+		if err := tt.Click("Move CHK-221 right"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		backlogRect, okB := tt.Find("Backlog")
+		todoRect, okT := tt.Find("Todo")
+		cardRect, okC := tt.Find("CHK-221")
+		if !okB || !okT || !okC || cardRect.X < todoRect.X-20 || cardRect.X <= backlogRect.X+40 {
+			t.Fatalf("CHK-221 did not move into Todo column: backlog=%v todo=%v card=%v", backlogRect, todoRect, cardRect)
+		}
+
+		if err := tt.Click("New issue"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if err := tt.Click("Issue title"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Type("Support SEPA instant settlement")
+		tt.Frame()
+		if err := tt.Click("Create issue"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if !tt.HasText("CHK-225") || !tt.HasText("Support SEPA instant settlement") {
+			t.Fatalf("creating new issue did not add CHK-225 to board, texts=%v", tt.Texts())
+		}
+	})
+
+	// 4. Project overview: toggling milestone Checkbox recalculates Complete % and Open tasks.
+	t.Run("ProjectOverviewChecklistProgress", func(t *testing.T) {
+		tt := ui.NewTesterWith(func() {
+			gallery.ViewWith(gallery.Options{Section: "Screens", Page: "ProjectOverview"})
+		}, 1440, 900, ui.TesterOptions{ReduceMotion: true})
+		checkRetained(t, tt)
+		tt.Frame()
+
+		if !tt.HasExactText("40%") || !tt.HasExactText("3") {
+			t.Fatalf("expected initial 40%% complete and 3 open tasks, texts=%v", tt.Texts())
+		}
+		if err := tt.Click("Add Shop Pay & Link saved wallet autofill"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if !tt.HasExactText("60%") || !tt.HasExactText("2") {
+			t.Fatalf("toggling milestone checkbox did not update Complete %% to 60%% and Open tasks to 2, texts=%v", tt.Texts())
+		}
+	})
+}
+
+func TestGalleryScreensEmbeddedScaffoldsAndWorkspaceFlows(t *testing.T) {
+	// 1. AI Workbench: embedded Scaffold ignores macOS Left=78 traffic lights & supports new thread + inspector tabs.
+	t.Run("AIWorkbenchScaffoldAndTabs", func(t *testing.T) {
+		tt := ui.NewTesterWith(func() {
+			gallery.ViewWith(gallery.Options{Section: "Screens", Page: "AIWorkbench"})
+		}, 1440, 900, ui.TesterOptions{ReduceMotion: true})
+		checkRetained(t, tt)
+		tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 78, ControlsLeft: 16})
+		tt.Frame()
+
+		tog, okTog := tt.Find("Toggle AI workbench sidebar")
+		sbRect, okSB := tt.Find("AI sessions")
+		if !okTog || !okSB {
+			t.Fatalf("missing embedded AI workbench toggle (%v) or sidebar (%v)", okTog, okSB)
+		}
+		if tog.X-sbRect.X > 42 {
+			t.Fatalf("embedded AI workbench toggle shifted by host 78px traffic lights: tog=%v sb=%v", tog, sbRect)
+		}
+
+		if err := tt.Click("Token budget"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if !tt.HasText("Context window") {
+			t.Fatalf("switching to Token budget tab did not show Context window meter, texts=%v", tt.Texts())
+		}
+		if err := tt.Click("New thread"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if !tt.HasText("New session #1") {
+			t.Fatalf("New thread did not create New session #1, texts=%v", tt.Texts())
+		}
+	})
+
+	// 2. Desktop Settings App: embedded Scaffold ignores host traffic lights & Save clears dirty state.
+	t.Run("DesktopSettingsScaffoldAndSave", func(t *testing.T) {
+		tt := ui.NewTesterWith(func() {
+			gallery.ViewWith(gallery.Options{Section: "Screens", Page: "DesktopSettings"})
+		}, 1440, 900, ui.TesterOptions{ReduceMotion: true})
+		checkRetained(t, tt)
+		tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 78, ControlsLeft: 16})
+		tt.Frame()
+
+		tog, okTog := tt.Find("Toggle preferences sidebar")
+		sbRect, okSB := tt.Find("Preferences categories")
+		if !okTog || !okSB {
+			t.Fatalf("missing embedded preferences toggle (%v) or sidebar (%v)", okTog, okSB)
+		}
+		if tog.X-sbRect.X > 42 {
+			t.Fatalf("embedded preferences toggle shifted by host 78px traffic lights: tog=%v sb=%v", tog, sbRect)
+		}
+
+		if err := tt.Click("Launch at login"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		// Scroll Documentation stage down so the bottom dirty-state Save bar enters the 900px viewport.
+		tt.Scroll(ui.Point{X: 720, Y: 450}, 0, 400)
+		tt.Frame()
+		if !tt.HasExactText("Unsaved changes") {
+			t.Fatalf("expected Unsaved changes badge after toggling Launch at login, texts=%v", tt.Texts())
+		}
+		if err := tt.Click("Save changes"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if !tt.HasExactText("All preferences saved") || tt.HasExactText("Unsaved changes") {
+			t.Fatalf("Save changes did not clear dirty state, texts=%v", tt.Texts())
+		}
+	})
+}
