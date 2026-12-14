@@ -31,6 +31,23 @@ func renderFieldError(errSig *ui.Signal[string]) {
 	})
 }
 
+func blockSegmentedControl(selected *ui.Signal[int], label string, items ...string) ui.Element {
+	choices := make([]kit.Choice, len(items))
+	for i, item := range items {
+		choices[i] = kit.Choice{
+			Label: item,
+			Override: kit.Override{
+				Style: []s.Attr{s.MinHeight(26), s.Height(26), s.Padding(0, 10), s.Radius(8), s.FontSize(kit.TypeScale.XS)},
+			},
+		}
+	}
+	return kit.SegmentedControl(selected, kit.Choices{
+		Label: label,
+		Style: []s.Attr{s.Height(32), s.Padding(2), s.Radius(10)},
+		Items: choices,
+	})
+}
+
 func blockHeaderBar(title, subtitle string, trailing func()) ui.Element {
 	tokens := kit.CurrentTokens()
 	return ui.Row().BaseStyle(
@@ -96,7 +113,14 @@ func renderBlocksOverview(state *galleryState) {
 			kit.PageHeaderWith("Blocks", kit.PageHeaderOptions{
 				Breadcrumb:    []string{"mygoui", "Blocks"},
 				BreadcrumbFor: "Blocks overview breadcrumb",
-				Description:   "Fourteen interactive Web & Desktop application blocks built from core mygoui primitives and M0 tokens.",
+				OnBreadcrumb: func(idx int) {
+					if idx == 0 {
+						state.sidebarQuery.Set("")
+						state.activeSection.Set("Components")
+						state.selectPage("TreeTable")
+					}
+				},
+				Description: "Fourteen interactive Web & Desktop application blocks built from core mygoui primitives and M0 tokens.",
 				Override: kit.Override{
 					Trailing: func() {
 						kit.BadgeWith(fmt.Sprintf("%d blocks", len(state.catalog.AllBlocks)), kit.BadgeOptions{

@@ -319,15 +319,7 @@ func renderKPIDrilldownBlock() {
 						ui.Text("Compare").BaseStyle(s.FontSize(kit.TypeScale.XS), s.NoWrap(true))
 					})
 
-				kit.SegmentedControl(period, kit.Choices{
-					Label: "KPI time window",
-					Style: []s.Attr{s.Height(32), s.Padding(2), s.Radius(10)},
-					Items: []kit.Choice{
-						{Label: "7 days", Override: kit.Override{Style: []s.Attr{s.MinHeight(26), s.Height(26), s.Padding(0, 10), s.Radius(8), s.FontSize(kit.TypeScale.XS)}}},
-						{Label: "30 days", Override: kit.Override{Style: []s.Attr{s.MinHeight(26), s.Height(26), s.Padding(0, 10), s.Radius(8), s.FontSize(kit.TypeScale.XS)}}},
-						{Label: "90 days", Override: kit.Override{Style: []s.Attr{s.MinHeight(26), s.Height(26), s.Padding(0, 10), s.Radius(8), s.FontSize(kit.TypeScale.XS)}}},
-					},
-				})
+				blockSegmentedControl(period, "KPI time window", "7 days", "30 days", "90 days")
 			})
 		})
 
@@ -494,7 +486,9 @@ func renderKPIDrilldownBlock() {
 							Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
 					case 3:
 						tone := kit.BadgeSuccess
-						if strings.HasPrefix(r.Change, "-") && selectedKPI.Get() != "churn" {
+						if r.Change == "0.0%" || r.Change == "0.0 pts" {
+							tone = kit.BadgeNeutral
+						} else if strings.HasPrefix(r.Change, "-") && selectedKPI.Get() != "churn" {
 							tone = kit.BadgeDanger
 						}
 						kit.BadgeWith(r.Change, kit.BadgeOptions{Tone: tone, Size: kit.Small, Pill: true})
@@ -581,12 +575,12 @@ func renderUptimeStatusBlock() {
 		})
 
 		ui.Show(simDegraded.Get, func() {
-			kit.Banner("Partial service degradation active", kit.NoticeOptions{
+			kit.Alert("Partial service degradation active", kit.NoticeOptions{
 				Tone:        kit.WarningTone,
 				Description: "Inference Pool elevated queue time and Webhooks retry backlog detected in us-east-1.",
 			})
 		}, func() {
-			kit.Banner("All systems operational", kit.NoticeOptions{
+			kit.Alert("All systems operational", kit.NoticeOptions{
 				Tone:        kit.SuccessTone,
 				Description: "All 5 core services healthy across 24 edge locations over the last 30 days.",
 			})
@@ -835,23 +829,8 @@ func renderMetricExplorerBlock() {
 				Label:   "Select metric",
 				Trigger: kit.Override{Style: []s.Attr{s.MinWidth(175)}},
 			})
-			kit.SegmentedControl(chartMode, kit.Choices{
-				Label: "Chart style",
-				Style: []s.Attr{s.Height(32), s.Padding(2), s.Radius(10)},
-				Items: []kit.Choice{
-					{Label: "Line", Override: kit.Override{Style: []s.Attr{s.MinHeight(26), s.Height(26), s.Padding(0, 10), s.Radius(8), s.FontSize(kit.TypeScale.XS)}}},
-					{Label: "Bar", Override: kit.Override{Style: []s.Attr{s.MinHeight(26), s.Height(26), s.Padding(0, 10), s.Radius(8), s.FontSize(kit.TypeScale.XS)}}},
-				},
-			})
-			kit.SegmentedControl(rangeIdx, kit.Choices{
-				Label: "Time range",
-				Style: []s.Attr{s.Height(32), s.Padding(2), s.Radius(10)},
-				Items: []kit.Choice{
-					{Label: "24h", Override: kit.Override{Style: []s.Attr{s.MinHeight(26), s.Height(26), s.Padding(0, 8), s.Radius(8), s.FontSize(kit.TypeScale.XS)}}},
-					{Label: "7d", Override: kit.Override{Style: []s.Attr{s.MinHeight(26), s.Height(26), s.Padding(0, 8), s.Radius(8), s.FontSize(kit.TypeScale.XS)}}},
-					{Label: "30d", Override: kit.Override{Style: []s.Attr{s.MinHeight(26), s.Height(26), s.Padding(0, 8), s.Radius(8), s.FontSize(kit.TypeScale.XS)}}},
-				},
-			})
+			blockSegmentedControl(chartMode, "Chart style", "Line", "Bar")
+			blockSegmentedControl(rangeIdx, "Time range", "24h", "7d", "30d")
 		})
 
 		ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Wrap(true), s.Gap(12), s.Width(s.Fill)).Children(func() {
@@ -1021,7 +1000,7 @@ func renderAccountHealthBlock() {
 			}, func() {
 				kit.UsageMeter(healthyPct, kit.UsageMeterOptions{Label: "Healthy share", Max: 100, WarnAt: 0.90, DangerAt: 0.98})
 				kit.UsageMeter(seatPct, kit.UsageMeterOptions{Label: "Seat utilization", Max: 100, WarnAt: 0.85, DangerAt: 0.96})
-				kit.UsageMeter(onboardPct, kit.UsageMeterOptions{Label: "Onboarding completion", Max: 100})
+				kit.UsageMeter(onboardPct, kit.UsageMeterOptions{Label: "Onboarding completion", Max: 100, WarnAt: 1.01, DangerAt: 1.01})
 			})
 		})
 
@@ -1137,7 +1116,7 @@ ui.Show(func() bool { return selectedKPI.Get() == "" }, func() {
 			WhenToUse: []string{
 				"Communicate live service health, 30-day SLA history, and postmortem incident timelines in status pages or ops consoles.",
 			},
-			Code: `kit.Banner("All systems operational", kit.NoticeOptions{Tone: kit.NoticeSuccess})
+			Code: `kit.Alert("All systems operational", kit.NoticeOptions{Tone: kit.SuccessTone})
 kit.Timeline(incidents, kit.TimelineOptions{Label: "Incident timeline"})`,
 			Preview: func(_ int) { renderUptimeStatusBlock() },
 		},

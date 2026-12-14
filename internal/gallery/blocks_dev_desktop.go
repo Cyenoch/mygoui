@@ -34,30 +34,51 @@ func renderAICopilotBlock() {
 		},
 	}, nil)
 
+	modeNames := []string{"Ask", "Patch", "Review"}
 	sendPrompt := func(prompt string) {
 		trimmed := strings.TrimSpace(prompt)
 		if trimmed == "" {
 			return
 		}
+		curMode := modeNames[max(0, min(len(modeNames)-1, mode.Peek()))]
 		cur := slices.Clone(messages.Peek())
 		msgSeq++
 		cur = append(cur, kit.ChatMessage{
 			ID: fmt.Sprintf("c-%d", msgSeq), Author: "You", Role: kit.ChatUser, Timestamp: "Now", Text: trimmed,
 		})
-		replyText := fmt.Sprintf("[%s] Analyzed %q: suggested guarding the worker pool with a bounded context timeout.", model.Peek(), trimmed)
-		if strings.Contains(strings.ToLower(trimmed), "test") {
-			replyText = "Generated a table-driven Go test covering nominal and timeout paths."
-			latestNote.Set("**Patch note:** Added `TestPoolTimeout` using deterministic `ui.Tester` clock advancement.")
-			latestSnippet.Set(`func TestPoolTimeout(t *testing.T) {
+		replyText := fmt.Sprintf("[%s · %s] Analyzed %q: suggested guarding the worker pool with a bounded context timeout.", model.Peek(), curMode, trimmed)
+		switch curMode {
+		case "Patch":
+			replyText = fmt.Sprintf("[%s · Patch] Generated a candidate diff for %q and updated health.go below.", model.Peek(), trimmed)
+			latestNote.Set("**Patch proposal:** Added bounded request timeout and explicit `Cache-Control: no-store` guard.")
+			latestSnippet.Set(`func healthHandler(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 50*time.Millisecond)
+	defer cancel()
+	w.Header().Set("Cache-Control", "no-store")
+	if err := probePool(ctx); err != nil {
+		http.Error(w, "degraded", http.StatusServiceUnavailable)
+		return
+	}
+	w.WriteHeader(http.StatusOK)
+}`)
+		case "Review":
+			replyText = fmt.Sprintf("[%s · Review] Checked %q: 0 concurrency hazards found; verify error propagation on upstream timeouts.", model.Peek(), trimmed)
+			latestNote.Set("**Review findings:** Zero blocking issues in handler path; recommend asserting `503` fallback under timeout.")
+		default:
+			if strings.Contains(strings.ToLower(trimmed), "test") {
+				replyText = fmt.Sprintf("[%s · Ask] Generated a table-driven Go test covering nominal and timeout paths.", model.Peek())
+				latestNote.Set("**Test note:** Added `TestPoolTimeout` using deterministic `ui.Tester` clock advancement.")
+				latestSnippet.Set(`func TestPoolTimeout(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 	defer cancel()
 	if err := probePool(ctx); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }`)
-		} else if strings.Contains(strings.ToLower(trimmed), "diff") {
-			replyText = "Summarized 2 modified files: reduced lock contention in `scheduler.go` and eliminated a redundant slice copy."
-			latestNote.Set("**Diff summary:** `-24 / +11` lines across `scheduler.go` and `pool_test.go`. Zero API changes.")
+			} else if strings.Contains(strings.ToLower(trimmed), "diff") {
+				replyText = fmt.Sprintf("[%s · Ask] Summarized 2 modified files: reduced lock contention in `scheduler.go` and eliminated a redundant slice copy.", model.Peek())
+				latestNote.Set("**Diff summary:** `-24 / +11` lines across `scheduler.go` and `pool_test.go`. Zero API changes.")
+			}
 		}
 		msgSeq++
 		cur = append(cur, kit.ChatMessage{
@@ -72,15 +93,7 @@ func renderAICopilotBlock() {
 				Label:   "Copilot model",
 				Trigger: kit.Override{Style: []s.Attr{s.MinWidth(136)}},
 			})
-			kit.SegmentedControl(mode, kit.Choices{
-				Label: "Copilot mode",
-				Style: []s.Attr{s.Height(32), s.Padding(2), s.Radius(10)},
-				Items: []kit.Choice{
-					{Label: "Ask", Override: kit.Override{Style: []s.Attr{s.MinHeight(26), s.Height(26), s.Padding(0, 9), s.Radius(8), s.FontSize(kit.TypeScale.XS)}}},
-					{Label: "Patch", Override: kit.Override{Style: []s.Attr{s.MinHeight(26), s.Height(26), s.Padding(0, 9), s.Radius(8), s.FontSize(kit.TypeScale.XS)}}},
-					{Label: "Review", Override: kit.Override{Style: []s.Attr{s.MinHeight(26), s.Height(26), s.Padding(0, 9), s.Radius(8), s.FontSize(kit.TypeScale.XS)}}},
-				},
-			})
+			blockSegmentedControl(mode, "Copilot mode", "Ask", "Patch", "Review")
 		})
 
 		ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
@@ -128,6 +141,7 @@ type deploymentItem struct {
 
 func renderDeploymentsLogsBlock() {
 	tokens := kit.CurrentTokens()
+	win := ui.Current()
 	inspectorTab := ui.NewSignal(0) // 0=Runtime logs, 1=Config diff
 
 	deployments := ui.NewSignalFunc([]deploymentItem{
@@ -163,7 +177,7 @@ func renderDeploymentsLogsBlock() {
 			Message:   "manual rollback executed for " + id,
 		})
 		logs.Set(curLogs)
-		ui.Current().AddToast(ui.Toast{Title: "Rolled back deployment " + id})
+		win.AddToast(ui.Toast{Title: "Rolled back deployment " + id})
 	}
 
 	oldCfg := `replicas: 12
@@ -228,7 +242,9 @@ canary_weight: 5`
 							ui.Text(initial.Time).BaseStyle(s.FontSize(kit.TypeScale.XS), s.FontFeatures("tnum")).
 								Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
 							kit.ConfirmMorph("Rollback", func(_ context.Context) error {
-								markRolledBack(id)
+								win.Post(func() {
+									markRolledBack(id)
+								})
 								return nil
 							}, kit.ConfirmMorphOptions{
 								Prompt:       "Revert?",
@@ -372,15 +388,16 @@ func renderAPIKeysWebhooksBlock() {
 			Style(s.TextColor(func() s.Color { return tokens().Foreground }))
 		ui.Column().BaseStyle(s.Width(s.Fill), s.Gap(8)).Children(func() {
 			hooks := []struct {
+				Name   string
 				URL    string
 				Status string
 				Tone   kit.BadgeTone
 				Lat    string
 				Sig    *ui.Signal[bool]
 			}{
-				{"https://hooks.acme.dev/billing", "99.9% delivered", kit.BadgeSuccess, "41 ms", hookBilling},
-				{"https://hooks.acme.dev/deploys", "98.4% delivered", kit.BadgeWarning, "112 ms", hookDeploys},
-				{"https://hooks.acme.dev/audit", "Paused", kit.BadgeNeutral, "—", hookAudit},
+				{"Billing webhook", "https://hooks.acme.dev/billing", "99.9% delivered", kit.BadgeSuccess, "41 ms", hookBilling},
+				{"Deploys webhook", "https://hooks.acme.dev/deploys", "98.4% delivered", kit.BadgeWarning, "112 ms", hookDeploys},
+				{"Audit webhook", "https://hooks.acme.dev/audit", "99.7% delivered", kit.BadgeSuccess, "36 ms", hookAudit},
 			}
 			for _, hk := range hooks {
 				h := hk
@@ -390,12 +407,23 @@ func renderAPIKeysWebhooksBlock() {
 							ui.Text(h.URL).BaseStyle(s.Font("monospace"), s.FontSize(12), s.SingleLine(true)).
 								Style(s.TextColor(func() s.Color { return tokens().Foreground }))
 							ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8)).Children(func() {
-								kit.BadgeWith(h.Status, kit.BadgeOptions{Tone: h.Tone, Size: kit.Small, Pill: true})
-								ui.Text(h.Lat).BaseStyle(s.FontSize(kit.TypeScale.XS), s.FontFeatures("tnum")).
+								ui.Show(h.Sig.Get, func() {
+									kit.BadgeWith(h.Status, kit.BadgeOptions{Tone: h.Tone, Size: kit.Small, Pill: true})
+								}, func() {
+									kit.BadgeWith("Paused", kit.BadgeOptions{Tone: kit.BadgeNeutral, Size: kit.Small, Pill: true})
+								})
+								ui.Text(func() string {
+									if !h.Sig.Get() {
+										return "—"
+									}
+									return h.Lat
+								}).BaseStyle(s.FontSize(kit.TypeScale.XS), s.FontFeatures("tnum")).
 									Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
 							})
 						})
-						kit.Switch(h.Sig, "Enabled", kit.CheckOptions{})
+						kit.Switch(h.Sig, "Enabled", kit.CheckOptions{
+							Override: kit.Override{Style: []s.Attr{}},
+						}).Label("Enable " + h.Name)
 					})
 				}, s.Width(s.Fill), s.Padding(10, 14), s.Radius(12))
 			}
@@ -479,7 +507,7 @@ func renderDesktopShellInspectorBlock() {
 	tokens := kit.CurrentTokens()
 	collapsed := ui.NewSignal(false)
 	nav := ui.NewSignal("Nodes")
-	splitWidth := ui.NewSignal[float32](210)
+	splitWidth := ui.NewSignal[float32](200)
 	selectedID := ui.NewSignal("n-1")
 
 	nodes := []clusterNodeRow{
@@ -506,6 +534,8 @@ func renderDesktopShellInspectorBlock() {
 			kit.Scaffold(kit.ScaffoldOptions{
 				Embedded:          true,
 				FullWidthTitleBar: true,
+				SidebarWidth:      ui.NewSignal[float32](164),
+				SidebarLimits:     ui.SplitLimits{FirstMin: 140, FirstMax: 220, SecondMin: 320},
 				SidebarCollapsed:  collapsed,
 				TitleBar: kit.TitleBarOptions{
 					Embedded:  true,
@@ -519,23 +549,26 @@ func renderDesktopShellInspectorBlock() {
 					},
 				},
 				Sidebar: func() {
-					kit.Sidebar(nav, "Cluster sections", func() {
+					kit.SidebarWith(nav, "Cluster sections", kit.SidebarOptions{
+						Borderless: true,
+						Style:      []s.Attr{s.Width(s.Fill), s.Grow(1), s.MinHeight(0)},
+					}, func() {
 						kit.SidebarItem("Overview", "Overview", kit.SidebarItemOptions{Icon: lucide.LayoutGrid()})
 						kit.SidebarItem("Nodes", "Nodes", kit.SidebarItemOptions{Icon: lucide.Server()})
 						kit.SidebarItem("Metrics", "Metrics", kit.SidebarItemOptions{Icon: lucide.Activity()})
 						kit.SidebarItem("Security", "Security", kit.SidebarItemOptions{Icon: lucide.ShieldCheck()})
-					}, s.Width(172))
+					})
 				},
 				Content: func() {
 					kit.SplitPane(splitWidth, kit.SplitOptions{
 						Second: true,
-						Limits: ui.SplitLimits{FirstMin: 250, SecondMin: 185},
+						Limits: ui.SplitLimits{FirstMin: 240, SecondMin: 180},
 						Style:  []s.Attr{s.Grow(1), s.Height(s.Fill), s.MinHeight(0)},
 					}, func() {
 						cols := []ui.TableColumn{
-							{Title: "Node", MinWidth: 100},
-							{Title: "Region", Width: 88},
-							{Title: "Status", Width: 76, Align: s.End},
+							{Title: "Node", MinWidth: 112},
+							{Title: "Region", Width: 116},
+							{Title: "Status", Width: 74, Align: s.End},
 						}
 						tbl := kit.DataTable(nodes, func(n clusterNodeRow) string { return n.ID }, cols, func(n clusterNodeRow, col int) {
 							switch col {

@@ -483,7 +483,7 @@ func renderCatalogSidebar(
 		},
 	}, func() {
 		if isBlocks {
-			// Overview shortcut row aligned flush with category headings (27px left text offset via SidebarItem).
+			// Overview shortcut row at top of Blocks directory (10px inset via SidebarItem).
 			kit.SidebarItem("", "Overview", kit.SidebarItemOptions{}).Hidden(func() bool {
 				return strings.TrimSpace(query.Get()) != ""
 			})
@@ -620,7 +620,7 @@ func renderCommandPalette(state *galleryState) {
 			Items: []command.Item{
 				{ID: "action:theme", Title: "Toggle Light / Dark mode", Keywords: "theme dark light appearance"},
 				{ID: "action:neutral", Title: "Reset accent to Neutral", Keywords: "accent neutral default"},
-				{ID: "action:blocks", Title: "Open Blocks showcase", Keywords: "blocks masterdetail settingsshell statcard"},
+				{ID: "action:blocks", Title: "Open Blocks showcase", Keywords: "blocks kpi drilldown uptime metric account billing waterfall team settings auth copilot deployments webhooks desktop shell notifications"},
 				{ID: "action:icons", Title: "Browse Lucide Icons", Keywords: "icons lucide svg catalog"},
 				{ID: "action:sidebar", Title: "Toggle component sidebar", Keywords: "sidebar collapse drawer"},
 				{ID: "action:zoom-in", Title: "Zoom In (Cmd+=)", Keywords: "zoom scale larger"},

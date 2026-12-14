@@ -57,14 +57,7 @@ func renderPlanBillingBlock() {
 
 	blockFrame(func() {
 		blockHeaderBar("Subscription & quotas", "Switch billing cadence or compare tier allowances", func() {
-			kit.SegmentedControl(billingCycle, kit.Choices{
-				Label: "Billing interval",
-				Style: []s.Attr{s.Height(32), s.Padding(2), s.Radius(10)},
-				Items: []kit.Choice{
-					{Label: "Monthly", Override: kit.Override{Style: []s.Attr{s.MinHeight(26), s.Height(26), s.Padding(0, 10), s.Radius(8), s.FontSize(kit.TypeScale.XS)}}},
-					{Label: "Annual (Save 20%)", Override: kit.Override{Style: []s.Attr{s.MinHeight(26), s.Height(26), s.Padding(0, 10), s.Radius(8), s.FontSize(kit.TypeScale.XS)}}},
-				},
-			})
+			blockSegmentedControl(billingCycle, "Billing interval", "Monthly", "Annual (Save 20%)")
 		})
 
 		ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Wrap(true), s.Gap(12), s.Width(s.Fill), s.Align(s.Stretch)).Children(func() {
@@ -193,6 +186,7 @@ func renderRevenueWaterfallBlock() {
 		Label     string
 		Start     string
 		Net       string
+		Delta     string
 		Ending    string
 		Quick     string
 		GrossRet  string
@@ -201,7 +195,7 @@ func renderRevenueWaterfallBlock() {
 	}
 	quarters := []waterfallQuarter{
 		{
-			Label: "Q1 2026", Start: "€148.0k", Net: "+€14.2k", Ending: "€162.2k",
+			Label: "Q1 2026", Start: "€148.0k", Net: "+€14.2k", Delta: "+9.6%", Ending: "€162.2k",
 			Quick: "3.9x", GrossRet: "96.8%", Expansion: "€6.4k",
 			Bars: []kit.BarDatum{
 				{Label: "Start", Value: 148.0},
@@ -214,7 +208,7 @@ func renderRevenueWaterfallBlock() {
 			},
 		},
 		{
-			Label: "Q2 2026", Start: "€162.2k", Net: "+€22.1k", Ending: "€184.3k",
+			Label: "Q2 2026", Start: "€162.2k", Net: "+€22.1k", Delta: "+13.6%", Ending: "€184.3k",
 			Quick: "4.8x", GrossRet: "97.6%", Expansion: "€9.8k",
 			Bars: []kit.BarDatum{
 				{Label: "Start", Value: 162.2},
@@ -227,7 +221,7 @@ func renderRevenueWaterfallBlock() {
 			},
 		},
 		{
-			Label: "Q3 2026", Start: "€184.3k", Net: "+€25.6k", Ending: "€209.9k",
+			Label: "Q3 2026", Start: "€184.3k", Net: "+€25.6k", Delta: "+13.9%", Ending: "€209.9k",
 			Quick: "5.2x", GrossRet: "98.1%", Expansion: "€11.5k",
 			Bars: []kit.BarDatum{
 				{Label: "Start", Value: 184.3},
@@ -247,34 +241,27 @@ func renderRevenueWaterfallBlock() {
 
 	blockFrame(func() {
 		blockHeaderBar("MRR bridge & movements", "Compare starting, expansion, contraction, and ending recurring revenue", func() {
-			kit.SegmentedControl(quarter, kit.Choices{
-				Label: "Fiscal quarter",
-				Style: []s.Attr{s.Height(32), s.Padding(2), s.Radius(10)},
-				Items: []kit.Choice{
-					{Label: "Q1 2026", Override: kit.Override{Style: []s.Attr{s.MinHeight(26), s.Height(26), s.Padding(0, 10), s.Radius(8), s.FontSize(kit.TypeScale.XS)}}},
-					{Label: "Q2 2026", Override: kit.Override{Style: []s.Attr{s.MinHeight(26), s.Height(26), s.Padding(0, 10), s.Radius(8), s.FontSize(kit.TypeScale.XS)}}},
-					{Label: "Q3 2026", Override: kit.Override{Style: []s.Attr{s.MinHeight(26), s.Height(26), s.Padding(0, 10), s.Radius(8), s.FontSize(kit.TypeScale.XS)}}},
-				},
-			})
-		})
-
-		ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Wrap(true), s.Gap(12), s.Width(s.Fill)).Children(func() {
-			kit.StatCard("Starting MRR", func() string { return curQ().Start }, kit.StatOptions{
-				Card: kit.CardOptions{Style: []s.Attr{s.Grow(1), s.Basis(170), s.Padding(14)}},
-			})
-			kit.StatCard("Net new MRR", func() string { return curQ().Net }, kit.StatOptions{
-				Trend: kit.BadgeSuccess,
-				Card:  kit.CardOptions{Style: []s.Attr{s.Grow(1), s.Basis(170), s.Padding(14)}},
-			})
-			kit.StatCard("Ending MRR", func() string { return curQ().Ending }, kit.StatOptions{
-				Card: kit.CardOptions{Style: []s.Attr{s.Grow(1), s.Basis(170), s.Padding(14)}},
-			})
+			blockSegmentedControl(quarter, "Fiscal quarter", "Q1 2026", "Q2 2026", "Q3 2026")
 		})
 
 		for qi, q := range quarters {
 			idx := qi
 			qd := q
 			ui.Show(func() bool { return quarter.Get() == idx }, func() {
+				ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Wrap(true), s.Gap(12), s.Width(s.Fill)).Children(func() {
+					kit.StatCard("Starting MRR", qd.Start, kit.StatOptions{
+						Card: kit.CardOptions{Style: []s.Attr{s.Grow(1), s.Basis(170), s.Padding(14)}},
+					})
+					kit.StatCard("Net new MRR", qd.Net, kit.StatOptions{
+						Delta: qd.Delta,
+						Trend: kit.BadgeSuccess,
+						Card:  kit.CardOptions{Style: []s.Attr{s.Grow(1), s.Basis(170), s.Padding(14)}},
+					})
+					kit.StatCard("Ending MRR", qd.Ending, kit.StatOptions{
+						Card: kit.CardOptions{Style: []s.Attr{s.Grow(1), s.Basis(170), s.Padding(14)}},
+					})
+				})
+
 				kit.BarChart(qd.Bars, kit.BarChartOptions{
 					Title:    qd.Label + " MRR components",
 					Subtitle: "Positive inflows vs negative contraction & churn (€k)",
@@ -479,13 +466,14 @@ func renderTeamAccessBlock() {
 					})
 					kit.Button("Send invite", kit.ButtonOptions{Variant: kit.Primary}).OnClick(func() {
 						addr := strings.TrimSpace(inviteEmail.Peek())
-						if !strings.Contains(addr, "@") {
+						localPart, domainPart, ok := strings.Cut(addr, "@")
+						if !ok || localPart == "" || !strings.Contains(domainPart, ".") {
 							inviteErr.Set("Enter a valid email address.")
 							return
 						}
 						inviteErr.Set("")
-						localPart, _, _ := strings.Cut(addr, "@")
-						name := strings.ToUpper(localPart[:1]) + localPart[1:]
+						runes := []rune(localPart)
+						name := strings.ToUpper(string(runes[:1])) + string(runes[1:])
 						nextSeq++
 						cur := slices.Clone(members.Peek())
 						cur = append(cur, teamMemberRow{
@@ -507,6 +495,7 @@ func renderTeamAccessBlock() {
 
 func renderWorkspaceSettingsBlock() {
 	tokens := kit.CurrentTokens()
+	win := ui.Current()
 
 	savedName := ui.NewSignal("Acme Production")
 	savedRegion := ui.NewSignal("us-east-1 (Virginia)")
@@ -594,12 +583,14 @@ func renderWorkspaceSettingsBlock() {
 					})
 
 					kit.ConfirmMorph("Save changes", func(_ context.Context) error {
-						savedName.Set(name.Peek())
-						savedRegion.Set(region.Peek())
-						savedSSO.Set(enforceSSO.Peek())
-						auditStream.Set(auditStream.Peek())
-						savedDomains.Set(slices.Clone(domains.Peek()))
-						ui.Current().AddToast(ui.Toast{Title: "Workspace settings saved"})
+						win.Post(func() {
+							savedName.Set(name.Peek())
+							savedRegion.Set(region.Peek())
+							savedSSO.Set(enforceSSO.Peek())
+							savedAudit.Set(auditStream.Peek())
+							savedDomains.Set(slices.Clone(domains.Peek()))
+							win.AddToast(ui.Toast{Title: "Workspace settings saved"})
+						})
 						return nil
 					}, kit.ConfirmMorphOptions{
 						Prompt:       "Apply settings?",
@@ -682,10 +673,7 @@ func renderAuthOnboardingBlock() {
 						Length: 6,
 						Groups: []int{3, 3},
 					})
-					ui.Show(func() bool { return otpErr.Get() != "" }, func() {
-						ui.Text(otpErr).BaseStyle(s.FontSize(kit.TypeScale.XS)).
-							Style(s.TextColor(func() s.Color { return tokens().Danger }))
-					})
+					renderFieldError(otpErr)
 					ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Justify(s.SpaceBetween), s.Align(s.Center), s.Width(s.Fill), s.Wrap(true), s.Gap(8)).Children(func() {
 						kit.Button("Fill demo code", kit.ButtonOptions{Variant: kit.Ghost, Size: kit.Small}).OnClick(func() {
 							otpCode.Set("482910")

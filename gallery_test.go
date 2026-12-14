@@ -677,10 +677,159 @@ func TestGalleryEmbeddedDesktopShellBlockIgnoresHostTrafficLights(t *testing.T) 
 
 	tog, okTog := tester.Find("Toggle cluster sidebar")
 	sbRect, okSB := tester.Find("Cluster sections")
-	if !okTog || !okSB {
-		t.Fatalf("missing embedded cluster toggle (%v) or sidebar (%v)", okTog, okSB)
+	tblRect, okTbl := tester.Find("Cluster nodes")
+	if !okTog || !okSB || !okTbl {
+		t.Fatalf("missing embedded cluster toggle (%v), sidebar (%v), or table (%v)", okTog, okSB, okTbl)
 	}
 	if tog.X-sbRect.X > 42 {
 		t.Fatalf("embedded Desktop shell toggle shifted right by host 78px traffic lights: tog=%v sb=%v", tog, sbRect)
 	}
+	// Embedded borderless Sidebar must fill its 164px SplitPane slot directly into Cluster nodes (no 68px double-line gap).
+	if gap := tblRect.X - (sbRect.X + sbRect.W); gap > 4 {
+		t.Fatalf("unexpected gap between embedded sidebar (%v) and table (%v): %.1fpx", sbRect, tblRect, gap)
+	}
+}
+
+func TestGalleryWorkspaceSettingsSaveTeamInviteValidationAndInteractiveBlocks(t *testing.T) {
+	// 1. Workspace settings: toggling auditStream -> Save clears dirty state and keeps saved state on Discard.
+	t.Run("WorkspaceSettingsSaveAuditStream", func(t *testing.T) {
+		tester := ui.NewTesterWith(func() {
+			gallery.ViewWith(gallery.Options{Section: "Blocks", Page: "WorkspaceSettings"})
+		}, 1440, 900, ui.TesterOptions{ReduceMotion: true})
+		checkRetained(t, tester)
+		tester.Frame()
+
+		if err := tester.Click("Stream security audit events to webhook sink"); err != nil {
+			t.Fatal(err)
+		}
+		tester.Frame()
+		if !tester.HasExactText("Unsaved changes") {
+			t.Fatalf("expected Unsaved changes badge after toggling audit stream, texts=%v", tester.Texts())
+		}
+		// Scroll Documentation stage down so the bottom Save bar enters the 900px viewport.
+		tester.Scroll(ui.Point{X: 720, Y: 450}, 0, 500)
+		tester.Frame()
+		if err := tester.Click("Save changes"); err != nil {
+			t.Fatal(err)
+		}
+		tester.Frame()
+		if err := tester.Click("Save"); err != nil {
+			t.Fatal(err)
+		}
+		tester.Advance(50 * time.Millisecond)
+		if !tester.HasExactText("All changes saved") || tester.HasExactText("Unsaved changes") {
+			t.Fatalf("dirty state remained stuck after saving audit stream: texts=%v", tester.Texts())
+		}
+		if tester.Checked("Stream security audit events to webhook sink") {
+			t.Fatal("expected audit stream switch to remain unchecked after Save")
+		}
+		// Clicking Discard must be a no-op once changes are saved.
+		_ = tester.Click("Discard")
+		tester.Frame()
+		if tester.Checked("Stream security audit events to webhook sink") {
+			t.Fatal("Discard rolled back already-saved audit stream state")
+		}
+	})
+
+	// 2. Team & access: invalid emails ("@", "@acme.dev", "alex@") must show validation error and never panic.
+	t.Run("TeamAccessInviteValidation", func(t *testing.T) {
+		tester := ui.NewTesterWith(func() {
+			gallery.ViewWith(gallery.Options{Section: "Blocks", Page: "TeamAccess"})
+		}, 1440, 900, ui.TesterOptions{ReduceMotion: true})
+		checkRetained(t, tester)
+		tester.Frame()
+
+		if err := tester.Click("Invite member"); err != nil {
+			t.Fatal(err)
+		}
+		tester.Frame()
+
+		for _, bad := range []string{"@", "@acme.dev", "alex@"} {
+			if err := tester.Click("Invite email"); err != nil {
+				t.Fatal(err)
+			}
+			tester.Key(ui.Cmd, ui.KeyA)
+			tester.Key(0, ui.KeyBackspace)
+			tester.Type(bad)
+			tester.Frame()
+			if err := tester.Click("Send invite"); err != nil {
+				t.Fatal(err)
+			}
+			tester.Frame()
+			if !tester.HasExactText("Enter a valid email address.") {
+				t.Fatalf("expected validation error for %q, texts=%v", bad, tester.Texts())
+			}
+		}
+
+		// Valid UTF-8 localPart must succeed without panic.
+		_ = tester.Click("Invite email")
+		tester.Key(ui.Cmd, ui.KeyA)
+		tester.Key(0, ui.KeyBackspace)
+		tester.Type("üna@acme.dev")
+		tester.Frame()
+		if err := tester.Click("Send invite"); err != nil {
+			t.Fatal(err)
+		}
+		tester.Frame()
+		if !tester.HasExactText("Üna") {
+			t.Fatalf("expected invited UTF-8 user Üna in member list, texts=%v", tester.Texts())
+		}
+	})
+
+	// 3. Uptime status Code tab uses valid kit.SuccessTone; Account health 92% onboarding does not warn Near limit;
+	//    Webhook switch updates status badge; AI Copilot mode changes reply text.
+	t.Run("WebhooksCopilotAccountHealthAndUptimeCode", func(t *testing.T) {
+		// Uptime status Code tab
+		uptime := ui.NewTesterWith(func() {
+			gallery.ViewWith(gallery.Options{Section: "Blocks", Page: "UptimeStatus", Tab: 1})
+		}, 1440, 900, ui.TesterOptions{ReduceMotion: true})
+		checkRetained(t, uptime)
+		uptime.Frame()
+		if !uptime.HasText("kit.SuccessTone") || uptime.HasText("NoticeSuccess") {
+			t.Fatalf("UptimeStatus Code tab must reference kit.SuccessTone without NoticeSuccess: %v", uptime.Texts())
+		}
+
+		// Account health: 92% Onboarding completion (below Seat utilization) must not show Near limit warning
+		health := ui.NewTesterWith(func() {
+			gallery.ViewWith(gallery.Options{Section: "Blocks", Page: "AccountHealth"})
+		}, 1440, 900, ui.TesterOptions{ReduceMotion: true})
+		checkRetained(t, health)
+		health.Frame()
+		if nearRect, hasNear := health.Find("Near limit"); hasNear {
+			if onboardRect, okOnb := health.Find("Onboarding completion"); okOnb && nearRect.Y >= onboardRect.Y-10 {
+				t.Fatalf("AccountHealth Onboarding completion (92%%) should not display Near limit warning (near=%v onboard=%v)", nearRect, onboardRect)
+			}
+		}
+
+		// API keys & webhooks: toggling Audit webhook updates status from Paused to 99.7% delivered
+		keys := ui.NewTesterWith(func() {
+			gallery.ViewWith(gallery.Options{Section: "Blocks", Page: "APIKeysWebhooks"})
+		}, 1440, 900, ui.TesterOptions{ReduceMotion: true})
+		checkRetained(t, keys)
+		keys.Frame()
+		if err := keys.Click("Enable Audit webhook"); err != nil {
+			t.Fatal(err)
+		}
+		keys.Frame()
+		if !keys.HasExactText("99.7% delivered") {
+			t.Fatalf("toggling Audit webhook did not update status badge to 99.7%% delivered, texts=%v", keys.Texts())
+		}
+
+		// AI Copilot panel: switching mode to Patch reflects mode in assistant reply
+		copilot := ui.NewTesterWith(func() {
+			gallery.ViewWith(gallery.Options{Section: "Blocks", Page: "AICopilotPanel"})
+		}, 1440, 900, ui.TesterOptions{ReduceMotion: true})
+		checkRetained(t, copilot)
+		copilot.Frame()
+		if err := copilot.Click("Patch"); err != nil {
+			t.Fatal(err)
+		}
+		if err := copilot.Click("Explain latency spike"); err != nil {
+			t.Fatal(err)
+		}
+		copilot.Frame()
+		if !copilot.HasText("[Hydrogen 4 · Patch]") {
+			t.Fatalf("expected AI Copilot reply to include active Patch mode, texts=%v", copilot.Texts())
+		}
+	})
 }
