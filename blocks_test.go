@@ -41,6 +41,37 @@ func TestDashboardBlocksRetainValues(test *testing.T) {
 	}
 }
 
+func TestStatCardTrendAndPageHeaderWithBreadcrumb(test *testing.T) {
+	crumb := -1
+	tester := ui.NewTesterWith(func() {
+		ui.Column().Style(style.Padding(12), style.Gap(12)).Children(func() {
+			kit.PageHeaderWith("Deployments", kit.PageHeaderOptions{
+				Breadcrumb:   []string{"Workspace", "Production", "Deployments"},
+				OnBreadcrumb: func(i int) { crumb = i },
+				Description:  "Live release status",
+			})
+			kit.StatCard("Throughput", "12,480", kit.StatOptions{
+				Delta:   "+14.2%",
+				Caption: "Compared to last week",
+			})
+			kit.SettingsSection("Security", kit.CardOptions{Description: "Manage workspace keys"}, func() {
+				ui.Text("Keys active")
+			})
+		})
+	}, 520, 420, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(test, tester)
+
+	if !tester.HasExactText("+14.2%") || !tester.HasExactText("Compared to last week") || !tester.HasExactText("Manage workspace keys") {
+		test.Fatalf("missing stat/header/section elements: %v", tester.Texts())
+	}
+	if err := tester.Click("Production"); err != nil {
+		test.Fatal(err)
+	}
+	if crumb != 1 {
+		test.Fatalf("breadcrumb click got %d, want 1", crumb)
+	}
+}
+
 func TestSettingsShellKeepsNavigation(test *testing.T) {
 	selected := ui.NewSignal("general")
 	alerts := ui.NewSignal(false)

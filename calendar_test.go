@@ -117,6 +117,32 @@ func TestColorPickerUpdatesWellWithAlpha(test *testing.T) {
 	}
 }
 
+func TestCalendarTodayButtonAndColorPickerSwatches(test *testing.T) {
+	date := ui.NewSignal(time.Date(2025, time.June, 10, 0, 0, 0, 0, time.UTC))
+	tint := ui.NewSignal(style.Hex("#7747ff"))
+	now := time.Date(2026, time.December, 14, 9, 0, 0, 0, time.UTC)
+	tester := ui.NewTesterWith(func() {
+		ui.Column().Style(style.Gap(12), style.Padding(12)).Children(func() {
+			kit.Calendar(date, "Event date")
+			kit.ColorPicker(tint, "Accent color")
+		})
+	}, 420, 720, ui.TesterOptions{ReduceMotion: true, Now: now})
+	checkRetained(test, tester)
+
+	if err := tester.Click("Today"); err != nil {
+		test.Fatal(err)
+	}
+	if date.Peek().Year() != 2026 || date.Peek().Month() != time.December || date.Peek().Day() != 14 {
+		test.Fatalf("Today button jumped to %v, want 2026-12-14", date.Peek())
+	}
+	if err := tester.Click("Green"); err != nil {
+		test.Fatal(err)
+	}
+	if tint.Peek() != style.Hex("#22c55e") {
+		test.Fatalf("clicking Green swatch gave %v", tint.Peek())
+	}
+}
+
 func BenchmarkRetainedColorWell(bench *testing.B) {
 	colors := [...]style.Color{style.Hex("#7747ff"), style.Hex("#0562ef")}
 	tint := ui.NewSignal(colors[0])

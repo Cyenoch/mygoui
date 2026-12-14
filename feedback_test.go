@@ -279,16 +279,80 @@ func TestReducedMotionLoadingIndicatorsRest(test *testing.T) {
 	tester := ui.NewTesterWith(func() {
 		ui.Column().Children(func() {
 			kit.Spinner("Loading")
+			kit.SpinnerWith(kit.Large, "Large loading")
 			kit.Skeleton(style.Width(120))
+			kit.ProgressCircle(ui.NewSignal(.5), "Sync", kit.ProgressCircleOptions{ShowValue: true})
+			kit.UsageMeter(ui.NewSignal(85.0), kit.UsageMeterOptions{Label: "Storage", Unit: "GB", Max: 100})
 		})
-	}, 220, 100, ui.TesterOptions{ReduceMotion: true})
+	}, 320, 260, ui.TesterOptions{ReduceMotion: true})
 	checkRetained(test, tester)
 	if _, found := tester.AccessByRole(ui.RoleProgress, "Loading"); !found {
 		test.Fatal("static indicator lost its progress semantics")
 	}
+	if _, found := tester.AccessByRole(ui.RoleMeter, "Storage"); !found {
+		test.Fatal("missing RoleMeter on UsageMeter")
+	}
+	if !tester.HasExactText("Near limit") || !tester.HasExactText("50%") {
+		test.Fatalf("missing meter/circle text: %v", tester.Texts())
+	}
 	tester.Frame()
 	if tester.FrameRequested() || tester.Timers() != 0 {
 		test.Fatal("reduced motion kept loading animations running")
+	}
+}
+
+func TestAlertCalloutBannerDismissLoadingOverlayAndResult(test *testing.T) {
+	dismissed := 0
+	busy := ui.NewSignal(true)
+	clicks := 0
+	retried := 0
+	tester := ui.NewTesterWith(func() {
+		ui.Column().Style(style.Padding(12), style.Gap(10)).Children(func() {
+			kit.Alert("Sync paused", kit.NoticeOptions{
+				Tone:        kit.WarningTone,
+				Description: "Reconnect to resume.",
+				OnDismiss:   func() { dismissed++ },
+			})
+			kit.Callout("Tip", kit.NoticeOptions{Tone: kit.InfoTone, Description: "Inline note."})
+			kit.Banner("Maintenance", kit.NoticeOptions{Inverted: true, OnDismiss: func() { dismissed++ }})
+			kit.LoadingOverlay(busy, kit.LoadingOverlayOptions{Label: "Refreshing", ShowLabel: true}, func() {
+				kit.Button("Underlying", kit.ButtonOptions{}).OnClick(func() { clicks++ })
+			})
+			kit.Result(kit.ResultOptions{
+				Tone:        kit.SuccessTone,
+				Title:       "Published",
+				Description: "Live for all members.",
+				Actions:     func() { kit.Button("Done", kit.ButtonOptions{}).OnClick(func() { retried++ }) },
+			})
+		})
+	}, 460, 560, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(test, tester)
+
+	// Dismiss Alert.
+	if err := tester.Click("Dismiss"); err != nil {
+		test.Fatal(err)
+	}
+	if dismissed != 1 {
+		test.Fatalf("expected 1 dismiss, got %d", dismissed)
+	}
+	// While LoadingOverlay is visible, clicks on Underlying button are blocked.
+	_ = tester.Click("Underlying")
+	if clicks != 0 {
+		test.Fatalf("LoadingOverlay allowed click through while busy: %d", clicks)
+	}
+	busy.Set(false)
+	tester.Frame()
+	if err := tester.Click("Underlying"); err != nil {
+		test.Fatal(err)
+	}
+	if clicks != 1 {
+		test.Fatalf("Underlying button did not respond after LoadingOverlay hid: %d", clicks)
+	}
+	if err := tester.Click("Done"); err != nil {
+		test.Fatal(err)
+	}
+	if retried != 1 || !tester.HasExactText("Published") {
+		test.Fatal("Result action failed")
 	}
 }
 

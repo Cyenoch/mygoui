@@ -10,6 +10,7 @@ import (
 	kit "github.com/Cyenoch/mygoui"
 	"github.com/egoist/mygo"
 	style "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -145,4 +146,35 @@ func TestFilePickerLifecycle(test *testing.T) {
 			test.Fatalf("duplicate picker or stale result: calls=%d delivered=%d", calls, delivered)
 		}
 	})
+}
+
+func TestFileDropzoneDataDropDeliversFilePaths(test *testing.T) {
+	var received []string
+	tester := ui.NewTesterWith(func() {
+		kit.FileDropzone("Upload files", func(paths []string, err error) {
+			if err != nil {
+				test.Fatal(err)
+			}
+			received = paths
+		}, kit.FileDropOptions{Hint: "PNG or SVG up to 10 MB"})
+	}, 420, 220, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(test, tester)
+
+	if !tester.HasExactText("PNG or SVG up to 10 MB") {
+		test.Fatal("missing custom dropzone hint")
+	}
+	zone, found := tester.Find("Upload files")
+	if !found {
+		test.Fatal("missing dropzone")
+	}
+	data, err := transfer.FileData("/tmp/spec.pdf", "/tmp/logo.png")
+	if err != nil {
+		test.Fatal(err)
+	}
+	if op := tester.DropData(zone.Center(), data, transfer.Copy); op != transfer.Copy {
+		test.Fatalf("expected Copy drop operation, got %v", op)
+	}
+	if !slices.Equal(received, []string{"/tmp/spec.pdf", "/tmp/logo.png"}) {
+		test.Fatalf("unexpected dropped file paths: %v", received)
+	}
 }

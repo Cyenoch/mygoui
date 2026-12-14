@@ -8,58 +8,145 @@ import (
 )
 
 var (
-	metricFace   = style.Of(choiceRow, style.FontSize(28), style.FontWeight(style.Semibold), style.Gap(8))
+	metricFace = style.Of(
+		choiceRow, style.FontSize(TypeScale.XL2), style.FontWeight(TypeScale.HeadingWeight),
+		style.FontFeatures("tnum"), style.LetterSpacing(-0.5), style.Gap(8),
+	)
 	propertyFace = style.Of(choiceRow, style.Gap(12), style.Justify(style.SpaceBetween))
-	pageTitle    = style.Of(style.FontSize(24), style.FontWeight(style.Semibold))
+	pageTitle    = style.Of(style.FontSize(24), style.FontWeight(TypeScale.HeadingWeight), style.LetterSpacing(-0.5))
 	pageBody     = style.Of(style.Overflow(style.Scroll), style.Grow(1), style.MinHeight(0), style.Padding(20), style.Gap(16))
 	filterPane   = style.Of(style.Grow(1), style.MinHeight(0), style.Gap(8))
 )
 
+// StatOptions configures StatCard (aligned with uiarc/metric-card).
 type StatOptions struct {
-	Card  CardOptions
-	Value Override
+	Card    CardOptions
+	Value   Override
+	Delta   string
+	Trend   BadgeTone
+	Caption string
 }
 
+// StatCard renders a metric card with 14px TextSecondary title, Medium tabular-nums value,
+// optional trend Badge, and bottom caption slot.
 func StatCard[Value ui.StringValue](title string, value Value, options StatOptions) ui.Element {
-	return Card(title, options.Card, func() {
-		labeled(ui.Row().BaseStyle(metricFace), value, options.Value, nil)
+	tokens := CurrentTokens()
+	cardOpts := options.Card
+	if cardOpts.Heading.Content.Render == nil && title != "" {
+		cardOpts.Heading.Content.Render = func() ui.Element {
+			return ui.Text(title).BaseStyle(style.FontSize(TypeScale.SM), style.FontWeight(TypeScale.BodyWeight)).
+				Style(style.TextColor(func() style.Color { return tokens().TextSecondary }))
+		}
+	}
+	if options.Delta != "" && cardOpts.Heading.Trailing == nil {
+		tone := options.Trend
+		if tone == BadgeNeutral {
+			trimmed := strings.TrimSpace(options.Delta)
+			if strings.HasPrefix(trimmed, "+") {
+				tone = BadgeSuccess
+			} else if strings.HasPrefix(trimmed, "-") {
+				tone = BadgeDanger
+			}
+		}
+		cardOpts.Heading.Trailing = func() {
+			BadgeWith(options.Delta, BadgeOptions{Tone: tone, Pill: true})
+		}
+	}
+	return Card(title, cardOpts, func() {
+		ui.Column().BaseStyle(style.Gap(6), style.MinWidth(0)).Children(func() {
+			labeled(ui.Row().BaseStyle(metricFace), value, options.Value, nil)
+			if options.Caption != "" {
+				ui.Text(options.Caption).BaseStyle(style.FontSize(TypeScale.XS)).
+					Style(style.TextColor(func() style.Color { return tokens().TextMuted }))
+			}
+		})
 	})
 }
 
+// PropertyList renders a padded group Surface for KeyValue rows.
 func PropertyList(content func(), attrs ...style.Attr) ui.Element {
 	return Surface(content, attrs...).BaseStyle(surfaceFace, style.Padding(16), style.Gap(12)).Role(ui.RoleGroup)
 }
 
+// KeyValue renders a key-value row with muted label and Medium tabular-nums right value.
 func KeyValue[Value ui.StringValue](label string, value Value, override Override) ui.Element {
+	tokens := CurrentTokens()
+	if override.Content.Render == nil {
+		override.Content.Render = func() ui.Element {
+			return ui.Text(value).BaseStyle(style.FontSize(TypeScale.SM), style.FontWeight(TypeScale.LabelWeight),
+				style.FontFeatures("tnum"), style.NoWrap(true), style.MaxLines(1)).
+				Style(style.TextColor(func() style.Color { return tokens().Foreground }))
+		}
+	}
 	return labelContent(ui.Row().BaseStyle(propertyFace), value, override, func() {
-		ui.Text(label).BaseStyle(style.TextColor(style.Palette.TextMuted))
+		ui.Text(label).BaseStyle(style.FontSize(TypeScale.SM)).
+			Style(style.TextColor(func() style.Color { return tokens().TextMuted }))
 	})
 }
 
+// PageHeaderOptions configures PageHeaderWith with an optional top Breadcrumb slot.
+type PageHeaderOptions struct {
+	Description   string
+	Breadcrumb    []string
+	OnBreadcrumb  func(int)
+	BreadcrumbFor string
+	Override      Override
+}
+
+// PageHeader renders a Medium-weight page heading with tracking and optional description.
 func PageHeader[Title ui.StringValue](title Title, description string, override Override) ui.Element {
+	return PageHeaderWith(title, PageHeaderOptions{Description: description, Override: override})
+}
+
+// PageHeaderWith renders a PageHeader with an optional top Breadcrumb trail.
+func PageHeaderWith[Title ui.StringValue](title Title, options PageHeaderOptions) ui.Element {
+	tokens := CurrentTokens()
+	override := options.Override
 	if override.Content.Render == nil {
 		override.Content.Render = func() ui.Element {
-			return textBlock(style.Of(noticeText, style.MinWidth(0)), description, func() {
-				ui.Text(title).BaseStyle(pageTitle).Role(ui.RoleHeading).Level(1)
+			return textBlock(style.Of(noticeText, style.MinWidth(0)), options.Description, func() style.Color {
+				return tokens().TextSecondary
+			}, func() {
+				ui.Text(title).BaseStyle(pageTitle).
+					Style(style.TextColor(func() style.Color { return tokens().Foreground })).
+					Role(ui.RoleHeading).Level(1)
 			})
 		}
 	}
-	return labelContent(ui.Row().BaseStyle(choiceRow, style.Gap(12)), title, override, nil)
+	if len(options.Breadcrumb) == 0 {
+		return labelContent(ui.Row().BaseStyle(choiceRow, style.Gap(12)), title, override, nil)
+	}
+	return ui.Column().BaseStyle(style.Gap(8), style.MinWidth(0)).Children(func() {
+		bcLabel := options.BreadcrumbFor
+		if bcLabel == "" {
+			bcLabel = "Breadcrumb"
+		}
+		Breadcrumb(options.Breadcrumb, bcLabel, options.OnBreadcrumb)
+		labelContent(ui.Row().BaseStyle(choiceRow, style.Gap(12)), title, override, nil)
+	})
 }
 
+// SettingsSection renders a Card-based settings section with Medium heading and optional CardOptions.Description.
 func SettingsSection(title string, options CardOptions, content func()) ui.Element {
+	tokens := CurrentTokens()
 	if options.Heading.Content.Render == nil {
-		options.Heading.Content.Render = func() ui.Element { return ui.Text(title).Role(ui.RoleHeading).Level(2) }
+		options.Heading.Content.Render = func() ui.Element {
+			return ui.Text(title).BaseStyle(style.FontSize(TypeScale.LG), style.FontWeight(TypeScale.HeadingWeight)).
+				Style(style.TextColor(func() style.Color { return tokens().Foreground })).
+				Role(ui.RoleHeading).Level(2)
+		}
 	}
 	return Card(title, options, content)
 }
 
+// SettingsOptions configures SettingsShell.
 type SettingsOptions struct {
 	Label                   string
 	Split                   SplitOptions
 	SidebarStyle, BodyStyle []style.Attr
 }
 
+// SettingsShell renders a split-pane settings layout with navigation sidebar and scrollable body.
 func SettingsShell(width *ui.Signal[float32], selected *ui.Signal[string], options SettingsOptions, navigation, body func()) *ui.SplitElement {
 	return SplitPane(width, options.Split, func() {
 		Sidebar(selected, options.Label, navigation, options.SidebarStyle...).BaseStyle(sidebarFace, style.Width(style.Fill), style.Height(style.Fill))
@@ -68,6 +155,7 @@ func SettingsShell(width *ui.Signal[float32], selected *ui.Signal[string], optio
 	})
 }
 
+// Collection configures FilterableCollection.
 type Collection[Item any, Key comparable] struct {
 	Items     func() []Item
 	Key       func(Item) Key
@@ -82,6 +170,7 @@ type Collection[Item any, Key comparable] struct {
 	EmptyView NoticeOptions
 }
 
+// FilterableCollection renders a SearchInput paired with a VirtualList and match highlights.
 func FilterableCollection[Item any, Key comparable](collection Collection[Item, Key]) *ui.ListElement[Item, Key] {
 	tokens := CurrentTokens()
 	rows := ui.NewMemoFunc(func() []Item {
@@ -121,6 +210,7 @@ func FilterableCollection[Item any, Key comparable](collection Collection[Item, 
 	return list
 }
 
+// DetailOptions configures MasterDetail.
 type DetailOptions struct {
 	Split     SplitOptions
 	Present   func() bool
@@ -129,12 +219,14 @@ type DetailOptions struct {
 	EmptyView NoticeOptions
 }
 
+// MasterDetail renders a split master list and detail view with an EmptyState fallback.
 func MasterDetail[Item any, Key comparable](size *ui.Signal[float32], collection Collection[Item, Key], detail DetailOptions) *ui.SplitElement {
 	return SplitPane(size, detail.Split, func() { FilterableCollection(collection) }, func() {
 		ui.Show(detail.Present, detail.Content, func() { EmptyState(detail.Empty, detail.EmptyView) })
 	})
 }
 
+// ConfirmOptions configures ConfirmFlow.
 type ConfirmOptions struct {
 	Title, Message, Confirm, Cancel string
 	Trigger                         ButtonOptions
@@ -142,6 +234,7 @@ type ConfirmOptions struct {
 	Disabled                        func() bool
 }
 
+// ConfirmFlow renders a trigger button backed by a destructive-safe AlertDialog confirmation flow.
 func ConfirmFlow(label string, options ConfirmOptions, run func()) ui.Element {
 	open := ui.NewSignal(false)
 	cancelLabel := options.Cancel

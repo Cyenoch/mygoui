@@ -37,21 +37,17 @@ var (
 		pickerTriggerMotion,
 	)
 
-	selectFace = s.Of(selectTriggerFace,
-		s.Background(s.Palette.Surface), s.TextColor(s.Palette.Text), s.BorderColor(s.Palette.Border),
-		s.Hover(s.Background(s.Palette.SurfaceHover), s.BorderColor(s.Palette.BorderStrong)),
-		s.Focused(s.BorderColor(s.Palette.BorderStrong)),
-		s.Invalid(s.BorderColor(s.Palette.Danger)))
-
 	multiTriggerFace = s.Of(selectTriggerFace, s.MinWidth(160), s.Padding(5, 11, 5, 12), s.Gap(8))
 
-	pickerPanelFace = s.Of(
+	popoverPanelFace = s.Of(
 		s.Padding(6), s.Gap(2), s.Radius(pickerPanelRadius), s.Overflow(s.Scroll),
-		s.BorderWidth(1), s.MaxHeight(300),
+		s.BorderWidth(1),
 		s.Enter(s.Opacity(0), s.Y(-6), s.Scale(.97)),
 		s.Exit(s.Opacity(0), s.Y(-3), s.Scale(.98)),
 		pickerPanelMotion,
 	)
+
+	pickerPanelFace = s.Of(popoverPanelFace, s.MaxHeight(300))
 
 	pickerOptionFace = s.Of(
 		choiceRow, s.Justify(s.SpaceBetween),

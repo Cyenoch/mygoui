@@ -87,7 +87,7 @@ func TestPaginationTracksShrinkingCollection(test *testing.T) {
 	var pages *kit.PaginationState
 	tester := ui.NewTesterWith(func() {
 		pages = kit.NewPagination(count, 10)
-		kit.Pagination(pages, kit.PaginationOptions{Label: "Results"})
+		kit.Pagination(pages, kit.PaginationOptions{Label: "Results", Compact: true})
 	}, 360, 100, ui.TesterOptions{})
 	checkRetained(test, tester)
 	made := tester.Stats().Made
@@ -117,6 +117,46 @@ func TestPaginationTracksShrinkingCollection(test *testing.T) {
 	if pages.Page() != 1 {
 		test.Fatal("restoring results resurrected an out-of-range page")
 	}
+}
+
+func TestPaginationPageButtonsAndEllipsis(test *testing.T) {
+	count := ui.NewSignal(200) // 20 pages of 10
+	var pages *kit.PaginationState
+	tokens := kit.Palette(false, kit.Neutral)
+	tester := ui.NewTesterWith(func() {
+		kit.ThemeScope(tokens.Theme(), func() {
+			pages = kit.NewPagination(count, 10)
+			kit.Pagination(pages, kit.PaginationOptions{Label: "Pages"})
+		})
+	}, 460, 100, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(test, tester)
+	made := tester.Stats().Made
+
+	// On page 1 of 20: 1 2 3 4 5 … 20.
+	if !tester.HasExactText("1") || !tester.HasExactText("5") || !tester.HasExactText("…") || !tester.HasExactText("20") {
+		test.Fatalf("missing initial ellipsis page buttons: %v", tester.Texts())
+	}
+	p1, found := tester.AccessByRole(ui.RoleButton, "Page 1")
+	if !found || p1.Current != ui.CurrentPage {
+		test.Fatalf("page 1 missing CurrentPage: %+v", p1)
+	}
+
+	// Jump to page 6: 1 … 5 6 7 … 20.
+	pages.GoTo(6)
+	tester.Frame()
+	for _, want := range []string{"1", "5", "6", "7", "20"} {
+		if !tester.HasExactText(want) {
+			test.Fatalf("missing %q at page 6: %v", want, tester.Texts())
+		}
+	}
+	madeAt6 := tester.Stats().Made
+	if err := tester.Click("Page 7"); err != nil {
+		test.Fatal(err)
+	}
+	if pages.Page() != 7 || tester.Stats().Made != madeAt6 {
+		test.Fatalf("clicking Page 7 selected %d or remounted slots (%d -> %d)", pages.Page(), madeAt6, tester.Stats().Made)
+	}
+	_ = made
 }
 
 func BenchmarkRetainedPagination(bench *testing.B) {

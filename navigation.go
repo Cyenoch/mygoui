@@ -2,12 +2,14 @@ package mygoui
 
 import (
 	"fmt"
+	"strconv"
 
 	"github.com/Cyenoch/mygoicons/lucide"
 	style "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
+// Disclosure configures a single Collapsible or Accordion section.
 type Disclosure struct {
 	Title      string
 	Open       *ui.Signal[bool]
@@ -18,60 +20,151 @@ type Disclosure struct {
 }
 
 var (
-	disclosureFace = style.Of(choiceRow, buttonFaces[Ghost], style.Padding(10, 12), style.Gap(8),
-		style.Justify(style.SpaceBetween), style.FontWeight(style.Medium), style.Radius(10))
-	disclosureArrow = style.Of(style.Size(16), style.NoShrink(true), style.TextColor(style.Palette.TextMuted),
-		style.Checked(style.Rotate(180)), ui.Animate(&ui.Transition{Animation: defaults.Spring.Snappy, Pose: true}))
-	disclosurePanel = style.Of(style.NoShrink(true), style.Padding(4, 12, 12, 12), style.Gap(8),
-		ui.Animate(&ui.Transition{Animation: defaults.Spring.Smooth}), style.Enter(style.Collapse(true)), style.Exit(style.Collapse(true)))
-	pageRow = style.Of(choiceRow, style.Gap(8), style.AlignSelf(style.Start))
+	collapsibleTriggerFace = style.Of(
+		choiceRow, style.Justify(style.SpaceBetween), style.Gap(12),
+		style.MinHeight(ControlHeights.Small), style.Padding(6, 8), style.Radius(10),
+		style.FontSize(TypeScale.SM), style.FontWeight(TypeScale.LabelWeight),
+		style.Cursor(style.CursorPointer), inputMotion,
+	)
+	accordionTriggerFace = style.Of(
+		choiceRow, style.Justify(style.SpaceBetween), style.Gap(20),
+		style.MinHeight(ControlHeights.Large), style.Padding(8, 0),
+		style.Background(style.Transparent),
+		style.FontSize(TypeScale.SM), style.FontWeight(TypeScale.LabelWeight),
+		style.Cursor(style.CursorPointer), inputMotion,
+	)
+	collapsiblePanelFace = style.Of(
+		style.NoShrink(true), style.Padding(4, 8, 12, 8), style.Gap(8),
+		ui.Animate(&ui.Transition{Animation: defaults.Spring.Smooth}),
+		style.Enter(style.Collapse(true)), style.Exit(style.Collapse(true)),
+	)
+	accordionPanelFace = style.Of(
+		style.NoShrink(true), style.Padding(0, 24, 18, 0), style.Gap(8),
+		ui.Animate(&ui.Transition{Animation: defaults.Spring.Smooth}),
+		style.Enter(style.Collapse(true)), style.Exit(style.Collapse(true)),
+	)
+	pageRow = style.Of(choiceRow, style.Gap(4), style.AlignSelf(style.Start), style.Wrap(true))
 )
 
-func (section Disclosure) build(parts *ui.CollapsibleParts) {
-	trigger := parts.Trigger.BaseStyle(disclosureFace)
+func (section Disclosure) build(parts *ui.CollapsibleParts, triggerFace, panelFace style.Attr, hoverBg bool, tokens func() Tokens) {
+	trigger := parts.Trigger.BaseStyle(triggerFace).Style(style.Dynamic(func() style.Attr {
+		t := tokens()
+		if hoverBg {
+			return style.Of(
+				style.Background(style.Transparent), style.TextColor(t.Foreground),
+				style.Hover(style.Background(t.SurfaceMuted)),
+				style.Disabled(style.Opacity(.45), style.Cursor(style.CursorDefault)),
+			)
+		}
+		return style.Of(
+			style.Background(style.Transparent), style.TextColor(t.Foreground),
+			style.Hover(style.TextColor(t.TextSecondary)),
+			style.Disabled(style.Opacity(.45), style.Cursor(style.CursorDefault)),
+		)
+	}))
 	if section.Disabled != nil {
 		trigger.Disabled(section.Disabled)
 	}
-	if section.Trigger.Trailing == nil {
-		section.Trigger.Trailing = func() {
-			ui.Icon(lucide.ChevronDown()).BaseStyle(disclosureArrow).Checked(section.Open).AccessHidden(true)
+	override := section.Trigger
+	if override.Trailing == nil {
+		override.Trailing = func() {
+			rotatingChevron(section.Open.Get, tokens)
 		}
 	}
-	labeled(trigger, section.Title, section.Trigger, nil)
+	labeled(trigger, section.Title, override, nil)
 	parts.Panel(func(panel ui.Element) {
-		panel.BaseStyle(disclosurePanel).Style(section.PanelStyle...)
-		section.Content()
-	})
-}
-
-func Collapsible(section Disclosure, attrs ...style.Attr) ui.Element {
-	return ui.Column().BaseStyle(style.NoShrink(true)).Style(attrs...).Children(func() {
-		section.build(ui.CollapsibleBase(section.Open))
-	})
-}
-
-func Accordion(sections []Disclosure, attrs ...style.Attr) ui.Element {
-	parts := ui.AccordionBase()
-	return parts.Root.BaseStyle(surfaceFace).Style(attrs...).Children(func() {
-		for index, section := range sections {
-			if index != 0 {
-				Separator()
-			}
-			section.build(parts.Item(section.Open))
+		panel.BaseStyle(panelFace).
+			Style(style.TextColor(func() style.Color { return tokens().TextSecondary })).
+			Style(section.PanelStyle...)
+		if section.Content != nil {
+			section.Content()
 		}
 	})
 }
 
-func Breadcrumb[Path ui.ListValue[string]](path Path, label string, choose func(int), attrs ...style.Attr) ui.Element {
-	return namedControl(ui.Breadcrumbs(path, choose), label, attrs)
+// Collapsible renders a standalone disclosure header and spring-animated collapsible panel.
+func Collapsible(section Disclosure, attrs ...style.Attr) ui.Element {
+	tokens := CurrentTokens()
+	return ui.Column().BaseStyle(style.NoShrink(true)).Style(attrs...).Children(func() {
+		section.build(ui.CollapsibleBase(section.Open), collapsibleTriggerFace, collapsiblePanelFace, true, tokens)
+	})
 }
 
+// Accordion renders uiarc-style frameless disclosure items separated by 1px Border hairlines.
+func Accordion(sections []Disclosure, attrs ...style.Attr) ui.Element {
+	tokens := CurrentTokens()
+	parts := ui.AccordionBase()
+	return parts.Root.BaseStyle(style.BorderWidth(1, 0, 0, 0), style.NoShrink(true)).
+		Style(style.BorderColor(func() style.Color { return tokens().Border })).
+		Style(attrs...).
+		Children(func() {
+			for _, section := range sections {
+				ui.Column().BaseStyle(style.BorderWidth(0, 0, 1, 0), style.NoShrink(true)).
+					Style(style.BorderColor(func() style.Color { return tokens().Border })).
+					Children(func() {
+						section.build(parts.Item(section.Open), accordionTriggerFace, accordionPanelFace, false, tokens)
+					})
+			}
+		})
+}
+
+// Breadcrumb renders a reactive navigation path with subtle chevron separators and Medium current page label.
+func Breadcrumb[Path ui.ListValue[string]](path Path, label string, choose func(int), attrs ...style.Attr) ui.Element {
+	tokens := CurrentTokens()
+	window := ui.Current()
+	read := readListValue[string](path)
+	root := ui.Row().BaseStyle(choiceRow, style.Wrap(true), style.Gap(6)).Role(ui.RoleNavigation)
+	return namedControl(root, label, attrs).Children(func() {
+		ui.Dynamic(func() {
+			items := read()
+			for idx, item := range items {
+				if idx > 0 {
+					ui.Icon(func() *ui.SVG {
+						if window.Direction() == ui.RightToLeft {
+							return lucide.ChevronLeft()
+						}
+						return lucide.ChevronRight()
+					}).BaseStyle(style.Size(14), style.NoShrink(true)).
+						Style(style.TextColor(func() style.Color { return tokens().BorderStrong })).
+						AccessHidden(true)
+				}
+				if idx == len(items)-1 {
+					ui.Text(item).
+						BaseStyle(style.Padding(4, 2), style.FontSize(TypeScale.SM), style.FontWeight(TypeScale.LabelWeight)).
+						Style(style.TextColor(func() style.Color { return tokens().Foreground })).
+						Role(ui.RoleText).Label(item).Current(ui.CurrentPage)
+					continue
+				}
+				i := idx
+				ui.ButtonBase().Role(ui.RoleLink).Label(item).
+					BaseStyle(style.Padding(4, 2), style.Radius(6), style.FontSize(TypeScale.SM), style.Cursor(style.CursorPointer), inputMotion).
+					Style(style.Dynamic(func() style.Attr {
+						t := tokens()
+						return style.Of(
+							style.TextColor(t.TextSecondary),
+							style.Hover(style.TextColor(t.Foreground), style.Underline(true)),
+							style.Pressed(style.TextColor(t.Foreground)),
+						)
+					})).
+					OnClick(func() {
+						if choose != nil {
+							choose(i)
+						}
+					}).
+					Children(func() { ui.Text(item).BaseStyle(style.NoWrap(true)) })
+			}
+		})
+	})
+}
+
+// PaginationState holds reactive pagination state for a collection.
 type PaginationState struct {
 	count ui.Reader[int]
 	size  int
 	page  *ui.Signal[int]
 }
 
+// NewPagination creates a retained PaginationState for a collection count and page size.
 func NewPagination(count ui.Reader[int], size int) *PaginationState {
 	if size <= 0 {
 		panic("mygoui: page size must be positive")
@@ -104,24 +197,141 @@ func (pages *PaginationState) Bounds() (start, end int) {
 	return start, start + min(pages.size, max(0, pages.count.Get())-start)
 }
 
+// PaginationOptions configures Pagination. Set Compact for a compact "3 / 10" summary instead of page buttons.
 type PaginationOptions struct {
 	Label          string
 	Style          []style.Attr
 	Previous, Next Override
 	Summary        Slot
+	Compact        bool
 }
 
+type pageSlotKind uint8
+
+const (
+	pageSlotHidden pageSlotKind = iota
+	pageSlotNumber
+	pageSlotEllipsis
+)
+
+type pageSlot struct {
+	kind pageSlotKind
+	page int
+}
+
+const maxPaginationSlots = 7
+
+func computePaginationSlots(current, total int) [maxPaginationSlots]pageSlot {
+	var slots [maxPaginationSlots]pageSlot
+	if total <= 0 {
+		return slots
+	}
+	if total <= maxPaginationSlots {
+		for i := range total {
+			slots[i] = pageSlot{kind: pageSlotNumber, page: i + 1}
+		}
+		return slots
+	}
+	switch {
+	case current <= 4:
+		for i := range 5 {
+			slots[i] = pageSlot{kind: pageSlotNumber, page: i + 1}
+		}
+		slots[5] = pageSlot{kind: pageSlotEllipsis}
+		slots[6] = pageSlot{kind: pageSlotNumber, page: total}
+	case current >= total-3:
+		slots[0] = pageSlot{kind: pageSlotNumber, page: 1}
+		slots[1] = pageSlot{kind: pageSlotEllipsis}
+		for i := range 5 {
+			slots[2+i] = pageSlot{kind: pageSlotNumber, page: total - 4 + i}
+		}
+	default:
+		slots[0] = pageSlot{kind: pageSlotNumber, page: 1}
+		slots[1] = pageSlot{kind: pageSlotEllipsis}
+		slots[2] = pageSlot{kind: pageSlotNumber, page: current - 1}
+		slots[3] = pageSlot{kind: pageSlotNumber, page: current}
+		slots[4] = pageSlot{kind: pageSlotNumber, page: current + 1}
+		slots[5] = pageSlot{kind: pageSlotEllipsis}
+		slots[6] = pageSlot{kind: pageSlotNumber, page: total}
+	}
+	return slots
+}
+
+// Pagination renders a uiarc page-number button bar with ellipsis folding, or compact summary when Compact/Summary is set.
 func Pagination(pages *PaginationState, options PaginationOptions) ui.Element {
+	tokens := CurrentTokens()
+	slotsMemo := ui.NewMemo(func() [maxPaginationSlots]pageSlot {
+		return computePaginationSlots(pages.Page(), pages.Pages())
+	})
 	return namedControl(ui.Row().BaseStyle(pageRow).Role(ui.RoleNavigation), options.Label, options.Style).Children(func() {
-		pageButton(pages, -1, "Previous page", options.Previous)
-		options.Summary.build(func() ui.Element {
-			return ui.Text(func() string { return fmt.Sprintf("%d / %d", pages.Page(), pages.Pages()) }).BaseStyle(style.NoWrap(true))
-		})
-		pageButton(pages, 1, "Next page", options.Next)
+		pageStepButton(pages, -1, "Previous page", options.Previous, tokens)
+		if options.Compact || options.Summary.Render != nil {
+			options.Summary.build(func() ui.Element {
+				return ui.Text(func() string { return fmt.Sprintf("%d / %d", pages.Page(), pages.Pages()) }).
+					BaseStyle(style.NoWrap(true), style.Padding(0, 8), style.FontSize(TypeScale.XS), style.FontFeatures("tnum")).
+					Style(style.TextColor(func() style.Color { return tokens().TextSecondary }))
+			})
+		} else {
+			for index := range maxPaginationSlots {
+				slot := func() pageSlot { return slotsMemo.Get()[index] }
+				ui.Show(func() bool { return slot().kind == pageSlotNumber }, func() {
+					isCurrent := func() bool { s := slot(); return s.kind == pageSlotNumber && s.page == pages.Page() }
+					pageLabel := func() string { return fmt.Sprintf("Page %d", slot().page) }
+					btn := ui.ButtonBase().
+						BaseStyle(
+							choiceRow, style.Justify(style.Center),
+							style.Size(ControlHeights.Small), style.Radius(Radii.Control), style.BorderWidth(1),
+							style.FontSize(TypeScale.XS), style.FontFeatures("tnum"), style.Cursor(style.CursorPointer),
+							choiceMotion,
+						).
+						Label(pageLabel).
+						AccessSelected(isCurrent).
+						Style(style.Dynamic(func() style.Attr {
+							t := tokens()
+							if isCurrent() {
+								return style.Of(
+									style.Background(t.Surface), style.BorderColor(t.Border), style.TextColor(t.Foreground),
+									style.FontWeight(TypeScale.LabelWeight), t.Shadows.RestingAttr(),
+								)
+							}
+							return style.Of(
+								style.Background(style.Transparent), style.BorderColor(style.Transparent), style.TextColor(t.TextSecondary),
+								style.FontWeight(TypeScale.BodyWeight),
+								style.Hover(style.Background(t.SurfaceMuted), style.TextColor(t.Foreground)),
+								style.Pressed(style.Background(t.SurfaceMuted), style.TextColor(t.Foreground)),
+							)
+						})).
+						OnClick(func() {
+							if s := slot(); s.kind == pageSlotNumber {
+								pages.GoTo(s.page)
+							}
+						}).
+						Children(func() {
+							ui.Text(func() string { return strconv.Itoa(slot().page) }).BaseStyle(style.NoWrap(true))
+						})
+					ui.Effect(func() {
+						if isCurrent() {
+							btn.Current(ui.CurrentPage)
+						} else {
+							btn.Current(ui.CurrentNone)
+						}
+					})
+				})
+				ui.Show(func() bool { return slot().kind == pageSlotEllipsis }, func() {
+					ui.Row().BaseStyle(
+						choiceRow, style.Justify(style.Center),
+						style.Size(ControlHeights.Small), style.FontSize(TypeScale.XS),
+					).Style(style.TextColor(func() style.Color { return tokens().TextMuted })).
+						AccessHidden(true).
+						Children(func() { ui.Text("…") })
+				})
+			}
+		}
+		pageStepButton(pages, 1, "Next page", options.Next, tokens)
 	})
 }
 
-func pageButton(pages *PaginationState, step int, label string, override Override) {
+func pageStepButton(pages *PaginationState, step int, label string, override Override, tokens func() Tokens) {
 	if override.Content.Render == nil {
 		window := ui.Current()
 		override.Content.Render = func() ui.Element {
@@ -130,13 +340,29 @@ func pageButton(pages *PaginationState, step int, label string, override Overrid
 					return lucide.ChevronLeft()
 				}
 				return lucide.ChevronRight()
-			}).BaseStyle(style.Size(16))
+			}).BaseStyle(style.Size(16)).AccessHidden(true)
 		}
 	}
-	Button(label, ButtonOptions{Variant: Secondary, Size: Small, Override: override}).Disabled(func() bool {
-		if step < 0 {
-			return pages.Page() <= 1
-		}
-		return pages.Page() >= pages.Pages()
-	}).OnClick(func() { pages.GoTo(pages.Page() + step) })
+	btn := ui.ButtonBase().
+		BaseStyle(
+			buttonStyle, style.Size(ControlHeights.Small), style.MinHeight(ControlHeights.Small),
+			style.Padding(0), style.Radius(Radii.Control), style.BorderWidth(1), buttonPress,
+		).
+		Style(style.Dynamic(func() style.Attr {
+			t := tokens()
+			return style.Of(
+				style.Background(style.Transparent), style.BorderColor(style.Transparent), style.TextColor(t.TextSecondary),
+				style.Hover(style.Background(t.SurfaceMuted), style.TextColor(t.Foreground)),
+				style.Pressed(style.Background(t.SurfaceMuted), style.TextColor(t.Foreground)),
+				style.Disabled(style.Opacity(.4), style.Background(style.Transparent), style.TextColor(t.TextMuted)),
+			)
+		})).
+		Disabled(func() bool {
+			if step < 0 {
+				return pages.Page() <= 1
+			}
+			return pages.Page() >= pages.Pages()
+		}).
+		OnClick(func() { pages.GoTo(pages.Page() + step) })
+	labeled(btn, label, override, nil)
 }
