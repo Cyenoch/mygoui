@@ -19,8 +19,20 @@ func hexColor(c s.Color) string {
 	return fmt.Sprintf("#%02x%02x%02x%02x", c.R, c.G, c.B, c.A)
 }
 
+func (v *iconStudio) previewInk() s.Color {
+	if v.color.Get() == (s.Color{}) {
+		switch v.background.Get() {
+		case "Light":
+			return kit.Palette(false, kit.Neutral).Foreground
+		case "Dark":
+			return kit.Palette(true, kit.Neutral).Foreground
+		}
+	}
+	return v.ink()
+}
+
 func (v *iconStudio) style() iconStyle {
-	return iconStyle{size: int(v.size.Get()), stroke: v.stroke.Get(), color: hexColor(v.ink()), angle: v.angle.Get(), x: v.x.Get(), y: v.y.Get()}
+	return iconStyle{size: int(v.size.Get()), stroke: v.stroke.Get(), color: hexColor(v.previewInk()), angle: v.angle.Get(), x: v.x.Get(), y: v.y.Get()}
 }
 
 func (v *iconStudio) button(label string, click func()) ui.Element {
@@ -51,7 +63,15 @@ func (v *iconStudio) appearance(id string) {
 			for _, hex := range []string{"#2563eb", "#7c3aed", "#e11d48", "#059669"} {
 				ui.ButtonBase().Role(ui.RoleButton).Label(hex).Style(s.Size(36), s.Align(s.Center), s.Justify(s.Center), s.When(func() bool { return v.window.Size().Get().Width < 600 }, s.Size(44))).OnClick(func() { v.color.Set(s.Hex(hex)) }).Children(func() { ui.Box().Style(s.Background(s.Hex(hex)), s.Size(22), s.Radius(11)) })
 			}
-			kit.ColorWell(v.color, "Custom color", s.Size(44))
+			// The picker needs a real alpha channel even while Auto follows the theme.
+			picked := ui.NewSignal(ui.Untrack(v.ink))
+			ui.Watch(v.ink, func(c, _ s.Color) { picked.Set(c) })
+			ui.Watch(picked.Get, func(c, _ s.Color) {
+				if c != v.ink() {
+					v.color.Set(c)
+				}
+			})
+			kit.ColorWell(picked, "Custom color", s.Height(44))
 		})
 		field := ui.NewSignal("")
 		ui.Watch(v.ink, func(c, _ s.Color) { field.Set(hexColor(c)) })
@@ -100,7 +120,10 @@ func (v *iconStudio) inspector(id string, docked bool) {
 					ui.Text("Legacy").Style(s.FontWeight(600), s.FontSize(13))
 				}
 				v.preview(ic)
-				kit.Button(expression(ic), kit.ButtonOptions{Override: kit.Override{Leading: func() { ui.Icon(lucide.Copy()).Style(s.Size(16)) }}}).Style(s.Width(s.Fill), s.Height(44), s.Padding(0, 6)).OnClick(func() { v.copyGo(ic) })
+				kit.Button(expression(ic), kit.ButtonOptions{Override: kit.Override{
+					Leading: func() { ui.Icon(lucide.Copy()).Style(s.Size(16), s.NoShrink(true)) },
+					Content: kit.Slot{Style: []s.Attr{s.NoWrap(false), s.SingleLine(true), s.MinWidth(0), s.Shrink(1)}},
+				}}).Label("Copy "+expression(ic)).Style(s.Width(s.Fill), s.Height(44), s.Padding(0, 6)).OnClick(func() { v.copyGo(ic) })
 				ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Wrap(true), s.Gap(6)).Children(func() {
 					for _, format := range []string{"MyGo", "Raw SVG", "Styled SVG", "ID", "lucide:ID"} {
 						v.button(format, func() { v.copy(format, v.source(ic, format), id) })
@@ -169,7 +192,7 @@ func (v *iconStudio) preview(ic iconcatalog.Item) {
 		} else if bg == "Checkerboard" {
 			color = s.Palette.Surface
 		}
-		canvas := ui.Box().Style(s.Width(s.Fill), s.Height(func() float32 { return max(184, float32(v.zoom.Get())+20) }), s.Align(s.Center), s.Justify(s.Center), s.Background(color), s.Overflow(s.Clip))
+		canvas := ui.Box().Label("Icon preview").Style(s.Width(s.Fill), s.Height(func() float32 { return max(184, float32(v.zoom.Get())+20) }), s.Align(s.Center), s.Justify(s.Center), s.Background(color), s.Overflow(s.Clip))
 		if bg == "Checkerboard" {
 			canvas.Draw(func(p *ui.Painter, r ui.Rect) {
 				for y := float32(0); y < r.H; y += 12 {
@@ -183,7 +206,7 @@ func (v *iconStudio) preview(ic iconcatalog.Item) {
 		}
 		canvas.Children(func() {
 			ui.Box().Style(s.Rotate(func() float32 { return float32(v.angle.Get()) })).Children(func() {
-				ui.Icon(func() *ui.SVG { return v.drawing(ic) }).Style(s.Size(func() float32 { return float32(v.zoom.Get()) }), s.TextColor(v.ink), s.ScaleX(func() float32 { return float32(v.x.Get()) }), s.ScaleY(func() float32 { return float32(v.y.Get()) }))
+				ui.Icon(func() *ui.SVG { return v.drawing(ic) }).Style(s.Size(func() float32 { return float32(v.zoom.Get()) }), s.TextColor(v.previewInk), s.ScaleX(func() float32 { return float32(v.x.Get()) }), s.ScaleY(func() float32 { return float32(v.y.Get()) }))
 			})
 		})
 	})

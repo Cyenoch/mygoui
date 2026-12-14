@@ -238,3 +238,83 @@ func TestIconPhoneSelection(t *testing.T) {
 		t.Fatal("sheet still open")
 	}
 }
+
+func inspectIcon(t *testing.T, id string, width float32, dark bool) *ui.Tester {
+	t.Helper()
+	for _, key := range []string{"HOME", "XDG_CONFIG_HOME", "AppData"} {
+		t.Setenv(key, t.TempDir())
+	}
+	tt := ui.NewTesterWith(func() { ViewWith(Options{Section: "Icons", Page: id, Dark: &dark}) }, width, 844, ui.TesterOptions{ReduceMotion: true})
+	t.Cleanup(tt.Close)
+	tt.Advance(time.Second)
+	return tt
+}
+
+func TestIconColorWellFromAuto(t *testing.T) {
+	tt := inspectIcon(t, "plus", 1440, false)
+	if err := tt.Click("Icon appearance"); err != nil {
+		t.Fatal(err)
+	}
+	well, ok := tt.AccessByRole(ui.RoleColorWell, "Custom color")
+	if !ok {
+		t.Fatal("missing color well")
+	}
+	hex, ok := tt.Find(well.Value)
+	if !ok || hex.X+hex.W > well.Bounds.X+well.Bounds.W {
+		t.Errorf("color readout %v outside %v", hex, well.Bounds)
+	}
+	if err := tt.Click("Custom color"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	if err := tt.Click("Saturation"); err != nil {
+		t.Fatal(err)
+	}
+	picked, ok := tt.AccessByRole(ui.RoleColorWell, "Custom color")
+	if !ok || picked.Value == well.Value || len(picked.Value) != 7 {
+		t.Fatalf("Auto %s -> picked %s", well.Value, picked.Value)
+	}
+	tt.Key(0, ui.KeyEscape)
+	if err := tt.Click("Styled SVG"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(tt.Clipboard(), picked.Value) {
+		t.Fatalf("picked %s, exported %s", picked.Value, tt.Clipboard())
+	}
+}
+
+func TestLongIconCopy(t *testing.T) {
+	const expr = "lucide.SquareCenterlineDashedHorizontal()"
+	for _, width := range []float32{1440, 390} {
+		tt := inspectIcon(t, "square-centerline-dashed-horizontal", width, false)
+		button, ok := tt.Find("Copy " + expr)
+		text, found := tt.Find(expr)
+		if !ok || !found || text.X < button.X || text.X+text.W > button.X+button.W || text.H > button.H {
+			t.Fatalf("width %g: label %v outside %v", width, text, button)
+		}
+		if err := tt.Click(expr); err != nil || tt.Clipboard() != expr {
+			t.Fatal(width, err, tt.Clipboard())
+		}
+	}
+}
+
+func TestAutoPreviewContrast(t *testing.T) {
+	for _, bg := range []string{"Dark", "Light"} {
+		tt := inspectIcon(t, "plus", 1440, bg == "Light")
+		if err := tt.Click(bg); err != nil {
+			t.Fatal(err)
+		}
+		tt.Advance(time.Second)
+		canvas, ok := tt.Find("Icon preview")
+		if !ok {
+			t.Fatal("missing preview")
+		}
+		img := tt.Image()
+		center := canvas.Center()
+		ink := img.RGBAAt(int(center.X), int(center.Y))
+		paper := img.RGBAAt(int(canvas.X)+8, int(center.Y))
+		if diff := int(ink.R) - int(paper.R); diff > -150 && diff < 150 {
+			t.Fatalf("%s preview: ink %v background %v", bg, ink, paper)
+		}
+	}
+}
