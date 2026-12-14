@@ -152,7 +152,10 @@ func SettingsShell(width *ui.Signal[float32], selected *ui.Signal[string], optio
 	return SplitPane(width, options.Split, func() {
 		Sidebar(selected, options.Label, navigation, options.SidebarStyle...).BaseStyle(sidebarFace, style.Width(style.Fill), style.Height(style.Fill))
 	}, func() {
-		ui.ScrollView().BaseStyle(pageBody).Style(options.BodyStyle...).Children(body)
+		ScrollArea(ScrollAreaOptions{
+			FadeEdges: true,
+			Style:     append([]style.Attr{pageBody}, options.BodyStyle...),
+		}, body)
 	})
 }
 

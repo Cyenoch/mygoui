@@ -1,0 +1,326 @@
+package mygoui_test
+
+import (
+	"image/color"
+	"runtime"
+	"strings"
+	"testing"
+
+	"github.com/Cyenoch/mygoicons/lucide"
+	kit "github.com/Cyenoch/mygoui"
+	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+func TestWindowOptionsAndConfigureWindow(t *testing.T) {
+	appearance := kit.NewAppearance(true, kit.Neutral)
+	opts := kit.WindowOptions(kit.WindowChrome{
+		Title:        "mygoui · Gallery",
+		Width:        1220,
+		Height:       840,
+		MinWidth:     820,
+		MinHeight:    560,
+		Vibrancy:     mygo.VibrancySidebar,
+		VibrancyTint: "light-dark(#ffffff20, #00000030)",
+		StateKey:     "gallery.main",
+		Appearance:   appearance,
+	})
+	if opts.TitleBarStyle != mygo.TitleBarHiddenInset {
+		t.Fatalf("expected TitleBarHiddenInset, got %q", opts.TitleBarStyle)
+	}
+	if opts.TitleBarHeight != 52 {
+		t.Fatalf("expected default TitleBarHeight 52, got %d", opts.TitleBarHeight)
+	}
+	if runtime.GOOS == "darwin" {
+		if opts.TrafficLightPosition == nil || opts.TrafficLightPosition.X != 16 || opts.TrafficLightPosition.Y != 19 {
+			t.Fatalf("unexpected TrafficLightPosition: %+v", opts.TrafficLightPosition)
+		}
+	}
+	if !strings.HasPrefix(opts.BackgroundColor, "light-dark(#ffffff, #") {
+		t.Fatalf("unexpected BackgroundColor %q", opts.BackgroundColor)
+	}
+	if opts.Vibrancy != mygo.VibrancySidebar || opts.StateKey != "gallery.main" {
+		t.Fatalf("lost vibrancy or stateKey: %+v", opts)
+	}
+
+	custom := kit.ConfigureWindow(mygo.WindowOptions{
+		TitleBarStyle:  mygo.TitleBarHidden,
+		TitleBarHeight: 44,
+	}, kit.WindowChrome{Title: "Custom"})
+	if custom.TitleBarStyle != mygo.TitleBarHidden || custom.TitleBarHeight != 44 || custom.Title != "Custom" {
+		t.Fatalf("ConfigureWindow overwrote explicit fields: %+v", custom)
+	}
+
+	// Nil-window ApplyWindowTheme should safely update source without panicking.
+	kit.ApplyWindowTheme(nil, appearance)
+	kit.ApplyWindowTheme(nil, nil)
+}
+
+func TestTitleBarInsetsDragDoubleClickAndInactiveSoftening(t *testing.T) {
+	appearance := kit.NewAppearance(false, kit.Neutral)
+	doubleClicks := 0
+	var actionHits int
+	tester := ui.NewTesterWith(func() {
+		kit.KitProvider(appearance, func() {
+			kit.TitleBar(kit.TitleBarOptions{
+				Title:         "Workspace",
+				Label:         "Workspace bar",
+				OnDoubleClick: func() { doubleClicks++ },
+				Leading: func() {
+					kit.Button("Menu", kit.ButtonOptions{Size: kit.Small, Variant: kit.Ghost}).OnClick(func() { actionHits++ })
+				},
+				Trailing: func() {
+					kit.Button("Share", kit.ButtonOptions{Size: kit.Small, Variant: kit.Secondary}).OnClick(func() { actionHits++ })
+				},
+			})
+		})
+	}, 720, 140, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+
+	tester.SetTitleBar(ui.TitleBar{Height: 38, Left: 78, Right: 20, Bottom: 30, ControlsLeft: 16})
+
+	banner, ok := tester.AccessByRole(ui.RoleBanner, "Workspace bar")
+	if !ok || banner.Bounds.H < 52 {
+		t.Fatalf("expected TitleBar banner height >= 52, got %+v (found=%v)", banner.Bounds, ok)
+	}
+	menuBtn, hasMenu := tester.Find("Menu")
+	shareBtn, hasShare := tester.Find("Share")
+	if !hasMenu || !hasShare {
+		t.Fatalf("missing titlebar slot buttons: menu=%v share=%v", hasMenu, hasShare)
+	}
+	if menuBtn.X < 78 {
+		t.Fatalf("leading button %v overlapped macOS traffic lights inset 78", menuBtn)
+	}
+	if shareBtn.X+shareBtn.W > 720-20 {
+		t.Fatalf("trailing button %v overlapped right window controls inset 20", shareBtn)
+	}
+
+	// Empty titlebar surface is a drag region; interactive buttons inside it are not.
+	emptyPt := ui.Point{X: banner.Bounds.Center().X, Y: 10}
+	if !tester.DragRegionAt(emptyPt) {
+		t.Fatalf("expected empty titlebar point %v to be a drag region", emptyPt)
+	}
+	if tester.DragRegionAt(menuBtn.Center()) {
+		t.Fatalf("expected interactive button %v not to be a drag region", menuBtn.Center())
+	}
+
+	tester.Drag(emptyPt, ui.Point{X: emptyPt.X + 40, Y: emptyPt.Y})
+	if tester.WindowDrags() == 0 {
+		t.Fatal("expected DragWindow to start window drag")
+	}
+	tester.PressButton(emptyPt, 0, 2)
+	tester.ReleaseButton(emptyPt, 0)
+	if doubleClicks != 1 {
+		t.Fatalf("expected OnDoubleClick callback once, got %d", doubleClicks)
+	}
+
+	// Without OnDoubleClick, double-clicking empty titlebar triggers native system titlebar action.
+	sysTester := ui.NewTesterWith(func() {
+		kit.KitProvider(appearance, func() {
+			kit.TitleBar(kit.TitleBarOptions{Title: "System Double Click"})
+		})
+	}, 400, 100, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, sysTester)
+	sysBanner, _ := sysTester.AccessByRole(ui.RoleBanner, "System Double Click")
+	sysPt := sysBanner.Bounds.Center()
+	sysTester.PressButton(sysPt, 0, 2)
+	sysTester.ReleaseButton(sysPt, 0)
+	if sysTester.TitleBarDoubleClicks() != 1 {
+		t.Fatalf("expected system TitleBarDoubleClicks=1, got %d", sysTester.TitleBarDoubleClicks())
+	}
+
+	// Inactive window softens title contrast to TextMuted.
+	titleRect, ok := tester.Find("Workspace")
+	if !ok {
+		t.Fatal("missing Workspace title text")
+	}
+	lightTokens := kit.Palette(false, kit.Neutral)
+	activeDarkest := darkestPixelIn(tester.Image(), titleRect)
+	tester.SetWindowActive(false)
+	inactiveDarkest := darkestPixelIn(tester.Image(), titleRect)
+	if activeDarkest >= inactiveDarkest {
+		t.Fatalf("expected inactive window title luminance (%d) to soften compared to active (%d), muted=%v",
+			inactiveDarkest, activeDarkest, lightTokens.TextMuted)
+	}
+}
+
+func TestTitleBarCustomWindowControlsMaximizeButton(t *testing.T) {
+	appearance := kit.NewAppearance(false, kit.Neutral)
+	tester := ui.NewTesterWith(func() {
+		kit.KitProvider(appearance, func() {
+			kit.TitleBar(kit.TitleBarOptions{
+				Title:              "Custom Chrome",
+				ShowWindowControls: true,
+			})
+		})
+	}, 640, 120, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+
+	maxBtn, ok := tester.Find("Maximize")
+	if !ok {
+		t.Fatal("expected Maximize custom window control")
+	}
+	if got := tester.MaximizeButton(); got != maxBtn {
+		t.Fatalf("MaximizeButton()=%v want %v", got, maxBtn)
+	}
+	if _, ok := tester.Find("Minimize"); !ok {
+		t.Fatal("expected Minimize custom window control")
+	}
+	if _, ok := tester.Find("Close"); !ok {
+		t.Fatal("expected Close custom window control")
+	}
+}
+
+func TestScaffoldFullHeightSidebarAndTrafficLightClearance(t *testing.T) {
+	appearance := kit.NewAppearance(false, kit.Neutral)
+	sidebarW := ui.NewSignal[float32](228)
+	collapsed := ui.NewSignal(false)
+	selected := ui.NewSignal("overview")
+
+	tester := ui.NewTesterWith(func() {
+		kit.KitProvider(appearance, func() {
+			kit.Scaffold(kit.ScaffoldOptions{
+				SidebarWidth:     sidebarW,
+				SidebarCollapsed: collapsed,
+				StartBar: kit.TitleBarOptions{
+					Leading: func() { ui.Text("mygoui").Style(s.FontWeight(s.Bold)) },
+				},
+				TitleBar: kit.TitleBarOptions{
+					Title: "Overview",
+					Leading: func() {
+						kit.SidebarToggle(collapsed, "Toggle sidebar", kit.Override{})
+					},
+				},
+				Sidebar: func() {
+					kit.Sidebar(selected, "Nav", func() {
+						kit.SidebarItem("overview", "Overview", kit.SidebarItemOptions{Icon: lucide.LayoutGrid()})
+					}, s.Width(s.Fill), s.BorderWidth(0))
+				},
+				Content: func() {
+					ui.Text("Main body").Style(s.Padding(20))
+				},
+				StatusBar: func() {
+					kit.StatusBar("Status", func() { ui.Text("Ready") })
+				},
+			})
+		})
+	}, 960, 540, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+
+	tester.SetTitleBar(ui.TitleBar{Height: 38, Left: 78, Bottom: 30, ControlsLeft: 16})
+
+	brand, ok := tester.Find("mygoui")
+	if !ok || brand.X < 78 {
+		t.Fatalf("expected StartBar brand to clear 78px traffic lights, got %v", brand)
+	}
+	toggle, ok := tester.Find("Toggle sidebar")
+	if !ok {
+		t.Fatal("missing Toggle sidebar button")
+	}
+	// When sidebar (228px) is open, content TitleBar clears only normal padding, not an extra 78px.
+	if toggle.X < 228 || toggle.X > 260 {
+		t.Fatalf("expected Toggle sidebar right after 228px sidebar without double inset, got %v", toggle)
+	}
+
+	// Collapse sidebar -> Toggle sidebar shifts to clear 78px traffic lights!
+	tester.Click("Toggle sidebar")
+	tester.Frame()
+	if !collapsed.Peek() {
+		t.Fatal("expected SidebarToggle click to collapse sidebar")
+	}
+	toggleAfter, ok := tester.Find("Toggle sidebar")
+	if !ok || toggleAfter.X < 78 || toggleAfter.X > 120 {
+		t.Fatalf("expected Toggle sidebar to clear 78px traffic lights after sidebar collapse, got %v", toggleAfter)
+	}
+
+	// Re-expand and resize below CompactWidth (760) -> sidebar auto-hides and TitleBar clears traffic lights.
+	collapsed.Set(false)
+	tester.Frame()
+	tester.Resize(640, 540)
+	toggleCompact, ok := tester.Find("Toggle sidebar")
+	if !ok || toggleCompact.X < 78 {
+		t.Fatalf("expected compact TitleBar to clear 78px traffic lights, got %v", toggleCompact)
+	}
+}
+
+func TestScaffoldFullWidthAndInspectorCollapse(t *testing.T) {
+	appearance := kit.NewAppearance(true, kit.Neutral)
+	inspectorCollapsed := ui.NewSignal(false)
+	selected := ui.NewSignal("tree-table")
+	tester := ui.NewTesterWith(func() {
+		kit.KitProvider(appearance, func() {
+			kit.Scaffold(kit.ScaffoldOptions{
+				FullWidthTitleBar: true,
+				TitleBar: kit.TitleBarOptions{
+					Title: "Tree table",
+					Leading: func() {
+						ui.Text("Arc").Style(s.FontWeight(s.Bold))
+					},
+					Trailing: func() {
+						kit.Button("Copy page", kit.ButtonOptions{Size: kit.Small, Variant: kit.Secondary})
+					},
+				},
+				Sidebar: func() {
+					kit.Sidebar(selected, "Components", func() {
+						kit.SidebarItem("tree-table", "Tree table", kit.SidebarItemOptions{})
+					}, s.Width(s.Fill), s.BorderWidth(0))
+				},
+				Content: func() {
+					ui.Text("Table preview").Style(s.Padding(20))
+				},
+				Inspector: func() {
+					ui.Text("On this page").Style(s.Padding(16))
+				},
+				InspectorCollapsed: inspectorCollapsed,
+			})
+		})
+	}, 1040, 600, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+
+	if !tester.HasExactText("On this page") || !tester.HasExactText("Table preview") {
+		t.Fatal("missing FullWidthTitleBar Scaffold panes")
+	}
+	inspectorCollapsed.Set(true)
+	tester.Frame()
+	if tester.HasExactText("On this page") {
+		t.Fatal("expected Inspector pane to hide when InspectorCollapsed is true")
+	}
+}
+
+func TestTitleBarRTLInsets(t *testing.T) {
+	appearance := kit.NewAppearance(false, kit.Neutral)
+	tester := ui.NewTesterWith(func() {
+		kit.KitProvider(appearance, func() {
+			ui.Box().Direction(ui.RightToLeft).Style(s.Width(s.Fill)).Children(func() {
+				kit.TitleBar(kit.TitleBarOptions{
+					Title: "RTL Bar",
+					Span:  kit.SpanStart,
+					Leading: func() {
+						ui.Text("StartItem")
+					},
+				})
+			})
+		})
+	}, 500, 100, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+	tester.SetTitleBar(ui.TitleBar{Height: 38, Left: 20, Right: 80})
+	item, ok := tester.Find("StartItem")
+	if !ok || item.X+item.W > 500-80 {
+		t.Fatalf("expected RTL SpanStart Leading item %v to clear right inset 80", item)
+	}
+}
+
+func darkestPixelIn(img interface{ RGBAAt(x, y int) color.RGBA }, r ui.Rect) uint8 {
+	minL := uint8(255)
+	for y := int(r.Y); y < int(r.Y+r.H); y++ {
+		for x := int(r.X); x < int(r.X+r.W); x++ {
+			c := img.RGBAAt(x, y)
+			lum := uint8((299*int(c.R) + 587*int(c.G) + 114*int(c.B)) / 1000)
+			if lum < minL {
+				minL = lum
+			}
+		}
+	}
+	return minL
+}

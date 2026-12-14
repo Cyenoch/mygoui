@@ -80,9 +80,11 @@ func TestSidebarSectionSelection(test *testing.T) {
 	point := item.Bounds.Center()
 	checkColor(test, tester, int(point.X), int(point.Y), rest)
 	tester.MoveTo(point)
+	tester.Advance(time.Second)
 	checkColor(test, tester, int(point.X), int(point.Y), theme.SurfaceHover)
 	tester.ClickAt(point)
-	checkColor(test, tester, int(point.X), int(point.Y), theme.Accent)
+	tester.Advance(time.Second)
+	checkColor(test, tester, int(point.X), int(point.Y), kit.Palette(false, kit.Blue).SurfaceMuted)
 	tester.Key(0, ui.KeyDown)
 	if selected.Peek() != "sent" {
 		test.Fatal("keyboard navigation did not cross the section boundary")
@@ -289,6 +291,101 @@ func TestBindShortcutLifetime(test *testing.T) {
 		test.Fatalf("shortcut missing or not disposed: %d", count)
 	}
 }
+
+func TestToolbarPreservesSecondaryButtonBorders(test *testing.T) {
+	appearance := kit.NewAppearance(false, kit.Violet)
+	tester := ui.NewTesterWith(func() {
+		kit.KitProvider(appearance, func() {
+			kit.Toolbar("Top actions", func() {
+				kit.Button("Find", kit.ButtonOptions{Size: kit.Small, Variant: kit.Secondary})
+			})
+		})
+	}, 360, 120, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(test, tester)
+
+	btn, ok := tester.Find("Find")
+	if !ok {
+		test.Fatal("missing Find button in Toolbar")
+	}
+	lightTokens := kit.Palette(false, kit.Violet)
+	// Top border pixel of Secondary button must draw Border (not stripped to transparent Background).
+	checkColor(test, tester, int(btn.Center().X), int(btn.Y), lightTokens.Border)
+}
+
+func TestSidebarZeroPurpleAndCountSections(test *testing.T) {
+	appearance := kit.NewAppearance(false, kit.Violet)
+	selected := ui.NewSignal("tree-table")
+	openTables := ui.NewSignal(true)
+	tester := ui.NewTesterWith(func() {
+		kit.KitProvider(appearance, func() {
+			kit.SidebarWith(selected, "Components", kit.SidebarOptions{
+				Header: func() { ui.Text("Filter").Style(style.Padding(10)) },
+				Footer: func() { ui.Text("4 new").Style(style.Padding(10)) },
+			}, func() {
+				kit.SidebarSectionWith("Tables", kit.SidebarSectionOptions{
+					Open:  openTables,
+					Count: "7",
+				}, func() {
+					kit.SidebarItem("tree-table", "Tree table", kit.SidebarItemOptions{Icon: lucide.TableProperties()})
+					kit.SidebarItem("code-block", "Code block", kit.SidebarItemOptions{Icon: lucide.FileCode2(), Badge: "New"})
+				})
+			})
+		})
+	}, 260, 340, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(test, tester)
+
+	if !tester.HasExactText("7") || !tester.HasExactText("Filter") || !tester.HasExactText("4 new") {
+		t := tester.Texts()
+		test.Fatalf("missing Sidebar header/footer/count texts: %v", t)
+	}
+	// Ensure zero Violet purple pixels appear anywhere in the sidebar (even under kit.Violet!).
+	img := tester.Image()
+	b := img.Bounds()
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			c := img.RGBAAt(x, y)
+			if int(c.B)-int(c.G) > 25 {
+				test.Fatalf("found unexpected purple pixel %v at (%d,%d) inside Sidebar", c, x, y)
+			}
+		}
+	}
+}
+
+func TestSplitPaneHoverGripAndCollapsed(test *testing.T) {
+	width := ui.NewSignal[float32](160)
+	collapsed := ui.NewSignal(false)
+	appearance := kit.NewAppearance(false, kit.Violet)
+	tester := ui.NewTesterWith(func() {
+		kit.KitProvider(appearance, func() {
+			kit.SplitPane(width, kit.SplitOptions{Collapsed: collapsed.Get}, func() {
+				ui.Box().Label("LeftPane").Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(sBG()))
+			}, func() {
+				ui.Box().Label("RightPane").Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(sBG()))
+			})
+		})
+	}, 500, 240, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(test, tester)
+
+	tokens := kit.Palette(false, kit.Violet)
+	// Hovering divider reveals centered 4x32px BorderStrong pill grip (never purple Accent).
+	tester.MoveTo(ui.Point{X: 160, Y: 120})
+	tester.Frame()
+	checkColor(test, tester, 160, 120, tokens.BorderStrong)
+
+	// Collapsing first pane hides LeftPane cleanly while RightPane fills viewport.
+	collapsed.Set(true)
+	tester.Frame()
+	if _, found := tester.Find("LeftPane"); found {
+		test.Fatal("expected LeftPane to hide when Collapsed is true")
+	}
+	right, ok := tester.Find("RightPane")
+	if !ok || right.W < 499 {
+		t := right
+		test.Fatalf("expected RightPane to fill viewport when LeftPane collapsed, got %v", t)
+	}
+}
+
+func sBG() style.Color { return style.Hex("#ffffff") }
 
 func BenchmarkSidebarSelection(bench *testing.B) {
 	selected := ui.NewSignal("inbox")

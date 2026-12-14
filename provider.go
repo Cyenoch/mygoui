@@ -4,6 +4,7 @@ import (
 	"sync"
 
 	"github.com/Cyenoch/mygoicons/lucide"
+	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -141,6 +142,9 @@ func KitProvider(appearance *Appearance, content func()) ui.Element {
 		theme := Palette(key.dark, key.accent).Theme()
 		theme.Spacing = key.spacing
 		window.SetTheme(theme.WithPreferences(ui.Preferences{HighContrast: key.highContrast, TextScale: key.textScale}))
+		if hostWin := mygo.CurrentWindow(); hostWin != nil {
+			ApplyWindowTheme(hostWin, appearance)
+		}
 	})
 	ui.Effect(func() {
 		progress.Get()

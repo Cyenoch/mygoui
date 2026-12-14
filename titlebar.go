@@ -1,0 +1,548 @@
+package mygoui
+
+import (
+	"fmt"
+	"runtime"
+
+	"github.com/Cyenoch/mygoicons/lucide"
+	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+const (
+	defaultTitleBarHeight    = 52
+	defaultTrafficLightX     = 16
+	defaultTrafficLightDiam  = 14
+	defaultScaffoldCompactW  = 760
+	defaultScaffoldSidebarW  = 240
+	defaultScaffoldInspector = 220
+)
+
+// WindowChrome configures native integrated custom titlebar and desktop window options.
+type WindowChrome struct {
+	Title                string
+	Width, Height        int
+	MinWidth, MinHeight  int
+	TitleBarHeight       int
+	TrafficLightPosition *mygo.Point
+	HideWindowButtons    bool
+	Vibrancy             mygo.Vibrancy
+	VibrancyTint         string
+	StateKey             string
+	Appearance           *Appearance
+	Content              mygo.Content
+}
+
+func colorHex(c s.Color) string {
+	return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B)
+}
+
+func defaultWindowBackground() string {
+	return fmt.Sprintf("light-dark(%s, %s)", colorHex(light.Background), colorHex(dark.Background))
+}
+
+func themeSourceFor(appearance *Appearance) mygo.ThemeSource {
+	if appearance == nil || appearance.Dark == nil {
+		return mygo.ThemeSystem
+	}
+	if appearance.Dark.Peek() {
+		return mygo.ThemeDark
+	}
+	return mygo.ThemeLight
+}
+
+// ApplyWindowTheme synchronizes the OS app appearance, window button theme, and window
+// backing color with appearance so the native chrome never clashes with the canvas theme.
+func ApplyWindowTheme(w *mygo.Window, appearance *Appearance) {
+	if !mygo.App.IsReady() {
+		return
+	}
+	source := themeSourceFor(appearance)
+	mygo.Theme.SetSource(source)
+	if w == nil || w.IsDestroyed() {
+		return
+	}
+	w.SetWindowButtonsTheme(source)
+	if appearance != nil && appearance.Dark != nil {
+		_ = w.SetBackgroundColor(colorHex(Palette(appearance.Dark.Peek(), Neutral).Background))
+		return
+	}
+	_ = w.SetBackgroundColor(defaultWindowBackground())
+}
+
+// ConfigureWindow applies integrated titlebar, traffic-light alignment, light-dark backing,
+// and optional vibrancy/state persistence defaults onto base without discarding set fields.
+func ConfigureWindow(base mygo.WindowOptions, chrome WindowChrome) mygo.WindowOptions {
+	if chrome.Title != "" {
+		base.Title = chrome.Title
+	}
+	if chrome.Width > 0 {
+		base.Width = chrome.Width
+	}
+	if chrome.Height > 0 {
+		base.Height = chrome.Height
+	}
+	if chrome.MinWidth > 0 {
+		base.MinWidth = chrome.MinWidth
+	}
+	if chrome.MinHeight > 0 {
+		base.MinHeight = chrome.MinHeight
+	}
+	if base.TitleBarStyle == "" {
+		base.TitleBarStyle = mygo.TitleBarHiddenInset
+	}
+	barH := chrome.TitleBarHeight
+	if barH <= 0 {
+		barH = base.TitleBarHeight
+	}
+	if barH <= 0 {
+		barH = defaultTitleBarHeight
+	}
+	base.TitleBarHeight = barH
+	if chrome.TrafficLightPosition != nil {
+		pt := *chrome.TrafficLightPosition
+		base.TrafficLightPosition = &pt
+	} else if base.TrafficLightPosition == nil && runtime.GOOS == "darwin" {
+		base.TrafficLightPosition = &mygo.Point{
+			X: defaultTrafficLightX,
+			Y: max(0, (barH-defaultTrafficLightDiam)/2),
+		}
+	}
+	if chrome.HideWindowButtons {
+		base.HideWindowButtons = true
+	}
+	if base.BackgroundColor == "" {
+		base.BackgroundColor = defaultWindowBackground()
+	}
+	if chrome.Vibrancy != "" {
+		base.Vibrancy = chrome.Vibrancy
+	}
+	if chrome.VibrancyTint != "" {
+		base.VibrancyTint = chrome.VibrancyTint
+	}
+	if chrome.StateKey != "" {
+		base.StateKey = chrome.StateKey
+	}
+	if chrome.Content != nil {
+		base.Content = chrome.Content
+	}
+	if chrome.Appearance != nil && mygo.App.IsReady() {
+		mygo.Theme.SetSource(themeSourceFor(chrome.Appearance))
+	}
+	return base
+}
+
+// WindowOptions creates a mygo.WindowOptions configured for an integrated native titlebar.
+func WindowOptions(chrome WindowChrome) mygo.WindowOptions {
+	return ConfigureWindow(mygo.WindowOptions{}, chrome)
+}
+
+// TitleBarSpan selects which window edges a TitleBar reaches and reserves native controls for.
+type TitleBarSpan uint8
+
+const (
+	// SpanWindow spans the full window width and clears both left and right window controls.
+	SpanWindow TitleBarSpan = iota
+	// SpanStart clears only the start edge controls (for a full-height sidebar header).
+	SpanStart
+	// SpanEnd clears only the end edge controls (beside a full-height sidebar).
+	SpanEnd
+)
+
+// TitleBarOptions configures TitleBar.
+type TitleBarOptions struct {
+	Title              string
+	Label              string
+	Span               TitleBarSpan
+	MinHeight          float32
+	Borderless         bool
+	Leading            func()
+	Center             func()
+	Trailing           func()
+	LeadingInset       func() float32
+	ShowWindowControls bool
+	Window             *mygo.Window
+	OnDoubleClick      func()
+	Role               ui.AccessRole
+	Style              []s.Attr
+}
+
+var (
+	titleBarBaseFace = s.Of(
+		s.Direction(s.Horizontal), s.Align(s.Center), s.Width(s.Fill), s.MinWidth(0),
+		s.NoShrink(true), s.Gap(8), s.BorderColor(s.Palette.Border),
+		inputMotion,
+	)
+	titleBarGroupFace = s.Of(
+		choiceRow, s.Gap(8), s.NoShrink(true),
+	)
+	titleBarCenterFace = s.Of(
+		choiceRow, s.Grow(1), s.MinWidth(0), s.Justify(s.Center),
+	)
+	windowControlBtnFace = s.Of(
+		shellIconButtonFace, s.Size(32), s.MinHeight(32), s.Radius(8), s.Pressed(s.Scale(.94)),
+	)
+)
+
+// TitleBar builds a native-integrated draggable titlebar that clears macOS traffic lights
+// and Windows/Linux window buttons via Context.TitleBar, dims gracefully when the window
+// loses focus, and optionally renders custom window controls with MaximizeButton support.
+func TitleBar(options TitleBarOptions) ui.Element {
+	window := ui.Current()
+	tokens := CurrentTokens()
+	bar := window.TitleBar()
+	active := window.WindowActive()
+	vibrant := window.Vibrancy()
+	localRTL := ui.Untrack(window.Direction) == ui.RightToLeft
+
+	minHeight := options.MinHeight
+	if minHeight <= 0 {
+		minHeight = defaultTitleBarHeight
+	}
+	role := options.Role
+	if role == 0 {
+		role = ui.RoleBanner
+	}
+	label := options.Label
+	if label == "" {
+		label = options.Title
+	}
+	if label == "" {
+		label = "Title bar"
+	}
+
+	root := ui.Row().BaseStyle(titleBarBaseFace).Role(role).Label(label).DragWindow()
+	if options.OnDoubleClick != nil {
+		root.OnWindowDoubleClick(options.OnDoubleClick)
+	}
+
+	root.Style(s.Dynamic(func() s.Attr {
+		t := tokens()
+		b := bar.Get()
+		zoom := max(window.Zoom(), 0.25)
+		height := max(minHeight/zoom, b.Height)
+
+		rtl := localRTL || window.Direction() == ui.RightToLeft
+		startInset, endInset := b.Left, b.Right
+		if rtl {
+			startInset, endInset = b.Right, b.Left
+		}
+		switch options.Span {
+		case SpanStart:
+			endInset = 0
+		case SpanEnd:
+			startInset = 0
+		}
+		if options.LeadingInset != nil {
+			startInset = max(0, startInset-max(0, options.LeadingInset()))
+		}
+		padStart := float32(16)
+		if startInset > 0 {
+			padStart = startInset + 12
+		}
+		padEnd := float32(16)
+		if endInset > 0 {
+			padEnd = endInset + 12
+		}
+		padLeft, padRight := padStart, padEnd
+		if rtl {
+			padLeft, padRight = padRight, padLeft
+		}
+
+		bg := t.Background
+		if vibrant.Get() {
+			bg = s.Transparent
+		}
+		borderW := float32(1)
+		if options.Borderless {
+			borderW = 0
+		}
+		return s.Of(
+			s.Height(height),
+			s.Padding(0, padRight, 0, padLeft),
+			s.Background(bg),
+			s.BorderWidth(0, 0, borderW, 0),
+			s.BorderColor(t.Border),
+			s.TextColor(titleBarInk(t, active.Get())),
+		)
+	})).Style(options.Style...)
+
+	return root.Children(func() {
+		if options.Leading != nil {
+			ui.Row().BaseStyle(titleBarGroupFace).Children(options.Leading)
+		}
+		if options.Center != nil || options.Title != "" {
+			ui.Row().BaseStyle(titleBarCenterFace).Children(func() {
+				if options.Center != nil {
+					options.Center()
+					return
+				}
+				ui.Text(options.Title).BaseStyle(
+					s.FontSize(TypeScale.SM), s.FontWeight(TypeScale.LabelWeight),
+					s.SingleLine(true), s.MinWidth(0),
+				).Style(s.TextColor(func() s.Color {
+					return titleBarInk(tokens(), active.Get())
+				}))
+			})
+		} else {
+			ui.Spacer()
+		}
+		if options.Trailing != nil || options.ShowWindowControls {
+			ui.Row().BaseStyle(titleBarGroupFace).Children(func() {
+				if options.Trailing != nil {
+					options.Trailing()
+				}
+				if options.ShowWindowControls {
+					windowControls(options.Window, active, tokens)
+				}
+			})
+		}
+	})
+}
+
+func titleBarInk(t Tokens, active bool) s.Color {
+	if active {
+		return t.Foreground
+	}
+	return t.TextMuted
+}
+
+func resolveTargetWindow(explicit *mygo.Window) *mygo.Window {
+	if explicit != nil {
+		return explicit
+	}
+	return mygo.CurrentWindow()
+}
+
+func windowControlButton(icon func() *ui.SVG, label string, active ui.Reader[bool], tokens func() Tokens, danger bool) ui.Element {
+	return ui.ButtonBase().Role(ui.RoleButton).Label(label).
+		BaseStyle(windowControlBtnFace).
+		Style(s.Dynamic(func() s.Attr {
+			t := tokens()
+			fg := t.TextSecondary
+			if !active.Get() {
+				fg = t.TextMuted.Alpha(.72)
+			}
+			hover := s.Hover(s.Background(t.SurfaceMuted), s.TextColor(t.Foreground))
+			if danger {
+				hover = s.Hover(s.Background(t.Danger.Alpha(.14)), s.TextColor(t.Danger))
+			}
+			return s.Of(s.Background(s.Transparent), s.TextColor(fg), hover, s.Pressed(s.Background(t.SurfaceMuted)))
+		})).
+		Children(func() {
+			ui.Icon(icon()).BaseStyle(s.Size(14), s.NoShrink(true)).AccessHidden(true)
+		})
+}
+
+func windowControls(explicit *mygo.Window, active ui.Reader[bool], tokens func() Tokens) {
+	ui.Row().BaseStyle(choiceRow, s.Gap(4), s.NoShrink(true)).Children(func() {
+		windowControlButton(lucide.Minus, "Minimize", active, tokens, false).OnClick(func() {
+			if w := resolveTargetWindow(explicit); w != nil {
+				w.Minimize()
+			}
+		})
+		windowControlButton(lucide.Square, "Maximize", active, tokens, false).MaximizeButton().OnClick(func() {
+			if w := resolveTargetWindow(explicit); w != nil {
+				if w.IsMaximized() {
+					w.Unmaximize()
+				} else {
+					w.Maximize()
+				}
+			}
+		})
+		windowControlButton(lucide.X, "Close", active, tokens, true).OnClick(func() {
+			if w := resolveTargetWindow(explicit); w != nil {
+				w.Close()
+			}
+		})
+	})
+}
+
+// SidebarToggle renders a compact titlebar button that toggles collapsed sidebar state.
+func SidebarToggle(collapsed *ui.Signal[bool], label string, override Override) ui.Element {
+	if label == "" {
+		label = "Toggle sidebar"
+	}
+	toggleIcon(&override, collapsed, lucide.PanelLeftOpen, lucide.PanelLeftClose)
+	return Button(label, ButtonOptions{Variant: Ghost, Size: Small, Override: override}).
+		BaseStyle(s.Size(ControlHeights.Small), s.MinHeight(ControlHeights.Small), s.Padding(0), s.Radius(10)).
+		OnClick(func() { collapsed.Set(!collapsed.Peek()) })
+}
+
+// ScaffoldOptions configures a desktop window shell combining TitleBar, collapsible Sidebar,
+// main Content, optional right Inspector/TOC pane, and optional StatusBar.
+type ScaffoldOptions struct {
+	TitleBar           TitleBarOptions
+	StartBar           TitleBarOptions
+	StartBarBordered   bool
+	FullWidthTitleBar  bool
+	Sidebar            func()
+	SidebarWidth       *ui.Signal[float32]
+	SidebarCollapsed   *ui.Signal[bool]
+	SidebarLimits      ui.SplitLimits
+	Inspector          func()
+	InspectorWidth     *ui.Signal[float32]
+	InspectorCollapsed *ui.Signal[bool]
+	InspectorLimits    ui.SplitLimits
+	CompactWidth       float32
+	Content            func()
+	StatusBar          func()
+	Style              []s.Attr
+}
+
+var scaffoldShellFace = s.Of(
+	s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0),
+)
+
+// Scaffold builds an integrated desktop application shell. When FullWidthTitleBar is false and
+// Sidebar is provided, the sidebar extends into the title band with traffic-light clearance
+// while the content TitleBar smoothly yields or claims inset space as the sidebar collapses.
+func Scaffold(options ScaffoldOptions) ui.Element {
+	window := ui.Current()
+	tokens := CurrentTokens()
+	vibrant := window.Vibrancy()
+	winSize := window.Size()
+
+	compactW := options.CompactWidth
+	if compactW <= 0 {
+		compactW = defaultScaffoldCompactW
+	}
+	isCompact := func() bool { return winSize.Get().Width < compactW }
+
+	sidebarW := options.SidebarWidth
+	if sidebarW == nil {
+		sidebarW = ui.NewSignal[float32](defaultScaffoldSidebarW)
+	}
+	sidebarLimits := options.SidebarLimits
+	if sidebarLimits == (ui.SplitLimits{}) {
+		sidebarLimits = ui.SplitLimits{FirstMin: 180, FirstMax: 340, SecondMin: 360}
+	}
+
+	inspectorW := options.InspectorWidth
+	if inspectorW == nil {
+		inspectorW = ui.NewSignal[float32](defaultScaffoldInspector)
+	}
+	inspectorLimits := options.InspectorLimits
+	if inspectorLimits == (ui.SplitLimits{}) {
+		inspectorLimits = ui.SplitLimits{FirstMin: 360, SecondMin: 180, SecondMax: 320}
+	}
+
+	sidebarHidden := func() bool {
+		if options.Sidebar == nil {
+			return true
+		}
+		if isCompact() {
+			return true
+		}
+		return options.SidebarCollapsed != nil && options.SidebarCollapsed.Get()
+	}
+
+	root := ui.Column().BaseStyle(scaffoldShellFace).
+		Style(s.Dynamic(func() s.Attr {
+			t := tokens()
+			bg := t.Background
+			if vibrant.Get() {
+				bg = s.Transparent
+			}
+			return s.Of(s.Background(bg), s.TextColor(t.Foreground))
+		})).
+		Style(options.Style...)
+
+	renderContentBody := func() {
+		bodyWrap := func() {
+			ui.Column().BaseStyle(scaffoldShellFace).Children(options.Content)
+		}
+		if options.Inspector == nil {
+			bodyWrap()
+			return
+		}
+		var inspectorCollapsed func() bool
+		if options.InspectorCollapsed != nil {
+			inspectorCollapsed = options.InspectorCollapsed.Get
+		}
+		SplitPane(inspectorW, SplitOptions{
+			Second:    true,
+			Limits:    inspectorLimits,
+			Collapsed: inspectorCollapsed,
+		}, bodyWrap, func() {
+			ui.Column().BaseStyle(scaffoldShellFace).Children(options.Inspector)
+		})
+	}
+
+	renderSidebarPane := func() {
+		ui.Column().BaseStyle(scaffoldShellFace).
+			Style(s.Dynamic(func() s.Attr {
+				t := tokens()
+				bg := t.Background
+				if vibrant.Get() {
+					bg = s.Transparent
+				}
+				return s.Of(s.Background(bg), s.TextColor(t.Foreground))
+			})).
+			Children(func() {
+				if !options.FullWidthTitleBar {
+					startBar := options.StartBar
+					startBar.Span = SpanStart
+					startBar.Borderless = !options.StartBarBordered
+					if startBar.MinHeight <= 0 {
+						startBar.MinHeight = options.TitleBar.MinHeight
+					}
+					if startBar.Role == 0 {
+						startBar.Role = ui.RoleGroup
+					}
+					if startBar.Label == "" {
+						startBar.Label = "Sidebar header"
+					}
+					TitleBar(startBar)
+				}
+				ui.Column().BaseStyle(s.Width(s.Fill), s.Grow(1), s.MinWidth(0), s.MinHeight(0)).Children(options.Sidebar)
+			})
+	}
+
+	return root.Children(func() {
+		if options.FullWidthTitleBar {
+			bar := options.TitleBar
+			bar.Span = SpanWindow
+			TitleBar(bar)
+			if options.Sidebar != nil {
+				SplitPane(sidebarW, SplitOptions{
+					Limits:    sidebarLimits,
+					Collapsed: sidebarHidden,
+					Style:     []s.Attr{s.Grow(1), s.MinHeight(0)},
+				}, renderSidebarPane, renderContentBody)
+			} else {
+				ui.Column().BaseStyle(s.Width(s.Fill), s.Grow(1), s.MinWidth(0), s.MinHeight(0)).Children(renderContentBody)
+			}
+		} else {
+			mainArea := func() {
+				ui.Column().BaseStyle(scaffoldShellFace).Children(func() {
+					bar := options.TitleBar
+					bar.Span = SpanWindow
+					if bar.LeadingInset == nil && options.Sidebar != nil {
+						bar.LeadingInset = func() float32 {
+							if sidebarHidden() {
+								return 0
+							}
+							return sidebarW.Get()
+						}
+					}
+					TitleBar(bar)
+					ui.Column().BaseStyle(s.Width(s.Fill), s.Grow(1), s.MinWidth(0), s.MinHeight(0)).Children(renderContentBody)
+				})
+			}
+			if options.Sidebar != nil {
+				SplitPane(sidebarW, SplitOptions{
+					Limits:    sidebarLimits,
+					Collapsed: sidebarHidden,
+					Style:     []s.Attr{s.Grow(1), s.MinHeight(0)},
+				}, renderSidebarPane, mainArea)
+			} else {
+				mainArea()
+			}
+		}
+		if options.StatusBar != nil {
+			options.StatusBar()
+		}
+	})
+}
