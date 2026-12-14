@@ -2,7 +2,9 @@ package main
 
 import (
 	"log"
+	"runtime"
 
+	kit "github.com/Cyenoch/mygoui"
 	"github.com/Cyenoch/mygoui/internal/gallery"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -10,10 +12,20 @@ import (
 
 func main() {
 	mygo.App.WhenReady(func() {
-		mygo.NewWindow(mygo.WindowOptions{
-			Title: "mygoui · Gallery", Width: 1220, Height: 840,
-			MinWidth: 820, MinHeight: 560, Content: ui.View(gallery.View),
-		})
+		chrome := kit.WindowChrome{
+			Title:          "mygoui · Gallery",
+			Width:          1440,
+			Height:         900,
+			MinWidth:       720,
+			MinHeight:      560,
+			TitleBarHeight: 52,
+			StateKey:       "mygoui-gallery",
+			Content:        ui.View(gallery.View),
+		}
+		if runtime.GOOS == "darwin" {
+			chrome.TrafficLightPosition = &mygo.Point{X: 16, Y: 19}
+		}
+		mygo.NewWindow(kit.WindowOptions(chrome))
 	})
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)

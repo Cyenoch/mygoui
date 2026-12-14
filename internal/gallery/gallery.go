@@ -1,184 +1,296 @@
 package gallery
 
 import (
-	"strings"
+	"fmt"
+	"math"
 
-	"github.com/Cyenoch/mygoicons/lucide"
 	kit "github.com/Cyenoch/mygoui"
-	style "github.com/egoist/mygo/style"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/command"
 )
 
-type page struct {
-	name, keywords, caption string
-	icon                    func() *ui.SVG
-	render                  func()
+// Options configures initial Gallery view state (primarily for visual inspection and tests).
+type Options struct {
+	Dark             *bool
+	Accent           *kit.Accent
+	Section          string
+	Page             string
+	Tab              int
+	OpenAppearance   bool
+	OpenPalette      bool
+	SidebarCollapsed bool
 }
 
-var sections = []struct {
-	name  string
-	pages []page
-}{
-	{"Library", []page{
-		{"Overview", "start dashboard stats", "Native building blocks for desktop and web.", lucide.LayoutGrid, overview},
-		{"Actions", "button menu split dropdown context", "Primary actions, menus and keyboard shortcuts.", lucide.MousePointerClick, actions},
-		{"Inputs", "select combobox date color slider", "Edit values, choose dates and adjust ranges.", lucide.SlidersHorizontal, inputs},
-		{"Forms", "validation async submit file drop", "Validate and submit a workspace profile.", lucide.FormInput, forms},
-		{"Feedback", "progress alert toast skeleton", "Communicate status without interrupting work.", lucide.Bell, feedback},
-		{"Overlays", "dialog sheet drawer popover tooltip", "Focus, dismissal and confirmation.", lucide.Layers, overlays},
-		{"Overrides", "slot custom style icon", "Replace content without replacing behavior.", lucide.Palette, overrides},
-	}},
-	{"Collections", []page{
-		{"Tables", "datatable sort edit 10000", "10,000 rows · Sort by header or type to edit a name.", lucide.TableProperties, tables},
-		{"Lists & trees", "virtual list treeview 10000", "Jump across 10,000 rows or expand a folder.", lucide.ListTree, lists},
-	}},
-	{"Applications", []page{
-		{"Inbox", "master detail filterable collection", "Search messages and resize the reading pane.", lucide.Inbox, inbox},
-		{"Settings", "settings shell preferences", "A resizable preferences window.", lucide.Settings, settings},
-	}},
+type pageInstance struct {
+	id    string
+	reset int
 }
 
-func Pages() []string {
-	var names []string
-	for _, section := range sections {
-		for _, entry := range section.pages {
-			names = append(names, entry.name)
+var zoomSteps = []float32{0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0}
+
+type galleryState struct {
+	window           *ui.Context
+	catalog          *galleryCatalog
+	appearance       *kit.Appearance
+	activeSection    *ui.Signal[string]
+	activePage       *ui.Signal[string]
+	viewTab          *ui.Signal[int]
+	previewWidth     *ui.Signal[int]
+	resetNonce       *ui.Signal[int]
+	sidebarQuery     *ui.Signal[string]
+	sidebarFilter    *ui.Signal[string]
+	sidebarWidth     *ui.Signal[float32]
+	sidebarCollapsed *ui.Signal[bool]
+	compactDrawer    *ui.Signal[bool]
+	sectionOpen      map[string]*ui.Signal[bool]
+	palette          *command.State
+	appearanceOpen   *ui.Signal[bool]
+	scrollState      *ui.ScrollState
+	scrollHost       ui.Element
+	activeAnchor     *ui.Signal[string]
+	sectionEls       map[string]ui.Element
+	zoom             *ui.Signal[float32]
+	iconQuery        *ui.Signal[string]
+	iconGroup        *ui.Signal[string]
+}
+
+func (g *galleryState) selectPage(id string) {
+	p := g.catalog.find(id)
+	if p == nil {
+		return
+	}
+	g.activePage.Set(p.ID)
+	g.openCategory(p.Category)
+	g.activeAnchor.Set("preview")
+	g.scrollState.ScrollTo(0, 0)
+}
+
+func (g *galleryState) openCategory(title string) {
+	for _, cat := range g.catalog.Categories {
+		if cat.Title == title {
+			if sig := g.sectionOpen[cat.ID]; sig != nil {
+				sig.Set(true)
+			}
 		}
 	}
-	return names
 }
 
-var (
-	line  = style.Of(style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(12), style.NoShrink(true))
-	fill  = style.Of(style.Width(style.Fill), style.Height(style.Fill))
-	small = kit.ButtonOptions{Size: kit.Small, Variant: kit.Ghost}
-)
+func (g *galleryState) setZoom(z float32) {
+	clamped := max(float32(0.5), min(float32(3.0), z))
+	g.window.SetZoom(clamped)
+	g.zoom.Set(g.window.Zoom())
+}
 
+func (g *galleryState) stepZoom(delta int) {
+	cur := g.window.Zoom()
+	bestIdx := 5
+	bestDist := float64(999)
+	for i, step := range zoomSteps {
+		if d := math.Abs(float64(step - cur)); d < bestDist {
+			bestDist = d
+			bestIdx = i
+		}
+	}
+	nextIdx := max(0, min(len(zoomSteps)-1, bestIdx+delta))
+	g.setZoom(zoomSteps[nextIdx])
+}
+
+func (g *galleryState) zoomPct() int {
+	return int(math.Round(float64(g.zoom.Get() * 100)))
+}
+
+// View renders the default Gallery application starting in Neutral theme on Tree table.
 func View() {
-	appearance := kit.NewAppearance(false, kit.Violet)
-	current := ui.NewSignal("Overview")
-	query := ui.NewSignal("")
+	ViewWith(Options{})
+}
+
+// ViewWith renders the Gallery application with custom initial state options.
+func ViewWith(opts Options) {
+	window := ui.Current()
+	catalog := buildCatalog()
+
+	initialDark := false
+	if theme := ui.Untrack(window.Theme); theme != nil && theme.Dark {
+		initialDark = true
+	}
+	if opts.Dark != nil {
+		initialDark = *opts.Dark
+	}
+	initialAccent := kit.Neutral
+	if opts.Accent != nil {
+		initialAccent = *opts.Accent
+	}
+
+	section := opts.Section
+	if section == "" {
+		section = "Components"
+	}
+	pageID := opts.Page
+	if pageID == "" {
+		pageID = "TreeTable"
+	}
+	pageID = catalog.find(pageID).ID
+
+	sectionOpen := make(map[string]*ui.Signal[bool], len(catalog.Categories))
+	for _, cat := range catalog.Categories {
+		open := cat.Open
+		for _, p := range cat.Pages {
+			if p.ID == pageID {
+				open = true
+			}
+		}
+		sectionOpen[cat.ID] = ui.NewSignal(open)
+	}
+
 	palette := command.NewState()
-	palette.Placeholder = "Search components and examples"
-	size := ui.Current().Size()
-	kit.KitProvider(appearance, func() {
-		toolbar(appearance, palette)
-		width := ui.NewSignal[float32](228)
-		content := func() {
-			for _, section := range sections {
-				for _, entry := range section.pages {
-					ui.Show(func() bool { return current.Get() == entry.name }, func() {
-						ui.ScrollView().Style(style.Grow(1), style.MinHeight(0), style.Padding(26, 32, 40, 32), style.Gap(18)).Children(func() {
-							kit.PageHeader(entry.name, entry.caption, kit.Override{})
-							entry.render()
+	palette.Placeholder = "Search components, blocks, or actions"
+	if opts.OpenPalette {
+		palette.Open = ui.NewSignal(true)
+	}
+
+	state := &galleryState{
+		window:           window,
+		catalog:          catalog,
+		appearance:       kit.NewAppearance(initialDark, initialAccent),
+		activeSection:    ui.NewSignal(section),
+		activePage:       ui.NewSignal(pageID),
+		viewTab:          ui.NewSignal(opts.Tab),
+		previewWidth:     ui.NewSignal(0),
+		resetNonce:       ui.NewSignal(0),
+		sidebarQuery:     ui.NewSignal(""),
+		sidebarFilter:    ui.NewSignal("All"),
+		sidebarWidth:     ui.NewSignal[float32](248),
+		sidebarCollapsed: ui.NewSignal(opts.SidebarCollapsed),
+		compactDrawer:    ui.NewSignal(false),
+		sectionOpen:      sectionOpen,
+		palette:          palette,
+		appearanceOpen:   ui.NewSignal(opts.OpenAppearance),
+		scrollState:      ui.NewScrollState(),
+		activeAnchor:     ui.NewSignal("preview"),
+		sectionEls:       make(map[string]ui.Element, 6),
+		zoom:             ui.NewSignal(ui.Untrack(window.Zoom)),
+		iconQuery:        ui.NewSignal(""),
+		iconGroup:        ui.NewSignal("All"),
+	}
+
+	winSize := window.Size()
+	isCompact := func() bool { return winSize.Get().Width < 780 }
+	showInspector := func() bool {
+		return winSize.Get().Width >= 1180 && state.activeSection.Get() == "Components"
+	}
+	sidebarHidden := func() bool {
+		return isCompact() || state.sidebarCollapsed.Get()
+	}
+
+	ui.Watch(state.sidebarCollapsed.Get, func(cur, prev bool) {
+		if cur != prev && isCompact() {
+			state.compactDrawer.Set(!state.compactDrawer.Peek())
+		}
+	})
+	ui.Watch(isCompact, func(compact, _ bool) {
+		if !compact && state.compactDrawer.Peek() {
+			state.compactDrawer.Set(false)
+		}
+	})
+	ui.Watch(state.activePage.Get, func(id, prev string) {
+		if id == prev {
+			return
+		}
+		if p := state.catalog.find(id); p != nil {
+			state.openCategory(p.Category)
+		}
+		state.activeAnchor.Set("preview")
+		state.scrollState.ScrollTo(0, 0)
+		if isCompact() && state.compactDrawer.Peek() {
+			state.compactDrawer.Set(false)
+		}
+	})
+
+	// Global keyboard shortcuts: Cmd+K command palette + Cmd+/-/0 zoom
+	ui.Shortcut(ui.Cmd, ui.KeyK, func() {
+		state.palette.Open.Set(true)
+	})
+	ui.Shortcut(ui.Cmd, ui.KeyEqual, func() {
+		state.stepZoom(1)
+	})
+	ui.Shortcut(ui.Cmd, ui.KeyMinus, func() {
+		state.stepZoom(-1)
+	})
+	ui.Shortcut(ui.Cmd, ui.Key0, func() {
+		state.setZoom(1)
+	})
+
+	activePageMemo := ui.NewMemoFunc(func() []pageInstance {
+		return []pageInstance{{
+			id:    state.activePage.Get(),
+			reset: state.resetNonce.Get(),
+		}}
+	}, nil)
+
+	kit.KitProvider(state.appearance, func() {
+		renderTopBar(state)
+
+		// 1. Components 3-column workspace
+		ui.Column().
+			BaseStyle(s.Width(s.Fill), s.Grow(1), s.MinWidth(0), s.MinHeight(0)).
+			Hidden(func() bool { return state.activeSection.Get() != "Components" }).
+			Children(func() {
+				centerAndInspector := func() {
+					ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0)).Children(func() {
+						scroll := kit.ScrollArea(kit.ScrollAreaOptions{
+							Label:     "Documentation stage",
+							FadeEdges: true,
+							State:     state.scrollState,
+							Style:     []s.Attr{s.Grow(1), s.MinWidth(0), s.Height(s.Fill)},
+						}, func() {
+							ui.Column().BaseStyle(s.Width(s.Fill), s.MinWidth(0), s.Align(s.Center)).Children(func() {
+								ui.For(activePageMemo, func(item pageInstance) string {
+									return fmt.Sprintf("%s#%d", item.id, item.reset)
+								}, func(item pageInstance) {
+									renderDocStage(state, state.catalog.find(item.id), item.reset)
+								})
+							})
+						})
+						state.scrollHost = scroll
+
+						ui.Show(showInspector, func() {
+							renderInspector(state)
 						})
 					})
 				}
-			}
-		}
-		ui.Show(func() bool { return size.Get().Width >= 760 }, func() {
-			kit.SplitPane(width, kit.SplitOptions{}, func() { navigation(current, query) }, content).
-				Limits(ui.SplitLimits{FirstMin: 190, FirstMax: 310, SecondMin: 480})
-		}, content)
-		kit.StatusBar("Gallery status", func() {
-			ui.Text("mygoui").Style(style.FontWeight(style.Semibold))
-			ui.Text("/")
-			ui.Text(current)
-			ui.Spacer()
-			ui.Text(func() string {
-				mode := "Light"
-				if appearance.Dark.Get() {
-					mode = "Dark"
-				}
-				return mode + " · " + appearance.Accent.Get().String() + " · " + densities[appearance.Spacing.Get()]
+
+				kit.SplitPane(state.sidebarWidth, kit.SplitOptions{
+					Limits:    ui.SplitLimits{FirstMin: 210, FirstMax: 320, SecondMin: 400},
+					Collapsed: sidebarHidden,
+					Style:     []s.Attr{s.Grow(1), s.MinHeight(0)},
+				}, func() {
+					renderSidebar(state, false)
+				}, centerAndInspector)
+			})
+
+		// 2. Blocks showcase workspace
+		ui.Show(func() bool { return state.activeSection.Get() == "Blocks" }, func() {
+			renderBlocksView(state)
+		})
+
+		// 3. Icons browser workspace
+		ui.Show(func() bool { return state.activeSection.Get() == "Icons" }, func() {
+			renderIconsView(state)
+		})
+
+		// Compact mobile/narrow sidebar drawer (< 780px)
+		ui.Show(isCompact, func() {
+			kit.Drawer(state.compactDrawer, kit.ModalOptions{
+				Side:  kit.DrawerLeft,
+				Label: "Components navigation",
+				Style: []s.Attr{s.Padding(0), s.Width(280)},
+			}, func() {
+				renderSidebar(state, true)
 			})
 		})
-		var groups []kit.CommandGroup
-		for _, section := range sections {
-			group := kit.CommandGroup{Label: section.name}
-			for _, entry := range section.pages {
-				group.Items = append(group.Items, command.Item{ID: entry.name, Title: entry.name, Keywords: entry.keywords})
-			}
-			groups = append(groups, group)
-		}
-		kit.CommandPalette(palette, kit.GroupCommands(groups...), func(name string) {
-			query.Set("")
-			current.Set(name)
-		})
+
+		renderCommandPalette(state)
 		kit.ToastStack(kit.ToastOptions{})
-	})
-}
-
-func navigation(current, query *ui.Signal[string]) {
-	ui.Column().Style(fill, style.Background(style.Palette.Surface)).Children(func() {
-		kit.SearchInput(query, kit.InputOptions{Label: "Filter pages", Placeholder: "Filter pages", Style: []style.Attr{style.Margin(14, 12, 4, 12)}})
-		kit.Sidebar(current, "Gallery pages", func() {
-			for _, section := range sections {
-				kit.SidebarSection(section.name, nil, nil, func() {
-					for _, entry := range section.pages {
-						terms := strings.ToLower(entry.name + " " + entry.keywords)
-						kit.SidebarItem(entry.name, entry.name, kit.SidebarItemOptions{Icon: entry.icon()}).Hidden(func() bool {
-							return !strings.Contains(terms, strings.ToLower(strings.TrimSpace(query.Get())))
-						})
-					}
-				})
-			}
-		}, style.Width(style.Fill), style.Grow(1), style.NoShrink(false), style.MinHeight(0))
-	})
-}
-
-var densities = map[float32]string{3.5: "Compact", 4: "Regular", 4.5: "Relaxed"}
-
-func toolbar(appearance *kit.Appearance, palette *command.State) {
-	size := ui.Current().Size()
-	brand := func() {
-		ui.Icon(lucide.Layers()).Style(style.Size(22), style.TextColor(style.Palette.Accent))
-		ui.Text("mygoui").Style(style.FontWeight(style.Bold), style.FontSize(18))
-	}
-	find := func() {
-		kit.Button("Find", kit.ButtonOptions{Size: kit.Small, Variant: kit.Secondary, Override: kit.Override{Trailing: func() {
-			kit.Kbd(ui.KeyShortcut{Mods: ui.Cmd, Key: ui.KeyK}, kit.Override{})
-		}}}).OnClick(func() { palette.Open.Set(true) })
-	}
-	menus := func() {
-		menu := kit.DropdownOptions{Trigger: small}
-		kit.DropdownMenu("Accent", func(menu *ui.Menu) {
-			for accent := kit.Neutral; accent <= kit.Rose; accent++ {
-				kit.MenuRadio(menu, accent.String(), appearance.Accent, accent)
-			}
-		}, menu)
-		kit.DropdownMenu("Density", func(menu *ui.Menu) {
-			for _, spacing := range []float32{3.5, 4, 4.5} {
-				kit.MenuRadio(menu, densities[spacing], appearance.Spacing, spacing)
-			}
-		}, menu)
-		kit.DropdownMenu("Reveal", func(menu *ui.Menu) {
-			for index, name := range []string{"Crossfade", "Eclipse", "Split", "Rise"} {
-				kit.MenuRadio(menu, name, appearance.Reveal, kit.Reveal(index))
-			}
-		}, menu)
-	}
-	switches := func() {
-		kit.Switch(appearance.ReduceMotion, "Reduce motion", kit.CheckOptions{})
-		kit.ThemeSwitch(appearance, kit.Override{})
-	}
-	ui.Show(func() bool { return size.Get().Width < 840 }, func() {
-		ui.Column().BaseStyle(style.NoShrink(true), style.Padding(8, 12), style.Gap(6),
-			style.Background(style.Palette.Surface), style.BorderWidth(0, 0, 1, 0), style.BorderColor(style.Palette.Border)).Children(func() {
-			ui.Row().BaseStyle(line, style.Wrap(true), style.Justify(style.SpaceBetween)).Children(func() {
-				row(func() { brand(); find() })
-				row(switches)
-			})
-			row(menus)
-		})
-	}, func() {
-		kit.Toolbar("Appearance", func() {
-			brand()
-			ui.Spacer()
-			find()
-			menus()
-			switches()
-		}, style.Padding(10, 16), style.Gap(10))
 	})
 }

@@ -1,0 +1,1146 @@
+package gallery
+
+import (
+	"context"
+	"fmt"
+	"runtime"
+	"slices"
+	"time"
+
+	"github.com/Cyenoch/mygoicons/lucide"
+	kit "github.com/Cyenoch/mygoui"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+func displayAndFeedbackPages() []*docPage {
+	return []*docPage{
+		{
+			ID:       "CardAndSurface",
+			Title:    "Card & Surface",
+			Summary:  "Structured Surface, SurfaceMuted, SurfaceRaised, and Card panels with Medium headings and footer slots.",
+			Keywords: "card surface container raised muted footer",
+			Tag:      "Core",
+			Code: `kit.Card("Deployment quota", kit.CardOptions{
+	Description: "Monthly compute and bandwidth allowance.",
+	Footer: func() {
+		kit.Button("Manage plan", kit.ButtonOptions{Size: kit.Small, Variant: kit.Secondary})
+	},
+}, func() {
+	kit.UsageMeter(72, kit.UsageMeterOptions{Label: "Storage", Unit: "GB", Max: 100})
+})`,
+			WhenToUse: []string{
+				"Group related controls, metrics, or descriptions inside a crisp bordered container.",
+			},
+			API: []apiRow{
+				{"Card", "func(string, CardOptions, func())", "Bordered card with title, Description, and Footer"},
+				{"Surface / SurfaceMuted / SurfaceRaised", "func(func(), ...Attr)", "Elevation surface primitives"},
+			},
+			Preview: func(_ int) {
+				demoStack(func() {
+					kit.Card("API credentials", kit.CardOptions{
+						Description: "Rotate keys regularly and scope permissions per environment.",
+						Heading: kit.Override{
+							Trailing: func() {
+								ui.Spacer()
+								kit.BadgeWith("Active", kit.BadgeOptions{Tone: kit.BadgeSuccess, Dot: true})
+							},
+						},
+						Footer: func() {
+							ui.Spacer()
+							kit.Button("Rotate key", kit.ButtonOptions{Size: kit.Small, Variant: kit.Secondary}).OnClick(notifyAction("Key rotated"))
+						},
+					}, func() {
+						kit.KeyValue("Key prefix", "arc_live_98a7", kit.Override{})
+					})
+				})
+			},
+			Variants: func(_ int) {
+				demoRow(func() {
+					kit.Surface(func() { ui.Text("Surface").BaseStyle(s.FontSize(kit.TypeScale.SM)) }, s.Padding(14, 18), s.Radius(14))
+					kit.SurfaceMuted(func() { ui.Text("SurfaceMuted").BaseStyle(s.FontSize(kit.TypeScale.SM)) }, s.Padding(14, 18), s.Radius(14))
+					kit.SurfaceRaised(func() { ui.Text("SurfaceRaised").BaseStyle(s.FontSize(kit.TypeScale.SM)) }, s.Padding(14, 18), s.Radius(14))
+				})
+			},
+		},
+		{
+			ID:       "Badge",
+			Title:    "Badge",
+			Summary:  "Soft Oklab-tinted semantic and categorical badges supporting dots, pills, and outline variants.",
+			Keywords: "badge tone semantic pill dot outline",
+			Tag:      "Core",
+			Code: `kit.BadgeWith("Healthy", kit.BadgeOptions{
+	Tone: kit.BadgeSuccess,
+	Pill: true,
+	Dot:  true,
+})`,
+			WhenToUse: []string{
+				"Communicate compact status, counts, or categorical labels next to titles and table cells.",
+			},
+			API: []apiRow{
+				{"Tone", "BadgeTone", "Neutral, Info, Success, Warning, Danger, Teal, Sky, Orchid, Violet, Rose, Amber, Green"},
+				{"Pill / Outline / Dot", "bool", "Pill corners, 1px outline mode, or leading status dot"},
+			},
+			Preview: func(_ int) {
+				demoRow(func() {
+					kit.Badge("Neutral", kit.Override{})
+					kit.BadgeWith("Info", kit.BadgeOptions{Tone: kit.BadgeInfo, Pill: true})
+					kit.BadgeWith("Healthy", kit.BadgeOptions{Tone: kit.BadgeSuccess, Dot: true, Pill: true})
+					kit.BadgeWith("Degraded", kit.BadgeOptions{Tone: kit.BadgeWarning, Dot: true})
+					kit.BadgeWith("Failed", kit.BadgeOptions{Tone: kit.BadgeDanger, Outline: true})
+				})
+			},
+			Variants: func(_ int) {
+				demoPanel("Categorical Oklab tones", func() {
+					demoRow(func() {
+						for _, item := range []struct {
+							name string
+							tone kit.BadgeTone
+						}{
+							{"Teal", kit.BadgeTeal}, {"Sky", kit.BadgeSky}, {"Orchid", kit.BadgeOrchid},
+							{"Violet", kit.BadgeViolet}, {"Rose", kit.BadgeRose}, {"Amber", kit.BadgeAmber}, {"Green", kit.BadgeGreen},
+						} {
+							kit.BadgeWith(item.name, kit.BadgeOptions{Tone: item.tone, Pill: true})
+						}
+					})
+				})
+			},
+		},
+		{
+			ID:       "BadgeAnchor",
+			Title:    "Badge anchor",
+			Summary:  "Corner notification dot or tabular count pill overlaid onto buttons, icons, or avatars without shifting layout.",
+			Keywords: "badge anchor notification count dot unread",
+			Tag:      "New",
+			Code: `unread := ui.NewSignal(12)
+kit.BadgeAnchor(kit.BadgeAnchorOptions{
+	Count: unread,
+	Tone:  kit.BadgeDanger,
+	Max:   99,
+}, func() {
+	kit.Button("Inbox", kit.ButtonOptions{Variant: kit.Secondary})
+})`,
+			WhenToUse: []string{
+				"Display live unread counts or status dots on icons, avatars, or navigation triggers.",
+			},
+			API: []apiRow{
+				{"Count", "*ui.Signal[int]", "Reactive numeric badge value"},
+				{"Dot", "bool", "Render a compact dot instead of numeric count"},
+				{"Placement", "BadgePlacement", "BadgeTopRight, BadgeTopLeft, BadgeBottomRight, BadgeBottomLeft"},
+			},
+			Preview: func(_ int) {
+				unread := ui.NewSignal(7)
+				demoRow(func() {
+					kit.BadgeAnchor(kit.BadgeAnchorOptions{Count: unread, Tone: kit.BadgeDanger, Max: 99}, func() {
+						kit.Button("Inbox", kit.ButtonOptions{Variant: kit.Secondary}).OnClick(func() {
+							unread.Set(unread.Peek() + 1)
+						})
+					})
+					kit.BadgeAnchor(kit.BadgeAnchorOptions{Dot: true, Tone: kit.BadgeSuccess}, func() {
+						kit.AvatarWith("Olivia Chen", kit.AvatarOptions{Size: kit.AvatarMD})
+					})
+				})
+			},
+		},
+		{
+			ID:       "Tag",
+			Title:    "Tag",
+			Summary:  "Neutral or semantic tag tokens with optional pill geometry and inline close button.",
+			Keywords: "tag token removable chip",
+			Tag:      "Core",
+			Code: `kit.TagWith("us-east-1", kit.TagOptions{
+	Tone:    kit.BadgeSky,
+	Pill:    true,
+	OnClose: removeFn,
+})`,
+			WhenToUse: []string{
+				"Label objects or represent removable active attributes.",
+			},
+			API: []apiRow{
+				{"Tone", "BadgeTone", "Optional semantic tint"},
+				{"OnClose", "func()", "Shows a compact X button when non-nil"},
+			},
+			Preview: func(_ int) {
+				items := ui.NewSignalFunc([]string{"Production", "Zero-trust", "us-east-1"}, slices.Equal)
+				demoRow(func() {
+					kit.Tag("Static tag", kit.Override{})
+					kit.TagWith("Beta", kit.TagOptions{Tone: kit.BadgeViolet, Pill: true})
+					ui.For(items, func(v string) string { return v }, func(l string) {
+						kit.TagWith(l, kit.TagOptions{
+							Pill: true,
+							OnClose: func() {
+								cur := slices.Clone(items.Peek())
+								if idx := slices.Index(cur, l); idx >= 0 {
+									items.Set(slices.Delete(cur, idx, idx+1))
+								}
+								ui.Current().AddToast(ui.Toast{Title: "Removed tag: " + l})
+							},
+						})
+					})
+				})
+			},
+		},
+		{
+			ID:       "Avatar",
+			Title:    "Avatar & Group",
+			Summary:  "1px-bordered neutral Avatar presets (SM–XL) with presence dot and overlapping AvatarGroup +N stack.",
+			Keywords: "avatar initials group stack status online",
+			Tag:      "Core",
+			Code: `kit.AvatarGroup([]kit.AvatarItem{
+	{Name: "Nathan Cole", Status: kit.AvatarOnline},
+	{Name: "Olivia Lin"},
+	{Name: "Marcus Vance"},
+	{Name: "Chloe Park"},
+}, kit.AvatarGroupOptions{Max: 3})`,
+			WhenToUse: []string{
+				"Represent people, teams, or collaborators compactly.",
+			},
+			API: []apiRow{
+				{"AvatarWith", "func(string, AvatarOptions)", "Renders SM (28), MD (36), LG (48), or XL (88) avatar"},
+				{"AvatarGroup", "func([]AvatarItem, AvatarGroupOptions)", "Overlapping stack with Max overflow chip"},
+			},
+			Preview: func(_ int) {
+				demoRow(func() {
+					kit.AvatarWith("Nathan", kit.AvatarOptions{Size: kit.AvatarSM})
+					kit.AvatarWith("Olivia Chen", kit.AvatarOptions{Size: kit.AvatarMD, Status: kit.AvatarOnline})
+					kit.AvatarWith("Marcus", kit.AvatarOptions{Size: kit.AvatarLG, Status: kit.AvatarOffline})
+					kit.AvatarGroup([]kit.AvatarItem{
+						{Name: "Nathan"}, {Name: "Daniel"}, {Name: "Olivia"}, {Name: "Marcus"}, {Name: "Chloe"},
+					}, kit.AvatarGroupOptions{Max: 3, Label: "Maintainers"})
+				})
+			},
+		},
+		{
+			ID:       "Kbd",
+			Title:    "Kbd",
+			Summary:  "Flat, vertically centered keycaps (Kbd) and borderless inline shortcut hints (KbdSubtle).",
+			Keywords: "kbd shortcut keycap hotkey",
+			Tag:      "Core",
+			Code: `kit.Kbd(ui.KeyShortcut{Mods: ui.Cmd, Key: ui.KeyK}, kit.Override{})
+kit.KbdSubtle(ui.KeyShortcut{Mods: ui.Cmd, Key: ui.KeyK}, kit.Override{})`,
+			WhenToUse: []string{
+				"Display keyboard shortcuts inside search boxes, menus, and documentation.",
+			},
+			API: []apiRow{
+				{"Kbd", "func(ui.KeyShortcut, Override)", "Flat 1px bordered keycap"},
+				{"KbdSubtle", "func(ui.KeyShortcut, Override)", "Minimal borderless muted hint"},
+				{"KbdText", "func(string, KbdOptions)", "Renders arbitrary shortcut string"},
+			},
+			Preview: func(_ int) {
+				demoRow(func() {
+					kit.Kbd(ui.KeyShortcut{Mods: ui.Cmd, Key: ui.KeyK}, kit.Override{})
+					kit.Kbd(ui.KeyShortcut{Mods: ui.Cmd | ui.Shift, Key: ui.KeyP}, kit.Override{})
+					kit.KbdText("ESC", kit.KbdOptions{})
+					kit.KbdSubtle(ui.KeyShortcut{Mods: ui.Cmd, Key: ui.KeyK}, kit.Override{})
+				})
+			},
+		},
+		{
+			ID:       "StatusDot",
+			Title:    "Status dot",
+			Summary:  "Semantic indicator dot with optional Pulse ripple (live) and Breathe opacity animation (syncing).",
+			Keywords: "status dot pulse breathe indicator online",
+			Tag:      "New",
+			Code:     `kit.StatusDot(kit.StatusDotOptions{Tone: kit.BadgeSuccess, Pulse: true, Label: "Connected"})`,
+			WhenToUse: []string{
+				"Indicate live health, synchronization, or connection status with minimal visual noise.",
+			},
+			API: []apiRow{
+				{"Tone", "BadgeTone", "Semantic or categorical dot color"},
+				{"Pulse / Breathe", "bool", "Respects ReduceMotion automatically"},
+			},
+			Preview: func(_ int) {
+				demoRow(func() {
+					demoRow(func() {
+						kit.StatusDot(kit.StatusDotOptions{Tone: kit.BadgeSuccess, Pulse: true, Label: "Live"})
+						ui.Text("Live").BaseStyle(s.FontSize(kit.TypeScale.SM))
+					})
+					demoRow(func() {
+						kit.StatusDot(kit.StatusDotOptions{Tone: kit.BadgeWarning, Breathe: true, Label: "Syncing"})
+						ui.Text("Syncing").BaseStyle(s.FontSize(kit.TypeScale.SM))
+					})
+					demoRow(func() {
+						kit.StatusDot(kit.StatusDotOptions{Tone: kit.BadgeDanger, Label: "Offline"})
+						ui.Text("Offline").BaseStyle(s.FontSize(kit.TypeScale.SM))
+					})
+				})
+			},
+		},
+		{
+			ID:       "Alert",
+			Title:    "Alert",
+			Summary:  "Elevated notification card with top-aligned leading tone icon, concise description, and optional dismiss.",
+			Keywords: "alert notification warning error info success",
+			Tag:      "Core",
+			Code: `kit.Alert("Backup paused", kit.NoticeOptions{
+	Tone:        kit.WarningTone,
+	Description: "Waiting for a stable network connection before resuming.",
+})`,
+			WhenToUse: []string{
+				"Surface important contextual status or actionable notices at the top of a panel.",
+			},
+			API: []apiRow{
+				{"Tone", "NoticeTone", "InfoTone, SuccessTone, WarningTone, ErrorTone"},
+				{"OnDismiss", "func()", "Shows dismiss X button when provided"},
+			},
+			Preview: func(_ int) {
+				demoStack(func() {
+					kit.Alert("Deployment completed", kit.NoticeOptions{
+						Tone:        kit.SuccessTone,
+						Description: "Version 0.5.0 is now serving 100% of production traffic.",
+					})
+					kit.Alert("Certificate expires in 5 days", kit.NoticeOptions{
+						Tone:        kit.WarningTone,
+						Description: "Renew TLS credentials before Dec 20 to avoid downtime.",
+						OnDismiss:   notifyAction("Alert dismissed"),
+					})
+				})
+			},
+		},
+		{
+			ID:       "Callout",
+			Title:    "Callout",
+			Summary:  "Static inline tinted callout block visually differentiated from elevated Alert cards.",
+			Keywords: "callout note tip inline notice",
+			Tag:      "Core",
+			Code: `kit.Callout("Tip: press Cmd+K anytime", kit.NoticeOptions{
+	Tone:        kit.InfoTone,
+	Description: "Jump directly to any component, block, or appearance preset.",
+})`,
+			WhenToUse: []string{
+				"Embed helpful guidance or caveats inline within documentation and forms.",
+			},
+			API: []apiRow{
+				{"Tone", "NoticeTone", "InfoTone, SuccessTone, WarningTone, or ErrorTone"},
+			},
+			Preview: func(_ int) {
+				demoStack(func() {
+					kit.Callout("Neutral by default", kit.NoticeOptions{
+						Tone:        kit.InfoTone,
+						Description: "All components honor Neutral tokens unless you pick an accent in Appearance.",
+					})
+					kit.Callout("Check your Go version", kit.NoticeOptions{
+						Tone:        kit.ErrorTone,
+						Description: "Requires Go 1.24+ and github.com/egoist/mygo@v1.0.0-beta.13.",
+					})
+				})
+			},
+		},
+		{
+			ID:       "Banner",
+			Title:    "Banner",
+			Summary:  "Full-width edge-to-edge announcement strip with optional Inverted high-contrast mode and actions.",
+			Keywords: "banner announcement top bar notice",
+			Tag:      "Core",
+			Code: `kit.Banner("Scheduled maintenance Sunday 02:00 UTC", kit.NoticeOptions{
+	Tone:     kit.InfoTone,
+	Inverted: true,
+})`,
+			WhenToUse: []string{
+				"Announce global workspace status or maintenance windows across the full viewport width.",
+			},
+			API: []apiRow{
+				{"Inverted", "bool", "High-contrast Foreground background with Background ink"},
+			},
+			Preview: func(_ int) {
+				demoStack(func() {
+					kit.Banner("v0.5.0 is available with unified native TitleBar", kit.NoticeOptions{
+						Tone:     kit.InfoTone,
+						Inverted: true,
+						Override: kit.Override{
+							Trailing: func() {
+								kit.Button("Release notes", kit.ButtonOptions{Size: kit.Small, Variant: kit.Secondary}).OnClick(notifyAction("Opened release notes"))
+							},
+						},
+					})
+					kit.Banner("Read-only preview mode", kit.NoticeOptions{
+						Tone:      kit.WarningTone,
+						OnDismiss: notifyAction("Banner dismissed"),
+					})
+				})
+			},
+		},
+		{
+			ID:       "ToastStack",
+			Title:    "Toast stack",
+			Summary:  "3-card stacked toast deck with hover expansion, swipe dismissal, semantic icons, and inline actions.",
+			Keywords: "toast notification snackbar deck stack",
+			Tag:      "Core",
+			Code: `kit.ToastStack(kit.ToastOptions{Position: kit.ToastBottomRight})
+ui.Current().AddToast(ui.Toast{Title: "Changes saved"})`,
+			WhenToUse: []string{
+				"Deliver non-blocking confirmations and undoable action feedback.",
+			},
+			API: []apiRow{
+				{"Position", "ToastPosition", "BottomRight, BottomLeft, TopRight, TopLeft"},
+			},
+			Keyboard: []keyRow{
+				{"F6 / Escape", "Focus toast deck or dismiss active toast"},
+			},
+			Preview: func(_ int) {
+				n := 0
+				demoRow(func() {
+					kit.Button("Show success toast", kit.ButtonOptions{Variant: kit.Primary}).OnClick(func() {
+						n++
+						ui.Current().AddToast(ui.Toast{Title: fmt.Sprintf("Deployment #%d succeeded", n), Type: "success"})
+					})
+					kit.Button("Toast with Undo", kit.ButtonOptions{Variant: kit.Secondary}).OnClick(func() {
+						ui.Current().ToastAction("Archived 3 branches", "Undo", notifyAction("Restored branches"))
+					})
+					kit.Button("Error toast", kit.ButtonOptions{Variant: kit.Danger}).OnClick(func() {
+						ui.Current().AddToast(ui.Toast{Title: "Connection timed out", Type: "error"})
+					})
+				})
+			},
+		},
+		{
+			ID:       "ProgressAndMeter",
+			Title:    "Progress & Meter",
+			Summary:  "Linear ProgressWith readout and threshold-aware UsageMeter for storage and quota gauges.",
+			Keywords: "progress bar usage meter quota storage",
+			Tag:      "Core",
+			Code: `val := ui.NewSignal(0.68)
+kit.ProgressWith(val, kit.ProgressOptions{Label: "Uploading bundle", ShowValue: true})
+kit.UsageMeter(84, kit.UsageMeterOptions{Label: "Storage", Unit: "GB", Max: 100, WarnAt: 75, DangerAt: 90})`,
+			WhenToUse: []string{
+				"Track determinate completion (Progress) or bounded resource consumption with warning thresholds (UsageMeter).",
+			},
+			API: []apiRow{
+				{"ProgressWith", "func(FloatValue, ProgressOptions)", "Shows label and percentage readout"},
+				{"UsageMeter", "func(FloatValue, UsageMeterOptions)", "Transitions color at WarnAt and DangerAt thresholds"},
+			},
+			Preview: func(_ int) {
+				p := ui.NewSignal(0.65)
+				meter := ui.NewSignal(82.0)
+				demoStack(func() {
+					kit.ProgressWith(p, kit.ProgressOptions{Label: "Asset upload", ShowValue: true})
+					kit.Slider(p, kit.NumberOptions{Label: "Adjust progress", Min: 0, Max: 1, Step: 0.05})
+					kit.UsageMeter(meter, kit.UsageMeterOptions{Label: "Disk quota", Unit: "GB", Max: 100, WarnAt: 75, DangerAt: 90})
+				})
+			},
+		},
+		{
+			ID:       "ProgressCircleAndSpinner",
+			Title:    "Progress circle & Spinner",
+			Summary:  "Vector ring ProgressCircle with optional center percentage and fluid rotating Spinner.",
+			Keywords: "spinner loading progress circle ring",
+			Tag:      "Core",
+			Code: `kit.ProgressCircle(0.75, "Syncing", kit.ProgressCircleOptions{ShowValue: true})
+kit.SpinnerWith(kit.Medium, "Loading data")`,
+			WhenToUse: []string{
+				"Indicate indeterminate activity (Spinner) or compact circular completion (ProgressCircle).",
+			},
+			API: []apiRow{
+				{"ProgressCircle", "func(FloatValue, string, ProgressCircleOptions)", "Configurable Size, Stroke, Tone, ShowValue"},
+				{"SpinnerWith", "func(Size, string, ...Attr)", "Small, Medium, or Large rotating spinner"},
+			},
+			Preview: func(_ int) {
+				buildPct := ui.NewSignal(0.72)
+				memPct := ui.NewSignal(0.40)
+				demoRow(func() {
+					kit.ProgressCircle(buildPct, "Build progress", kit.ProgressCircleOptions{Size: 56, Stroke: 5, ShowValue: true, Tone: kit.BadgeSuccess})
+					kit.ProgressCircle(memPct, "Memory", kit.ProgressCircleOptions{Size: 56, Stroke: 5, ShowValue: true, Tone: kit.BadgeSky})
+					kit.SpinnerWith(kit.Small, "Small spinner")
+					kit.SpinnerWith(kit.Medium, "Medium spinner")
+					kit.SpinnerWith(kit.Large, "Large spinner")
+				})
+			},
+		},
+		{
+			ID:       "SkeletonAndLoading",
+			Title:    "Skeleton & LoadingOverlay",
+			Summary:  "Animated placeholder blocks (Skeleton) and interaction-blocking LoadingOverlay scrim.",
+			Keywords: "skeleton shimmer placeholder loading overlay",
+			Tag:      "Core",
+			Code: `busy := ui.NewSignal(false)
+kit.LoadingOverlay(busy, kit.LoadingOverlayOptions{Label: "Refreshing", ShowLabel: true}, content)`,
+			WhenToUse: []string{
+				"Preserve layout geometry while content loads or lock a panel during async refresh.",
+			},
+			API: []apiRow{
+				{"Skeleton", "func(...Attr)", "Neutral rounded placeholder block"},
+				{"LoadingOverlay", "func(BoolValue, LoadingOverlayOptions, func())", "Centers spinner and blocks input while visible"},
+			},
+			Preview: func(_ int) {
+				busy := ui.NewSignal(false)
+				demoStack(func() {
+					demoRow(func() {
+						kit.Switch(busy, "Toggle LoadingOverlay", kit.CheckOptions{})
+					})
+					kit.LoadingOverlay(busy, kit.LoadingOverlayOptions{Label: "Syncing records", ShowLabel: true}, func() {
+						kit.Card("Profile summary", kit.CardOptions{}, func() {
+							demoRow(func() {
+								kit.Skeleton(s.Size(42), s.Radius(999))
+								ui.Column().BaseStyle(s.Grow(1), s.Gap(8)).Children(func() {
+									kit.Skeleton(s.Width(180), s.Height(14))
+									kit.Skeleton(s.Width(260), s.Height(12))
+								})
+							})
+						})
+					})
+				})
+			},
+		},
+		{
+			ID:       "EmptyStateAndResult",
+			Title:    "Empty state & Result",
+			Summary:  "Centered EmptyState placeholder and full Result card for completed, warning, or error outcomes.",
+			Keywords: "empty state result 404 success error placeholder",
+			Tag:      "Core",
+			Code: `kit.EmptyState("No deployments yet", kit.NoticeOptions{
+	Description: "Push a commit or create your first service.",
+})`,
+			WhenToUse: []string{
+				"Guide users when lists are empty or summarize multi-step operation results.",
+			},
+			API: []apiRow{
+				{"EmptyState", "func(Title, NoticeOptions)", "48x48 icon container + title + description + action slot"},
+				{"Result", "func(ResultOptions)", "Structured outcome card with Actions and Content"},
+			},
+			Preview: func(_ int) {
+				demoStack(func() {
+					kit.EmptyState("No matching services", kit.NoticeOptions{
+						Description: "Clear active filters or create a new deployment target.",
+						Override: kit.Override{
+							Trailing: func() {
+								kit.Button("Clear filters", kit.ButtonOptions{Size: kit.Small, Variant: kit.Secondary}).OnClick(notifyAction("Filters cleared"))
+							},
+						},
+					})
+					kit.Result(kit.ResultOptions{
+						Tone:        kit.SuccessTone,
+						Title:       "Workspace ready",
+						Description: "All 4 health checks passed and routing is live.",
+						Actions: func() {
+							kit.Button("Open dashboard", kit.ButtonOptions{Size: kit.Small}).OnClick(notifyAction("Opened dashboard"))
+						},
+					})
+				})
+			},
+		},
+		{
+			ID:       "CodeBlockAndSnippet",
+			Title:    "Code block & Snippet",
+			Summary:  "Syntax-highlighted CodeBlock powered by mygo/ui/syntax and single-line Snippet command bar.",
+			Keywords: "codeblock syntax highlight snippet go copy",
+			Tag:      "New",
+			Code: `kit.Snippet("go get github.com/Cyenoch/mygoui", kit.SnippetOptions{Prefix: "$", NotifyToast: true})
+kit.CodeBlock(sourceCode, kit.CodeBlockOptions{
+	Filename:          "main.go",
+	Language:          "go",
+	LineNumbers:       true,
+	LineNumbersToggle: true,
+	NotifyToast:       true,
+})`,
+			WhenToUse: []string{
+				"Display install commands (Snippet) and copyable multi-line source code (CodeBlock).",
+			},
+			API: []apiRow{
+				{"Filename / Language", "string", "Header label and tokenizer language selector"},
+				{"LineNumbers / LineNumbersToggle", "bool", "Initial gutter visibility and interactive # toggle"},
+				{"HighlightLines / MaxLines", "[]int / int", "Emphasized rows and Show-all collapse threshold"},
+			},
+			Preview: func(_ int) {
+				demoStack(func() {
+					kit.Snippet("go run ./cmd/gallery", kit.SnippetOptions{Prefix: "$", NotifyToast: true})
+					kit.CodeBlock(`package main
+
+import (
+	kit "github.com/Cyenoch/mygoui"
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+)
+
+func main() {
+	mygo.App.WhenReady(func() {
+		mygo.NewWindow(kit.WindowOptions(kit.WindowChrome{
+			Title:   "Hello mygoui",
+			Content: ui.View(func() { kit.Button("Click me", kit.ButtonOptions{}) }),
+		}))
+	})
+	_ = mygo.App.Run()
+}`, kit.CodeBlockOptions{
+						Filename:          "main.go",
+						Language:          "go",
+						LineNumbers:       true,
+						LineNumbersToggle: true,
+						HighlightLines:    []int{11},
+						NotifyToast:       true,
+					})
+				})
+			},
+		},
+	}
+}
+
+func navigationPages() []*docPage {
+	return []*docPage{
+		{
+			ID:       "Breadcrumb",
+			Title:    "Breadcrumb",
+			Summary:  "Reactive navigation trail with chevron separators and Medium active segment.",
+			Keywords: "breadcrumb trail path navigation",
+			Tag:      "Core",
+			Code: `path := ui.NewSignal([]string{"Workspace", "Platform", "API gateway"})
+kit.Breadcrumb(path, "Page path", func(index int) {
+	path.Set(path.Peek()[:index+1])
+})`,
+			WhenToUse: []string{
+				"Show the user's location inside hierarchical pages and let them step back.",
+			},
+			API: []apiRow{
+				{"path", "ui.ListValue[string]", "Static or reactive slice of trail labels"},
+				{"choose", "func(int)", "Callback invoked when a parent breadcrumb is clicked"},
+			},
+			Preview: func(_ int) {
+				full := []string{"Components", "Tables & Lists", "Tree table", "Settings"}
+				path := ui.NewSignalFunc(full, slices.Equal)
+				demoStack(func() {
+					kit.Breadcrumb(path, "Navigation path", func(idx int) {
+						path.Set(full[:idx+1])
+					})
+					demoRow(func() {
+						kit.Button("Restore full path", kit.ButtonOptions{Size: kit.Small, Variant: kit.Secondary}).OnClick(func() {
+							path.Set(full)
+						})
+					})
+				})
+			},
+		},
+		{
+			ID:       "Pagination",
+			Title:    "Pagination",
+			Summary:  "Ellipsis-folding page bar driven by PaginationState with keyboard navigation and compact variant.",
+			Keywords: "pagination pages pagebar table paging",
+			Tag:      "Core",
+			Code: `pages := kit.NewPagination(func() int { return 240 }, 20)
+kit.Pagination(pages, kit.PaginationOptions{Label: "Results pages"})`,
+			WhenToUse: []string{
+				"Split large server-backed collections into deterministic pages.",
+			},
+			API: []apiRow{
+				{"NewPagination", "func(ui.Reader[int], int)", "Computes page bounds and clamps page changes"},
+				{"Compact", "bool", "Renders compact 'Page X / Y' summary"},
+			},
+			Preview: func(_ int) {
+				pages := kit.NewPagination(ui.NewSignal(240), 20)
+				demoStack(func() {
+					kit.Pagination(pages, kit.PaginationOptions{Label: "Pagination"})
+					ui.Text(func() string {
+						start, end := pages.Bounds()
+						return fmt.Sprintf("Showing items %d–%d of 240 (page %d of %d)", start+1, end, pages.Page(), pages.Pages())
+					}).BaseStyle(s.FontSize(kit.TypeScale.XS), s.FontFeatures("tnum"))
+				})
+			},
+			Variants: func(_ int) {
+				demoPanel("Compact variant", func() {
+					p := kit.NewPagination(ui.NewSignal(100), 10)
+					kit.Pagination(p, kit.PaginationOptions{Compact: true, Label: "Compact pagination"})
+				})
+			},
+		},
+		{
+			ID:       "Accordion",
+			Title:    "Accordion",
+			Summary:  "Frameless hairline-separated disclosure sections with smooth spring height collapse.",
+			Keywords: "accordion disclosure faq expand collapse",
+			Tag:      "Core",
+			Code: `kit.Accordion([]kit.Disclosure{
+	{Title: "Does mygoui support WebAssembly?", Open: ui.NewSignal(true), Content: func() {
+		ui.Text("Yes, build with GOOS=js GOARCH=wasm.")
+	}},
+	{Title: "How do tokens adapt to Dark mode?", Content: func() {
+		ui.Text("Palette(true, accent) computes Oklab dark tokens.")
+	}},
+})`,
+			WhenToUse: []string{
+				"Present stacked FAQ answers or inspector groups that collapse cleanly.",
+			},
+			API: []apiRow{
+				{"sections", "[]Disclosure", "Each section accepts Title, Open signal, and Content"},
+			},
+			Keyboard: []keyRow{
+				{"Enter / Space", "Expand or collapse focused section"},
+			},
+			Preview: func(_ int) {
+				kit.Accordion([]kit.Disclosure{
+					{
+						Title: "What makes Neutral the default accent?",
+						Open:  ui.NewSignal(true),
+						Content: func() {
+							demoMutedNote("Neutral uses high-contrast monochrome Foreground/Background controls so data, status tones, and icons remain effortless to scan.")
+						},
+					},
+					{
+						Title: "Are animations disabled when Reduce motion is on?",
+						Open:  ui.NewSignal(false),
+						Content: func() {
+							demoMutedNote("Yes. Appearance.ReduceMotion and OS preferences synchronize immediately across every spring transition.")
+						},
+					},
+					{
+						Title: "Can I customize individual slots without forking?",
+						Open:  ui.NewSignal(false),
+						Content: func() {
+							demoMutedNote("Every major control accepts kit.Override with Leading, Trailing, Content, and Style hooks.")
+						},
+					},
+				})
+			},
+		},
+		{
+			ID:       "Collapsible",
+			Title:    "Collapsible",
+			Summary:  "Single disclosure container with rotating chevron and collapse animation.",
+			Keywords: "collapsible expand toggle section",
+			Tag:      "Core",
+			Code: `open := ui.NewSignal(true)
+kit.Collapsible(kit.Disclosure{
+	Title: "Advanced build flags",
+	Open:  open,
+	Content: func() { ui.Text("-race -count=1") },
+})`,
+			WhenToUse: []string{
+				"Hide secondary options or diagnostic details until requested.",
+			},
+			API: []apiRow{
+				{"Disclosure.Open", "*ui.Signal[bool]", "Controls expanded state"},
+			},
+			Preview: func(_ int) {
+				open := ui.NewSignal(true)
+				kit.Collapsible(kit.Disclosure{
+					Title: "Environment diagnostics",
+					Open:  open,
+					Content: func() {
+						kit.PropertyList(func() {
+							kit.KeyValue("Runtime", runtime.GOOS+" / "+runtime.GOARCH, kit.Override{})
+							kit.Separator()
+							kit.KeyValue("UI kit", "mygoui v0.5.0", kit.Override{})
+						})
+					},
+				})
+			},
+		},
+	}
+}
+
+func desktopAndShellPages() []*docPage {
+	return []*docPage{
+		{
+			ID:       "TitleBar",
+			Title:    "Title bar & Window",
+			Summary:  "Draggable native-integrated TitleBar clearing macOS traffic lights via Context.TitleBar plus WindowOptions & ApplyWindowTheme.",
+			Keywords: "titlebar window traffic lights chrome native desktop",
+			Tag:      "New",
+			Code: `mygo.NewWindow(kit.WindowOptions(kit.WindowChrome{
+	Title:          "My App",
+	Width:          1280,
+	Height:         820,
+	TitleBarHeight: 52,
+	StateKey:       "my-app-window",
+	Content:        ui.View(appView),
+}))`,
+			WhenToUse: []string{
+				"Eliminate double-header mismatch by integrating app navigation straight into the native OS titlebar band.",
+			},
+			API: []apiRow{
+				{"WindowOptions / ConfigureWindow", "func(WindowChrome) mygo.WindowOptions", "Enables TitleBarHiddenInset, TrafficLightPosition(16,19), light-dark backing"},
+				{"TitleBar", "func(TitleBarOptions)", "Draggable titlebar clearing ControlsLeft/ControlsRight & RTL mirroring"},
+				{"ApplyWindowTheme", "func(*mygo.Window, *Appearance)", "Synchronizes NSApp appearance & window button ink"},
+			},
+			Preview: func(_ int) {
+				tokens := kit.CurrentTokens()
+				ui.Column().
+					BaseStyle(s.Width(s.Fill), s.Radius(16), s.BorderWidth(1), s.Overflow(s.Clip)).
+					Style(s.Dynamic(func() s.Attr {
+						t := tokens()
+						return s.Of(s.Background(t.Surface), s.BorderColor(t.Border))
+					})).
+					Children(func() {
+						kit.TitleBar(kit.TitleBarOptions{
+							Title:     "Workspace · Preview",
+							MinHeight: 48,
+							Leading: func() {
+								ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Gap(6), s.Align(s.Center)).Children(func() {
+									for _, c := range []s.Color{s.Hex("#ff5f57"), s.Hex("#febc2e"), s.Hex("#28c840")} {
+										ui.Box().BaseStyle(s.Size(11), s.Radius(999), s.Background(c))
+									}
+								})
+							},
+							Trailing: func() {
+								kit.Button("Share", kit.ButtonOptions{Size: kit.Small, Variant: kit.Secondary})
+							},
+						})
+						ui.Box().BaseStyle(s.Padding(20)).Children(func() {
+							demoMutedNote("Look at the top of this very Gallery window—powered by TitleBar + WindowOptions!")
+						})
+					})
+			},
+		},
+		{
+			ID:       "Scaffold",
+			Title:    "Scaffold",
+			Summary:  "Full desktop shell uniting TitleBar, collapsible Sidebar, main Content, optional right Inspector, and StatusBar.",
+			Keywords: "scaffold shell layout sidebar inspector statusbar",
+			Tag:      "New",
+			Code: `kit.Scaffold(kit.ScaffoldOptions{
+	TitleBar:         kit.TitleBarOptions{Title: "Inspector"},
+	Sidebar:          sidebarFn,
+	SidebarCollapsed: collapsed,
+	Inspector:        inspectorFn,
+	Content:          contentFn,
+})`,
+			WhenToUse: []string{
+				"Build multi-pane desktop apps with unified full-height sidebars and responsive compact drawers.",
+			},
+			API: []apiRow{
+				{"FullWidthTitleBar", "bool", "Spans TitleBar across the entire window above split panes"},
+				{"CompactWidth", "float32", "Breakpoint below which Sidebar switches to a Drawer (default 760)"},
+				{"Inspector", "func()", "Optional collapsible right rail"},
+			},
+			Preview: func(_ int) {
+				collapsed := ui.NewSignal(false)
+				selected := ui.NewSignal("Overview")
+				ui.Column().
+					BaseStyle(s.Width(s.Fill), s.Height(300), s.Radius(16), s.BorderWidth(1), s.Overflow(s.Clip)).
+					Style(s.Dynamic(func() s.Attr { return s.BorderColor(kit.CurrentTokens()().Border) })).
+					Children(func() {
+						kit.Scaffold(kit.ScaffoldOptions{
+							FullWidthTitleBar: true,
+							SidebarCollapsed:  collapsed,
+							TitleBar: kit.TitleBarOptions{
+								Title:     "Desktop Shell",
+								MinHeight: 44,
+								Leading: func() {
+									kit.SidebarToggle(collapsed, "Toggle embedded sidebar", kit.Override{})
+								},
+							},
+							Sidebar: func() {
+								kit.Sidebar(selected, "Embedded sidebar", func() {
+									kit.SidebarItem("Overview", "Overview", kit.SidebarItemOptions{Icon: lucide.LayoutGrid()})
+									kit.SidebarItem("Metrics", "Metrics", kit.SidebarItemOptions{Icon: lucide.Activity()})
+									kit.SidebarItem("Settings", "Settings", kit.SidebarItemOptions{Icon: lucide.Settings()})
+								}, s.Width(s.Fill))
+							},
+							Content: func() {
+								ui.Column().BaseStyle(s.Padding(20), s.Gap(8)).Children(func() {
+									ui.Text(func() string { return "Active pane: " + selected.Get() }).BaseStyle(s.FontSize(kit.TypeScale.Base), s.FontWeight(kit.TypeScale.LabelWeight))
+									demoMutedNote("Click the toggle icon in the embedded header to collapse/expand the sidebar.")
+								})
+							},
+						})
+					})
+			},
+		},
+		{
+			ID:       "Sidebar",
+			Title:    "Sidebar",
+			Summary:  "Neutral navigation sidebar with collapsible SidebarSectionWith counts, search header, and keyboard type-ahead.",
+			Keywords: "sidebar navigation section item toggle",
+			Tag:      "New",
+			Code: `selected := ui.NewSignal("Inbox")
+kit.SidebarWith(selected, "Navigation", kit.SidebarOptions{FadeEdges: true}, func() {
+	kit.SidebarSectionWith("Workspace", kit.SidebarSectionOptions{Open: open, Count: "2"}, func() {
+		kit.SidebarItem("Inbox", "Inbox", kit.SidebarItemOptions{Icon: lucide.Inbox()})
+		kit.SidebarItem("Archive", "Archive", kit.SidebarItemOptions{Icon: lucide.Archive()})
+	})
+})`,
+			WhenToUse: []string{
+				"Navigate hierarchical or categorized views along the leading edge of a desktop window.",
+			},
+			API: []apiRow{
+				{"SidebarWith", "func(*Signal[string], string, SidebarOptions, func())", "Adds Header, Footer, FadeEdges, and Borderless options"},
+				{"SidebarSectionWith", "func(string, SidebarSectionOptions, func())", "Collapsible group with Count / CountFunc and Action"},
+				{"SidebarItem", "func(string, string, SidebarItemOptions)", "Neutral capsule selection with optional Icon and Badge"},
+			},
+			Preview: func(_ int) {
+				selected := ui.NewSignal("inbox")
+				open := ui.NewSignal(true)
+				ui.Box().BaseStyle(s.Width(240), s.Height(240), s.Radius(16), s.BorderWidth(1), s.Overflow(s.Clip)).
+					Style(s.Dynamic(func() s.Attr { return s.BorderColor(kit.CurrentTokens()().Border) })).
+					Children(func() {
+						kit.SidebarWith(selected, "Mail folders", kit.SidebarOptions{Borderless: true, FadeEdges: true, Style: []s.Attr{s.Width(s.Fill), s.Height(s.Fill)}}, func() {
+							kit.SidebarSectionWith("Mailbox", kit.SidebarSectionOptions{Open: open, Count: "3"}, func() {
+								kit.SidebarItem("inbox", "Inbox", kit.SidebarItemOptions{Icon: lucide.Inbox(), Badge: "4"})
+								kit.SidebarItem("sent", "Sent", kit.SidebarItemOptions{Icon: lucide.Send()})
+								kit.SidebarItem("drafts", "Drafts", kit.SidebarItemOptions{Icon: lucide.FileText()})
+							})
+						})
+					})
+			},
+		},
+		{
+			ID:       "SplitPane",
+			Title:    "Split pane",
+			Summary:  "Resizable split container with centered 4×32px pill hover grip, Limits clamping, and Collapsed animation.",
+			Keywords: "split pane resizable divider grip",
+			Tag:      "New",
+			Code: `size := ui.NewSignal[float32](220)
+kit.SplitPane(size, kit.SplitOptions{
+	Limits:     ui.SplitLimits{FirstMin: 140, SecondMin: 200},
+	GripAlways: true,
+}, firstPane, secondPane)`,
+			WhenToUse: []string{
+				"Divide workspaces into user-resizable horizontal or vertical panes.",
+			},
+			API: []apiRow{
+				{"Vertical / Percent", "bool", "Switches orientation or percentage-based split ratio"},
+				{"GripAlways", "bool", "Keeps centered pill handle visible at rest"},
+			},
+			Preview: func(_ int) {
+				pos := ui.NewSignal[float32](220)
+				ui.Box().BaseStyle(s.Width(s.Fill), s.Height(180), s.Radius(16), s.BorderWidth(1), s.Overflow(s.Clip)).
+					Style(s.Dynamic(func() s.Attr {
+						t := kit.CurrentTokens()()
+						return s.Of(s.Background(t.Surface), s.BorderColor(t.Border))
+					})).
+					Children(func() {
+						kit.SplitPane(pos, kit.SplitOptions{
+							Limits:     ui.SplitLimits{FirstMin: 120, SecondMin: 160},
+							GripAlways: true,
+							Style:      []s.Attr{s.Width(s.Fill), s.Height(s.Fill)},
+						}, func() {
+							ui.Box().BaseStyle(s.Padding(16)).Children(func() {
+								ui.Text("Leading pane").BaseStyle(s.FontSize(kit.TypeScale.SM), s.FontWeight(kit.TypeScale.LabelWeight))
+							})
+						}, func() {
+							ui.Box().BaseStyle(s.Padding(16)).Children(func() {
+								ui.Text("Drag the centered divider grip").BaseStyle(s.FontSize(kit.TypeScale.SM))
+							})
+						})
+					})
+			},
+		},
+		{
+			ID:       "ScrollArea",
+			Title:    "Scroll area",
+			Summary:  "Overlay pill scrollbar container with dynamic edge-fade masks proportional to remaining scroll distance.",
+			Keywords: "scroll area fade mask scrollbar followend",
+			Tag:      "New",
+			Code: `kit.ScrollArea(kit.ScrollAreaOptions{
+	FadeEdges: true,
+	Style:     []s.Attr{s.Height(200)},
+}, content)`,
+			WhenToUse: []string{
+				"Scroll long lists, code, or documentation with crisp overlay scrollbars and top/bottom edge fades.",
+			},
+			API: []apiRow{
+				{"Orientation", "ScrollOrientation", "ScrollVertical, ScrollHorizontal, or ScrollBoth"},
+				{"FadeEdges / FadeSize", "bool / float32", "Applies dynamic gradient alpha masks on scrolled edges"},
+				{"OnEdgeChange", "func(ScrollAreaEdges)", "Fires when Top/Bottom/Left/Right overflow changes"},
+			},
+			Preview: func(_ int) {
+				scrollState := ui.NewScrollState()
+				demoStack(func() {
+					kit.ScrollArea(kit.ScrollAreaOptions{
+						Label:     "Scrollable items",
+						FadeEdges: true,
+						State:     scrollState,
+						Style:     []s.Attr{s.Width(s.Fill), s.Height(170), s.Radius(14), s.BorderWidth(1), s.Padding(10)},
+					}, func() {
+						for i := 1; i <= 18; i++ {
+							ui.Row().BaseStyle(s.Padding(6, 10)).Children(func() {
+								ui.Textf("Event log entry #%02d", i).BaseStyle(s.FontSize(kit.TypeScale.SM), s.FontFeatures("tnum"))
+							})
+						}
+					}).Style(s.Dynamic(func() s.Attr {
+						t := kit.CurrentTokens()()
+						return s.Of(s.Background(t.Surface), s.BorderColor(t.Border))
+					}))
+					ui.Text(func() string {
+						return fmt.Sprintf("Scroll offset — y: %.0f / %.0f px", scrollState.Y(), scrollState.MaxY())
+					}).BaseStyle(s.FontSize(kit.TypeScale.XS), s.FontFeatures("tnum"))
+				})
+			},
+		},
+		{
+			ID:       "ToolbarAndStatusBar",
+			Title:    "Toolbar & Status bar",
+			Summary:  "Keyboard FocusGroup Toolbar that preserves button borders, paired with bottom StatusBar, Separator, and ZStack.",
+			Keywords: "toolbar statusbar separator zstack chrome",
+			Tag:      "Core",
+			Code: `kit.Toolbar("Actions", func() {
+	kit.Button("New", kit.ButtonOptions{Size: kit.Small})
+	ui.Spacer()
+	kit.Button("Export", kit.ButtonOptions{Size: kit.Small, Variant: kit.Secondary})
+})`,
+			WhenToUse: []string{
+				"Build desktop action strips and compact bottom telemetry bars.",
+			},
+			API: []apiRow{
+				{"Toolbar", "func(string, func(), ...Attr)", "Horizontal FocusGroup toolbar"},
+				{"StatusBar", "func(string, func(), ...Attr)", "Tabular-nums RoleStatus footer strip"},
+				{"Separator / ZStack", "layout helpers", "1px hairline divider and layered box container"},
+			},
+			Preview: func(_ int) {
+				ui.Column().
+					BaseStyle(s.Width(s.Fill), s.Radius(14), s.BorderWidth(1), s.Overflow(s.Clip)).
+					Style(s.Dynamic(func() s.Attr {
+						t := kit.CurrentTokens()()
+						return s.Of(s.Background(t.Surface), s.BorderColor(t.Border))
+					})).
+					Children(func() {
+						kit.Toolbar("Demo toolbar", func() {
+							kit.Button("New file", kit.ButtonOptions{Size: kit.Small, Variant: kit.Primary}).OnClick(notifyAction("New file"))
+							kit.Button("Format", kit.ButtonOptions{Size: kit.Small, Variant: kit.Secondary}).OnClick(notifyAction("Formatted"))
+							ui.Spacer()
+							kit.Badge("Ready", kit.Override{})
+						})
+						ui.Box().BaseStyle(s.Padding(20)).Children(func() {
+							kit.ZStack(func() {
+								kit.SurfaceMuted(func() {
+									ui.Text("ZStack base layer").BaseStyle(s.FontSize(kit.TypeScale.XS))
+								}, s.Padding(16, 20), s.Radius(12))
+							})
+						})
+						kit.StatusBar("Demo status", func() {
+							ui.Text("main*").BaseStyle(s.FontWeight(kit.TypeScale.LabelWeight))
+							kit.Separator()
+							ui.Text("UTF-8")
+							ui.Spacer()
+							ui.Text("Ln 42, Col 8")
+						})
+					})
+			},
+		},
+		{
+			ID:       "Flyout",
+			Title:    "Flyout",
+			Summary:  "Native OS-level floating window (NewFlyout / FlyoutAnchor / FlyoutSurface) capable of extending beyond parent window bounds.",
+			Keywords: "flyout popover native os window desktop tray",
+			Tag:      "New",
+			Code: `host, err := kit.NewFlyout(kit.FlyoutOptions{
+	Parent:        mygo.CurrentWindow(),
+	AnchorFunc:    func() mygo.Rectangle { return kit.FlyoutAnchor(btn) },
+	Placement:     mygo.PlacementBottomEnd,
+	Width:         280,
+	Height:        180,
+	DismissOnBlur: true,
+	Surface:       &kit.FlyoutSurfaceOptions{Title: "Quick Inspector", Body: bodyFn},
+})`,
+			WhenToUse: []string{
+				"Present system-tray menus, detached inspector popovers, or menus near screen edges on native desktop.",
+			},
+			API: []apiRow{
+				{"NewFlyout", "func(FlyoutOptions) (*FlyoutHost, error)", "Creates desktop OS-level flyout (unavailable on WASM)"},
+				{"FlyoutAnchor", "func(ui.Element) mygo.Rectangle", "Converts view DIP bounds into zoom-scaled parent window DIPs"},
+				{"FlyoutSurface", "func(FlyoutSurfaceOptions)", "Elevated popover card inside a flyout window"},
+			},
+			Preview: func(_ int) {
+				kit.FlyoutSurface(kit.FlyoutSurfaceOptions{
+					Title:       "FlyoutSurface preview",
+					Description: "Renders elevated chrome inside native OS-level flyouts.",
+					Body: func() {
+						demoMutedNote("Supports dynamic AnchorFunc, Vibrancy, and automatic blur dismissal on macOS/Windows/Linux.")
+					},
+					Footer: func() {
+						ui.Spacer()
+						kit.BadgeWith("Desktop native", kit.BadgeOptions{Tone: kit.BadgeSky, Pill: true})
+					},
+				})
+			},
+		},
+		{
+			ID:       "ThemeAndUtilities",
+			Title:    "Theme & Utilities",
+			Summary:  "KitProvider, ThemeScope, ThemeSwitch, Oklab Tokens/Palette/NeutralScale, MotionTokens, Resource, Debounce, BindShortcut, and BackDrag.",
+			Keywords: "theme tokens palette oklab provider scope shortcut resource debounce",
+			Tag:      "Core",
+			Code: `appearance := kit.NewAppearance(false, kit.Neutral)
+kit.KitProvider(appearance, func() {
+	tokens := kit.CurrentTokens()
+	debounced := kit.Debounce(query.Get, 200*time.Millisecond)
+	_ = tokens
+	_ = debounced
+})`,
+			WhenToUse: []string{
+				"Access live theme tokens, isolate local ThemeScope palettes, debounce async queries, or bind reactive shortcuts.",
+			},
+			API: []apiRow{
+				{"KitProvider / ThemeScope", "func(...)", "Window-wide and subtree-scoped reactive Tokens"},
+				{"Palette / TokensOf / NeutralScale", "token helpers", "Resolve Oklab surface, border, text, and shadow tokens"},
+				{"Resource / Debounce", "async helpers", "Cancellable fetch + reactive debouncer"},
+				{"BindShortcut / BackDrag", "interaction helpers", "Dynamic shortcut binding and router back-swipe"},
+			},
+			Preview: func(_ int) {
+				tokens := kit.CurrentTokens()
+				localDark := kit.Palette(true, kit.Blue).Theme()
+				q := ui.NewSignal("mygoui")
+				debounced := kit.Debounce(q, 180*time.Millisecond)
+				demoStack(func() {
+					demoRow(func() {
+						for accent := kit.Neutral; accent <= kit.Rose; accent++ {
+							a := accent
+							ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6), s.Padding(4, 10), s.Radius(999), s.BorderWidth(1)).
+								Style(s.Dynamic(func() s.Attr {
+									t := tokens()
+									return s.Of(s.Background(t.Surface), s.BorderColor(t.Border))
+								})).
+								Children(func() {
+									ui.Box().BaseStyle(s.Size(12), s.Radius(999)).
+										Style(s.Background(func() s.Color { return kit.Palette(tokens().Dark, a).Control.On }))
+									ui.Text(a.String()).BaseStyle(s.FontSize(12))
+								})
+						}
+					})
+					kit.ThemeScope(localDark, func() {
+						kit.Card("Scoped dark ThemeScope", kit.CardOptions{
+							Description: "Subtree renders independently of the outer window theme.",
+						}, func() {
+							kit.Resource(debounced.Get, func(_ context.Context, key string) (string, error) {
+								return "Resolved: " + key, nil
+							}, kit.ResourceView[string]{
+								Loading: func() { ui.Text("Debouncing...").BaseStyle(s.FontSize(kit.TypeScale.XS)) },
+								Content: func(res *ui.Async[string]) {
+									ui.Text(res).BaseStyle(s.FontSize(kit.TypeScale.XS))
+								},
+							})
+						})
+					})
+				})
+			},
+		},
+		{
+			ID:       "BlocksAndChrome",
+			Title:    "Blocks & Chrome",
+			Summary:  "Ready-made composition blocks: StatCard, PropertyList, KeyValue, PageHeader, SettingsSection, SettingsShell, MasterDetail, and ConfirmFlow.",
+			Keywords: "blocks statcard propertylist keyvalue pageheader settings masterdetail confirmflow",
+			Tag:      "Core",
+			Code: `kit.StatCard("Active users", "14,280", kit.StatOptions{
+	Delta:   "+12.4%",
+	Caption: "Compared to last 30 days",
+})`,
+			WhenToUse: []string{
+				"Compose dashboards, preference panes, and master-detail split views rapidly. See the Blocks tab for full demos.",
+			},
+			API: []apiRow{
+				{"StatCard", "func(string, StringValue, StatOptions)", "KPI metric card with trend badge and tabular-nums"},
+				{"PropertyList / KeyValue", "helpers", "Structured key-value metadata container"},
+				{"PageHeader / PageHeaderWith", "helpers", "Level-1 heading with optional breadcrumb trail"},
+				{"SettingsShell / MasterDetail / ConfirmFlow", "blocks", "Full interactive pattern blocks"},
+			},
+			Preview: func(_ int) {
+				demoStack(func() {
+					ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Gap(12), s.Wrap(true), s.Width(s.Fill)).Children(func() {
+						kit.StatCard("Weekly deploys", "1,284", kit.StatOptions{
+							Delta:   "+8.4%",
+							Caption: "Across 14 clusters",
+							Card:    kit.CardOptions{Style: []s.Attr{s.Grow(1), s.Basis(200)}},
+						})
+						kit.StatCard("P99 latency", "18 ms", kit.StatOptions{
+							Delta:   "-3.1%",
+							Trend:   kit.BadgeSuccess,
+							Caption: "us-east-1 edge",
+							Card:    kit.CardOptions{Style: []s.Attr{s.Grow(1), s.Basis(200)}},
+						})
+					})
+					kit.PropertyList(func() {
+						kit.KeyValue("Default accent", "Neutral", kit.Override{})
+						kit.Separator()
+						kit.KeyValue("ConfirmFlow guard", "Built-in AlertDialog", kit.Override{})
+					})
+				})
+			},
+		},
+	}
+}

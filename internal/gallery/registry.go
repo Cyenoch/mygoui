@@ -1,0 +1,190 @@
+package gallery
+
+import (
+	"slices"
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+)
+
+const defaultImportCmd = "go get github.com/Cyenoch/mygoui"
+
+type docSection struct {
+	ID    string
+	Title string
+}
+
+var standardSections = []docSection{
+	{ID: "preview", Title: "Preview"},
+	{ID: "variants", Title: "Variants & States"},
+	{ID: "when-to-use", Title: "When to use"},
+	{ID: "api", Title: "API & Override"},
+	{ID: "keyboard", Title: "Keyboard & A11y"},
+}
+
+type apiRow struct {
+	Name        string
+	Type        string
+	Description string
+}
+
+type keyRow struct {
+	Keys        string
+	Description string
+}
+
+type docPage struct {
+	ID           string
+	Title        string
+	Category     string
+	Summary      string
+	Keywords     string
+	Tag          string // "Core" or "New"
+	ImportCmd    string
+	Filename     string
+	Code         string
+	WhenToUse    []string
+	WhenNotToUse []string
+	API          []apiRow
+	Keyboard     []keyRow
+	A11yNote     string
+	Preview      func(reset int)
+	Variants     func(reset int)
+}
+
+type categorySpec struct {
+	ID    string
+	Title string
+	Open  bool
+	Pages []*docPage
+}
+
+type blockEntry struct {
+	ID        string
+	Title     string
+	Summary   string
+	Keywords  string
+	Filename  string
+	Code      string
+	WhenToUse []string
+	Render    func()
+}
+
+type galleryCatalog struct {
+	Categories []*categorySpec
+	ByID       map[string]*docPage
+	AllPages   []*docPage
+	Blocks     []*blockEntry
+}
+
+func buildCatalog() *galleryCatalog {
+	cats := []*categorySpec{
+		{ID: "controls", Title: "Controls", Open: true, Pages: controlsPages()},
+		{ID: "inputs", Title: "Inputs & Form", Open: true, Pages: inputsAndFormPages()},
+		{ID: "pickers", Title: "Pickers", Open: true, Pages: pickersPages()},
+		{ID: "dates-color", Title: "Dates & Color", Open: false, Pages: datesAndColorPages()},
+		{ID: "tables-lists", Title: "Tables & Lists", Open: true, Pages: tablesAndListsPages()},
+		{ID: "overlays-menus", Title: "Overlays & Menus", Open: false, Pages: overlaysAndMenusPages()},
+		{ID: "display-feedback", Title: "Display & Feedback", Open: false, Pages: displayAndFeedbackPages()},
+		{ID: "navigation", Title: "Navigation", Open: false, Pages: navigationPages()},
+		{ID: "desktop-shell", Title: "Desktop & Shell", Open: false, Pages: desktopAndShellPages()},
+	}
+	byID := make(map[string]*docPage, 96)
+	var all []*docPage
+	for _, cat := range cats {
+		for _, p := range cat.Pages {
+			p.Category = cat.Title
+			if p.ImportCmd == "" {
+				p.ImportCmd = defaultImportCmd
+			}
+			if p.Filename == "" {
+				p.Filename = strings.ToLower(strings.ReplaceAll(p.ID, " ", "_")) + ".go"
+			}
+			byID[p.ID] = p
+			all = append(all, p)
+		}
+	}
+	return &galleryCatalog{
+		Categories: cats,
+		ByID:       byID,
+		AllPages:   all,
+		Blocks:     buildBlockEntries(),
+	}
+}
+
+func (c *galleryCatalog) find(id string) *docPage {
+	if p, ok := c.ByID[id]; ok {
+		return p
+	}
+	if p, ok := c.ByID["TreeTable"]; ok {
+		return p
+	}
+	if len(c.AllPages) > 0 {
+		return c.AllPages[0]
+	}
+	return nil
+}
+
+func (p *docPage) matches(query, filter string) bool {
+	if filter == "Core" && p.Tag != "Core" {
+		return false
+	}
+	if filter == "New" && p.Tag != "New" {
+		return false
+	}
+	q := strings.ToLower(strings.TrimSpace(query))
+	if q == "" {
+		return true
+	}
+	haystack := strings.ToLower(p.Title + " " + p.ID + " " + p.Category + " " + p.Summary + " " + p.Keywords)
+	for _, field := range strings.Fields(q) {
+		if !strings.Contains(haystack, field) {
+			return false
+		}
+	}
+	return true
+}
+
+func visiblePagesInCategory(cat *categorySpec, query, filter string) []*docPage {
+	var out []*docPage
+	for _, p := range cat.Pages {
+		if p.matches(query, filter) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// Pages returns all registered component IDs in catalog order.
+func Pages() []string {
+	cat := buildCatalog()
+	ids := make([]string, len(cat.AllPages))
+	for i, p := range cat.AllPages {
+		ids[i] = p.ID
+	}
+	return ids
+}
+
+// PageTitles returns all registered component titles in catalog order.
+func PageTitles() []string {
+	cat := buildCatalog()
+	titles := make([]string, len(cat.AllPages))
+	for i, p := range cat.AllPages {
+		titles[i] = p.Title
+	}
+	return titles
+}
+
+// Categories returns the sidebar category names in catalog order.
+func Categories() []string {
+	cat := buildCatalog()
+	names := make([]string, len(cat.Categories))
+	for i, c := range cat.Categories {
+		names[i] = c.Title
+	}
+	return names
+}
+
+// Ensure no unused import when ui is referenced by helper signatures.
+var _ = slices.Contains[[]string, string]
+var _ = ui.RoleButton
