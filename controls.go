@@ -94,26 +94,81 @@ type ButtonOptions struct {
 }
 
 var buttonSizes = [...]s.Attr{
-	Small:  s.Of(s.MinHeight(32), s.Padding(6, 12), s.Radius(9)),
-	Medium: s.Of(s.MinHeight(38), s.Padding(8, 16), s.Radius(12)),
-	Large:  s.Of(s.MinHeight(46), s.Padding(10, 20), s.Radius(15)),
+	Small:  s.Of(s.MinHeight(ControlHeights.Small), s.Padding(0, 12), s.Radius(Radii.Control)),
+	Medium: s.Of(s.MinHeight(ControlHeights.Medium), s.Padding(0, 16), s.Radius(Radii.Control)),
+	Large:  s.Of(s.MinHeight(ControlHeights.Large), s.Padding(0, 20), s.Radius(Radii.Control)),
 }
 
 var buttonFaces = [...]s.Attr{
-	Primary: s.Of(s.Background(s.Palette.Accent), s.TextColor(s.Palette.AccentText),
-		s.Hover(s.Background(s.Palette.AccentHover)), s.Pressed(s.Background(s.Palette.AccentPressed))),
-	Secondary: s.Of(s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
-		s.Hover(s.Background(s.Palette.SurfaceHover)), s.Pressed(s.Background(s.Palette.SurfacePressed))),
-	Ghost: s.Of(s.Hover(s.Background(s.Palette.SurfaceHover)), s.Pressed(s.Background(s.Palette.SurfacePressed))),
-	Danger: s.Of(s.TextColor(s.Palette.Danger), s.Background(s.Palette.Danger.Alpha(.06)),
-		s.Hover(s.Background(s.Palette.Danger.Alpha(.10))), s.Pressed(s.Background(s.Palette.Danger.Alpha(.14)))),
+	Primary: s.Of(s.Background(s.Palette.Text), s.TextColor(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Text),
+		s.Hover(s.Background(s.Palette.Text.Mix(s.Palette.Background, .09))),
+		s.Pressed(s.Background(s.Palette.Text.Mix(s.Palette.Background, .16))),
+		s.Disabled(s.Opacity(.52))),
+	Secondary: s.Of(s.Background(s.Palette.Surface), s.TextColor(s.Palette.Text), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+		s.Hover(s.Background(s.Palette.SurfaceHover), s.BorderColor(s.Palette.BorderStrong)),
+		s.Pressed(s.Background(s.Palette.SurfacePressed)),
+		s.Disabled(s.Opacity(1), s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.TextMuted))),
+	Ghost: s.Of(s.Background(s.Transparent), s.TextColor(s.Palette.Text), s.BorderWidth(1), s.BorderColor(s.Transparent),
+		s.Hover(s.Background(s.Palette.SurfaceHover)), s.Pressed(s.Background(s.Palette.SurfacePressed)),
+		s.Disabled(s.Opacity(1), s.TextColor(s.Palette.TextMuted))),
+	Danger: s.Of(s.TextColor(s.Palette.Danger), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+		s.Hover(s.Background(s.Palette.SurfaceHover), s.BorderColor(s.Palette.Danger)),
+		s.Pressed(s.Background(s.Palette.SurfacePressed), s.BorderColor(s.Palette.Danger)),
+		s.Disabled(s.Opacity(1), s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.TextMuted))),
 }
 
-var buttonStyle = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
-	s.Gap(7), s.FontWeight(s.Medium), s.Pressed(s.Scale(.975)),
-	ui.Animate(&ui.Transition{Animation: defaults.Spring.Snappy, Colors: true, Pose: true}))
+// buttonStyle stays free of press scale so menu/picker anchors reusing it never shrink before popups measure them.
+var (
+	buttonStyle = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+		s.Gap(8), s.FontWeight(TypeScale.LabelWeight),
+		ui.Animate(&ui.Transition{Animation: defaults.Spring.Snappy, Colors: true, Pose: true, Shadow: true}))
+	buttonPress = s.Pressed(s.Scale(.975))
+)
+
+func buttonFaceFor(variant ButtonVariant, t Tokens) s.Attr {
+	switch variant {
+	case Secondary:
+		return s.Of(
+			s.Background(t.Surface), s.TextColor(t.Foreground), s.BorderColor(t.Border), t.Shadows.RestingAttr(),
+			s.Hover(s.Background(t.SurfaceMuted), s.BorderColor(t.BorderStrong), t.Shadows.RestingAttr()),
+			s.Pressed(s.Background(t.SurfaceMuted), s.BorderColor(t.BorderStrong)),
+			s.Disabled(s.Opacity(1), s.Background(t.SurfaceMuted), s.TextColor(t.TextMuted), s.BorderColor(t.Border), s.Shadow(s.BoxShadow{})),
+		)
+	case Ghost:
+		return s.Of(
+			s.Background(s.Transparent), s.TextColor(t.Foreground), s.BorderColor(s.Transparent),
+			s.Hover(s.Background(t.SurfaceMuted), s.TextColor(t.Foreground)),
+			s.Pressed(s.Background(t.SurfaceMuted), s.TextColor(t.Foreground)),
+			s.Disabled(s.Opacity(1), s.TextColor(t.TextMuted)),
+		)
+	case Danger:
+		return s.Of(
+			s.Background(t.Surface), s.TextColor(t.Danger), s.BorderColor(t.Border),
+			s.Hover(s.Background(t.SurfaceMuted), s.BorderColor(t.Danger), s.TextColor(t.Danger)),
+			s.Pressed(s.Background(t.SurfaceMuted), s.BorderColor(t.Danger), s.TextColor(t.Danger)),
+			s.Disabled(s.Opacity(1), s.Background(t.SurfaceMuted), s.TextColor(t.Danger.MixOklab(t.SurfaceMuted, .45)), s.BorderColor(t.Border)),
+		)
+	default:
+		return s.Of(
+			s.Background(t.Foreground), s.TextColor(t.Background), s.BorderColor(t.Foreground),
+			s.Hover(s.Background(t.Foreground.Mix(t.Background, .09)), t.Shadows.RestingAttr()),
+			s.Pressed(s.Background(t.Foreground.Mix(t.Background, .16))),
+			s.Disabled(s.Opacity(.52)),
+		)
+	}
+}
+
+func buildButton[Label ui.StringValue](label Label, options ButtonOptions, pressScale bool) ui.Element {
+	tokens := CurrentTokens()
+	press := s.Attr{}
+	if pressScale {
+		press = buttonPress
+	}
+	root := ui.ButtonBase().BaseStyle(buttonStyle, buttonSizes[options.Size], s.AlignSelf(s.Start), s.BorderWidth(1), press).
+		Style(s.Dynamic(func() s.Attr { return buttonFaceFor(options.Variant, tokens()) }))
+	return labeled(root, label, options.Override, nil)
+}
 
 func Button[Label ui.StringValue](label Label, options ButtonOptions) ui.Element {
-	root := ui.ButtonBase().BaseStyle(buttonStyle, buttonSizes[options.Size], buttonFaces[options.Variant])
-	return labeled(root, label, options.Override, nil)
+	return buildButton(label, options, true)
 }

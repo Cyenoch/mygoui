@@ -1,21 +1,25 @@
 package mygoui
 
 import (
+	"github.com/Cyenoch/mygoicons/lucide"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 type Choice struct {
 	Label          string
+	Description    string
+	Meta           string
 	Disabled       func() bool
 	Override       Override
 	RadioIndicator Slot
 }
 
 type Choices struct {
-	Label string
-	Items []Choice
-	Style []s.Attr
+	Label    string
+	Items    []Choice
+	Style    []s.Attr
+	Bordered bool
 }
 
 type ToggleItem struct {
@@ -24,23 +28,29 @@ type ToggleItem struct {
 }
 
 var (
-	radioFace    = s.Of(markFace, s.Radius(9))
-	radioDot     = s.Of(markGlyph, s.Size(8), s.Radius(4), s.Background(s.Palette.AccentText))
 	choiceRow    = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.NoShrink(true))
-	tabList      = s.Of(choiceRow, s.Gap(4))
-	chipRow      = s.Of(s.Direction(s.Horizontal), s.Gap(6), s.Wrap(true))
-	choiceButton = s.Of(buttonStyle, buttonSizes[Small], buttonFaces[Ghost], s.TextColor(s.Palette.TextMuted),
-		s.Hover(s.TextColor(s.Palette.Text)), s.Checked(s.TextColor(s.Palette.Text)))
-	tabFace = s.Of(choiceButton, s.Radius(0), s.BorderWidth(0, 0, 2, 0), s.BorderColor(s.Transparent),
-		s.Checked(s.BorderColor(s.Palette.Focus)))
-	tray        = s.Of(choiceRow, s.Gap(3), s.Padding(3), s.Radius(12), s.Background(s.LightDark(s.Palette.SurfaceHover, s.Palette.Surface)))
-	segmentFace = s.Of(choiceButton, s.Hover(s.Background(s.LightDark(s.Palette.SurfacePressed, s.Palette.SurfaceHover))),
-		s.Checked(s.Background(s.LightDark(s.Palette.Surface, s.Palette.SurfacePressed)), s.Shadow(s.BoxShadow{Y: 1, Blur: 3, Color: s.RGB(0, 0, 0).Alpha(.09)})))
-	chipFace = s.Of(choiceButton, s.Radius(18), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
-		s.Checked(s.Background(s.Palette.Accent.Alpha(.10)), s.BorderColor(s.Palette.Focus)))
-	radioCardRow = s.Of(checkRow, s.Padding(14), s.Radius(14), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
-		s.Background(s.Palette.Surface), s.Hover(s.Background(s.Palette.SurfaceHover)),
-		s.Checked(s.Background(s.Palette.Accent.Alpha(.06)), s.BorderColor(s.Palette.Focus)), checkMotion)
+	choiceMotion = ui.Animate(&ui.Transition{Animation: defaults.Spring.Snappy, Colors: true, Shadow: true})
+	choiceButton = s.Of(buttonStyle, s.MinHeight(ControlHeights.Small), s.Padding(0, 12), s.BorderWidth(1),
+		s.BorderColor(s.Transparent), s.FontWeight(TypeScale.LabelWeight), choiceMotion)
+
+	tabTray = s.Of(choiceRow, s.AlignSelf(s.Start), s.Padding(4), s.Gap(4), s.Radius(Radii.Control), s.BorderWidth(1))
+	tabFace = s.Of(choiceButton, s.Radius(Radii.Inner(Radii.Control, 4)))
+
+	tabUnderlineList = s.Of(choiceRow, s.AlignSelf(s.Start), s.Gap(4), s.BorderWidth(0, 0, 1, 0))
+	tabUnderlineFace = s.Of(choiceButton, s.Radius(0), s.BorderWidth(0, 0, 2, 0), s.BorderColor(s.Transparent))
+
+	segmentTray = s.Of(choiceRow, s.AlignSelf(s.Start), s.Padding(3), s.Gap(2), s.Radius(Radii.Control), s.BorderWidth(1))
+	segmentFace = s.Of(choiceButton, s.Radius(Radii.Inner(Radii.Control, 3)))
+
+	toggleTray = s.Of(choiceRow, s.AlignSelf(s.Start), s.Padding(3), s.Gap(2), s.Radius(Radii.Control), s.BorderWidth(1))
+	toggleFace = s.Of(choiceButton, s.Padding(0, 10), s.BorderWidth(0), s.Radius(Radii.Inner(Radii.Control, 3)))
+
+	chipRow  = s.Of(s.Direction(s.Horizontal), s.AlignSelf(s.Start), s.Gap(8), s.Wrap(true))
+	chipFace = s.Of(choiceButton, s.Padding(0, 14), s.Radius(Radii.Pill), s.Gap(6), s.Pressed(s.Scale(.97)))
+
+	radioBorderedRow = s.Of(checkRow, s.Padding(12), s.Gap(12), s.Radius(Radii.Control), s.BorderWidth(1), choiceMotion)
+	radioCardRow     = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.NoShrink(true), s.Gap(12),
+		s.Padding(14, 16), s.Radius(20), s.BorderWidth(1), choiceMotion)
 )
 
 func (choice Choice) setup(root ui.Element) ui.Element {
@@ -50,64 +60,233 @@ func (choice Choice) setup(root ui.Element) ui.Element {
 	return root
 }
 
-func (choice Choice) button(root ui.Element, face s.Attr) {
-	labeled(choice.setup(root).BaseStyle(face), choice.Label, choice.Override, nil)
+func trayStyle(t Tokens, bg, border s.Color) s.Attr {
+	return s.Of(s.Background(bg), s.BorderColor(border))
 }
 
-func (choices Choices) row(root ui.Element, item func() ui.Element, face s.Attr) ui.Element {
-	return root.Label(choices.Label).Style(choices.Style...).Children(func() {
-		for _, choice := range choices.Items {
-			choice.button(item(), face)
+func raisedTabStyle(t Tokens, inactive s.Color) s.Attr {
+	return s.Of(
+		s.Background(s.Transparent), s.BorderColor(s.Transparent), s.TextColor(inactive),
+		s.Hover(s.TextColor(t.Foreground)),
+		s.Pressed(s.TextColor(t.Foreground)),
+		s.Checked(s.Background(t.Surface), s.BorderColor(t.Border), s.TextColor(t.Foreground), t.Shadows.RestingAttr()),
+		s.Disabled(s.Opacity(.5)),
+	)
+}
+
+func buildChoiceItem(choice Choice, root ui.Element, face s.Attr, dynamic func(Tokens) s.Attr, indicator func(), trailingGrow bool) {
+	tokens := CurrentTokens()
+	el := choice.setup(root).BaseStyle(face).Style(s.Dynamic(func() s.Attr { return dynamic(tokens()) }))
+	override := choice.Override
+	ink := func() s.Color {
+		t := tokens()
+		if choice.Disabled != nil && choice.Disabled() {
+			return t.TextMuted
 		}
-	})
+		return t.Foreground
+	}
+	if choice.Description != "" && override.Content.Render == nil {
+		override.Content.Render = func() ui.Element {
+			return ui.Column().BaseStyle(s.Gap(2), s.Grow(1), s.MinWidth(0)).Children(func() {
+				ui.Text(choice.Label).BaseStyle(s.FontWeight(TypeScale.LabelWeight)).Style(s.TextColor(ink))
+				ui.Text(choice.Description).BaseStyle(s.FontSize(TypeScale.XS)).
+					Style(s.TextColor(func() s.Color {
+						t := tokens()
+						if choice.Disabled != nil && choice.Disabled() {
+							return t.TextMuted
+						}
+						return t.TextSecondary
+					}))
+			})
+		}
+	} else if choice.Meta != "" && override.Content.Render == nil {
+		override.Content.Render = func() ui.Element {
+			base := ui.Text(choice.Label).BaseStyle(s.NoWrap(true), s.MaxLines(1)).Style(s.TextColor(ink))
+			if trailingGrow {
+				base = base.BaseStyle(s.Grow(1))
+			}
+			return base
+		}
+	} else if trailingGrow && choice.Meta != "" {
+		override.Content.Style = append([]s.Attr{s.Grow(1)}, override.Content.Style...)
+	}
+	if choice.Meta != "" {
+		prevTrailing := override.Trailing
+		override.Trailing = func() {
+			if prevTrailing != nil {
+				prevTrailing()
+			}
+			ui.Text(choice.Meta).BaseStyle(s.FontWeight(TypeScale.LabelWeight),
+				s.FontFeatures("tnum"), s.NoWrap(true), s.NoShrink(true)).
+				Style(s.TextColor(ink))
+		}
+	}
+	labeled(el, choice.Label, override, indicator)
+}
+
+func (choices Choices) row(root ui.Element, trayFace, itemFace s.Attr, item func() ui.Element, trayDyn, itemDyn func(Tokens) s.Attr) ui.Element {
+	tokens := CurrentTokens()
+	return root.Label(choices.Label).BaseStyle(trayFace).
+		Style(s.Dynamic(func() s.Attr { return trayDyn(tokens()) })).
+		Style(choices.Style...).
+		Children(func() {
+			for _, choice := range choices.Items {
+				buildChoiceItem(choice, item(), itemFace, itemDyn, nil, false)
+			}
+		})
 }
 
 func Tabs(selected *ui.Signal[int], choices Choices) ui.Element {
 	parts := ui.TabsBase(selected)
-	return choices.row(parts.List.BaseStyle(tabList), parts.Tab, tabFace)
+	return choices.row(parts.List, tabTray, tabFace, parts.Tab,
+		func(t Tokens) s.Attr { return trayStyle(t, t.SurfaceMuted, t.Border) },
+		func(t Tokens) s.Attr { return raisedTabStyle(t, t.TextSecondary) })
+}
+
+// TabsUnderline renders an explicit underline-style tab bar with a neutral Foreground indicator.
+func TabsUnderline(selected *ui.Signal[int], choices Choices) ui.Element {
+	parts := ui.TabsBase(selected)
+	return choices.row(parts.List, tabUnderlineList, tabUnderlineFace, parts.Tab,
+		func(t Tokens) s.Attr { return s.BorderColor(t.BorderSubtle) },
+		func(t Tokens) s.Attr {
+			return s.Of(
+				s.TextColor(t.TextSecondary),
+				s.Hover(s.TextColor(t.Foreground)),
+				s.Pressed(s.TextColor(t.Foreground)),
+				s.Checked(s.TextColor(t.Foreground), s.BorderColor(t.Foreground)),
+				s.Disabled(s.Opacity(.5)),
+			)
+		})
 }
 
 func SegmentedControl(selected *ui.Signal[int], choices Choices) ui.Element {
 	parts := ui.SegmentedBase(selected)
-	return choices.row(parts.Group.BaseStyle(tray), parts.Segment, segmentFace)
+	return choices.row(parts.Group, segmentTray, segmentFace, parts.Segment,
+		func(t Tokens) s.Attr { return trayStyle(t, t.SurfaceMuted, t.Border) },
+		func(t Tokens) s.Attr { return raisedTabStyle(t, t.TextMuted) })
 }
 
-func RadioGroup(selected *ui.Signal[int], choices Choices) ui.Element {
-	return radios(selected, choices, checkRow)
-}
-
-func RadioCards(selected *ui.Signal[int], choices Choices) ui.Element {
-	return radios(selected, choices, radioCardRow)
-}
-
-func radios(selected *ui.Signal[int], choices Choices, row s.Attr) ui.Element {
-	active := ui.NewSelector(selected)
-	return ui.RadioGroup(func() {
-		for index, choice := range choices.Items {
-			root := choice.setup(ui.RadioBase(selected, index))
-			options := CheckOptions{Override: choice.Override, Indicator: choice.RadioIndicator}
-			options.build(root, choice.Label, row, func() ui.Element {
-				return selectionMark(func() bool { return active.Is(index) }, radioFace, func() ui.Element {
-					return ui.Box().BaseStyle(radioDot)
-				})
-			})
-		}
-	}).Label(choices.Label).Style(choices.Style...)
-}
-
-func ToggleGroup(label string, items []ToggleItem, style ...s.Attr) ui.Element {
-	group := ui.ToggleGroup(func() { buildToggles(items, segmentFace) })
-	return group.Element.Label(label).BaseStyle(tray).Style(style...)
-}
-
-func ChipGroup(label string, items []ToggleItem, style ...s.Attr) ui.Element {
-	return ui.Row().Role(ui.RoleGroup).Label(label).FocusGroup(ui.Horizontal).BaseStyle(chipRow).Style(style...).Children(func() {
-		buildToggles(items, chipFace)
+func radioIndicator(active func() bool, size, dotSize, borderWidth float32, opticalTop bool) ui.Element {
+	tokens := CurrentTokens()
+	face := s.Of(s.NoShrink(true), s.Size(size), s.Radius(size/2), s.BorderWidth(borderWidth),
+		s.Align(s.Center), s.Justify(s.Center), s.GroupPressed(s.Scale(.90)), checkMotion)
+	if opticalTop {
+		face = s.Of(face, s.MarginTop(1))
+	}
+	return ui.Box().BaseStyle(face).
+		Style(s.Dynamic(func() s.Attr {
+			t := tokens()
+			return s.Of(
+				s.Background(t.Surface), s.BorderColor(t.BorderStrong),
+				s.GroupHover(s.BorderColor(t.TextMuted)),
+				s.Disabled(s.Opacity(.55), s.BorderColor(t.Border)),
+				s.Checked(s.Background(t.Control.On), s.BorderColor(t.Control.On)),
+			)
+		})).Checked(active).Children(func() {
+		ui.Box().BaseStyle(markGlyph, s.Size(dotSize), s.Radius(dotSize/2)).
+			Style(s.Dynamic(func() s.Attr { return s.Background(tokens().Control.Glyph) })).
+			Checked(active)
 	})
 }
 
-func buildToggles(items []ToggleItem, face s.Attr) {
-	for _, item := range items {
-		item.button(ui.ToggleBase(item.On), face)
+func RadioGroup(selected *ui.Signal[int], choices Choices) ui.Element {
+	rowFace := checkRow
+	if choices.Bordered {
+		rowFace = radioBorderedRow
 	}
+	return radios(selected, choices, nil, rowFace, 18, 7, 1, func(t Tokens) s.Attr {
+		if !choices.Bordered {
+			return s.Of(s.TextColor(t.TextSecondary), s.Hover(s.TextColor(t.Foreground)), s.Checked(s.TextColor(t.Foreground)))
+		}
+		return s.Of(
+			s.Background(t.Surface), s.BorderColor(t.Border), s.TextColor(t.TextSecondary),
+			s.Hover(s.Background(t.SurfaceMuted), s.TextColor(t.Foreground)),
+			s.Checked(s.BorderColor(t.Control.On), s.Background(t.Surface.Mix(t.Control.On, .05)), s.TextColor(t.Foreground)),
+		)
+	})
+}
+
+func RadioCards(selected *ui.Signal[int], choices Choices) ui.Element {
+	return radios(selected, choices, []s.Attr{s.Gap(8)}, radioCardRow, 18, 6, 1.5, func(t Tokens) s.Attr {
+		return s.Of(
+			s.Background(t.Surface), s.BorderColor(t.Border), s.TextColor(t.Foreground),
+			s.Hover(s.BorderColor(t.BorderStrong)),
+			s.Pressed(s.Background(t.SurfaceMuted)),
+			s.Checked(s.BorderWidth(1.5), s.BorderColor(t.Control.On), s.Background(t.Surface.Mix(t.Control.On, .04))),
+			s.Disabled(s.Opacity(1), s.Background(t.SurfaceMuted), s.BorderColor(t.Border), s.TextColor(t.TextMuted)),
+		)
+	})
+}
+
+func radios(selected *ui.Signal[int], choices Choices, groupBase []s.Attr, rowFace s.Attr, ringSize, dotSize, ringBorder float32, rowDyn func(Tokens) s.Attr) ui.Element {
+	active := ui.NewSelector(selected)
+	return ui.RadioGroup(func() {
+		for index, choice := range choices.Items {
+			row := rowFace
+			if choice.Description != "" {
+				row = s.Of(rowFace, s.Align(s.Start))
+			}
+			root := ui.RadioBase(selected, index).Group()
+			isActive := func() bool { return active.Is(index) }
+			buildChoiceItem(choice, root, row, rowDyn, func() {
+				choice.RadioIndicator.build(func() ui.Element {
+					return radioIndicator(isActive, ringSize, dotSize, ringBorder, choice.Description != "")
+				})
+			}, true)
+		}
+	}).Label(choices.Label).BaseStyle(groupBase...).Style(choices.Style...)
+}
+
+func ToggleGroup(label string, items []ToggleItem, attrs ...s.Attr) ui.Element {
+	tokens := CurrentTokens()
+	group := ui.ToggleGroup(func() {
+		for index, item := range items {
+			if index > 0 {
+				ui.Box().BaseStyle(s.Width(1), s.Height(18), s.NoShrink(true)).
+					Style(s.Background(func() s.Color { return tokens().BorderSubtle }))
+			}
+			buildChoiceItem(item.Choice, ui.ToggleBase(item.On), toggleFace, func(t Tokens) s.Attr {
+				alpha := float32(.11)
+				if t.Dark {
+					alpha = .14
+				}
+				fill := t.Control.On.Alpha(alpha)
+				return s.Of(
+					s.Background(s.Transparent), s.TextColor(t.TextSecondary),
+					s.Hover(s.Background(t.SurfaceMuted), s.TextColor(t.Foreground)),
+					s.Pressed(s.TextColor(t.Foreground)),
+					s.Checked(s.Background(fill), s.TextColor(t.Foreground)),
+					s.Disabled(s.Opacity(.45)),
+				)
+			}, nil, false)
+		}
+	})
+	return group.Element.Label(label).BaseStyle(toggleTray).
+		Style(s.Dynamic(func() s.Attr { t := tokens(); return trayStyle(t, t.Surface, t.Border) })).
+		Style(attrs...)
+}
+
+func ChipGroup(label string, items []ToggleItem, attrs ...s.Attr) ui.Element {
+	tokens := CurrentTokens()
+	return ui.Row().Role(ui.RoleGroup).Label(label).FocusGroup(ui.Horizontal).BaseStyle(chipRow).Style(attrs...).Children(func() {
+		for _, item := range items {
+			buildChoiceItem(item.Choice, ui.ToggleBase(item.On), chipFace, func(t Tokens) s.Attr {
+				return s.Of(
+					s.Background(t.Surface), s.BorderColor(t.Border), s.TextColor(t.TextSecondary),
+					s.Hover(s.BorderColor(t.BorderStrong), s.TextColor(t.Foreground)),
+					s.Checked(s.BorderColor(t.AccentBorder), s.Background(t.AccentSubtle), s.TextColor(t.Foreground)),
+					s.Disabled(s.Opacity(.5)),
+				)
+			}, func() {
+				if item.On == nil {
+					return
+				}
+				ui.Show(item.On.Get, func() {
+					ui.Icon(lucide.Check()).BaseStyle(s.Size(14), s.NoShrink(true)).
+						Style(s.TextColor(func() s.Color { return tokens().AccentStrong })).
+						AccessHidden(true)
+				})
+			}, false)
+		}
+	})
 }

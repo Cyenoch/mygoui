@@ -127,6 +127,40 @@ func TestCopyButtonReportsActualClipboardResult(test *testing.T) {
 	}
 }
 
+func TestCopyButtonRevertsAndCancelsPreviousTimerWithoutToast(test *testing.T) {
+	text := ui.NewSignal("alpha")
+	tester := ui.NewTesterWith(func() {
+		kit.ToastStack(kit.ToastOptions{})
+		kit.CopyButton("Copy", text.Peek, kit.CopyOptions{})
+	}, 420, 220, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(test, tester)
+
+	if err := tester.Click("Copy"); err != nil {
+		test.Fatal(err)
+	}
+	tester.Frame()
+	if !tester.HasExactText("Copied") || len(tester.Announcements()) != 0 {
+		test.Fatalf("expected inline Copied without toast, texts=%v notices=%v", tester.Texts(), tester.Announcements())
+	}
+
+	// Repeated click at 1.5s must cancel the first 2s timer and hold Copied past t=2s.
+	tester.Advance(1500 * time.Millisecond)
+	text.Set("beta")
+	if err := tester.Click("Copy"); err != nil {
+		test.Fatal(err)
+	}
+	tester.Frame()
+	tester.Advance(1000 * time.Millisecond)
+	if !tester.HasExactText("Copied") || tester.Clipboard() != "beta" {
+		test.Fatalf("first timer prematurely reset second click: texts=%v clip=%q", tester.Texts(), tester.Clipboard())
+	}
+
+	tester.Advance(1200 * time.Millisecond)
+	if !tester.HasExactText("Copy") || tester.HasExactText("Copied") {
+		test.Fatalf("expected Copy to revert after 2s: texts=%v", tester.Texts())
+	}
+}
+
 func BenchmarkToastReplacement(bench *testing.B) {
 	var window *ui.Context
 	tester := ui.NewTesterWith(func() {

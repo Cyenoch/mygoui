@@ -1,6 +1,8 @@
 package mygoui
 
 import (
+	"time"
+
 	"github.com/Cyenoch/mygoicons/lucide"
 	style "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -52,23 +54,108 @@ func ToastStack(options ToastOptions) {
 	})
 }
 
+type copyState uint8
+
+const (
+	copyIdle copyState = iota
+	copySuccess
+	copyError
+)
+
 type CopyOptions struct {
+	// Button styles the copy trigger. Zero Variant defaults to Secondary;
+	// zero ButtonOptions defaults to Secondary, Small.
 	Button           ButtonOptions
 	Success, Failure string
 	OnError          func(error)
+	NotifyToast      bool
+	ResetAfter       time.Duration
 }
 
 func CopyButton(label string, text func() string, options CopyOptions) ui.Element {
 	window := ui.Current()
-	button := Button(label, options.Button)
+	tokens := CurrentTokens()
 	if options.Success == "" {
 		options.Success = "Copied"
 	}
 	if options.Failure == "" {
 		options.Failure = "Copy failed"
 	}
+	resetAfter := options.ResetAfter
+	if resetAfter <= 0 {
+		resetAfter = 2 * time.Second
+	}
+
+	btnOpts := options.Button
+	if btnOpts.Variant == Primary && btnOpts.Size == Medium &&
+		len(btnOpts.Override.Style) == 0 && btnOpts.Override.Leading == nil &&
+		btnOpts.Override.Trailing == nil && btnOpts.Override.Content.Render == nil &&
+		len(btnOpts.Override.Content.Style) == 0 {
+		btnOpts.Size = Small
+	}
+	if btnOpts.Variant == Primary {
+		btnOpts.Variant = Secondary
+	}
+
+	state := ui.NewSignal(copyIdle)
+	displayLabel := ui.NewMemo(func() string {
+		switch state.Get() {
+		case copySuccess:
+			return options.Success
+		case copyError:
+			return options.Failure
+		default:
+			return label
+		}
+	})
+
+	if btnOpts.Override.Leading == nil {
+		btnOpts.Override.Leading = func() {
+			ui.Icon(func() *ui.SVG {
+				switch state.Get() {
+				case copySuccess:
+					return lucide.Check()
+				case copyError:
+					return lucide.CircleAlert()
+				default:
+					return lucide.Copy()
+				}
+			}).BaseStyle(style.Size(16), style.NoShrink(true)).
+				Style(style.TextColor(func() style.Color {
+					t := tokens()
+					switch state.Get() {
+					case copySuccess:
+						return t.Success
+					case copyError:
+						return t.Danger
+					default:
+						return style.Color{}
+					}
+				})).
+				ContentTransition(ui.ContentTransition{Animation: defaults.Spring.Snappy})
+		}
+	}
+	if label != "" && btnOpts.Override.Content.Render == nil {
+		btnOpts.Override.Content.Render = func() ui.Element {
+			return ui.Text(displayLabel).BaseStyle(style.NoWrap(true), style.MaxLines(1)).
+				ContentTransition(ui.ContentTransition{Animation: defaults.Spring.Snappy})
+		}
+	} else if label == "" && btnOpts.Override.Content.Render == nil {
+		btnOpts.Override.Style = append([]style.Attr{style.Size(ControlHeights.Small), style.Padding(0)}, btnOpts.Override.Style...)
+	}
+
+	button := Button(label, btnOpts)
 	var toastID string
 	var generation uint64
+	var cancelTimer func()
+	cancel := func() {
+		if cancelTimer != nil {
+			cancelTimer()
+			cancelTimer = nil
+		}
+	}
+	ui.OnCleanup(cancel)
+
 	return button.OnClick(func() {
 		generation++
 		attempt := generation
@@ -76,14 +163,27 @@ func CopyButton(label string, text func() string, options CopyOptions) ui.Elemen
 			if !button.Valid() || attempt != generation {
 				return
 			}
-			message := ui.Toast{ID: toastID, Title: options.Success}
+			cancel()
 			if err != nil {
-				message.Title, message.Type = options.Failure, "error"
+				state.Set(copyError)
+				if options.OnError != nil {
+					options.OnError(err)
+				}
+			} else {
+				state.Set(copySuccess)
 			}
-			toastID = window.AddToast(message)
-			if err != nil && options.OnError != nil {
-				options.OnError(err)
+			if options.NotifyToast {
+				message := ui.Toast{ID: toastID, Title: options.Success}
+				if err != nil {
+					message.Title, message.Type = options.Failure, "error"
+				}
+				toastID = window.AddToast(message)
 			}
+			cancelTimer = window.After(resetAfter, func() {
+				if button.Valid() && attempt == generation {
+					state.Set(copyIdle)
+				}
+			})
 		})
 	})
 }

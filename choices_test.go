@@ -1,6 +1,7 @@
 package mygoui_test
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -246,4 +247,146 @@ func BenchmarkRetainedSegments(b *testing.B) {
 		selected.Set((selected.Peek() + 1) % 3)
 		tester.Frame()
 	}
+}
+
+func TestSwitchBorderlessAndThumbPalette(t *testing.T) {
+	for _, tc := range []struct {
+		dark   bool
+		accent kit.Accent
+	}{
+		{false, kit.Neutral},
+		{false, kit.Violet},
+		{true, kit.Neutral},
+		{true, kit.Violet},
+	} {
+		tokens := kit.Palette(tc.dark, tc.accent)
+		on := ui.NewSignal(false)
+		tester := ui.NewTesterWith(func() {
+			kit.ThemeScope(tokens.Theme(), func() {
+				ui.Box().Style(s.Padding(12), s.Background(tokens.Background)).Children(func() {
+					kit.Switch(on, "Sync", kit.CheckOptions{})
+				})
+			})
+		}, 200, 80, ui.TesterOptions{ReduceMotion: true})
+		checkRetained(t, tester)
+		sw, found := tester.Find("Sync")
+		if !found {
+			t.Fatal("missing Switch")
+		}
+		// OFF: right side of 42x24 track (x+35) uses Control.Track (borderless); thumb at x+12 uses Control.Thumb (white).
+		checkColor(t, tester, int(sw.X)+35, int(sw.Center().Y), tokens.Control.Track)
+		checkColor(t, tester, int(sw.X)+12, int(sw.Center().Y), tokens.Control.Thumb)
+
+		on.Set(true)
+		tester.Advance(time.Second)
+		// ON: track uses Control.On; thumb at x+30 uses Control.ThumbOn.
+		checkColor(t, tester, int(sw.X)+2, int(sw.Center().Y), tokens.Control.On)
+		checkColor(t, tester, int(sw.X)+30, int(sw.Center().Y), tokens.Control.ThumbOn)
+	}
+}
+
+func TestCheckboxDescriptionAlignmentAndMixedMark(t *testing.T) {
+	tokens := kit.Palette(true, kit.Violet)
+	mixed := ui.NewSignal(ui.CheckMixed)
+	tester := ui.NewTesterWith(func() {
+		kit.ThemeScope(tokens.Theme(), func() {
+			kit.CheckboxState(mixed, "Select all", kit.CheckOptions{
+				Description: "Applies across all workspace folders",
+			})
+		})
+	}, 320, 120, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+	row, found := tester.Find("Select all")
+	if !found {
+		t.Fatal("missing checkbox")
+	}
+	// Box top-left corner at x+2, y+2 should be Control.On (not transparent).
+	checkColor(t, tester, int(row.X)+2, int(row.Y)+3, tokens.Control.On)
+	// Center of 18x18 box (x+9, y+10) has the Control.Glyph mixed dash.
+	checkColor(t, tester, int(row.X)+9, int(row.Y)+10, tokens.Control.Glyph)
+}
+
+func TestTabsSegmentedAndToggleGroupLayoutAndVisualDistinction(t *testing.T) {
+	tokens := kit.Palette(false, kit.Violet)
+	tab := ui.NewSignal(0)
+	seg := ui.NewSignal(0)
+	tog := ui.NewSignal(true)
+	tester := ui.NewTesterWith(func() {
+		kit.ThemeScope(tokens.Theme(), func() {
+			ui.Column().Style(s.Width(420), s.Padding(12), s.Gap(12), s.Background(tokens.Background)).Children(func() {
+				kit.Tabs(tab, kit.Choices{Label: "Tabs", Items: []kit.Choice{{Label: "Code"}, {Label: "Issues"}}})
+				kit.SegmentedControl(seg, kit.Choices{Label: "Seg", Items: []kit.Choice{{Label: "Day"}, {Label: "Week"}}})
+				kit.ToggleGroup("Tog", []kit.ToggleItem{
+					{Choice: kit.Choice{Label: "Bold"}, On: tog},
+					{Choice: kit.Choice{Label: "Italic"}, On: ui.NewSignal(false)},
+				})
+			})
+		})
+	}, 460, 260, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+
+	for _, name := range []string{"Tabs", "Seg", "Tog"} {
+		bounds, ok := tester.Find(name)
+		if !ok {
+			t.Fatalf("missing %s", name)
+		}
+		if bounds.W >= 380 {
+			t.Fatalf("%s stretched in Column: W=%v", name, bounds.W)
+		}
+	}
+	// Tabs active item ("Code") is raised Surface, tray padding at (X+3, Y+3) is SurfaceMuted.
+	tabsBounds, _ := tester.Find("Tabs")
+	codeBounds, _ := tester.Find("Code")
+	checkColor(t, tester, int(codeBounds.X+codeBounds.W)+2, int(tabsBounds.Y)+10, tokens.SurfaceMuted)
+	checkColor(t, tester, int(codeBounds.X)+6, int(codeBounds.Y)+6, tokens.Surface)
+
+	// SegmentedControl tray is SurfaceMuted while ToggleGroup tray is Surface (distinct containers).
+	segBounds, _ := tester.Find("Seg")
+	togBounds, _ := tester.Find("Tog")
+	boldBounds, _ := tester.Find("Bold")
+	checkColor(t, tester, int(segBounds.X+segBounds.W)-3, int(segBounds.Y)+10, tokens.SurfaceMuted)
+	checkColor(t, tester, int(togBounds.X)+3, int(togBounds.Center().Y), tokens.Surface)
+	// ToggleGroup active item uses sunken Control.OnSubtle (different from SegmentedControl's Surface).
+	boldPixel := tester.Image().RGBAAt(int(boldBounds.X)+4, int(boldBounds.Y)+4)
+	if boldPixel.R == tokens.Surface.R && boldPixel.G == tokens.Surface.G && boldPixel.B == tokens.Surface.B {
+		t.Fatalf("ToggleGroup active fill should be tinted Control.OnSubtle, got pure Surface %v", boldPixel)
+	}
+}
+
+func TestChipGroupCheckIconAndRadioCardsMeta(t *testing.T) {
+	tokens := kit.Palette(false, kit.Violet)
+	design := ui.NewSignal(true)
+	plan := ui.NewSignal(1)
+	tester := ui.NewTesterWith(func() {
+		kit.ThemeScope(tokens.Theme(), func() {
+			ui.Column().Style(s.Width(360), s.Padding(12), s.Gap(12), s.Background(tokens.Background)).Children(func() {
+				kit.ChipGroup("Tags", []kit.ToggleItem{
+					{Choice: kit.Choice{Label: "Design"}, On: design},
+					{Choice: kit.Choice{Label: "API"}, On: ui.NewSignal(false)},
+				})
+				kit.RadioCards(plan, kit.Choices{Label: "Plans", Items: []kit.Choice{
+					{Label: "Starter", Description: "For small projects", Meta: "$0"},
+					{Label: "Pro", Description: "Unlimited workspaces", Meta: "$24"},
+				}})
+			})
+		})
+	}, 400, 320, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+
+	// Selected chip widens when selected (leading 14px check + 6px gap) and uses AccentBorder (not purple Focus).
+	selChip, _ := tester.Find("Design")
+	wSelected := selChip.W
+	design.Set(false)
+	tester.Frame()
+	unselChip, _ := tester.Find("Design")
+	if math.Abs(float64(wSelected-unselChip.W-20)) > 2 {
+		t.Fatalf("selected chip did not allocate 14px check + 6px gap: selected=%v unselected=%v", wSelected, unselChip.W)
+	}
+
+	// RadioCards renders Meta and Description, and selected card uses Control.On border.
+	if !tester.HasExactText("$24") || !tester.HasExactText("Unlimited workspaces") {
+		t.Fatalf("missing RadioCards description or meta: %v", tester.Texts())
+	}
+	proCard, _ := tester.Find("Pro")
+	checkColor(t, tester, int(proCard.Center().X), int(math.Round(float64(proCard.Y)))+1, tokens.Control.On)
 }

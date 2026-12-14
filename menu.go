@@ -41,7 +41,7 @@ func menuButton(trigger ui.Element, build func(*ui.Menu), options ui.PopoverMenu
 // DropdownMenu opens an in-window menu. Override.Trailing replaces the chevron.
 func DropdownMenu[Label ui.StringValue](label Label, build func(*ui.Menu), options DropdownOptions) ui.Element {
 	options.Trigger.Override = withChevron(options.Trigger.Override)
-	return menuButton(Button(label, options.Trigger), build, options.Menu)
+	return menuButton(buildButton(label, options.Trigger, false), build, options.Menu)
 }
 
 // ContextMenu honors MyGo's menu presentation. System menus ignore drawn styles.

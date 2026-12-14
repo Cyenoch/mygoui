@@ -204,6 +204,7 @@ func TestThemeSwitchPreservesContent(t *testing.T) {
 		kit.KitProvider(appearance, func() {
 			kit.ThemeSwitch(appearance, kit.Override{})
 			kit.Button("Save", kit.ButtonOptions{}).Style(s.Width(120))
+			ui.Box().Label("Swatch").Style(s.Size(24), s.Background(s.Palette.Accent))
 		})
 	}, 320, 200, ui.TesterOptions{})
 	checkRetained(t, tester)
@@ -231,7 +232,9 @@ func TestThemeSwitchPreservesContent(t *testing.T) {
 	appearance.Accent.Set(kit.Rose)
 	tester.Advance(time.Second)
 	button, _ := tester.Find("Save")
-	checkColor(t, tester, int(button.X)+12, int(button.Center().Y), kit.Palette(false, kit.Rose).Accent)
+	checkColor(t, tester, int(button.X)+12, int(button.Center().Y), kit.Palette(false, kit.Rose).Foreground)
+	swatch, _ := tester.Find("Swatch")
+	checkColor(t, tester, int(swatch.Center().X), int(swatch.Center().Y), kit.Palette(false, kit.Rose).Accent)
 }
 
 func checkColor(t *testing.T, tester *ui.Tester, x, y int, want s.Color) {
