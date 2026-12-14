@@ -206,8 +206,8 @@ var accents = [...]accentEntry{
 
 func init() {
 	for i := range accents {
-		accents[i].dayBorder = light.Border.Mix(accents[i].day, .42)
-		accents[i].nightBorder = dark.Border.Mix(accents[i].night, .42)
+		accents[i].dayBorder = light.Border.MixOklab(accents[i].day, .42)
+		accents[i].nightBorder = dark.Border.MixOklab(accents[i].night, .42)
 	}
 	light = applyAccent(light, Neutral)
 	dark = applyAccent(dark, Neutral)
@@ -364,7 +364,7 @@ func TokensOf(theme *ui.Theme) Tokens {
 	}
 	if theme.Border.IsSet() {
 		tokens.Border = theme.Resolve(theme.Border)
-		tokens.AccentBorder = tokens.Border.Mix(tokens.Accent, .42)
+		tokens.AccentBorder = tokens.Border.MixOklab(tokens.Accent, .42)
 	}
 	if theme.BorderStrong.IsSet() {
 		tokens.BorderStrong = theme.Resolve(theme.BorderStrong)
@@ -413,16 +413,3 @@ func (tokens Tokens) Theme() *ui.Theme {
 	theme.FontSize, theme.Radius, theme.Spacing = TypeScale.SM, 6, 4
 	return theme
 }
-
-// Package-level adaptive colors for static style.Of bundles (zero allocations,
-// zero bindings; resolve via the nearest ThemeScope or window theme at paint time).
-var (
-	surfaceRaisedColor     = s.LightDark(light.SurfaceRaised, dark.SurfaceRaised)
-	surfaceMutedColor      = s.LightDark(light.SurfaceMuted, dark.SurfaceMuted)
-	borderSubtleColor      = s.LightDark(light.BorderSubtle, dark.BorderSubtle)
-	textSecondaryColor     = s.LightDark(light.TextSecondary, dark.TextSecondary)
-	controlTrackColor      = s.LightDark(light.Control.Track, dark.Control.Track)
-	controlTrackHoverColor = s.LightDark(light.Control.TrackHover, dark.Control.TrackHover)
-	controlThumbColor      = s.LightDark(light.Control.Thumb, dark.Control.Thumb)
-	infoColor              = s.LightDark(light.Info, dark.Info)
-)

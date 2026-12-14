@@ -461,7 +461,7 @@ func TestNestedThemeScopeDynamicTokens(t *testing.T) {
 					ui.Box().Style(s.Size(40), s.Background(func() s.Color { return it().Control.On }))
 					ui.Show(showDeferred.Get, func() {
 						dt := kit.CurrentTokens()
-						ui.Box().Style(s.Size(40), s.Background(func() s.Color { return dt().Control.Glyph }))
+						ui.Box().Style(s.Size(40), s.Background(func() s.Color { return dt().Control.On }))
 					})
 				}).Style(s.Width(40), s.Height(80))
 			}).Style(s.Width(40), s.Height(200))
@@ -487,5 +487,130 @@ func TestNestedThemeScopeDynamicTokens(t *testing.T) {
 	checkColor(t, tester, 20, 100, kit.Palette(true, kit.Amber).Control.On)
 	checkColor(t, tester, 20, 140, kit.Palette(true, kit.Amber).Control.Glyph)
 	checkColor(t, tester, 20, 180, kit.Palette(true, kit.Violet).Control.On)
-	checkColor(t, tester, 20, 220, kit.Palette(true, kit.Violet).Control.Glyph)
+	checkColor(t, tester, 20, 220, kit.Palette(true, kit.Violet).Control.On)
+
+	// Second mutation after showDeferred is open must stay bound to inner, never falling back to window.
+	inner.Set(kit.Palette(true, kit.Amber).Theme())
+	tester.Frame()
+	checkColor(t, tester, 20, 180, kit.Palette(true, kit.Amber).Control.On)
+	checkColor(t, tester, 20, 220, kit.Palette(true, kit.Amber).Control.On)
+}
+
+func TestStaticThemeScopeDeferredIgnoresWindowThemeChange(t *testing.T) {
+	window := kit.NewAppearance(false, kit.Blue)
+	show := ui.NewSignal(false)
+
+	tester := ui.NewTesterWith(func() {
+		kit.KitProvider(window, func() {
+			kit.ThemeScope(kit.Palette(true, kit.Green).Theme(), func() {
+				ui.Show(show.Get, func() {
+					dt := kit.CurrentTokens()
+					ui.Box().Style(s.Size(40), s.Background(func() s.Color { return dt().Control.On }))
+				})
+			}).Style(s.Width(40), s.Height(40))
+		})
+	}, 120, 100, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+
+	show.Set(true)
+	tester.Frame()
+	checkColor(t, tester, 20, 20, kit.Palette(true, kit.Green).Control.On)
+
+	window.Dark.Set(true)
+	window.Accent.Set(kit.Rose)
+	tester.Frame()
+	checkColor(t, tester, 20, 20, kit.Palette(true, kit.Green).Control.On)
+}
+
+func TestFuncThemeScopeDeferredFollowsUpdates(t *testing.T) {
+	source := ui.NewSignal(kit.Palette(false, kit.Blue).Theme())
+	show := ui.NewSignal(false)
+
+	tester := ui.NewTesterWith(func() {
+		kit.ThemeScope(func() *ui.Theme { return source.Get() }, func() {
+			ui.Show(show.Get, func() {
+				dt := kit.CurrentTokens()
+				ui.Box().Style(s.Size(40), s.Background(func() s.Color { return dt().Control.On }))
+			})
+		}).Style(s.Width(40), s.Height(40))
+	}, 120, 100, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+
+	show.Set(true)
+	tester.Frame()
+	checkColor(t, tester, 20, 20, kit.Palette(false, kit.Blue).Control.On)
+
+	source.Set(kit.Palette(true, kit.Rose).Theme())
+	tester.Frame()
+	checkColor(t, tester, 20, 20, kit.Palette(true, kit.Rose).Control.On)
+}
+
+func TestThemeScopeNilFallbackWithoutKitProvider(t *testing.T) {
+	local := ui.NewSignal(kit.Palette(true, kit.Violet).Theme())
+
+	tester := ui.NewTesterWith(func() {
+		ui.Current().SetTheme(kit.Palette(false, kit.Blue).Theme())
+		kit.ThemeScope(local, func() {
+			tokens := kit.CurrentTokens()
+			ui.Box().Style(s.Size(40), s.Background(func() s.Color { return tokens().Control.On }))
+		}).Style(s.Width(40), s.Height(40))
+	}, 120, 100, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+
+	checkColor(t, tester, 20, 20, kit.Palette(true, kit.Violet).Control.On)
+	local.Set(nil)
+	tester.Frame()
+	checkColor(t, tester, 20, 20, kit.Palette(false, kit.Blue).Control.On)
+}
+
+func TestSiblingThemeScopesSharingPointerIsolateUpdatesAndCleanup(t *testing.T) {
+	shared := kit.Palette(true, kit.Violet).Theme()
+	sigA := ui.NewSignal(shared)
+	sigB := ui.NewSignal(shared)
+	showA := ui.NewSignal(true)
+	revealA := ui.NewSignal(true)
+	revealB := ui.NewSignal(false)
+
+	tester := ui.NewTesterWith(func() {
+		ui.Current().SetTheme(kit.Palette(false, kit.Amber).Theme())
+		ui.Column().Children(func() {
+			ui.Show(showA.Get, func() {
+				kit.ThemeScope(sigA, func() {
+					ui.Show(revealA.Get, func() {
+						ta := kit.CurrentTokens()
+						ui.Box().Style(s.Size(40), s.Background(func() s.Color { return ta().Control.On }))
+					})
+				}).Style(s.Width(40), s.Height(40))
+			})
+			kit.ThemeScope(sigB, func() {
+				ui.Show(revealB.Get, func() {
+					tb := kit.CurrentTokens()
+					ui.Box().Style(s.Size(40), s.Background(func() s.Color { return tb().Control.On }))
+				})
+			}).Style(s.Width(40), s.Height(40))
+		})
+	}, 120, 120, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+
+	checkColor(t, tester, 20, 20, kit.Palette(true, kit.Violet).Control.On)
+
+	// Updating sigB must not alter sigA's deferred child.
+	sigB.Set(kit.Palette(false, kit.Blue).Theme())
+	tester.Frame()
+	checkColor(t, tester, 20, 20, kit.Palette(true, kit.Violet).Control.On)
+
+	// Reset sigB back to shared, unmount A, then reveal B's deferred child:
+	// unmounting A must not delete B's byRef mapping.
+	sigB.Set(shared)
+	tester.Frame()
+	showA.Set(false)
+	tester.Frame()
+	revealB.Set(true)
+	tester.Frame()
+	// Now B is at top (y=20) since A unmounted.
+	checkColor(t, tester, 20, 20, kit.Palette(true, kit.Violet).Control.On)
+
+	sigB.Set(kit.Palette(true, kit.Green).Theme())
+	tester.Frame()
+	checkColor(t, tester, 20, 20, kit.Palette(true, kit.Green).Control.On)
 }

@@ -43,8 +43,9 @@ func pushTokenScope(reader func() Tokens) func() {
 	tokenScopes.mu.Unlock()
 	return func() {
 		tokenScopes.mu.Lock()
-		if len(tokenScopes.stack) > 0 {
-			tokenScopes.stack = tokenScopes.stack[:len(tokenScopes.stack)-1]
+		if n := len(tokenScopes.stack); n > 0 {
+			tokenScopes.stack[n-1] = nil
+			tokenScopes.stack = tokenScopes.stack[:n-1]
 		}
 		tokenScopes.mu.Unlock()
 	}
@@ -59,6 +60,24 @@ func peekTokenScope() func() Tokens {
 	return tokenScopes.stack[len(tokenScopes.stack)-1]
 }
 
+func registerScopeRef(ref *ui.Theme, reader func() Tokens) {
+	tokenScopes.mu.Lock()
+	if tokenScopes.byRef == nil {
+		tokenScopes.byRef = map[*ui.Theme]func() Tokens{}
+	}
+	tokenScopes.byRef[ref] = reader
+	tokenScopes.mu.Unlock()
+}
+
+func unregisterScopeRef(ref *ui.Theme) {
+	if ref == nil {
+		return
+	}
+	tokenScopes.mu.Lock()
+	delete(tokenScopes.byRef, ref)
+	tokenScopes.mu.Unlock()
+}
+
 // CurrentTokens returns a reactive Tokens reader bound to the nearest KitProvider
 // or ThemeScope (including nested ThemeScopes), falling back to TokensOf(ui.Current().Theme()).
 // Call inside a view or component builder, and invoke the returned reader inside bindings.
@@ -67,20 +86,18 @@ func CurrentTokens() func() Tokens {
 		return scoped
 	}
 	window := ui.Current()
-	return func() Tokens {
-		theme := window.Theme()
+	initial := ui.Untrack(window.Theme)
+	if initial != nil {
 		tokenScopes.mu.RLock()
-		reader := tokenScopes.byRef[theme]
+		reader := tokenScopes.byRef[initial]
 		tokenScopes.mu.RUnlock()
 		if reader != nil {
-			return reader()
+			return reader
 		}
-		return TokensOf(theme)
 	}
-}
-
-func windowTokensFallback() Tokens {
-	return TokensOf(ui.Current().Theme())
+	return func() Tokens {
+		return TokensOf(window.Theme())
+	}
 }
 
 // KitProvider owns the window theme and motion settings for its lifetime.
@@ -165,64 +182,84 @@ func drawReveal(painter *ui.Painter, bounds ui.Rect, previous s.Color, reveal Re
 
 // ThemeScope keeps native controls, overlays, and scoped Tokens in the local theme.
 func ThemeScope[Theme ui.ThemeValue](theme Theme, content func()) ui.Element {
+	window := ui.Current()
 	parent := peekTokenScope()
 	if parent == nil {
-		parent = windowTokensFallback
+		parent = func() Tokens { return TokensOf(window.Theme()) }
 	}
 	var reader func() Tokens
-	var trackTheme func() *ui.Theme
+	var readTheme func() *ui.Theme
 	switch value := any(theme).(type) {
 	case *ui.Theme:
 		if value == nil {
 			reader = parent
-		} else {
-			resolved := TokensOf(value)
-			reader = func() Tokens { return resolved }
+			return ui.Themed(value).Children(func() {
+				defer pushTokenScope(reader)()
+				content()
+			})
 		}
+		clone := *value
+		ref := &clone
+		resolved := TokensOf(ref)
+		reader = func() Tokens { return resolved }
+		registerScopeRef(ref, reader)
+		ui.OnCleanup(func() { unregisterScopeRef(ref) })
+		return ui.Themed(ref).Children(func() {
+			defer pushTokenScope(reader)()
+			content()
+		})
 	case func() *ui.Theme:
-		reader = func() Tokens {
-			if local := value(); local != nil {
-				return TokensOf(local)
-			}
-			return parent()
-		}
+		readTheme = value
 	case *ui.Signal[*ui.Theme]:
-		trackTheme = value.Get
+		readTheme = value.Get
 	case *ui.Memo[*ui.Theme]:
-		trackTheme = value.Get
+		readTheme = value.Get
 	case *ui.Async[*ui.Theme]:
-		trackTheme = value.Get
+		readTheme = value.Get
 	}
-	if trackTheme != nil {
-		memo := ui.NewMemo(func() Tokens {
-			if local := trackTheme(); local != nil {
-				return TokensOf(local)
+
+	memo := ui.NewMemo(func() Tokens {
+		if local := readTheme(); local != nil {
+			return TokensOf(local)
+		}
+		return parent()
+	})
+	reader = memo.Get
+	var lastLocal, activeRef *ui.Theme
+	themedArg := func() *ui.Theme {
+		local := readTheme()
+		if local == nil {
+			if activeRef != nil {
+				unregisterScopeRef(activeRef)
+				activeRef = nil
+				lastLocal = nil
 			}
-			return parent()
-		})
-		reader = memo.Get
-		var registered []*ui.Theme
-		ui.Watch(trackTheme, func(current, _ *ui.Theme) {
-			if current == nil {
-				return
-			}
-			tokenScopes.mu.Lock()
-			if tokenScopes.byRef == nil {
-				tokenScopes.byRef = map[*ui.Theme]func() Tokens{}
-			}
-			tokenScopes.byRef[current] = reader
-			tokenScopes.mu.Unlock()
-			registered = append(registered, current)
-		})
-		ui.OnCleanup(func() {
-			tokenScopes.mu.Lock()
-			for _, ref := range registered {
-				delete(tokenScopes.byRef, ref)
-			}
-			tokenScopes.mu.Unlock()
-		})
+			return nil
+		}
+		if local == lastLocal && activeRef != nil {
+			return activeRef
+		}
+		clone := *local
+		nextRef := &clone
+		tokenScopes.mu.Lock()
+		if tokenScopes.byRef == nil {
+			tokenScopes.byRef = map[*ui.Theme]func() Tokens{}
+		}
+		if activeRef != nil {
+			delete(tokenScopes.byRef, activeRef)
+		}
+		tokenScopes.byRef[nextRef] = reader
+		tokenScopes.mu.Unlock()
+		activeRef = nextRef
+		lastLocal = local
+		return activeRef
 	}
-	return ui.Themed(theme).Children(func() {
+	ui.OnCleanup(func() {
+		unregisterScopeRef(activeRef)
+		activeRef = nil
+		lastLocal = nil
+	})
+	return ui.Themed(themedArg).Children(func() {
 		defer pushTokenScope(reader)()
 		content()
 	})
