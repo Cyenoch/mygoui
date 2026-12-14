@@ -83,9 +83,11 @@
       const label = loader.querySelector('#status')
       const bar = loader.querySelector('progress')
       function fail(error) {
+        if (!loader.isConnected) document.body.append(loader)
         loader.style.removeProperty('opacity')
         loader.style.removeProperty('pointer-events')
-        label.textContent = 'Could not start mygoui. ' + error.message
+        const message = error?.message || String(error)
+        label.textContent = 'mygoui failed. ' + message
         bar.hidden = true
         loader.querySelector('button').hidden = false
       }

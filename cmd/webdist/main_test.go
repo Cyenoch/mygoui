@@ -98,6 +98,11 @@ func TestWebDist(t *testing.T) {
 			t.Fatal("second build changed index.html")
 		}
 		first = html
+		_, failure, _ := strings.Cut(string(html), "function fail(error) {")
+		if !strings.Contains(failure, "if (!loader.isConnected) document.body.append(loader)") ||
+			!strings.Contains(failure, "error?.message || String(error)") {
+			t.Error("runtime failures must restore the dismissed loader and handle non-Error rejections")
+		}
 		files, err := filepath.Glob(filepath.Join(dir, "icons-catalog.*.json"))
 		if err != nil || len(files) != 1 {
 			t.Fatalf("assets: %v, %v", files, err)
