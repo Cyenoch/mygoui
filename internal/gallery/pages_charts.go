@@ -50,9 +50,9 @@ func chartsPages() []*docPage {
 				"Track one or more continuous metrics over time when trend shape matters most.",
 			},
 			API: []apiRow{
-				{"data / series", "[]LinePoint / []LineSeries", "Time points and series definitions"},
-				{"Curve", "chart.Curve", "CurveMonotone (default) or CurveLinear"},
-				{"HideLegend / OnHover", "bool / func(int)", "Hide series toggle pills or observe scrubbed point index"},
+				{"data / series", "[]LinePoint / []LineSeries", "", "Time points and series definitions"},
+				{"Curve", "chart.Curve", "", "CurveMonotone (default) or CurveLinear"},
+				{"HideLegend / OnHover", "bool / func(int)", "", "Hide series toggle pills or observe scrubbed point index"},
 			},
 			Keyboard: []keyRow{
 				{"Left / Right / Home / End", "Scrub data points across the plot area"},
@@ -93,8 +93,8 @@ func chartsPages() []*docPage {
 				"Compare discrete categories or period totals side-by-side or stacked.",
 			},
 			API: []apiRow{
-				{"Stacked / ShowAverage", "bool", "Stack multiple BarSeries via chart.Stack or draw dashed mean rule"},
-				{"Series", "[]BarSeries", "Optional multi-series keys and Oklab colors"},
+				{"Stacked / ShowAverage", "bool", "", "Stack multiple BarSeries via chart.Stack or draw dashed mean rule"},
+				{"Series", "[]BarSeries", "", "Optional multi-series keys and Oklab colors"},
 			},
 			Keyboard: []keyRow{
 				{"Left / Right / Home / End", "Move active bar highlight across categories"},
@@ -153,9 +153,9 @@ func chartsPages() []*docPage {
 				"Show how 3–6 parts make up a single whole alongside exact shares in the legend.",
 			},
 			API: []apiRow{
-				{"Size / Thickness", "float32", "Ring outer diameter (default 196) and stroke thickness (default 24)"},
-				{"TotalLabel / Unit", "string", "Center resting label and value suffix"},
-				{"HideLegend", "bool", "Hide the interactive breakdown list"},
+				{"Size / Thickness", "float32", "", "Ring outer diameter (default 196) and stroke thickness (default 24)"},
+				{"TotalLabel / Unit", "string", "", "Center resting label and value suffix"},
+				{"HideLegend", "bool", "", "Hide the interactive breakdown list"},
 			},
 			Preview: func(_ int) {
 				kit.DonutChart([]kit.DonutSlice{
@@ -185,8 +185,8 @@ func chartsPages() []*docPage {
 				"Embed compact momentum lines inside StatCard tiles or DataTable summary cells.",
 			},
 			API: []apiRow{
-				{"Tone / Color", "BadgeTone / style.Color", "Semantic color tone or custom stroke color"},
-				{"Area / Interactive", "bool", "Gradient area under line and chart.Select hover scrubbing"},
+				{"Tone / Color", "BadgeTone / style.Color", "", "Semantic color tone or custom stroke color"},
+				{"Area / Interactive", "bool", "", "Gradient area under line and chart.Select hover scrubbing"},
 			},
 			Preview: func(_ int) {
 				demoRow(func() {
@@ -243,9 +243,9 @@ func chartsPages() []*docPage {
 				"Communicate single bounded resource utilization against clear warning and danger thresholds.",
 			},
 			API: []apiRow{
-				{"value", "ui.FloatValue", "Static number, func() float64, or reactive signal"},
-				{"Min / Max / Unit", "float64 / string", "Domain bounds (default 0..100) and suffix unit (default %)"},
-				{"Semicircle / Thresholds", "bool / []GaugeThreshold", "180deg semicircle mode and threshold tone/label rules"},
+				{"value", "ui.FloatValue", "", "Static number, func() float64, or reactive signal"},
+				{"Min / Max / Unit", "float64 / string", "", "Domain bounds (default 0..100) and suffix unit (default %)"},
+				{"Semicircle / Thresholds", "bool / []GaugeThreshold", "", "180deg semicircle mode and threshold tone/label rules"},
 			},
 			Preview: func(_ int) {
 				val := ui.NewSignal(64.0)
@@ -292,9 +292,9 @@ func chartsPages() []*docPage {
 				"Reveal daily cadence, streaks, and quiet periods across weeks or months.",
 			},
 			API: []apiRow{
-				{"days", "[]ActivityDay", "Date (YYYY-MM-DD) and Count entries"},
-				{"Color / WeekStartsOn", "style.Color / time.Weekday", "Optional custom peak color (defaults to active Accent) and week start"},
-				{"Selected / OnSelect", "*ui.Signal[string] / func(string, int)", "Selected date ring and click/Enter callback"},
+				{"days", "[]ActivityDay", "", "Date (YYYY-MM-DD) and Count entries"},
+				{"Color / WeekStartsOn", "style.Color / time.Weekday", "", "Optional custom peak color (defaults to active Accent) and week start"},
+				{"Selected / OnSelect", "*ui.Signal[string] / func(string, int)", "", "Selected date ring and click/Enter callback"},
 			},
 			Keyboard: []keyRow{
 				{"Arrow keys", "Move cell focus across days and weeks"},

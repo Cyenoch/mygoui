@@ -347,11 +347,14 @@ func TokensOf(theme *ui.Theme) Tokens {
 		tokens.Control.ThumbOn = neutrals[0]
 		tokens.Control.OnSubtle = resolvedAccent.Alpha(.10)
 	}
+	base := tokens
 	if theme.Background.IsSet() {
 		tokens.Background = theme.Resolve(theme.Background)
 	}
 	if theme.Surface.IsSet() {
 		tokens.Surface = theme.Resolve(theme.Surface)
+	} else if theme.Background.IsSet() && tokens.Background != base.Background {
+		tokens.Surface = tokens.Background
 	}
 	if theme.SurfaceHover.IsSet() {
 		tokens.SurfaceHover = theme.Resolve(theme.SurfaceHover)
@@ -368,6 +371,44 @@ func TokensOf(theme *ui.Theme) Tokens {
 	}
 	if theme.BorderStrong.IsSet() {
 		tokens.BorderStrong = theme.Resolve(theme.BorderStrong)
+	}
+	customSurface := tokens.Background != base.Background || tokens.Surface != base.Surface
+	if customSurface {
+		mutedMix := float32(.04)
+		if theme.Dark {
+			mutedMix = .06
+		}
+		if !theme.SurfaceHover.IsSet() {
+			tokens.SurfaceHover = tokens.Surface.MixOklab(tokens.Foreground, mutedMix)
+		}
+		if theme.SurfaceHover.IsSet() && tokens.SurfaceHover != tokens.Surface {
+			tokens.SurfaceMuted = tokens.SurfaceHover
+		} else {
+			tokens.SurfaceMuted = tokens.Surface.MixOklab(tokens.Foreground, mutedMix)
+		}
+		if theme.Dark {
+			tokens.SurfaceRaised = tokens.Surface.MixOklab(tokens.Foreground, .045)
+		} else {
+			tokens.SurfaceRaised = tokens.Surface.MixOklab(neutrals[0], .45)
+		}
+		tokens.Control.Track = tokens.Surface.MixOklab(tokens.Foreground, .14)
+		tokens.Control.TrackHover = tokens.Surface.MixOklab(tokens.Foreground, .20)
+	}
+	if tokens.Border != base.Border || customSurface {
+		if !theme.Border.IsSet() {
+			tokens.Border = tokens.Surface.MixOklab(tokens.Foreground, .16)
+			tokens.AccentBorder = tokens.Border.MixOklab(tokens.Accent, .42)
+		}
+		tokens.BorderSubtle = tokens.Surface.MixOklab(tokens.Border, .55)
+		if !theme.BorderStrong.IsSet() {
+			tokens.BorderStrong = tokens.Border.MixOklab(tokens.Foreground, .22)
+		}
+	}
+	if tokens.Foreground != base.Foreground || customSurface {
+		tokens.TextSecondary = tokens.Foreground.MixOklab(tokens.Surface, .28)
+		if !theme.TextMuted.IsSet() {
+			tokens.TextMuted = tokens.Foreground.MixOklab(tokens.Surface, .48)
+		}
 	}
 	if theme.Focus.IsSet() {
 		tokens.Focus = theme.Resolve(theme.Focus)

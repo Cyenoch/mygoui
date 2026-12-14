@@ -765,7 +765,6 @@ func Toolbar(label string, content func(), attrs ...style.Attr) ui.Element {
 	tokens := CurrentTokens()
 	vibrant := ui.Current().Vibrancy()
 	el := ui.Toolbar(func() {
-		defer pushButtonAlignScope(style.Center)()
 		if content != nil {
 			content()
 		}

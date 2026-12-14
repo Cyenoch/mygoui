@@ -28,10 +28,10 @@ kit.ChatThread(msgs, kit.ChatThreadOptions{
 				"Build AI assistant panels, support threads, or team chat logs that stay pinned to the newest message.",
 			},
 			API: []apiRow{
-				{"messages", "ui.ListValue[ChatMessage]", "Static slice, signal, or reactive reader of messages"},
-				{"Typing / TypingLabel", "func() bool / string", "Shows animated TextShimmer typing indicator at the end"},
-				{"OnSend / ComposerSlot", "func(string) / func()", "Handles Enter/button sends or replaces the bottom composer"},
-				{"HideCopy / HideComposer", "bool", "Hide per-message copy buttons or bottom input bar"},
+				{"messages", "ui.ListValue[ChatMessage]", "", "Static slice, signal, or reactive reader of messages"},
+				{"Typing / TypingLabel", "func() bool / string", "", "Shows animated TextShimmer typing indicator at the end"},
+				{"OnSend / ComposerSlot", "func(string) / func()", "", "Handles Enter/button sends or replaces the bottom composer"},
+				{"HideCopy / HideComposer", "bool", "", "Hide per-message copy buttons or bottom input bar"},
 			},
 			Keyboard: []keyRow{
 				{"Enter", "Send composer message when input is non-empty"},
@@ -80,9 +80,9 @@ kit.ChatThread(msgs, kit.ChatThreadOptions{
 				"Attach threaded review notes, issue discussions, or document annotations with nested replies.",
 			},
 			API: []apiRow{
-				{"comments", "ui.ListValue[CommentItem]", "Root comments and nested Replies tree"},
-				{"OnReply / OnReact", "callbacks", "Optional hooks when user submits a reply or toggles a reaction"},
-				{"HideComposer", "bool", "Hide the root comment composer at the bottom"},
+				{"comments", "ui.ListValue[CommentItem]", "", "Root comments and nested Replies tree"},
+				{"OnReply / OnReact", "callbacks", "", "Optional hooks when user submits a reply or toggles a reaction"},
+				{"HideComposer", "bool", "", "Hide the root comment composer at the bottom"},
 			},
 			Preview: func(_ int) {
 				comments := ui.NewSignalFunc([]kit.CommentItem{
@@ -126,9 +126,9 @@ kit.NotificationCenter(items, kit.NotificationCenterOptions{})`,
 				"Provide an app-wide inbox for async task completions, mentions, and system alerts.",
 			},
 			API: []apiRow{
-				{"items", "*ui.Signal[[]NotificationItem]", "Caller-owned notification list"},
-				{"Open / Placement", "*ui.Signal[bool] / ui.Placement", "Controlled popover open state and anchor placement"},
-				{"OnMarkRead / OnMarkAllRead / OnDismiss / OnClearRead", "callbacks", "Optional sync hooks on item actions"},
+				{"items", "*ui.Signal[[]NotificationItem]", "", "Caller-owned notification list"},
+				{"Open / Placement", "*ui.Signal[bool] / ui.Placement", "", "Controlled popover open state and anchor placement"},
+				{"OnMarkRead / OnMarkAllRead / OnDismiss / OnClearRead", "callbacks", "", "Optional sync hooks on item actions"},
 			},
 			Preview: func(_ int) {
 				items := ui.NewSignalFunc([]kit.NotificationItem{
@@ -167,10 +167,10 @@ kit.NotificationCenter(items, kit.NotificationCenterOptions{})`,
 				"Present a small horizontal sequence of featured cards, templates, or onboarding highlights.",
 			},
 			API: []apiRow{
-				{"slides", "[]func()", "Slide builder closures rendered inside SnapPaged ScrollView"},
-				{"Index", "*ui.Signal[int]", "Optional controlled active slide index"},
-				{"SlideWidth / Gap", "float32", "Card width (default 300) and inter-slide gap (default 14)"},
-				{"Loop / AutoPlay", "bool / time.Duration", "Wrap-around navigation and ReduceMotion-safe rotation"},
+				{"slides", "[]func()", "", "Slide builder closures rendered inside SnapPaged ScrollView"},
+				{"Index", "*ui.Signal[int]", "", "Optional controlled active slide index"},
+				{"SlideWidth / Gap", "float32", "", "Card width (default 300) and inter-slide gap (default 14)"},
+				{"Loop / AutoPlay", "bool / time.Duration", "", "Wrap-around navigation and ReduceMotion-safe rotation"},
 			},
 			Keyboard: []keyRow{
 				{"Left / Right", "Step to previous or next slide"},
@@ -225,9 +225,9 @@ kit.ImageCompare(beforeLayer, afterLayer, kit.ImageCompareOptions{
 				"Compare light vs dark UI states, compression quality, or before/after visual renders.",
 			},
 			API: []apiRow{
-				{"before / after", "func()", "Arbitrary ui.Element builders layered inside the comparison frame"},
-				{"Position", "*ui.Signal[float64]", "Split percentage (0..100, default 50)"},
-				{"Vertical / HideLabels", "bool", "Switch to top/bottom split or hide Before/After pills"},
+				{"before / after", "func()", "", "Arbitrary ui.Element builders layered inside the comparison frame"},
+				{"Position", "*ui.Signal[float64]", "", "Split percentage (0..100, default 50)"},
+				{"Vertical / HideLabels", "bool", "", "Switch to top/bottom split or hide Before/After pills"},
 			},
 			Keyboard: []keyRow{
 				{"Arrow keys", "Move split divider by 1% (hold Shift for 10%)"},
@@ -286,8 +286,8 @@ kit.ImageCompare(beforeLayer, afterLayer, kit.ImageCompareOptions{
 				"Keep dense settings or status cards scannable while offering expandable inline details.",
 			},
 			API: []apiRow{
-				{"Open / DefaultOpen", "*ui.Signal[bool] / bool", "Controlled or initial expanded state"},
-				{"Description / Leading / Footer", "string / func()", "Optional card subtitle, leading icon slot, and expanded footer"},
+				{"Open / DefaultOpen", "*ui.Signal[bool] / bool", "", "Controlled or initial expanded state"},
+				{"Description / Leading / Footer", "string / func()", "", "Optional card subtitle, leading icon slot, and expanded footer"},
 			},
 			Keyboard: []keyRow{
 				{"Enter / Space", "Toggle card expansion"},
@@ -329,9 +329,9 @@ kit.AnimatedCounter(val, kit.AnimatedCounterOptions{
 				"Display live KPI totals, active connections, or financial readouts without layout jitter.",
 			},
 			API: []apiRow{
-				{"value", "ui.FloatValue", "Number, func() float64, *ui.Signal[float64], or *ui.Memo[float64]"},
-				{"Prefix / Suffix", "string", "Currency symbol or unit suffix"},
-				{"Decimals / NoComma", "int / bool", "Decimal precision and optional comma grouping toggle"},
+				{"value", "ui.FloatValue", "", "Number, func() float64, *ui.Signal[float64], or *ui.Memo[float64]"},
+				{"Prefix / Suffix", "string", "", "Currency symbol or unit suffix"},
+				{"Decimals / NoComma", "int / bool", "", "Decimal precision and optional comma grouping toggle"},
 			},
 			Preview: func(_ int) {
 				revenue := ui.NewSignal(48920.0)
@@ -377,9 +377,9 @@ kit.AnimatedCounter(val, kit.AnimatedCounterOptions{
 				"Indicate active AI reasoning, tool execution, or background indexing on a single calm line.",
 			},
 			API: []apiRow{
-				{"text", "ui.StringValue", "Static string or reactive string binding"},
-				{"Active", "func() bool", "When false, settles to solid Foreground text"},
-				{"Duration", "time.Duration", "Sweep cycle duration (default 1800ms)"},
+				{"text", "ui.StringValue", "", "Static string or reactive string binding"},
+				{"Active", "func() bool", "", "When false, settles to solid Foreground text"},
+				{"Duration", "time.Duration", "", "Sweep cycle duration (default 1800ms)"},
 			},
 			Preview: func(_ int) {
 				active := ui.NewSignal(true)
@@ -397,6 +397,153 @@ kit.AnimatedCounter(val, kit.AnimatedCounterOptions{
 						})
 					}, s.Padding(18))
 					kit.Switch(active, "Shimmer active", kit.CheckOptions{})
+				})
+			},
+		},
+		{
+			ID:       "TextReveal",
+			Title:    "Text reveal",
+			Summary:  "Staggered word-by-word and line-by-line entrance animation powered by LivePose and LiveOpacity, honoring ReduceMotion.",
+			Keywords: "text reveal stagger entrance animation words lines livepose",
+			Code: `replay := ui.NewSignal(0)
+kit.TextReveal("Crafted native motion", kit.TextRevealOptions{
+	Mode:   kit.RevealByWord,
+	Replay: replay,
+})`,
+			WhenToUse: []string{
+				"Introduce hero headings, section titles, or multi-line callouts with calm staggered rhythm.",
+			},
+			WhenNotToUse: []string{
+				"Avoid on dense body paragraphs or frequently updating status badges.",
+			},
+			API: []apiRow{
+				{"Mode", "TextRevealMode", "RevealByWord", "Split and stagger by words (RevealByWord) or lines (RevealByLine)"},
+				{"Replay", "*ui.Signal[int]", "nil", "Incrementing the signal replays the entrance reveal"},
+				{"Stagger", "time.Duration", "40ms / 80ms", "Delay between consecutive words or lines"},
+				{"OffsetY", "float32", "8", "Initial vertical offset in DIPs before rising to 0"},
+			},
+			Preview: func(_ int) {
+				replay := ui.NewSignal(0)
+				demoStack(func() {
+					kit.Surface(func() {
+						ui.Column().BaseStyle(s.Gap(12)).Children(func() {
+							kit.TextReveal("Crafted native motion with Oklab clarity", kit.TextRevealOptions{
+								Mode:   kit.RevealByWord,
+								Replay: replay,
+							})
+							kit.TextReveal("Staggered word and line entrances\nSettle immediately under ReduceMotion", kit.TextRevealOptions{
+								Mode:      kit.RevealByLine,
+								Replay:    replay,
+								TextStyle: []s.Attr{s.FontSize(kit.TypeScale.SM), s.FontWeight(kit.TypeScale.BodyWeight)},
+							})
+						})
+					}, s.Padding(20))
+					demoRow(func() {
+						kit.Button("Replay reveal", kit.ButtonOptions{Variant: kit.Secondary, Size: kit.Small}).OnClick(func() {
+							replay.Set(replay.Peek() + 1)
+						})
+					})
+				})
+			},
+		},
+		{
+			ID:       "TextMorph",
+			Title:    "Text morph",
+			Summary:  "Shared-glyph text morphing with smooth spring width transitions when reactive labels change.",
+			Keywords: "text morph magic move glyphs width transition label",
+			Code: `saved := ui.NewSignal(false)
+kit.TextMorph(func() string {
+	if saved.Get() {
+		return "Saved"
+	}
+	return "Save draft"
+})`,
+			WhenToUse: []string{
+				"Transition short status labels, button captions, or live state titles with shared characters.",
+			},
+			API: []apiRow{
+				{"text", "func() string", "—", "Reactive string callback observed for morph transitions"},
+				{"Animation", "ui.Animation", "Spring.Morph", "Spring or curve driving glyph travel and container width"},
+				{"Style / TextStyle", "[]s.Attr", "nil", "Outer clipped box style and inner ui.Text attributes"},
+			},
+			Preview: func(_ int) {
+				states := []string{"Save draft", "Deploying...", "Saved", "Ready to ship"}
+				idx := ui.NewSignal(0)
+				demoStack(func() {
+					kit.Surface(func() {
+						ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(10)).Children(func() {
+							ui.Icon(lucide.Sparkles()).BaseStyle(s.Size(16)).AccessHidden(true)
+							kit.TextMorph(func() string {
+								return states[idx.Get()%len(states)]
+							}, kit.TextMorphOptions{
+								TextStyle: []s.Attr{s.FontSize(kit.TypeScale.LG), s.FontWeight(kit.TypeScale.HeadingWeight)},
+							})
+						})
+					}, s.Padding(20))
+					demoRow(func() {
+						kit.Button("Cycle label", kit.ButtonOptions{Variant: kit.Secondary, Size: kit.Small}).OnClick(func() {
+							idx.Set((idx.Peek() + 1) % len(states))
+						})
+					})
+				})
+			},
+		},
+		{
+			ID:       "SlotText",
+			Title:    "Slot text",
+			Summary:  "Clipped vertical slot roller for numbers and short status words via LivePose and LiveOpacity, snapping under ReduceMotion.",
+			Keywords: "slot text ticker roll counter vertical number status",
+			Code: `count := ui.NewSignal(128)
+kit.SlotText(func() string {
+	return fmt.Sprintf("%d", count.Get())
+})`,
+			WhenToUse: []string{
+				"Animate discrete counters, queue depths, or compact status pills vertically in place.",
+			},
+			API: []apiRow{
+				{"text", "func() string", "—", "Reactive string provider triggering vertical slot transitions"},
+				{"Direction", "SlotTextDirection", "SlotUp", "SlotUp (slides upward) or SlotDown (slides downward)"},
+				{"OffsetY", "float32", "18", "Vertical travel distance in DIPs inside the clipped frame"},
+			},
+			Preview: func(_ int) {
+				count := ui.NewSignal(128)
+				statuses := []string{"Queued", "Building", "Healthy"}
+				statusIdx := ui.NewSignal(0)
+				demoStack(func() {
+					demoRow(func() {
+						kit.Surface(func() {
+							ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(10)).Children(func() {
+								demoMutedNote("Workers")
+								kit.SlotText(func() string {
+									return fmt.Sprintf("%d", count.Get())
+								}, kit.SlotTextOptions{
+									TextStyle: []s.Attr{s.FontSize(kit.TypeScale.XL), s.FontWeight(kit.TypeScale.HeadingWeight)},
+								})
+							})
+						}, s.Padding(16))
+						kit.Surface(func() {
+							ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(10)).Children(func() {
+								demoMutedNote("State")
+								kit.SlotText(func() string {
+									return statuses[statusIdx.Get()%len(statuses)]
+								}, kit.SlotTextOptions{
+									Direction: kit.SlotDown,
+									TextStyle: []s.Attr{s.FontSize(kit.TypeScale.Base), s.FontWeight(kit.TypeScale.LabelWeight)},
+								})
+							})
+						}, s.Padding(16))
+					})
+					demoRow(func() {
+						kit.Button("+1 worker", kit.ButtonOptions{Variant: kit.Secondary, Size: kit.Small}).OnClick(func() {
+							count.Set(count.Peek() + 1)
+						})
+						kit.Button("-1 worker", kit.ButtonOptions{Variant: kit.Ghost, Size: kit.Small}).OnClick(func() {
+							count.Set(max(0, count.Peek()-1))
+						})
+						kit.Button("Next status", kit.ButtonOptions{Variant: kit.Secondary, Size: kit.Small}).OnClick(func() {
+							statusIdx.Set((statusIdx.Peek() + 1) % len(statuses))
+						})
+					})
 				})
 			},
 		},

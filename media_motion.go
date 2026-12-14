@@ -839,3 +839,243 @@ func TextShimmer[Text ui.StringValue](text Text, options TextShimmerOptions) ui.
 
 	return el
 }
+
+// TextRevealMode selects word-by-word or line-by-line staggered reveal in TextReveal.
+type TextRevealMode uint8
+
+const (
+	RevealByWord TextRevealMode = iota
+	RevealByLine
+)
+
+// TextRevealOptions configures TextReveal.
+type TextRevealOptions struct {
+	Mode      TextRevealMode
+	Replay    *ui.Signal[int]
+	Stagger   time.Duration
+	OffsetY   float32
+	Style     []s.Attr
+	TextStyle []s.Attr
+}
+
+// TextReveal animates text words or lines rising into view with staggered opacity
+// and Y translation via LivePose/LiveOpacity, settling immediately under ReduceMotion.
+func TextReveal(text string, opts ...TextRevealOptions) ui.Element {
+	var opt TextRevealOptions
+	if len(opts) > 0 {
+		opt = opts[0]
+	}
+	tokens := CurrentTokens()
+	window := ui.Current()
+	stagger := opt.Stagger
+	if stagger <= 0 {
+		if opt.Mode == RevealByLine {
+			stagger = defaults.Stagger.Line
+		} else {
+			stagger = defaults.Stagger.Word
+		}
+	}
+	offsetY := opt.OffsetY
+	if offsetY == 0 {
+		offsetY = 8
+	}
+
+	var parts []string
+	if opt.Mode == RevealByLine {
+		parts = strings.Split(text, "\n")
+	} else {
+		parts = strings.Fields(text)
+	}
+	if len(parts) == 0 {
+		return ui.Text("").BaseStyle(s.FontSize(TypeScale.LG)).Style(opt.Style...)
+	}
+
+	root := ui.Row().Role(ui.RoleGroup).Label(text).
+		BaseStyle(s.Direction(s.Horizontal), s.Wrap(true), s.GapX(5), s.GapY(2), s.MinWidth(0))
+	if opt.Mode == RevealByLine {
+		root = ui.Column().Role(ui.RoleGroup).Label(text).
+			BaseStyle(s.Gap(4), s.MinWidth(0))
+	}
+	root.Style(opt.Style...)
+
+	return root.Children(func() {
+		for i, chunk := range parts {
+			delay := time.Duration(i) * stagger
+			op := ui.NewAnimated(0, ui.Animation{})
+			y := ui.NewAnimated(offsetY, ui.Animation{})
+			play := func() {
+				if ui.Untrack(window.Preferences).ReduceMotion {
+					op.Jump(1)
+					y.Jump(0)
+					return
+				}
+				op.Jump(0)
+				y.Jump(offsetY)
+				op.Animate(1, ui.Animation{
+					Duration:  defaults.Duration.Standard,
+					Ease:      defaults.Ease.Enter,
+					Delay:     delay,
+					NonMotion: true,
+				})
+				yAnim := defaults.Spring.Smooth
+				yAnim.Delay = delay
+				y.Animate(0, yAnim)
+			}
+			play()
+			if opt.Replay != nil {
+				ui.Watch(opt.Replay.Get, func(_, _ int) { play() })
+			}
+			ui.Watch(func() bool { return window.Preferences().ReduceMotion }, func(red, _ bool) {
+				if red {
+					op.Jump(1)
+					y.Jump(0)
+				}
+			})
+
+			ui.Text(chunk).
+				BaseStyle(s.FontSize(TypeScale.LG), s.FontWeight(TypeScale.HeadingWeight)).
+				Style(s.TextColor(func() s.Color { return tokens().Foreground })).
+				Style(opt.TextStyle...).
+				Style(ui.LiveOpacity(op), ui.LivePose(ui.AnimatedPose{Y: y}))
+		}
+	})
+}
+
+// TextMorphOptions configures TextMorph.
+type TextMorphOptions struct {
+	Animation ui.Animation
+	Style     []s.Attr
+	TextStyle []s.Attr
+}
+
+// TextMorph smoothly morphs shared glyphs and springs container width when its
+// reactive string changes, degrading to a crisp fade under ReduceMotion.
+func TextMorph(text func() string, opts ...TextMorphOptions) ui.Element {
+	var opt TextMorphOptions
+	if len(opts) > 0 {
+		opt = opts[0]
+	}
+	tokens := CurrentTokens()
+	anim := opt.Animation
+	if anim.Duration == 0 && anim.Ease == nil && anim.Spring == (ui.SpringOptions{}) {
+		anim = defaults.Spring.Morph
+	}
+	read := text
+	if read == nil {
+		read = func() string { return "" }
+	}
+
+	return ui.Box().
+		BaseStyle(
+			s.Width(s.Fit), s.Overflow(s.Clip), s.NoShrink(true),
+			ui.Animate(&ui.Transition{Animation: anim, Width: true}),
+		).
+		Style(opt.Style...).
+		Children(func() {
+			ui.Text(read).
+				BaseStyle(s.FontSize(TypeScale.Base), s.FontWeight(TypeScale.LabelWeight), s.NoWrap(true)).
+				Style(s.TextColor(func() s.Color { return tokens().Foreground })).
+				Style(opt.TextStyle...).
+				ContentTransition(ui.ContentTransition{Morph: true, Animation: anim})
+		})
+}
+
+// SlotTextDirection selects vertical roll direction for SlotText.
+type SlotTextDirection uint8
+
+const (
+	SlotUp SlotTextDirection = iota
+	SlotDown
+)
+
+// SlotTextOptions configures SlotText.
+type SlotTextOptions struct {
+	Direction SlotTextDirection
+	OffsetY   float32
+	Style     []s.Attr
+	TextStyle []s.Attr
+}
+
+// SlotText rolls changing numeric or short status labels vertically inside a
+// clipped slot via LivePose/LiveOpacity, replacing immediately under ReduceMotion.
+func SlotText(text func() string, opts ...SlotTextOptions) ui.Element {
+	var opt SlotTextOptions
+	if len(opts) > 0 {
+		opt = opts[0]
+	}
+	tokens := CurrentTokens()
+	window := ui.Current()
+	read := text
+	if read == nil {
+		read = func() string { return "" }
+	}
+	offsetY := opt.OffsetY
+	if offsetY <= 0 {
+		offsetY = 18
+	}
+
+	curVal := ui.NewSignal(ui.Untrack(read))
+	prevVal := ui.NewSignal("")
+	hasPrev := ui.NewSignal(false)
+
+	inY := ui.NewAnimated(0, ui.Animation{})
+	inOp := ui.NewAnimated(1, ui.Animation{})
+	outY := ui.NewAnimated(0, ui.Animation{})
+	outOp := ui.NewAnimated(0, ui.Animation{})
+
+	ui.Watch(read, func(next, _ string) {
+		old := curVal.Peek()
+		if next == old {
+			return
+		}
+		curVal.Set(next)
+		if window.Preferences().ReduceMotion {
+			hasPrev.Set(false)
+			inY.Jump(0)
+			inOp.Jump(1)
+			outY.Jump(0)
+			outOp.Jump(0)
+			return
+		}
+		prevVal.Set(old)
+		hasPrev.Set(true)
+		dir := float32(1)
+		if opt.Direction == SlotDown {
+			dir = -1
+		}
+		inY.Jump(dir * offsetY)
+		inY.Animate(0, defaults.Spring.Snappy)
+		inOp.Jump(0)
+		inOp.Animate(1, ui.Animation{Duration: defaults.Duration.Fast, Ease: defaults.Ease.Enter, NonMotion: true})
+
+		outY.Jump(0)
+		outY.Animate(-dir*offsetY, defaults.Spring.Snappy)
+		outOp.Jump(1)
+		outOp.Animate(0, ui.Animation{Duration: defaults.Duration.Fast, Ease: defaults.Ease.Exit, NonMotion: true})
+	})
+
+	baseText := s.Of(s.FontSize(TypeScale.Base), s.FontWeight(TypeScale.LabelWeight), s.FontFeatures("tnum"), s.NoWrap(true))
+
+	return ui.Box().
+		BaseStyle(
+			s.Width(s.Fit), s.Overflow(s.Clip), s.NoShrink(true),
+			ui.Animate(&ui.Transition{Animation: defaults.Spring.Snappy, Width: true}),
+		).
+		Style(opt.Style...).
+		Children(func() {
+			ui.Text(curVal).
+				BaseStyle(baseText).
+				Style(s.TextColor(func() s.Color { return tokens().Foreground })).
+				Style(opt.TextStyle...).
+				Style(ui.LivePose(ui.AnimatedPose{Y: inY}), ui.LiveOpacity(inOp))
+
+			ui.Show(func() bool { return hasPrev.Get() && outOp.Get() > 0 }, func() {
+				ui.Text(prevVal).
+					BaseStyle(s.Position(s.Absolute), s.Top(0), s.Left(0), baseText).
+					Style(s.TextColor(func() s.Color { return tokens().Foreground })).
+					Style(opt.TextStyle...).
+					Style(ui.LivePose(ui.AnimatedPose{Y: outY}), ui.LiveOpacity(outOp)).
+					PassThrough(true).AccessHidden(true)
+			})
+		})
+}

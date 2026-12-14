@@ -366,3 +366,33 @@ func BenchmarkRetainedProgress(bench *testing.B) {
 		tester.Frame()
 	}
 }
+
+func TestUsageMeterCustomLabels(t *testing.T) {
+	val := ui.NewSignal(85.0)
+	tester := ui.NewTesterWith(func() {
+		ui.Column().Style(style.Width(320), style.Padding(12), style.Gap(12)).Children(func() {
+			kit.UsageMeter(val, kit.UsageMeterOptions{
+				Label:          "显存",
+				Unit:           "GB",
+				Max:            100,
+				NearLimitLabel: "接近上限",
+				OverLimitLabel: "超出上限",
+			})
+			kit.UsageMeter(ui.NewSignal(85.0), kit.UsageMeterOptions{
+				Label: "Default meter",
+				Max:   100,
+			})
+		})
+	}, 360, 180, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+	tester.Frame()
+
+	if !tester.HasExactText("接近上限") || !tester.HasExactText("Near limit") {
+		t.Fatalf("missing custom or default near-limit badge: %v", tester.Texts())
+	}
+	val.Set(98.0)
+	tester.Frame()
+	if !tester.HasExactText("超出上限") {
+		t.Fatalf("missing custom over-limit badge: %v", tester.Texts())
+	}
+}

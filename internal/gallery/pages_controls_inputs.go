@@ -38,9 +38,9 @@ func controlsPages() []*docPage {
 				"Use ToggleGroup or Switch for persistent boolean or multi-state settings.",
 			},
 			API: []apiRow{
-				{"Variant", "ButtonVariant", "Primary, Secondary, Ghost, or Danger"},
-				{"Size", "Size", "Small (36px), Medium (44px), or Large (50px)"},
-				{"Override", "Override", "Leading/Trailing icon slots, custom Content, and Style overrides"},
+				{"Variant", "ButtonVariant", "", "Primary, Secondary, Ghost, or Danger"},
+				{"Size", "Size", "", "Small (36px), Medium (44px), or Large (50px)"},
+				{"Override", "Override", "", "Leading/Trailing icon slots, custom Content, and Style overrides"},
 			},
 			Keyboard: []keyRow{
 				{"Enter / Space", "Activate the focused button"},
@@ -101,10 +101,10 @@ func controlsPages() []*docPage {
 				"For single-line shell commands with a visible prompt prefix, use Snippet instead.",
 			},
 			API: []apiRow{
-				{"label", "string", "Idle button text (empty string renders compact icon-only button)"},
-				{"text", "func() string", "Lazy text provider evaluated at click time"},
-				{"NotifyToast", "bool", "Dispatches a Toast notification on copy success or failure"},
-				{"ResetAfter", "time.Duration", "Duration before reverting from Copied state (default 2s)"},
+				{"label", "string", "", "Idle button text (empty string renders compact icon-only button)"},
+				{"text", "func() string", "", "Lazy text provider evaluated at click time"},
+				{"NotifyToast", "bool", "", "Dispatches a Toast notification on copy success or failure"},
+				{"ResetAfter", "time.Duration", "", "Duration before reverting from Copied state (default 2s)"},
 			},
 			Keyboard: []keyRow{
 				{"Enter / Space", "Write text to clipboard and show confirmation"},
@@ -147,9 +147,9 @@ kit.Checkbox(agree, "Enable automatic backups", kit.CheckOptions{
 				"Use Switch for instant system-level settings that apply without form submission.",
 			},
 			API: []apiRow{
-				{"Checkbox", "func(*Signal[bool], string, CheckOptions)", "Standard two-state checkbox"},
-				{"CheckboxState", "func(*Signal[ui.CheckState], string, CheckOptions)", "Tri-state checkbox (Unchecked, Checked, Mixed)"},
-				{"Description", "string", "Optional muted helper line aligned below label"},
+				{"Checkbox", "func(*Signal[bool], string, CheckOptions)", "", "Standard two-state checkbox"},
+				{"CheckboxState", "func(*Signal[ui.CheckState], string, CheckOptions)", "", "Tri-state checkbox (Unchecked, Checked, Mixed)"},
+				{"Description", "string", "", "Optional muted helper line aligned below label"},
 			},
 			Keyboard: []keyRow{
 				{"Space", "Toggle checked state"},
@@ -193,8 +193,8 @@ kit.Switch(enabled, "Live reload", kit.CheckOptions{
 				"Prefer Checkbox inside forms that require an explicit Save/Submit button.",
 			},
 			API: []apiRow{
-				{"on", "*ui.Signal[bool]", "Reactive boolean state"},
-				{"Description", "string", "Secondary explanation below the switch label"},
+				{"on", "*ui.Signal[bool]", "", "Reactive boolean state"},
+				{"Description", "string", "", "Secondary explanation below the switch label"},
 			},
 			Keyboard: []keyRow{
 				{"Space / Enter", "Toggle the switch"},
@@ -239,9 +239,9 @@ kit.RadioGroup(tier, kit.Choices{
 				"Use Select when there are more than 5 options or space is tight.",
 			},
 			API: []apiRow{
-				{"selected", "*ui.Signal[int]", "Zero-based active choice index"},
-				{"Bordered", "bool", "Draws 1px bordered rows with subtle active tint"},
-				{"Choice.Description", "string", "Optional secondary caption under each label"},
+				{"selected", "*ui.Signal[int]", "", "Zero-based active choice index"},
+				{"Bordered", "bool", "", "Draws 1px bordered rows with subtle active tint"},
+				{"Choice.Description", "string", "", "Optional secondary caption under each label"},
 			},
 			Keyboard: []keyRow{
 				{"↑ / ↓", "Move selection between radio options"},
@@ -284,9 +284,9 @@ kit.RadioCards(plan, kit.Choices{
 				"Compare 2 to 4 structured plans, tiers, or templates with short descriptions and metadata.",
 			},
 			API: []apiRow{
-				{"Choice.Label", "string", "Primary card title"},
-				{"Choice.Description", "string", "Supporting explanation"},
-				{"Choice.Meta", "string", "Right-aligned tabular-nums summary or price"},
+				{"Choice.Label", "string", "", "Primary card title"},
+				{"Choice.Description", "string", "", "Supporting explanation"},
+				{"Choice.Meta", "string", "", "Right-aligned tabular-nums summary or price"},
 			},
 			Keyboard: []keyRow{
 				{"↑ / ↓", "Navigate and select radio cards"},
@@ -321,8 +321,8 @@ kit.SegmentedControl(view, kit.Choices{
 				"Switch between 2 to 5 closely related modes such as Light/Dark, List/Grid, or permissions.",
 			},
 			API: []apiRow{
-				{"selected", "*ui.Signal[int]", "Active segment index"},
-				{"Choices.Items", "[]Choice", "Labels and optional icons for each segment"},
+				{"selected", "*ui.Signal[int]", "", "Active segment index"},
+				{"Choices.Items", "[]Choice", "", "Labels and optional icons for each segment"},
 			},
 			Keyboard: []keyRow{
 				{"← / →", "Select previous or next segment"},
@@ -369,7 +369,7 @@ kit.ToggleGroup("Formatting", []kit.ToggleItem{
 				"Use SegmentedControl when only one option may be active at a time.",
 			},
 			API: []apiRow{
-				{"items", "[]ToggleItem", "Each item pairs a Choice with its own *ui.Signal[bool]"},
+				{"items", "[]ToggleItem", "", "Each item pairs a Choice with its own *ui.Signal[bool]"},
 			},
 			Keyboard: []keyRow{
 				{"Space / Enter", "Toggle focused item independently"},
@@ -398,7 +398,7 @@ kit.ChipGroup("Topics", []kit.ToggleItem{
 				"Let users toggle multiple tags, categories, or attribute filters inline.",
 			},
 			API: []apiRow{
-				{"items", "[]ToggleItem", "Independent pill chips with reactive boolean signals"},
+				{"items", "[]ToggleItem", "", "Independent pill chips with reactive boolean signals"},
 			},
 			Keyboard: []keyRow{
 				{"Space / Enter", "Toggle chip selection"},
@@ -431,8 +431,8 @@ kit.Tabs(tab, kit.Choices{
 				"Organize sibling views at the same hierarchy level without leaving the page.",
 			},
 			API: []apiRow{
-				{"Tabs", "func(*Signal[int], Choices)", "SurfaceMuted tray with elevated active pill"},
-				{"TabsUnderline", "func(*Signal[int], Choices)", "Flush bottom-border underline tab bar"},
+				{"Tabs", "func(*Signal[int], Choices)", "", "SurfaceMuted tray with elevated active pill"},
+				{"TabsUnderline", "func(*Signal[int], Choices)", "", "Flush bottom-border underline tab bar"},
 			},
 			Keyboard: []keyRow{
 				{"← / →", "Move between tabs"},
@@ -470,9 +470,9 @@ kit.Tabs(tab, kit.Choices{
 				"Navigate to external URLs or trigger lightweight inline navigation actions.",
 			},
 			API: []apiRow{
-				{"External", "bool", "Appends a subtle ArrowUpRight icon"},
-				{"Tone", "BadgeTone", "Optional semantic or categorical ink tone"},
-				{"Style", "[]s.Attr", "Custom typography or spacing attributes"},
+				{"External", "bool", "", "Appends a subtle ArrowUpRight icon"},
+				{"Tone", "BadgeTone", "", "Optional semantic or categorical ink tone"},
+				{"Style", "[]s.Attr", "", "Custom typography or spacing attributes"},
 			},
 			Keyboard: []keyRow{
 				{"Enter", "Open link"},
@@ -500,10 +500,10 @@ kit.Tabs(tab, kit.Choices{
 				"Use Solid variant for high-emphasis primary action bars.",
 			},
 			API: []apiRow{
-				{"Orientation", "ButtonGroupOrientation", "ButtonGroupHorizontal or ButtonGroupVertical"},
-				{"Variant", "ButtonGroupVariant", "ButtonGroupOutline or ButtonGroupSolid"},
-				{"Size", "Size", "Small, Medium, or Large"},
-				{"IconOnly", "bool", "Render square icon-only segment using Label for accessibility"},
+				{"Orientation", "ButtonGroupOrientation", "", "ButtonGroupHorizontal or ButtonGroupVertical"},
+				{"Variant", "ButtonGroupVariant", "", "ButtonGroupOutline or ButtonGroupSolid"},
+				{"Size", "Size", "", "Small, Medium, or Large"},
+				{"IconOnly", "bool", "", "Render square icon-only segment using Label for accessibility"},
 			},
 			Keyboard: []keyRow{
 				{"Tab", "Move between segments"},
@@ -551,9 +551,9 @@ kit.Tabs(tab, kit.Choices{
 				"Prevent accidental duplicate submissions while preserving keyboard focus.",
 			},
 			API: []apiRow{
-				{"Phase", "*ui.Signal[ActionPhase]", "Optional external state signal (ActionIdle/Loading/Success/Error)"},
-				{"ResetAfter", "time.Duration", "Auto-reset delay after completion (default 2.2s; <0 disables)"},
-				{"MinWidth", "float32", "Minimum width floor preventing layout jitter across states"},
+				{"Phase", "*ui.Signal[ActionPhase]", "", "Optional external state signal (ActionIdle/Loading/Success/Error)"},
+				{"ResetAfter", "time.Duration", "", "Auto-reset delay after completion (default 2.2s; <0 disables)"},
+				{"MinWidth", "float32", "", "Minimum width floor preventing layout jitter across states"},
 			},
 			Keyboard: []keyRow{
 				{"Enter / Space", "Trigger async callback when idle"},
@@ -612,9 +612,9 @@ kit.Tabs(tab, kit.Choices{
 				"Use AlertDialog when consequences require multi-sentence explanation or explicit checkbox consent.",
 			},
 			API: []apiRow{
-				{"Destructive", "bool", "Renders confirm button with high-contrast Danger fill"},
-				{"Prompt", "string", "Optional inline confirmation prompt beside actions"},
-				{"ConfirmTimeout", "time.Duration", "Timeout returning unanswered prompt to Idle (default 5s)"},
+				{"Destructive", "bool", "", "Renders confirm button with high-contrast Danger fill"},
+				{"Prompt", "string", "", "Optional inline confirmation prompt beside actions"},
+				{"ConfirmTimeout", "time.Duration", "", "Timeout returning unanswered prompt to Idle (default 5s)"},
 			},
 			Keyboard: []keyRow{
 				{"Enter / Space", "Open confirmation pill or activate focused choice"},
@@ -678,9 +678,9 @@ kit.TextInput(name, kit.InputOptions{
 				"Collect short single-line values like names, URLs, or identifiers.",
 			},
 			API: []apiRow{
-				{"Label", "string", "Accessible label for screen readers"},
-				{"Placeholder", "string", "Hint displayed when value is empty"},
-				{"Style", "[]s.Attr", "Width, margin, or override attributes"},
+				{"Label", "string", "", "Accessible label for screen readers"},
+				{"Placeholder", "string", "", "Hint displayed when value is empty"},
+				{"Style", "[]s.Attr", "", "Width, margin, or override attributes"},
 			},
 			Keyboard: []keyRow{
 				{"Tab", "Focus or blur the input"},
@@ -716,7 +716,7 @@ kit.SearchInput(query, kit.InputOptions{
 				"Filter tables, lists, icon grids, or sidebar trees in real time.",
 			},
 			API: []apiRow{
-				{"query", "*ui.Signal[string]", "Reactive filter string cleared when clicking the inline X button"},
+				{"query", "*ui.Signal[string]", "", "Reactive filter string cleared when clicking the inline X button"},
 			},
 			Keyboard: []keyRow{
 				{"Escape", "Clear query or dismiss search focus"},
@@ -755,9 +755,9 @@ kit.PasswordInput(secret, kit.PasswordOptions{
 				"Mask passwords, API keys, or recovery passphrases while allowing deliberate reveal.",
 			},
 			API: []apiRow{
-				{"InputOptions", "InputOptions", "Embedded Label, Placeholder, and Style"},
-				{"Reveal", "Override", "Customize reveal button icon or tooltip"},
-				{"RevealLabel", "string", "Accessible label for the toggle button"},
+				{"InputOptions", "InputOptions", "", "Embedded Label, Placeholder, and Style"},
+				{"Reveal", "Override", "", "Customize reveal button icon or tooltip"},
+				{"RevealLabel", "string", "", "Accessible label for the toggle button"},
 			},
 			Keyboard: []keyRow{
 				{"Tab", "Move focus between text input and reveal toggle"},
@@ -783,7 +783,7 @@ kit.TextArea(notes, kit.InputOptions{
 				"Accept multi-sentence descriptions, release notes, or structured feedback.",
 			},
 			API: []apiRow{
-				{"value", "*ui.Signal[string]", "Reactive multi-line text buffer"},
+				{"value", "*ui.Signal[string]", "", "Reactive multi-line text buffer"},
 			},
 			Keyboard: []keyRow{
 				{"Enter", "Insert newline"},
@@ -813,8 +813,8 @@ kit.NumberInput(workers, kit.NumberOptions{
 				"Adjust bounded integer quantities with either direct typing or single-click stepping.",
 			},
 			API: []apiRow{
-				{"Min / Max / Step", "float64", "Bounds and increment size"},
-				{"Prefix / Suffix", "string", "Optional unit label rendered inside the capsule"},
+				{"Min / Max / Step", "float64", "", "Bounds and increment size"},
+				{"Prefix / Suffix", "string", "", "Optional unit label rendered inside the capsule"},
 			},
 			Keyboard: []keyRow{
 				{"↑ / ↓", "Increment or decrement by Step"},
@@ -844,9 +844,9 @@ kit.DecimalInput(price, kit.DecimalOptions{
 				"Edit currency amounts, tax rates, or exact decimals where IEEE-754 rounding is unacceptable.",
 			},
 			API: []apiRow{
-				{"value", "*ui.Signal[string]", "Exact decimal string"},
-				{"Min / Max / Step", "string", "Exact string bounds and step scale"},
-				{"Prefix / Suffix", "string", "Currency symbol or unit suffix"},
+				{"value", "*ui.Signal[string]", "", "Exact decimal string"},
+				{"Min / Max / Step", "string", "", "Exact string bounds and step scale"},
+				{"Prefix / Suffix", "string", "", "Currency symbol or unit suffix"},
 			},
 			Keyboard: []keyRow{
 				{"↑ / ↓", "Step exact decimal value"},
@@ -877,9 +877,9 @@ kit.ScrubInput(opacity, kit.ScrubInputOptions{
 				"Provide fast inspector-style numeric adjustments where compact horizontal space matters.",
 			},
 			API: []apiRow{
-				{"NumberOptions", "NumberOptions", "Label, Min, Max, Step"},
-				{"Unit", "string", "Trailing unit text inside the pill"},
-				{"Drag", "ui.ScrubOptions", "Sensitivity and fine-grain drag modifiers"},
+				{"NumberOptions", "NumberOptions", "", "Label, Min, Max, Step"},
+				{"Unit", "string", "", "Trailing unit text inside the pill"},
+				{"Drag", "ui.ScrubOptions", "", "Sensitivity and fine-grain drag modifiers"},
 			},
 			Keyboard: []keyRow{
 				{"← / → or ↑ / ↓", "Nudge value by Step"},
@@ -910,9 +910,9 @@ kit.Slider(vol, kit.NumberOptions{Label: "Volume", Min: 0, Max: 100, Step: 1})`,
 				"Choose continuous values or min/max intervals smoothly with mouse or keyboard.",
 			},
 			API: []apiRow{
-				{"Slider", "func(*Signal[float64], NumberOptions)", "Single-thumb slider"},
-				{"RangeSlider", "func(*Signal[float64], *Signal[float64], NumberOptions)", "Dual-thumb interval slider"},
-				{"Stepper", "func(*Signal[float64], NumberOptions)", "Compact numeric stepper"},
+				{"Slider", "func(*Signal[float64], NumberOptions)", "", "Single-thumb slider"},
+				{"RangeSlider", "func(*Signal[float64], *Signal[float64], NumberOptions)", "", "Dual-thumb interval slider"},
+				{"Stepper", "func(*Signal[float64], NumberOptions)", "", "Compact numeric stepper"},
 			},
 			Keyboard: []keyRow{
 				{"← / →", "Move active thumb by Step"},
@@ -945,8 +945,8 @@ kit.Rating(score, 5, "Experience rating")`,
 				"Collect quick 1–5 satisfaction ratings or display interactive scores.",
 			},
 			API: []apiRow{
-				{"value", "*ui.Signal[int]", "Selected star count (0..maximum)"},
-				{"maximum", "int", "Total stars rendered (typically 5)"},
+				{"value", "*ui.Signal[int]", "", "Selected star count (0..maximum)"},
+				{"maximum", "int", "", "Total stars rendered (typically 5)"},
 			},
 			Keyboard: []keyRow{
 				{"← / →", "Decrease or increase star rating"},
@@ -978,10 +978,10 @@ kit.Form(func() {
 				"Coordinate validation, async availability checks, dirty tracking, and submission state across inputs.",
 			},
 			API: []apiRow{
-				{"Field", "func(string, FieldOptions, func())", "Vertical label + control + description/error slot"},
-				{"Fieldset", "func(string, func(), ...Attr)", "Grouped form section with Medium legend"},
-				{"NewAsyncField", "func(*Signal[V], local, async)", "Debounced async validation with cancellation"},
-				{"NewSubmission", "func(*FormState, snapshot, submit)", "Tracks SubmitIdle / Running / Succeeded / Failed"},
+				{"Field", "func(string, FieldOptions, func())", "", "Vertical label + control + description/error slot"},
+				{"Fieldset", "func(string, func(), ...Attr)", "", "Grouped form section with Medium legend"},
+				{"NewAsyncField", "func(*Signal[V], local, async)", "", "Debounced async validation with cancellation"},
+				{"NewSubmission", "func(*FormState, snapshot, submit)", "", "Tracks SubmitIdle / Running / Succeeded / Failed"},
 			},
 			Keyboard: []keyRow{
 				{"Tab", "Move between fields and form actions"},
@@ -1050,9 +1050,9 @@ kit.Form(func() {
 				"Accept file imports via drag-and-drop or native OS file browser.",
 			},
 			API: []apiRow{
-				{"Hint", "string", "Secondary instruction text below the title"},
-				{"Dialog", "mygo.OpenDialogOptions", "File filters and multi-select configuration"},
-				{"Pick", "func(OpenDialogOptions) ([]string, error)", "Testable picker override"},
+				{"Hint", "string", "", "Secondary instruction text below the title"},
+				{"Dialog", "mygo.OpenDialogOptions", "", "File filters and multi-select configuration"},
+				{"Pick", "func(OpenDialogOptions) ([]string, error)", "", "Testable picker override"},
 			},
 			Keyboard: []keyRow{
 				{"Enter / Space", "Open the file picker dialog"},
@@ -1089,10 +1089,10 @@ kit.InlineEdit(title, kit.InlineEditOptions{
 				"Allow quick renaming of titles, descriptions, or table labels without opening a dialog.",
 			},
 			API: []apiRow{
-				{"BlurAction", "InlineEditBlurAction", "InlineBlurCommit (default) or InlineBlurCancel"},
-				{"Variant", "InlineEditVariant", "InlineBody or InlineTitle"},
-				{"Validate / OnCommit", "func(string) ...", "Inline validation error and commit callback"},
-				{"ShowActions", "bool", "Display Check/X quick action buttons while editing"},
+				{"BlurAction", "InlineEditBlurAction", "", "InlineBlurCommit (default) or InlineBlurCancel"},
+				{"Variant", "InlineEditVariant", "", "InlineBody or InlineTitle"},
+				{"Validate / OnCommit", "func(string) ...", "", "Inline validation error and commit callback"},
+				{"ShowActions", "bool", "", "Display Check/X quick action buttons while editing"},
 			},
 			Keyboard: []keyRow{
 				{"Enter / Space / F2", "Enter edit mode"},
@@ -1137,10 +1137,10 @@ kit.OTPInput(code, kit.OTPInputOptions{
 				"Collect fixed-length multi-factor or email verification codes with paste splitting.",
 			},
 			API: []apiRow{
-				{"Length", "int", "Number of character slots (default 6)"},
-				{"Groups", "[]int", "Optional dash-separated groupings (e.g. []int{3, 3})"},
-				{"Alphanumeric / Masked", "bool", "Accept letters+digits or mask characters like a password"},
-				{"Error / Disabled", "string / bool", "Validation error message or disabled state"},
+				{"Length", "int", "", "Number of character slots (default 6)"},
+				{"Groups", "[]int", "", "Optional dash-separated groupings (e.g. []int{3, 3})"},
+				{"Alphanumeric / Masked", "bool", "", "Accept letters+digits or mask characters like a password"},
+				{"Error / Disabled", "string / bool", "", "Validation error message or disabled state"},
 			},
 			Keyboard: []keyRow{
 				{"0-9 / Paste", "Fill slots left-to-right and distribute pasted codes"},
@@ -1193,9 +1193,9 @@ kit.ShortcutRecorder(hotkey, kit.ShortcutRecorderOptions{
 				"Let users bind custom global or window keyboard shortcuts in settings.",
 			},
 			API: []apiRow{
-				{"Placeholder / RecordingPrompt", "string", "Idle and active recording prompt text"},
-				{"Validate", "func(ui.KeyShortcut) error", "Reject conflicting or reserved key chords"},
-				{"OnRecording", "func(bool)", "Notified when recording starts or ends"},
+				{"Placeholder / RecordingPrompt", "string", "", "Idle and active recording prompt text"},
+				{"Validate", "func(ui.KeyShortcut) error", "", "Reject conflicting or reserved key chords"},
+				{"OnRecording", "func(bool)", "", "Notified when recording starts or ends"},
 			},
 			Keyboard: []keyRow{
 				{"Click / Enter / Space", "Start recording next key chord"},
@@ -1241,9 +1241,9 @@ kit.FileUpload(files, kit.FileUploadOptions{Label: "Upload artifacts"})`,
 				"Present multi-file drag-and-drop uploads with per-file progress, validation errors, and retry.",
 			},
 			API: []apiRow{
-				{"Accept / MaxSize", "[]string / int64", "Extension filtering and per-file byte limit"},
-				{"Upload", "func(ctx, item, onProgress) error", "Optional async uploader with automatic cancellation on remove/unmount"},
-				{"OnRetry / OnRemove", "func(id string)", "Override retry and remove actions"},
+				{"Accept / MaxSize", "[]string / int64", "", "Extension filtering and per-file byte limit"},
+				{"Upload", "func(ctx, item, onProgress) error", "", "Optional async uploader with automatic cancellation on remove/unmount"},
+				{"OnRetry / OnRemove", "func(id string)", "", "Override retry and remove actions"},
 			},
 			Preview: func(_ int) {
 				items := ui.NewSignalFunc([]kit.FileUploadItem{

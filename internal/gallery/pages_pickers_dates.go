@@ -39,10 +39,10 @@ kit.Select(region, []string{
 				"Use Combobox when users need live substring filtering.",
 			},
 			API: []apiRow{
-				{"selected", "*ui.Signal[string]", "Currently chosen value"},
-				{"values", "ui.ListValue[string]", "Static slice or reactive list of options"},
-				{"Name", "func(string) string", "Optional display formatter for stored values"},
-				{"Trigger / Item", "Override", "Customize trigger or row leading/trailing slots"},
+				{"selected", "*ui.Signal[string]", "", "Currently chosen value"},
+				{"values", "ui.ListValue[string]", "", "Static slice or reactive list of options"},
+				{"Name", "func(string) string", "", "Optional display formatter for stored values"},
+				{"Trigger / Item", "Override", "", "Customize trigger or row leading/trailing slots"},
 			},
 			Keyboard: []keyRow{
 				{"Enter / Space / ↓", "Open the dropdown menu"},
@@ -98,8 +98,8 @@ kit.MultiSelect(owners, []string{"Nathan", "Daniel", "Olivia", "Marcus", "Chloe"
 				"Select multiple predefined options while keeping the trigger compact.",
 			},
 			API: []apiRow{
-				{"selected", "*ui.Signal[[]string]", "Reactive slice of selected values"},
-				{"values", "ui.ListValue[string]", "Available choices"},
+				{"selected", "*ui.Signal[[]string]", "", "Reactive slice of selected values"},
+				{"values", "ui.ListValue[string]", "", "Available choices"},
 			},
 			Keyboard: []keyRow{
 				{"Enter / Space", "Open menu or toggle highlighted choice"},
@@ -136,8 +136,8 @@ kit.Combobox(owner, []string{"Nathan", "Daniel", "Olivia", "Marcus"}, kit.InputO
 				"Let users type to narrow down long lists of predefined options.",
 			},
 			API: []apiRow{
-				{"selected", "*ui.Signal[string]", "Chosen item from values"},
-				{"values", "ui.ListValue[string]", "Filterable candidate values"},
+				{"selected", "*ui.Signal[string]", "", "Chosen item from values"},
+				{"values", "ui.ListValue[string]", "", "Filterable candidate values"},
 			},
 			Keyboard: []keyRow{
 				{"↑ / ↓", "Navigate filtered suggestions"},
@@ -166,8 +166,8 @@ kit.Autocomplete(cmd, []string{"deploy", "rollback", "scale", "inspect"}, kit.In
 				"Offer helpful completions while still accepting arbitrary user-typed values.",
 			},
 			API: []apiRow{
-				{"value", "*ui.Signal[string]", "Free-form input text"},
-				{"suggestions", "ui.ListValue[string]", "Candidate completions"},
+				{"value", "*ui.Signal[string]", "", "Free-form input text"},
+				{"suggestions", "ui.ListValue[string]", "", "Candidate completions"},
 			},
 			Keyboard: []keyRow{
 				{"↑ / ↓", "Highlight suggestion"},
@@ -196,8 +196,8 @@ kit.TagInput(labels, []string{"Design", "Platform", "Security", "Mobile"}, kit.I
 				"Edit free-form or suggested tag lists inline without opening a separate modal.",
 			},
 			API: []apiRow{
-				{"tags", "*ui.Signal[[]string]", "Reactive list of active tags"},
-				{"suggestions", "ui.ListValue[string]", "Optional autocomplete suggestions"},
+				{"tags", "*ui.Signal[[]string]", "", "Reactive list of active tags"},
+				{"suggestions", "ui.ListValue[string]", "", "Optional autocomplete suggestions"},
 			},
 			Keyboard: []keyRow{
 				{"Enter", "Commit current text as a new tag"},
@@ -228,8 +228,8 @@ kit.Calendar(day, "Release date")`,
 				"Embed an always-visible month calendar inside scheduling or booking panels.",
 			},
 			API: []apiRow{
-				{"date", "*ui.Signal[time.Time]", "Selected calendar date"},
-				{"label", "string", "Accessible calendar heading"},
+				{"date", "*ui.Signal[time.Time]", "", "Selected calendar date"},
+				{"label", "string", "", "Accessible calendar heading"},
 			},
 			Keyboard: []keyRow{
 				{"← / → / ↑ / ↓", "Move day cursor across the grid"},
@@ -259,7 +259,7 @@ kit.RangeCalendar(period, "Billing window")`,
 				"Select continuous date spans such as sprint windows, reports, or reservations.",
 			},
 			API: []apiRow{
-				{"period", "*ui.Signal[ui.DateRange]", "Ordered Start and End date range"},
+				{"period", "*ui.Signal[ui.DateRange]", "", "Ordered Start and End date range"},
 			},
 			Keyboard: []keyRow{
 				{"← / → / ↑ / ↓", "Move focus across days"},
@@ -290,7 +290,7 @@ kit.DatePicker(due, "Target date")`,
 				"Collect a single date inside forms without reserving permanent calendar space.",
 			},
 			API: []apiRow{
-				{"date", "*ui.Signal[time.Time]", "Committed date value"},
+				{"date", "*ui.Signal[time.Time]", "", "Committed date value"},
 			},
 			Keyboard: []keyRow{
 				{"Enter / Space", "Open calendar popover"},
@@ -317,7 +317,7 @@ kit.DateRangePicker(window, "Report period")`,
 				"Filter dashboards, audit logs, or billing periods by start and end date.",
 			},
 			API: []apiRow{
-				{"period", "*ui.Signal[ui.DateRange]", "Committed date interval"},
+				{"period", "*ui.Signal[ui.DateRange]", "", "Committed date interval"},
 			},
 			Keyboard: []keyRow{
 				{"Enter / Space", "Open range popover"},
@@ -341,7 +341,7 @@ kit.TimePicker(clock, "Reminder time")`,
 				"Edit local clock hours and minutes cleanly alongside DatePicker.",
 			},
 			API: []apiRow{
-				{"clock", "*ui.Signal[time.Time]", "Selected time-of-day"},
+				{"clock", "*ui.Signal[time.Time]", "", "Selected time-of-day"},
 			},
 			Keyboard: []keyRow{
 				{"↑ / ↓", "Increment or decrement focused segment"},
@@ -367,7 +367,7 @@ kit.ColorPicker(tint, "Brand color")`,
 				"Inspect or author exact RGBA colors with live visual feedback.",
 			},
 			API: []apiRow{
-				{"color", "*ui.Signal[style.Color]", "Selected sRGBA color"},
+				{"color", "*ui.Signal[style.Color]", "", "Selected sRGBA color"},
 			},
 			Keyboard: []keyRow{
 				{"Tab", "Cycle through saturation plane, sliders, hex field, and swatches"},
@@ -388,7 +388,7 @@ kit.ColorWell(accent, "Badge tint")`,
 				"Embed a compact color button in toolbars or inspector rows that opens ColorPicker on click.",
 			},
 			API: []apiRow{
-				{"color", "*ui.Signal[style.Color]", "Bound color opened in the attached ColorPicker"},
+				{"color", "*ui.Signal[style.Color]", "", "Bound color opened in the attached ColorPicker"},
 			},
 			Keyboard: []keyRow{
 				{"Enter / Space", "Open ColorPicker popover"},

@@ -105,7 +105,13 @@ func renderBlocksOverview(state *galleryState) {
 		BaseStyle(
 			s.Width(s.Fill), s.MaxWidth(stageMaxWidth), s.AlignSelf(s.Center),
 			s.Padding(28, 36, 64, 36), s.Gap(28), s.MinWidth(0),
-			ui.Animate(&ui.Transition{Animation: kit.MotionTokens().Spring.Smooth, Opacity: true, Pose: true}),
+			ui.Animate(&ui.Transition{
+				Animation:    kit.MotionTokens().Spring.Responsive,
+				Opacity:      true,
+				Pose:         true,
+				ExitDuration: kit.MotionTokens().Duration.Instant,
+				ExitEase:     kit.MotionTokens().Ease.Exit,
+			}),
 			s.Enter(s.Opacity(0), s.Y(6)),
 			s.Exit(s.Opacity(0)),
 		).

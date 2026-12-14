@@ -40,13 +40,15 @@ type ProgressOptions struct {
 
 // UsageMeterOptions configures UsageMeter.
 type UsageMeterOptions struct {
-	Label      string
-	Unit       string
-	ValueLabel string
-	Max        float64
-	WarnAt     float64
-	DangerAt   float64
-	Style      []style.Attr
+	Label          string
+	Unit           string
+	ValueLabel     string
+	NearLimitLabel string
+	OverLimitLabel string
+	Max            float64
+	WarnAt         float64
+	DangerAt       float64
+	Style          []style.Attr
 }
 
 // ProgressCircleOptions configures ProgressCircle.
@@ -471,6 +473,14 @@ func UsageMeter[Value ui.FloatValue](value Value, options UsageMeterOptions) ui.
 		}
 		return max(0, v/maxVal)
 	}
+	nearLabel := options.NearLimitLabel
+	if nearLabel == "" {
+		nearLabel = "Near limit"
+	}
+	overLabel := options.OverLimitLabel
+	if overLabel == "" {
+		overLabel = "Over limit"
+	}
 	animated := ui.AnimateTo(func() float32 { return float32(min(fraction(), 1)) }, defaults.Spring.Smooth)
 
 	return ui.Column().BaseStyle(style.Gap(8), style.MinWidth(0)).Style(options.Style...).Children(func() {
@@ -483,10 +493,10 @@ func UsageMeter[Value ui.FloatValue](value Value, options UsageMeterOptions) ui.
 			}
 			ui.Row().BaseStyle(choiceRow, style.Gap(8)).Children(func() {
 				ui.Show(func() bool { return fraction() >= warnAt && fraction() < dangerAt }, func() {
-					BadgeWith("Near limit", BadgeOptions{Tone: BadgeWarning, Size: Small, Pill: true})
+					BadgeWith(nearLabel, BadgeOptions{Tone: BadgeWarning, Size: Small, Pill: true})
 				})
 				ui.Show(func() bool { return fraction() >= dangerAt }, func() {
-					BadgeWith("Over limit", BadgeOptions{Tone: BadgeDanger, Size: Small, Pill: true})
+					BadgeWith(overLabel, BadgeOptions{Tone: BadgeDanger, Size: Small, Pill: true})
 				})
 				ui.Text(func() string {
 					if options.ValueLabel != "" {

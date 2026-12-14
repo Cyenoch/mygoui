@@ -337,7 +337,7 @@ func ActionButton(label string, action func(context.Context) error, options Acti
 					Style(s.TextColor(func() s.Color {
 						return actionSemanticColor(options.Variant == Primary, tokens(), phase.Get() == ActionSuccess)
 					})).
-					ContentTransition(ui.ContentTransition{Animation: defaults.Spring.Snappy}).
+					ContentTransition(ui.ContentTransition{Morph: true, Animation: defaults.Spring.Snappy}).
 					AccessHidden(true)
 			})
 		}
@@ -345,7 +345,7 @@ func ActionButton(label string, action func(context.Context) error, options Acti
 	if override.Content.Render == nil {
 		override.Content.Render = func() ui.Element {
 			return ui.Text(displayText).BaseStyle(s.NoWrap(true), s.MaxLines(1)).
-				ContentTransition(ui.ContentTransition{Animation: defaults.Spring.Snappy})
+				ContentTransition(ui.ContentTransition{Morph: true, Animation: defaults.Spring.Morph})
 		}
 	}
 
@@ -353,19 +353,22 @@ func ActionButton(label string, action func(context.Context) error, options Acti
 	if minW > 0 {
 		widthAttr = s.MinWidth(minW)
 	}
-	alignSelf := peekButtonAlignScope()
 	btn := ui.ButtonBase().
 		BaseStyle(
 			buttonStyle,
 			buttonSizes[options.Size],
+			s.Width(s.Fit),
+			s.Height(s.Fit),
 			widthAttr,
-			s.AlignSelf(alignSelf),
 			s.BorderWidth(1),
-			buttonPress,
 			ui.Animate(&ui.Transition{Animation: defaults.Spring.Snappy, Colors: true, Pose: true, Shadow: true, Width: true}),
 		).
 		Style(s.Dynamic(func() s.Attr {
-			return actionButtonFace(options.Variant, phase.Get(), tokens())
+			face := actionButtonFace(options.Variant, phase.Get(), tokens())
+			if window.Preferences().ReduceMotion {
+				return s.Of(face, s.Pressed(s.Scale(1)))
+			}
+			return s.Of(face, buttonPress)
 		})).
 		Busy(func() bool { return phase.Get() == ActionLoading })
 
@@ -579,8 +582,7 @@ func ConfirmMorph(label string, onConfirm func(context.Context) error, options C
 	pill = ui.Row().Role(ui.RoleGroup).Label(label).
 		BaseStyle(
 			s.Direction(s.Horizontal), s.Align(s.Center), s.NoShrink(true),
-			s.Height(pillH), s.Radius(Radii.Pill), s.BorderWidth(1), s.Overflow(s.Clip),
-			s.AlignSelf(peekButtonAlignScope()),
+			s.Width(s.Fit), s.Height(pillH), s.Radius(Radii.Pill), s.BorderWidth(1), s.Overflow(s.Clip),
 			ui.Animate(&ui.Transition{Animation: defaults.Spring.Morph, Width: true, Colors: true, Opacity: true}),
 		).
 		Style(s.Dynamic(func() s.Attr {

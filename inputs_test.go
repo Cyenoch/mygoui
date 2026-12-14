@@ -241,3 +241,25 @@ func TestSearchInputReadOnlyAndDisabledClear(t *testing.T) {
 		t.Fatalf("disabled Clear modified query to %q", disQuery.Peek())
 	}
 }
+
+func TestSearchInputCustomClearLabel(t *testing.T) {
+	q := ui.NewSignal("hello")
+	tester := ui.NewTesterWith(func() {
+		kit.SearchInput(q, kit.InputOptions{
+			Label:      "搜索",
+			ClearLabel: "清空搜索",
+		})
+	}, 320, 100, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+	tester.Frame()
+
+	if _, ok := tester.Find("清空搜索"); !ok {
+		t.Fatalf("expected custom ClearLabel 清空搜索 to be accessible")
+	}
+	if err := tester.Click("清空搜索"); err != nil {
+		t.Fatal(err)
+	}
+	if q.Peek() != "" {
+		t.Fatalf("expected custom clear button to clear query, got %q", q.Peek())
+	}
+}

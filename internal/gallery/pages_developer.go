@@ -25,9 +25,9 @@ func developerPages() []*docPage {
 				"Inspect API payloads, configuration objects, or nested telemetry records interactively.",
 			},
 			API: []apiRow{
-				{"data", "any", "Accepts string, []byte, json.RawMessage, maps, slices, or structs"},
-				{"DefaultExpandDepth", "int", "Initial expanded depth (default 1; Collapsed: true collapses root)"},
-				{"HideToolbar / HidePathBar", "bool", "Hide search/expand toolbar or bottom selected-path bar"},
+				{"data", "any", "", "Accepts string, []byte, json.RawMessage, maps, slices, or structs"},
+				{"DefaultExpandDepth", "int", "", "Initial expanded depth (default 1; Collapsed: true collapses root)"},
+				{"HideToolbar / HidePathBar", "bool", "", "Hide search/expand toolbar or bottom selected-path bar"},
 			},
 			Keyboard: []keyRow{
 				{"Up / Down", "Move selection across visible JSON rows"},
@@ -67,9 +67,9 @@ func developerPages() []*docPage {
 				"Render rich documentation, release notes, or streaming AI responses natively without a WebView.",
 			},
 			API: []apiRow{
-				{"MarkdownView", "func(StringValue, MarkdownOptions)", "Renders complete Markdown document"},
-				{"MarkdownStream", "func(StringValue, BoolValue, MarkdownOptions)", "Streams incoming Markdown tokens smoothly until done"},
-				{"WrapCode / PreserveLineBreaks", "bool", "Wrap code fences or keep soft breaks"},
+				{"MarkdownView", "func(StringValue, MarkdownOptions)", "", "Renders complete Markdown document"},
+				{"MarkdownStream", "func(StringValue, BoolValue, MarkdownOptions)", "", "Streams incoming Markdown tokens smoothly until done"},
+				{"WrapCode / PreserveLineBreaks", "bool", "", "Wrap code fences or keep soft breaks"},
 			},
 			Preview: func(_ int) {
 				doc := `# Architecture Overview
@@ -104,9 +104,9 @@ Built on **MyGo beta.13** native layout with *Oklab* color mixing and ` + "`Type
 				"Compare code revisions, config updates, or generated patches in Split or Unified layout.",
 			},
 			API: []apiRow{
-				{"Filename / Language", "string", "Header label and syntax highlighter language"},
-				{"Layout", "DiffLayout", "DiffSplit (side-by-side) or DiffUnified"},
-				{"State", "*editor.DiffState", "Optional caller-owned beta.13 DiffState for hunk navigation/review"},
+				{"Filename / Language", "string", "", "Header label and syntax highlighter language"},
+				{"Layout", "DiffLayout", "", "DiffSplit (side-by-side) or DiffUnified"},
+				{"State", "*editor.DiffState", "", "Optional caller-owned beta.13 DiffState for hunk navigation/review"},
 			},
 			Preview: func(_ int) {
 				oldCode := `package config
@@ -160,9 +160,9 @@ kit.LogViewer(entries, kit.LogViewerOptions{Label: "Server logs"})`,
 				"Stream high-volume application logs, build output, or worker diagnostics with live filtering.",
 			},
 			API: []apiRow{
-				{"Follow", "*ui.Signal[bool]", "Controls FollowEnd auto-scroll to newest entry"},
-				{"LevelFilter", "*ui.Signal[int]", "Selected filter (-1 = All, 0..3 = Debug/Info/Warn/Error)"},
-				{"Query", "*ui.Signal[string]", "Filter and highlight matching log messages"},
+				{"Follow", "*ui.Signal[bool]", "", "Controls FollowEnd auto-scroll to newest entry"},
+				{"LevelFilter", "*ui.Signal[int]", "", "Selected filter (-1 = All, 0..3 = Debug/Info/Warn/Error)"},
+				{"Query", "*ui.Signal[string]", "", "Filter and highlight matching log messages"},
 			},
 			Preview: func(_ int) {
 				seq := 5

@@ -301,7 +301,6 @@ func TitleBar(options TitleBarOptions) ui.Element {
 	})).Style(options.Style...)
 
 	return root.Children(func() {
-		defer pushButtonAlignScope(s.Center)()
 		if options.Leading != nil {
 			ui.Row().BaseStyle(titleBarGroupFace).Children(options.Leading)
 		}

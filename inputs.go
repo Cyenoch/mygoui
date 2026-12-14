@@ -9,8 +9,8 @@ import (
 )
 
 type InputOptions struct {
-	Label, Placeholder string
-	Style              []s.Attr
+	Label, Placeholder, ClearLabel string
+	Style                          []s.Attr
 }
 
 type PasswordOptions struct {
@@ -164,8 +164,12 @@ func SearchInput(query *ui.Signal[string], options InputOptions) *ui.TextInputEl
 			editor.ReplaceText(0, math.MaxInt, "")
 			return true
 		})
+		clearLabel := options.ClearLabel
+		if clearLabel == "" {
+			clearLabel = "Clear"
+		}
 		ui.Show(func() bool { return query.Get() != "" }, func() {
-			ui.ButtonBase().KeepFocus().Label("Clear").
+			ui.ButtonBase().KeepFocus().Label(clearLabel).
 				BaseStyle(shellIconButtonFace, s.Size(24), s.Radius(Radii.Pill)).
 				Style(s.Dynamic(func() s.Attr { return shellIconColors(tokens()) })).
 				OnClick(func() {

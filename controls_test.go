@@ -112,3 +112,126 @@ func TestButtonPrimaryDisabledContrastInDarkBlue(t *testing.T) {
 		t.Fatalf("dark kit.Blue disabled Primary contrast too low: %.2f (bg=%v, bgLum=%.4f, inkLum=%.4f)", ratio, bg, bgLum, minLum)
 	}
 }
+
+func TestButtonDangerDisabledContrast(t *testing.T) {
+	for _, isDark := range []bool{false, true} {
+		tokens := kit.Palette(isDark, kit.Neutral)
+		tester := ui.NewTesterWith(func() {
+			kit.ThemeScope(tokens.Theme(), func() {
+				ui.Row().BaseStyle(s.Padding(16), s.Gap(12), s.Background(tokens.Background)).Children(func() {
+					kit.Button("Delete", kit.ButtonOptions{Variant: kit.Danger}).Disabled(true)
+					kit.Button("Enabled", kit.ButtonOptions{Variant: kit.Danger})
+				})
+			})
+		}, 340, 100, ui.TesterOptions{ReduceMotion: true})
+		checkRetained(t, tester)
+		tester.Frame()
+
+		btn, ok := tester.Find("Delete")
+		if !ok {
+			t.Fatalf("dark=%v: missing disabled Danger button", isDark)
+		}
+		img := tester.Image()
+		bg := img.RGBAAt(int(btn.X)+6, int(btn.Center().Y))
+		bgLum := luminance(s.RGB(bg.R, bg.G, bg.B))
+		bestRatio := 1.0
+		for y := int(btn.Y) + 6; y < int(btn.Y+btn.H)-6; y++ {
+			for x := int(btn.X) + 12; x < int(btn.X+btn.W)-12; x++ {
+				px := img.RGBAAt(x, y)
+				l := luminance(s.RGB(px.R, px.G, px.B))
+				r := (max(bgLum, l) + .05) / (min(bgLum, l) + .05)
+				if r > bestRatio {
+					bestRatio = r
+				}
+			}
+		}
+		if bestRatio < 3.5 {
+			t.Fatalf("dark=%v: disabled Danger contrast %.2f < 3.5 (bg=%v)", isDark, bestRatio, bg)
+		}
+		// Ensure disabled Danger background is muted relative to enabled Danger Surface.
+		checkColor(t, tester, int(btn.X)+6, int(btn.Center().Y), tokens.SurfaceMuted)
+	}
+}
+
+func TestButtonInCenteredColumnAndRow(t *testing.T) {
+	tester := ui.NewTesterWith(func() {
+		ui.Column().Style(s.Width(360), s.Padding(12), s.Gap(12)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+				kit.Button("Centered in column", kit.ButtonOptions{Variant: kit.Primary})
+				kit.ActionButton("Action centered", nil, kit.ActionButtonOptions{Variant: kit.Secondary})
+			})
+			ui.Row().Style(s.Width(s.Fill), s.Height(84), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+				kit.Button("Centered in row", kit.ButtonOptions{Variant: kit.Secondary, Size: kit.Small})
+			})
+		})
+	}, 400, 260, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+	tester.Frame()
+
+	colBtn, ok1 := tester.Find("Centered in column")
+	actBtn, ok2 := tester.Find("Action centered")
+	rowBtn, ok3 := tester.Find("Centered in row")
+	if !ok1 || !ok2 || !ok3 {
+		t.Fatalf("missing centered buttons: col=%v act=%v row=%v", ok1, ok2, ok3)
+	}
+	if colBtn.W >= 300 || actBtn.W >= 300 {
+		t.Fatalf("buttons stretched unexpectedly in centered Column: colW=%v actW=%v", colBtn.W, actBtn.W)
+	}
+	// Content area inside 360px column with 12px padding is X=[12..348], center=180.
+	if colBtn.Center().X < 178 || colBtn.Center().X > 182 {
+		t.Fatalf("Button not centered horizontally in centered Column: centerX=%v (bounds=%v)", colBtn.Center().X, colBtn)
+	}
+	if actBtn.Center().X < 178 || actBtn.Center().X > 182 {
+		t.Fatalf("ActionButton not centered horizontally in centered Column: centerX=%v (bounds=%v)", actBtn.Center().X, actBtn)
+	}
+	// Row starts below the column; check button height stays Small (36) and centers vertically within its 84px row.
+	if rowBtn.H != kit.ControlHeights.Small {
+		t.Fatalf("Row button height stretched: got %v want %v", rowBtn.H, kit.ControlHeights.Small)
+	}
+	if rowBtn.Center().X < 178 || rowBtn.Center().X > 182 {
+		t.Fatalf("Button not centered horizontally in centered Row: centerX=%v", rowBtn.Center().X)
+	}
+}
+
+func TestButtonDynamicLabelMorphAndPressScale(t *testing.T) {
+	for _, reduceMotion := range []bool{false, true} {
+		mode := "Animated"
+		if reduceMotion {
+			mode = "ReduceMotion"
+		}
+		t.Run(mode, func(t *testing.T) {
+			saved := ui.NewSignal(false)
+			tester := ui.NewTesterWith(func() {
+				ui.Box().Style(s.Padding(16)).Children(func() {
+					kit.Button(func() string {
+						if saved.Get() {
+							return "Saved"
+						}
+						return "Save draft"
+					}, kit.ButtonOptions{Variant: kit.Secondary}).OnClick(func() {
+						saved.Set(!saved.Peek())
+					})
+				})
+			}, 300, 120, ui.TesterOptions{ReduceMotion: reduceMotion})
+			checkRetained(t, tester)
+			tester.Frame()
+
+			btnBefore, ok := tester.Find("Save draft")
+			if !ok {
+				t.Fatalf("expected initial Save draft button")
+			}
+			if err := tester.Click("Save draft"); err != nil {
+				t.Fatal(err)
+			}
+			tester.Frame()
+			tester.Advance(time.Second)
+			btnAfter, ok := tester.Find("Saved")
+			if !ok {
+				t.Fatalf("expected morphed Saved button, got %v", tester.Texts())
+			}
+			if btnAfter.W >= btnBefore.W {
+				t.Fatalf("expected button width to shrink from Save draft (%v) to Saved (%v)", btnBefore.W, btnAfter.W)
+			}
+		})
+	}
+}

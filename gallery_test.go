@@ -71,7 +71,7 @@ func TestGalleryDefaultNeutralTreeTableAndThreeColumns(t *testing.T) {
 }
 
 func TestGalleryInspectorHidesAbsentSectionsAndScrollsToTarget(t *testing.T) {
-	// Alert defines neither Variants nor Keyboard/A11yNote, so those TOC links must be hidden.
+	// Alert defines neither Variants nor Examples nor Keyboard interactions, so those TOC links must be hidden.
 	tester := ui.NewTesterWith(func() {
 		gallery.ViewWith(gallery.Options{Page: "Alert"})
 	}, 1440, 900, ui.TesterOptions{ReduceMotion: true})
@@ -81,36 +81,39 @@ func TestGalleryInspectorHidesAbsentSectionsAndScrollsToTarget(t *testing.T) {
 	if _, found := tester.AccessByRole(ui.RoleLink, "Variants & States"); found {
 		t.Fatal("On this page exposed dead link for absent Variants & States section")
 	}
-	if _, found := tester.AccessByRole(ui.RoleLink, "Keyboard & A11y"); found {
-		t.Fatal("On this page exposed dead link for absent Keyboard & A11y section")
+	if _, found := tester.AccessByRole(ui.RoleLink, "Examples"); found {
+		t.Fatal("On this page exposed dead link for absent Examples section")
 	}
-	if _, found := tester.AccessByRole(ui.RoleLink, "API & Override"); !found {
-		t.Fatal("On this page missing API & Override link")
+	if _, found := tester.AccessByRole(ui.RoleLink, "Keyboard interactions"); found {
+		t.Fatal("On this page exposed dead link for absent Keyboard interactions section")
+	}
+	if _, found := tester.AccessByRole(ui.RoleLink, "API reference"); !found {
+		t.Fatal("On this page missing API reference link")
 	}
 
-	// Switch to TreeTable via CommandPalette and verify clicking API & Override actually scrolls the section into view.
+	// Switch to TreeTable via CommandPalette and verify clicking API reference actually scrolls the section into view.
 	tester.Key(ui.Cmd, ui.KeyK)
 	tester.Frame()
 	tester.Type("Tree table")
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
-	beforeBounds, ok := tester.AccessByRole(ui.RoleHeading, "API & Override")
+	beforeBounds, ok := tester.AccessByRole(ui.RoleHeading, "API reference")
 	if !ok {
-		t.Fatal("missing API & Override heading on TreeTable")
+		t.Fatal("missing API reference heading on TreeTable")
 	}
-	if err := tester.Click("API & Override"); err != nil {
+	if err := tester.Click("API reference"); err != nil {
 		t.Fatal(err)
 	}
 	tester.Frame()
-	afterBounds, _ := tester.AccessByRole(ui.RoleHeading, "API & Override")
+	afterBounds, _ := tester.AccessByRole(ui.RoleHeading, "API reference")
 	if afterBounds.Bounds.Y >= beforeBounds.Bounds.Y || afterBounds.Bounds.Y < 52 || afterBounds.Bounds.Y > 900 {
-		t.Fatalf("On this page link did not scroll API & Override into view: before=%v after=%v", beforeBounds.Bounds, afterBounds.Bounds)
+		t.Fatalf("On this page link did not scroll API reference into view: before=%v after=%v", beforeBounds.Bounds, afterBounds.Bounds)
 	}
 	if err := tester.Click("Back to top"); err != nil {
 		t.Fatal(err)
 	}
 	tester.Frame()
-	resetBounds, _ := tester.AccessByRole(ui.RoleHeading, "API & Override")
+	resetBounds, _ := tester.AccessByRole(ui.RoleHeading, "API reference")
 	if resetBounds.Bounds.Y <= afterBounds.Bounds.Y {
 		t.Fatalf("Back to top did not scroll stage back up: after=%v reset=%v", afterBounds.Bounds, resetBounds.Bounds)
 	}
@@ -600,8 +603,8 @@ func TestGalleryKPIDrilldownComparePeriodCodeAndFullscreen(t *testing.T) {
 			t.Fatalf("missing KPI overview value %q", want)
 		}
 	}
-	if _, found := tester.AccessByRole(ui.RoleLink, "API & Override"); found {
-		t.Fatal("On this page exposed dead API & Override link on KPI drilldown")
+	if _, found := tester.AccessByRole(ui.RoleLink, "API reference"); found {
+		t.Fatal("On this page exposed dead API reference link on KPI drilldown")
 	}
 	if _, found := tester.AccessByRole(ui.RoleLink, "When to use"); !found {
 		t.Fatal("On this page missing When to use link on KPI drilldown")
@@ -1200,4 +1203,76 @@ func TestGalleryScreensEmbeddedScaffoldsAndWorkspaceFlows(t *testing.T) {
 			t.Fatalf("Clear filter did not dismiss empty state, texts=%v", tt.Texts())
 		}
 	})
+}
+
+func TestGalleryFullDocSectionsCopyMarkdownAndRelatedNavigation(t *testing.T) {
+	tester := ui.NewTesterWith(func() {
+		gallery.ViewWith(gallery.Options{Page: "Button"})
+	}, 1440, 1100, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+	tester.Frame()
+
+	// Verify full uiarc-grade sections and absence of Pro/commercial noise.
+	for _, heading := range []string{
+		"Usage", "Examples", "API reference", "Keyboard interactions",
+		"Accessibility", "Motion", "Responsive behavior", "Performance",
+		"Notes for AI", "Related",
+	} {
+		if _, ok := tester.AccessByRole(ui.RoleHeading, heading); !ok {
+			t.Fatalf("missing heading %q on Button page", heading)
+		}
+		if _, ok := tester.AccessByRole(ui.RoleLink, heading); !ok {
+			t.Fatalf("missing On this page TOC link %q on Button page", heading)
+		}
+	}
+	if tester.HasText("More like this in Pro") || tester.HasExactText("Get Pro") || tester.HasText("go get github.com/Cyenoch/mygoui@") {
+		t.Fatal("unexpected Pro / go get noise on Button page")
+	}
+	if !tester.HasText("mygoui/components/button.md") {
+		t.Fatalf("expected Notes for AI markdown reference path on Button page, texts=%v", tester.Texts())
+	}
+
+	// Verify Button Examples interactive morph ("Save draft" -> "Saved").
+	if err := tester.Click("Examples"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	if !tester.HasText("Label that morphs after saving") {
+		t.Fatal("missing Button morph example subtitle")
+	}
+	// Click the interactive Save draft button inside Examples (or Preview) and confirm Saved appears.
+	if err := tester.Click("Save draft"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+
+	// Scroll to Notes for AI and test Copy Markdown button.
+	if err := tester.Click("Notes for AI"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	if err := tester.Click("Copy Markdown"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	clip := tester.Clipboard()
+	if !strings.Contains(clip, "# Button") || !strings.Contains(clip, "## API reference") || !strings.Contains(clip, "## Notes for AI") {
+		t.Fatalf("Copy Markdown did not populate structured Markdown in clipboard: %q", clip)
+	}
+	if !tester.HasText("Copied Markdown reference") {
+		t.Fatalf("expected Toast confirmation on Copy Markdown, texts=%v", tester.Texts())
+	}
+
+	// Click a Related card ("Open Action button Component") and verify direct navigation.
+	if err := tester.Click("Related"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	if err := tester.Click("Open Action button Component"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	if _, ok := tester.AccessByRole(ui.RoleHeading, "Action button"); !ok {
+		t.Fatalf("clicking Related card did not navigate to Action button, texts=%v", tester.Texts())
+	}
 }

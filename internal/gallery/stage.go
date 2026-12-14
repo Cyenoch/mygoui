@@ -138,7 +138,13 @@ func renderDocStage(state *galleryState, rootSection string, page *docPage, rese
 		BaseStyle(
 			s.Width(s.Fill), s.MaxWidth(stageW), s.AlignSelf(s.Center),
 			s.Padding(28, stagePadX, 64, stagePadX), s.Gap(docSectionGap), s.MinWidth(0),
-			ui.Animate(&ui.Transition{Animation: kit.MotionTokens().Spring.Smooth, Opacity: true, Pose: true}),
+			ui.Animate(&ui.Transition{
+				Animation:    kit.MotionTokens().Spring.Responsive,
+				Opacity:      true,
+				Pose:         true,
+				ExitDuration: kit.MotionTokens().Duration.Instant,
+				ExitEase:     kit.MotionTokens().Ease.Exit,
+			}),
 			s.Enter(s.Opacity(0), s.Y(6)),
 			s.Exit(s.Opacity(0)),
 		).
@@ -195,7 +201,13 @@ func renderDocStage(state *galleryState, rootSection string, page *docPage, rese
 				// Preview tab content (kept mounted with Hidden so interactive state survives peeking at Code)
 				previewWrap := ui.Column().BaseStyle(
 					s.Width(s.Fill), s.MinWidth(0),
-					ui.Animate(&ui.Transition{Animation: kit.MotionTokens().Spring.Smooth, Opacity: true, Pose: true}),
+					ui.Animate(&ui.Transition{
+						Animation:    kit.MotionTokens().Spring.Responsive,
+						Opacity:      true,
+						Pose:         true,
+						ExitDuration: kit.MotionTokens().Duration.Instant,
+						ExitEase:     kit.MotionTokens().Ease.Exit,
+					}),
 				).
 					Style(s.Dynamic(func() s.Attr {
 						if state.viewTab.Get() == 0 {
@@ -287,7 +299,13 @@ func renderDocStage(state *galleryState, rootSection string, page *docPage, rese
 				ui.Show(func() bool { return state.viewTab.Get() == 1 }, func() {
 					ui.Column().BaseStyle(
 						s.Width(s.Fill), s.MinWidth(0),
-						ui.Animate(&ui.Transition{Animation: kit.MotionTokens().Spring.Smooth, Opacity: true, Pose: true}),
+						ui.Animate(&ui.Transition{
+							Animation:    kit.MotionTokens().Spring.Responsive,
+							Opacity:      true,
+							Pose:         true,
+							ExitDuration: kit.MotionTokens().Duration.Instant,
+							ExitEase:     kit.MotionTokens().Ease.Exit,
+						}),
 						s.Enter(s.Opacity(0), s.Y(4)),
 						s.Exit(s.Opacity(0)),
 					).Children(func() {
@@ -302,43 +320,117 @@ func renderDocStage(state *galleryState, rootSection string, page *docPage, rese
 				})
 			})
 
-			// 3. Variants & States
+			// 3. Usage (example.go CodeBlock)
+			if strings.TrimSpace(page.Code) != "" {
+				usageSec := ui.Column().BaseStyle(s.Width(s.Fill), s.Gap(14), s.MinWidth(0))
+				state.sectionEls["usage"] = usageSec
+				usageSec.Children(func() {
+					renderUsageSection(page, tokens)
+				})
+			}
+
+			// 4. Examples
+			if len(page.Examples) > 0 {
+				exSec := ui.Column().BaseStyle(s.Width(s.Fill), s.Gap(14), s.MinWidth(0))
+				state.sectionEls["examples"] = exSec
+				exSec.Children(func() {
+					renderExamplesSection(page.Examples, reset, tokens)
+				})
+			}
+
+			// 5. Variants & States
 			if page.Variants != nil {
 				varSec := ui.Column().BaseStyle(s.Width(s.Fill), s.Gap(14), s.MinWidth(0))
 				state.sectionEls["variants"] = varSec
 				varSec.Children(func() {
-					sectionHeading("Variants & States", tokens)
+					sectionHeadingWithSubtitle("Variants & States", "", tokens)
 					page.Variants(reset)
 				})
 			}
 
-			// 4. When to use
+			// 6. When to use
 			if len(page.WhenToUse) > 0 || len(page.WhenNotToUse) > 0 {
 				whenSec := ui.Column().BaseStyle(s.Width(s.Fill), s.Gap(14), s.MinWidth(0))
 				state.sectionEls["when-to-use"] = whenSec
 				whenSec.Children(func() {
-					sectionHeading("When to use", tokens)
+					sectionHeadingWithSubtitle("When to use", "", tokens)
 					renderWhenToUse(page, tokens)
 				})
 			}
 
-			// 5. API & Override
+			// 7. API reference
 			if len(page.API) > 0 {
 				apiSec := ui.Column().BaseStyle(s.Width(s.Fill), s.Gap(14), s.MinWidth(0))
 				state.sectionEls["api"] = apiSec
 				apiSec.Children(func() {
-					sectionHeading("API & Override", tokens)
-					renderAPITable(page.API, tokens)
+					renderAPITableSection(page, tokens)
 				})
 			}
 
-			// 6. Keyboard & Accessibility
-			if len(page.Keyboard) > 0 || page.A11yNote != "" {
+			// 8. Keyboard interactions
+			if len(page.Keyboard) > 0 {
 				kbSec := ui.Column().BaseStyle(s.Width(s.Fill), s.Gap(14), s.MinWidth(0))
 				state.sectionEls["keyboard"] = kbSec
 				kbSec.Children(func() {
-					sectionHeading("Keyboard & Accessibility", tokens)
-					renderKeyboardSection(page.Keyboard, page.A11yNote, tokens)
+					renderKeyboardSection(page.Keyboard, tokens)
+				})
+			}
+
+			// 9. Accessibility
+			a11yItems := page.Accessibility
+			if len(a11yItems) == 0 && page.A11yNote != "" {
+				a11yItems = []string{page.A11yNote}
+			}
+			if len(a11yItems) > 0 {
+				a11ySec := ui.Column().BaseStyle(s.Width(s.Fill), s.Gap(14), s.MinWidth(0))
+				state.sectionEls["accessibility"] = a11ySec
+				a11ySec.Children(func() {
+					renderBulletSection("Accessibility", a11yItems, tokens)
+				})
+			}
+
+			// 10. Motion
+			if len(page.Motion) > 0 {
+				motSec := ui.Column().BaseStyle(s.Width(s.Fill), s.Gap(14), s.MinWidth(0))
+				state.sectionEls["motion"] = motSec
+				motSec.Children(func() {
+					renderBulletSection("Motion", page.Motion, tokens)
+				})
+			}
+
+			// 11. Responsive behavior
+			if len(page.Responsive) > 0 {
+				respSec := ui.Column().BaseStyle(s.Width(s.Fill), s.Gap(14), s.MinWidth(0))
+				state.sectionEls["responsive"] = respSec
+				respSec.Children(func() {
+					renderBulletSection("Responsive behavior", page.Responsive, tokens)
+				})
+			}
+
+			// 12. Performance
+			if len(page.Performance) > 0 {
+				perfSec := ui.Column().BaseStyle(s.Width(s.Fill), s.Gap(14), s.MinWidth(0))
+				state.sectionEls["performance"] = perfSec
+				perfSec.Children(func() {
+					renderBulletSection("Performance", page.Performance, tokens)
+				})
+			}
+
+			// 13. Notes for AI
+			if len(page.AINotes) > 0 {
+				aiSec := ui.Column().BaseStyle(s.Width(s.Fill), s.Gap(14), s.MinWidth(0))
+				state.sectionEls["ai-notes"] = aiSec
+				aiSec.Children(func() {
+					renderAINotesSection(rootSection, page, tokens)
+				})
+			}
+
+			// 14. Related
+			if len(page.Related) > 0 {
+				relSec := ui.Column().BaseStyle(s.Width(s.Fill), s.Gap(14), s.MinWidth(0))
+				state.sectionEls["related"] = relSec
+				relSec.Children(func() {
+					renderRelatedSection(state, page.Related, tokens)
 				})
 			}
 		})
@@ -468,16 +560,6 @@ func renderFullscreenPreviewDialog(state *galleryState) {
 	})
 }
 
-func sectionHeading(title string, tokens func() kit.Tokens) {
-	ui.Column().BaseStyle(s.Width(s.Fill), s.Gap(10)).Children(func() {
-		ui.Text(title).
-			BaseStyle(s.FontSize(20), s.FontWeight(kit.TypeScale.HeadingWeight), s.LetterSpacing(-0.4)).
-			Style(s.TextColor(func() s.Color { return tokens().Foreground })).
-			Role(ui.RoleHeading).Level(2)
-		kit.Separator()
-	})
-}
-
 func renderWhenToUse(page *docPage, tokens func() kit.Tokens) {
 	bulletList := func(heading string, items []string, positive bool) {
 		if len(items) == 0 {
@@ -520,93 +602,6 @@ func renderWhenToUse(page *docPage, tokens func() kit.Tokens) {
 		bulletList("Recommended", page.WhenToUse, true)
 		bulletList("Avoid when", page.WhenNotToUse, false)
 	})
-}
-
-func renderAPITable(rows []apiRow, tokens func() kit.Tokens) {
-	ui.Column().
-		BaseStyle(s.Width(s.Fill), s.Radius(16), s.BorderWidth(1), s.Overflow(s.Clip)).
-		Style(s.Dynamic(func() s.Attr {
-			t := tokens()
-			return s.Of(s.Background(t.Surface), s.BorderColor(t.Border))
-		})).
-		Children(func() {
-			// Header
-			ui.Row().
-				BaseStyle(s.Direction(s.Horizontal), s.Width(s.Fill), s.Padding(10, 16), s.Gap(12), s.BorderWidth(0, 0, 1, 0)).
-				Style(s.Dynamic(func() s.Attr {
-					t := tokens()
-					return s.Of(s.Background(t.SurfaceMuted), s.BorderColor(t.Border))
-				})).
-				Children(func() {
-					ui.Text("Symbol / Option").BaseStyle(s.Width(170), s.NoShrink(true), s.FontSize(kit.TypeScale.XS), s.FontWeight(kit.TypeScale.LabelWeight)).
-						Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
-					ui.Text("Type").BaseStyle(s.Width(180), s.NoShrink(true), s.FontSize(kit.TypeScale.XS), s.FontWeight(kit.TypeScale.LabelWeight)).
-						Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
-					ui.Text("Description").BaseStyle(s.Grow(1), s.MinWidth(0), s.FontSize(kit.TypeScale.XS), s.FontWeight(kit.TypeScale.LabelWeight)).
-						Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
-				})
-
-			for i, r := range rows {
-				borderW := float32(1)
-				if i == len(rows)-1 {
-					borderW = 0
-				}
-				ui.Row().
-					BaseStyle(s.Direction(s.Horizontal), s.Align(s.Start), s.Width(s.Fill), s.Padding(12, 16), s.Gap(12), s.BorderWidth(0, 0, borderW, 0)).
-					Style(s.Dynamic(func() s.Attr {
-						return s.BorderColor(tokens().BorderSubtle)
-					})).
-					Children(func() {
-						ui.Text(r.Name).BaseStyle(s.Width(170), s.NoShrink(true), s.Font("monospace"), s.FontSize(12), s.FontWeight(kit.TypeScale.LabelWeight)).
-							Style(s.TextColor(func() s.Color { return tokens().Foreground }))
-						ui.Text(r.Type).BaseStyle(s.Width(180), s.NoShrink(true), s.Font("monospace"), s.FontSize(12)).
-							Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
-						ui.Text(r.Description).BaseStyle(s.Grow(1), s.MinWidth(0), s.FontSize(kit.TypeScale.SM), s.LineHeight(1.45)).
-							Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
-					})
-			}
-		})
-}
-
-func renderKeyboardSection(rows []keyRow, a11yNote string, tokens func() kit.Tokens) {
-	ui.Column().
-		BaseStyle(s.Width(s.Fill), s.Radius(16), s.BorderWidth(1), s.Padding(16), s.Gap(12)).
-		Style(s.Dynamic(func() s.Attr {
-			t := tokens()
-			return s.Of(s.Background(t.Surface), s.BorderColor(t.Border))
-		})).
-		Children(func() {
-			for i, kr := range rows {
-				if i > 0 {
-					kit.Separator()
-				}
-				ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(12), s.Wrap(true)).Children(func() {
-					ui.Text(kr.Description).BaseStyle(s.FontSize(kit.TypeScale.SM), s.Grow(1), s.MinWidth(0)).
-						Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
-					ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.NoShrink(true)).Children(func() {
-						for _, part := range strings.Split(kr.Keys, " ") {
-							if part == "/" {
-								ui.Text("/").BaseStyle(s.FontSize(kit.TypeScale.XS)).
-									Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
-								continue
-							}
-							kit.KbdText(part, kit.KbdOptions{})
-						}
-					})
-				})
-			}
-			if a11yNote != "" {
-				if len(rows) > 0 {
-					kit.Separator()
-				}
-				ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Start), s.Gap(8)).Children(func() {
-					ui.Icon(lucide.Accessibility()).BaseStyle(s.Size(15), s.Margin(2, 0, 0, 0), s.NoShrink(true)).
-						Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
-					ui.Text(a11yNote).BaseStyle(s.FontSize(kit.TypeScale.XS), s.LineHeight(1.45), s.Grow(1), s.MinWidth(0)).
-						Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
-				})
-			}
-		})
 }
 
 func formatIntComma(n int) string {

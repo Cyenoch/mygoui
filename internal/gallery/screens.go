@@ -52,7 +52,13 @@ func renderScreensOverview(state *galleryState) {
 		BaseStyle(
 			s.Width(s.Fill), s.MaxWidth(1020), s.AlignSelf(s.Center),
 			s.Padding(28, 32, 64, 32), s.Gap(28), s.MinWidth(0),
-			ui.Animate(&ui.Transition{Animation: kit.MotionTokens().Spring.Smooth, Opacity: true, Pose: true}),
+			ui.Animate(&ui.Transition{
+				Animation:    kit.MotionTokens().Spring.Responsive,
+				Opacity:      true,
+				Pose:         true,
+				ExitDuration: kit.MotionTokens().Duration.Instant,
+				ExitEase:     kit.MotionTokens().Ease.Exit,
+			}),
 			s.Enter(s.Opacity(0), s.Y(6)),
 			s.Exit(s.Opacity(0)),
 		).

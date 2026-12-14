@@ -9,15 +9,24 @@ type docSection struct {
 
 var standardSections = []docSection{
 	{ID: "preview", Title: "Preview"},
+	{ID: "usage", Title: "Usage"},
+	{ID: "examples", Title: "Examples"},
 	{ID: "variants", Title: "Variants & States"},
 	{ID: "when-to-use", Title: "When to use"},
-	{ID: "api", Title: "API & Override"},
-	{ID: "keyboard", Title: "Keyboard & A11y"},
+	{ID: "api", Title: "API reference"},
+	{ID: "keyboard", Title: "Keyboard interactions"},
+	{ID: "accessibility", Title: "Accessibility"},
+	{ID: "motion", Title: "Motion"},
+	{ID: "responsive", Title: "Responsive behavior"},
+	{ID: "performance", Title: "Performance"},
+	{ID: "ai-notes", Title: "Notes for AI"},
+	{ID: "related", Title: "Related"},
 }
 
 type apiRow struct {
 	Name        string
 	Type        string
+	Default     string
 	Description string
 }
 
@@ -26,21 +35,36 @@ type keyRow struct {
 	Description string
 }
 
+type exampleSpec struct {
+	Title    string
+	Filename string
+	Code     string
+	Preview  func(reset int)
+}
+
 type docPage struct {
-	ID           string
-	Title        string
-	Category     string
-	Summary      string
-	Keywords     string
-	Filename     string
-	Code         string
-	WhenToUse    []string
-	WhenNotToUse []string
-	API          []apiRow
-	Keyboard     []keyRow
-	A11yNote     string
-	Preview      func(reset int)
-	Variants     func(reset int)
+	ID            string
+	Title         string
+	Kind          string
+	Category      string
+	Summary       string
+	Keywords      string
+	Filename      string
+	Code          string
+	WhenToUse     []string
+	WhenNotToUse  []string
+	API           []apiRow
+	Keyboard      []keyRow
+	A11yNote      string
+	Examples      []exampleSpec
+	Accessibility []string
+	Motion        []string
+	Responsive    []string
+	Performance   []string
+	AINotes       []string
+	Related       []string
+	Preview       func(reset int)
+	Variants      func(reset int)
 }
 
 type categorySpec struct {
@@ -62,11 +86,12 @@ type galleryCatalog struct {
 	AllScreens       []*docPage
 }
 
-func indexCategories(cats []*categorySpec) (map[string]*docPage, []*docPage) {
+func indexCategories(cats []*categorySpec, kind string) (map[string]*docPage, []*docPage) {
 	byID := make(map[string]*docPage, 96)
 	var all []*docPage
 	for _, cat := range cats {
 		for _, p := range cat.Pages {
+			p.Kind = kind
 			p.Category = cat.Title
 			if p.Filename == "" {
 				p.Filename = strings.ToLower(strings.ReplaceAll(p.ID, " ", "_")) + ".go"
@@ -89,16 +114,16 @@ func buildCatalog() *galleryCatalog {
 		{ID: "display-feedback", Title: "Display & Feedback", Open: false, Pages: displayAndFeedbackPages()},
 		{ID: "navigation", Title: "Navigation", Open: false, Pages: navigationPages()},
 		{ID: "developer", Title: "Developer", Open: true, Pages: developerPages()},
-		{ID: "social-media", Title: "Activity & Media", Open: true, Pages: socialAndMediaPages()},
+		{ID: "social-media", Title: "Motion & Media", Open: true, Pages: socialAndMediaPages()},
 		{ID: "charts", Title: "Charts", Open: true, Pages: chartsPages()},
 		{ID: "desktop-shell", Title: "Desktop & Shell", Open: false, Pages: desktopAndShellPages()},
 	}
 	blockCats := buildBlockCategories()
 	screenCats := buildScreenCategories()
-	byID, all := indexCategories(cats)
-	blocksByID, allBlocks := indexCategories(blockCats)
-	screensByID, allScreens := indexCategories(screenCats)
-	return &galleryCatalog{
+	byID, all := indexCategories(cats, "Component")
+	blocksByID, allBlocks := indexCategories(blockCats, "Block")
+	screensByID, allScreens := indexCategories(screenCats, "Screen")
+	catalog := &galleryCatalog{
 		Categories:       cats,
 		ByID:             byID,
 		AllPages:         all,
@@ -109,6 +134,8 @@ func buildCatalog() *galleryCatalog {
 		ScreensByID:      screensByID,
 		AllScreens:       allScreens,
 	}
+	enrichCatalogDocs(catalog)
+	return catalog
 }
 
 func (c *galleryCatalog) find(id string) *docPage {
@@ -144,6 +171,19 @@ func (c *galleryCatalog) findScreen(id string) *docPage {
 	return nil
 }
 
+func (c *galleryCatalog) findAny(id string) (string, *docPage) {
+	if p, ok := c.ByID[id]; ok {
+		return "Components", p
+	}
+	if p, ok := c.BlocksByID[id]; ok {
+		return "Blocks", p
+	}
+	if p, ok := c.ScreensByID[id]; ok {
+		return "Screens", p
+	}
+	return "", nil
+}
+
 func (p *docPage) hasSection(id string) bool {
 	if p == nil {
 		return false
@@ -151,6 +191,10 @@ func (p *docPage) hasSection(id string) bool {
 	switch id {
 	case "preview":
 		return true
+	case "usage":
+		return strings.TrimSpace(p.Code) != ""
+	case "examples":
+		return len(p.Examples) > 0
 	case "variants":
 		return p.Variants != nil
 	case "when-to-use":
@@ -158,7 +202,19 @@ func (p *docPage) hasSection(id string) bool {
 	case "api":
 		return len(p.API) > 0
 	case "keyboard":
-		return len(p.Keyboard) > 0 || p.A11yNote != ""
+		return len(p.Keyboard) > 0
+	case "accessibility":
+		return len(p.Accessibility) > 0 || p.A11yNote != ""
+	case "motion":
+		return len(p.Motion) > 0
+	case "responsive":
+		return len(p.Responsive) > 0
+	case "performance":
+		return len(p.Performance) > 0
+	case "ai-notes":
+		return len(p.AINotes) > 0
+	case "related":
+		return len(p.Related) > 0
 	default:
 		return false
 	}

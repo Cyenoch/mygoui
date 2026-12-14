@@ -69,12 +69,12 @@ func raisedTabStyle(t Tokens, active s.Color) s.Attr {
 		s.Background(s.Transparent), s.BorderColor(s.Transparent), s.TextColor(t.TextMuted),
 		s.Hover(s.TextColor(t.Foreground)),
 		s.Pressed(s.TextColor(t.Foreground)),
-		s.Checked(s.Background(t.Surface), s.BorderColor(t.Border), s.TextColor(active), t.Shadows.RestingAttr()),
+		s.Checked(s.TextColor(active)),
 		s.Disabled(s.Opacity(.5)),
 	)
 }
 
-func buildChoiceItem(choice Choice, root ui.Element, face s.Attr, dynamic func(Tokens) s.Attr, indicator func(), trailingGrow bool) {
+func buildChoiceItem(choice Choice, root ui.Element, face s.Attr, dynamic func(Tokens) s.Attr, indicator func(), trailingGrow bool) ui.Element {
 	tokens := CurrentTokens()
 	el := choice.setup(root).BaseStyle(face).Style(s.Dynamic(func() s.Attr { return dynamic(tokens()) }))
 	override := choice.Override
@@ -121,49 +121,132 @@ func buildChoiceItem(choice Choice, root ui.Element, face s.Attr, dynamic func(T
 				Style(s.TextColor(ink))
 		}
 	}
-	labeled(el, choice.Label, override, indicator)
+	return labeled(el, choice.Label, override, indicator)
 }
 
-func (choices Choices) row(root ui.Element, trayFace, itemFace s.Attr, item func() ui.Element, trayDyn, itemDyn func(Tokens) s.Attr) ui.Element {
+func attachSlidingIndicator(root ui.Element, selected *ui.Signal[int], items []ui.Element, underline bool, defaultRadius float32, tokens func() Tokens) {
+	if selected == nil || len(items) == 0 {
+		return
+	}
+	indX := ui.NewAnimated(0, ui.Animation{})
+	indY := ui.NewAnimated(0, ui.Animation{})
+	indW := ui.NewAnimated(0, ui.Animation{})
+	indH := ui.NewAnimated(0, ui.Animation{})
+	initialized := false
+	lastIdx := ui.Untrack(selected.Get)
+	var lastTX, lastTY, lastTW, lastTH float32
+
+	root.Draw(func(p *ui.Painter, r ui.Rect) {
+		cur := selected.Peek()
+		if cur < 0 || cur >= len(items) {
+			return
+		}
+		rootLB := root.LayoutBounds()
+		itemLB := items[cur].LayoutBounds()
+		if itemLB.W <= 0 || itemLB.H <= 0 {
+			return
+		}
+		tx := itemLB.X - rootLB.X
+		ty := itemLB.Y - rootLB.Y
+		tw, th := itemLB.W, itemLB.H
+		if !initialized {
+			indX.Jump(tx)
+			indY.Jump(ty)
+			indW.Jump(tw)
+			indH.Jump(th)
+			initialized = true
+			lastIdx = cur
+			lastTX, lastTY, lastTW, lastTH = tx, ty, tw, th
+		} else if cur != lastIdx {
+			indX.Animate(tx, defaults.Spring.Snappy)
+			indY.Animate(ty, defaults.Spring.Snappy)
+			indW.Animate(tw, defaults.Spring.Snappy)
+			indH.Animate(th, defaults.Spring.Snappy)
+			lastIdx = cur
+			lastTX, lastTY, lastTW, lastTH = tx, ty, tw, th
+		} else if tx != lastTX || ty != lastTY || tw != lastTW || th != lastTH {
+			indX.Jump(tx)
+			indY.Jump(ty)
+			indW.Jump(tw)
+			indH.Jump(th)
+			lastTX, lastTY, lastTW, lastTH = tx, ty, tw, th
+		}
+
+		t := TokensOf(p.Theme())
+		rect := ui.Rect{X: r.X + indX.Peek(), Y: r.Y + indY.Peek(), W: indW.Peek(), H: indH.Peek()}
+		if underline {
+			p.Fill(ui.Rect{X: rect.X, Y: r.Y + r.H - 2, W: rect.W, H: 2}, t.Foreground, 1)
+			return
+		}
+		rad := defaultRadius
+		if rect.H <= 32 {
+			rad = min(rad, max(rect.H*0.28, 6))
+		}
+		sh := t.Shadows.Resting[0]
+		if sh.Color.A > 0 {
+			p.Shadow(rect, rad, sh.X, sh.Y, sh.Blur, sh.Spread, sh.Color)
+		}
+		p.Fill(rect, t.Surface, rad)
+		p.Border(rect, t.Border, 1, rad)
+	})
+
+	ui.Effect(func() {
+		indX.Get()
+		indY.Get()
+		indW.Get()
+		indH.Get()
+		selected.Get()
+		tokens()
+		root.Repaint()
+	})
+}
+
+func (choices Choices) row(selected *ui.Signal[int], root ui.Element, trayFace, itemFace s.Attr, item func() ui.Element, trayDyn, itemDyn func(Tokens) s.Attr, underline bool, pillRadius float32) ui.Element {
 	tokens := CurrentTokens()
-	return root.Label(choices.Label).BaseStyle(trayFace).
+	itemEls := make([]ui.Element, 0, len(choices.Items))
+	el := root.Label(choices.Label).BaseStyle(trayFace).
 		Style(s.Dynamic(func() s.Attr { return trayDyn(tokens()) })).
 		Style(choices.Style...).
 		Children(func() {
 			for _, choice := range choices.Items {
-				buildChoiceItem(choice, item(), itemFace, itemDyn, nil, false)
+				itemEls = append(itemEls, buildChoiceItem(choice, item(), itemFace, itemDyn, nil, false))
 			}
 		})
+	attachSlidingIndicator(el, selected, itemEls, underline, pillRadius, tokens)
+	return el
 }
 
 func Tabs(selected *ui.Signal[int], choices Choices) ui.Element {
 	parts := ui.TabsBase(selected)
-	return choices.row(parts.List, tabTray, tabFace, parts.Tab,
+	return choices.row(selected, parts.List, tabTray, tabFace, parts.Tab,
 		func(t Tokens) s.Attr { return trayStyle(t, t.SurfaceMuted, t.Border) },
-		func(t Tokens) s.Attr { return raisedTabStyle(t, t.AccentStrong) })
+		func(t Tokens) s.Attr { return raisedTabStyle(t, t.AccentStrong) },
+		false, Radii.Inner(Radii.Control, 4))
 }
 
 // TabsUnderline renders an explicit underline-style tab bar with a neutral Foreground indicator.
 func TabsUnderline(selected *ui.Signal[int], choices Choices) ui.Element {
 	parts := ui.TabsBase(selected)
-	return choices.row(parts.List, tabUnderlineList, tabUnderlineFace, parts.Tab,
+	return choices.row(selected, parts.List, tabUnderlineList, tabUnderlineFace, parts.Tab,
 		func(t Tokens) s.Attr { return s.BorderColor(t.BorderSubtle) },
 		func(t Tokens) s.Attr {
 			return s.Of(
 				s.TextColor(t.TextSecondary),
 				s.Hover(s.TextColor(t.Foreground)),
 				s.Pressed(s.TextColor(t.Foreground)),
-				s.Checked(s.TextColor(t.Foreground), s.BorderColor(t.Foreground)),
+				s.Checked(s.TextColor(t.Foreground)),
 				s.Disabled(s.Opacity(.5)),
 			)
-		})
+		},
+		true, 0)
 }
 
 func SegmentedControl(selected *ui.Signal[int], choices Choices) ui.Element {
 	parts := ui.SegmentedBase(selected)
-	return choices.row(parts.Group, segmentTray, segmentFace, parts.Segment,
+	return choices.row(selected, parts.Group, segmentTray, segmentFace, parts.Segment,
 		func(t Tokens) s.Attr { return trayStyle(t, t.SurfaceMuted, t.Border) },
-		func(t Tokens) s.Attr { return raisedTabStyle(t, t.Foreground) })
+		func(t Tokens) s.Attr { return raisedTabStyle(t, t.Foreground) },
+		false, Radii.Inner(Radii.Control, 3))
 }
 
 func radioIndicator(active func() bool, size, dotSize, borderWidth float32) ui.Element {

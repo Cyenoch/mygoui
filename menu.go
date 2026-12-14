@@ -97,10 +97,10 @@ func DropdownMenu[Label ui.StringValue](label Label, build func(*ui.Menu), optio
 	}
 	options.Trigger.Override = withChevron(options.Trigger.Override, options.Menu.Open.Get, tokens)
 	menuTheme := menuThemeMemo(tokens)
-	wrapper := ui.Themed(menuTheme.Get).BaseStyle(style.Background(style.Transparent), style.Padding(0), style.AlignSelf(style.Start))
+	wrapper := ui.Themed(menuTheme.Get).BaseStyle(style.Background(style.Transparent), style.Padding(0), style.Width(style.Fit))
 	wrapper.Children(func() {
 		trigger := buildButton(label, options.Trigger, false)
-		trigger.Style(style.AlignSelf(style.Stretch))
+		trigger.Style(style.Width(style.Auto), style.AlignSelf(style.Stretch))
 		menuButton(trigger, build, options.Menu)
 	})
 	return wrapper

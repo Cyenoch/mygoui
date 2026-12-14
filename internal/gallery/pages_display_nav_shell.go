@@ -32,8 +32,8 @@ func displayAndFeedbackPages() []*docPage {
 				"Group related controls, metrics, or descriptions inside a crisp bordered container.",
 			},
 			API: []apiRow{
-				{"Card", "func(string, CardOptions, func())", "Bordered card with title, Description, and Footer"},
-				{"Surface / SurfaceMuted / SurfaceRaised", "func(func(), ...Attr)", "Elevation surface primitives"},
+				{"Card", "func(string, CardOptions, func())", "", "Bordered card with title, Description, and Footer"},
+				{"Surface / SurfaceMuted / SurfaceRaised", "func(func(), ...Attr)", "", "Elevation surface primitives"},
 			},
 			Preview: func(_ int) {
 				demoStack(func() {
@@ -76,8 +76,8 @@ func displayAndFeedbackPages() []*docPage {
 				"Communicate compact status, counts, or categorical labels next to titles and table cells.",
 			},
 			API: []apiRow{
-				{"Tone", "BadgeTone", "Neutral, Info, Success, Warning, Danger, Teal, Sky, Orchid, Violet, Rose, Amber, Green"},
-				{"Pill / Outline / Dot", "bool", "Pill corners, 1px outline mode, or leading status dot"},
+				{"Tone", "BadgeTone", "", "Neutral, Info, Success, Warning, Danger, Teal, Sky, Orchid, Violet, Rose, Amber, Green"},
+				{"Pill / Outline / Dot", "bool", "", "Pill corners, 1px outline mode, or leading status dot"},
 			},
 			Preview: func(_ int) {
 				demoRow(func() {
@@ -121,9 +121,9 @@ kit.BadgeAnchor(kit.BadgeAnchorOptions{
 				"Display live unread counts or status dots on icons, avatars, or navigation triggers.",
 			},
 			API: []apiRow{
-				{"Count", "*ui.Signal[int]", "Reactive numeric badge value"},
-				{"Dot", "bool", "Render a compact dot instead of numeric count"},
-				{"Placement", "BadgePlacement", "BadgeTopRight, BadgeTopLeft, BadgeBottomRight, BadgeBottomLeft"},
+				{"Count", "*ui.Signal[int]", "", "Reactive numeric badge value"},
+				{"Dot", "bool", "", "Render a compact dot instead of numeric count"},
+				{"Placement", "BadgePlacement", "", "BadgeTopRight, BadgeTopLeft, BadgeBottomRight, BadgeBottomLeft"},
 			},
 			Preview: func(_ int) {
 				unread := ui.NewSignal(7)
@@ -153,8 +153,8 @@ kit.BadgeAnchor(kit.BadgeAnchorOptions{
 				"Label objects or represent removable active attributes.",
 			},
 			API: []apiRow{
-				{"Tone", "BadgeTone", "Optional semantic tint"},
-				{"OnClose", "func()", "Shows a compact X button when non-nil"},
+				{"Tone", "BadgeTone", "", "Optional semantic tint"},
+				{"OnClose", "func()", "", "Shows a compact X button when non-nil"},
 			},
 			Preview: func(_ int) {
 				items := ui.NewSignalFunc([]string{"Production", "Zero-trust", "us-east-1"}, slices.Equal)
@@ -191,8 +191,8 @@ kit.BadgeAnchor(kit.BadgeAnchorOptions{
 				"Represent people, teams, or collaborators compactly.",
 			},
 			API: []apiRow{
-				{"AvatarWith", "func(string, AvatarOptions)", "Renders SM (28), MD (36), LG (48), or XL (88) avatar"},
-				{"AvatarGroup", "func([]AvatarItem, AvatarGroupOptions)", "Overlapping stack with Max overflow chip"},
+				{"AvatarWith", "func(string, AvatarOptions)", "", "Renders SM (28), MD (36), LG (48), or XL (88) avatar"},
+				{"AvatarGroup", "func([]AvatarItem, AvatarGroupOptions)", "", "Overlapping stack with Max overflow chip"},
 			},
 			Preview: func(_ int) {
 				demoRow(func() {
@@ -216,9 +216,9 @@ kit.KbdSubtle(ui.KeyShortcut{Mods: ui.Cmd, Key: ui.KeyK}, kit.Override{})`,
 				"Display keyboard shortcuts inside search boxes, menus, and documentation.",
 			},
 			API: []apiRow{
-				{"Kbd", "func(ui.KeyShortcut, Override)", "Flat 1px bordered keycap"},
-				{"KbdSubtle", "func(ui.KeyShortcut, Override)", "Minimal borderless muted hint"},
-				{"KbdText", "func(string, KbdOptions)", "Renders arbitrary shortcut string"},
+				{"Kbd", "func(ui.KeyShortcut, Override)", "", "Flat 1px bordered keycap"},
+				{"KbdSubtle", "func(ui.KeyShortcut, Override)", "", "Minimal borderless muted hint"},
+				{"KbdText", "func(string, KbdOptions)", "", "Renders arbitrary shortcut string"},
 			},
 			Preview: func(_ int) {
 				demoRow(func() {
@@ -239,8 +239,8 @@ kit.KbdSubtle(ui.KeyShortcut{Mods: ui.Cmd, Key: ui.KeyK}, kit.Override{})`,
 				"Indicate live health, synchronization, or connection status with minimal visual noise.",
 			},
 			API: []apiRow{
-				{"Tone", "BadgeTone", "Semantic or categorical dot color"},
-				{"Pulse / Breathe", "bool", "Respects ReduceMotion automatically"},
+				{"Tone", "BadgeTone", "", "Semantic or categorical dot color"},
+				{"Pulse / Breathe", "bool", "", "Respects ReduceMotion automatically"},
 			},
 			Preview: func(_ int) {
 				demoRow(func() {
@@ -272,8 +272,8 @@ kit.KbdSubtle(ui.KeyShortcut{Mods: ui.Cmd, Key: ui.KeyK}, kit.Override{})`,
 				"Surface important contextual status or actionable notices at the top of a panel.",
 			},
 			API: []apiRow{
-				{"Tone", "NoticeTone", "InfoTone, SuccessTone, WarningTone, ErrorTone"},
-				{"OnDismiss", "func()", "Shows dismiss X button when provided"},
+				{"Tone", "NoticeTone", "", "InfoTone, SuccessTone, WarningTone, ErrorTone"},
+				{"OnDismiss", "func()", "", "Shows dismiss X button when provided"},
 			},
 			Preview: func(_ int) {
 				demoStack(func() {
@@ -302,7 +302,7 @@ kit.KbdSubtle(ui.KeyShortcut{Mods: ui.Cmd, Key: ui.KeyK}, kit.Override{})`,
 				"Embed helpful guidance or caveats inline within documentation and forms.",
 			},
 			API: []apiRow{
-				{"Tone", "NoticeTone", "InfoTone, SuccessTone, WarningTone, or ErrorTone"},
+				{"Tone", "NoticeTone", "", "InfoTone, SuccessTone, WarningTone, or ErrorTone"},
 			},
 			Preview: func(_ int) {
 				demoStack(func() {
@@ -330,7 +330,7 @@ kit.KbdSubtle(ui.KeyShortcut{Mods: ui.Cmd, Key: ui.KeyK}, kit.Override{})`,
 				"Announce global workspace status or maintenance windows across the full viewport width.",
 			},
 			API: []apiRow{
-				{"Inverted", "bool", "High-contrast Foreground background with Background ink"},
+				{"Inverted", "bool", "", "High-contrast Foreground background with Background ink"},
 			},
 			Preview: func(_ int) {
 				demoStack(func() {
@@ -361,7 +361,7 @@ ui.Current().AddToast(ui.Toast{Title: "Changes saved"})`,
 				"Deliver non-blocking confirmations and undoable action feedback.",
 			},
 			API: []apiRow{
-				{"Position", "ToastPosition", "BottomRight, BottomLeft, TopRight, TopLeft"},
+				{"Position", "ToastPosition", "", "BottomRight, BottomLeft, TopRight, TopLeft"},
 			},
 			Keyboard: []keyRow{
 				{"F6 / Escape", "Focus toast deck or dismiss active toast"},
@@ -394,8 +394,8 @@ kit.UsageMeter(84, kit.UsageMeterOptions{Label: "Storage", Unit: "GB", Max: 100,
 				"Track determinate completion (Progress) or bounded resource consumption with warning thresholds (UsageMeter).",
 			},
 			API: []apiRow{
-				{"ProgressWith", "func(FloatValue, ProgressOptions)", "Shows label and percentage readout"},
-				{"UsageMeter", "func(FloatValue, UsageMeterOptions)", "Transitions color at WarnAt and DangerAt thresholds"},
+				{"ProgressWith", "func(FloatValue, ProgressOptions)", "", "Shows label and percentage readout"},
+				{"UsageMeter", "func(FloatValue, UsageMeterOptions)", "", "Transitions color at WarnAt and DangerAt thresholds"},
 			},
 			Preview: func(_ int) {
 				p := ui.NewSignal(0.65)
@@ -418,8 +418,8 @@ kit.SpinnerWith(kit.Medium, "Loading data")`,
 				"Indicate indeterminate activity (Spinner) or compact circular completion (ProgressCircle).",
 			},
 			API: []apiRow{
-				{"ProgressCircle", "func(FloatValue, string, ProgressCircleOptions)", "Configurable Size, Stroke, Tone, ShowValue"},
-				{"SpinnerWith", "func(Size, string, ...Attr)", "Small, Medium, or Large rotating spinner"},
+				{"ProgressCircle", "func(FloatValue, string, ProgressCircleOptions)", "", "Configurable Size, Stroke, Tone, ShowValue"},
+				{"SpinnerWith", "func(Size, string, ...Attr)", "", "Small, Medium, or Large rotating spinner"},
 			},
 			Preview: func(_ int) {
 				buildPct := ui.NewSignal(0.72)
@@ -444,8 +444,8 @@ kit.LoadingOverlay(busy, kit.LoadingOverlayOptions{Label: "Refreshing", ShowLabe
 				"Preserve layout geometry while content loads or lock a panel during async refresh.",
 			},
 			API: []apiRow{
-				{"Skeleton", "func(...Attr)", "Neutral rounded placeholder block"},
-				{"LoadingOverlay", "func(BoolValue, LoadingOverlayOptions, func())", "Centers spinner and blocks input while visible"},
+				{"Skeleton", "func(...Attr)", "", "Neutral rounded placeholder block"},
+				{"LoadingOverlay", "func(BoolValue, LoadingOverlayOptions, func())", "", "Centers spinner and blocks input while visible"},
 			},
 			Preview: func(_ int) {
 				busy := ui.NewSignal(false)
@@ -479,8 +479,8 @@ kit.LoadingOverlay(busy, kit.LoadingOverlayOptions{Label: "Refreshing", ShowLabe
 				"Guide users when lists are empty or summarize multi-step operation results.",
 			},
 			API: []apiRow{
-				{"EmptyState", "func(Title, NoticeOptions)", "48x48 icon container + title + description + action slot"},
-				{"Result", "func(ResultOptions)", "Structured outcome card with Actions and Content"},
+				{"EmptyState", "func(Title, NoticeOptions)", "", "48x48 icon container + title + description + action slot"},
+				{"Result", "func(ResultOptions)", "", "Structured outcome card with Actions and Content"},
 			},
 			Preview: func(_ int) {
 				demoStack(func() {
@@ -520,9 +520,9 @@ kit.CodeBlock(sourceCode, kit.CodeBlockOptions{
 				"Display install commands (Snippet) and copyable multi-line source code (CodeBlock).",
 			},
 			API: []apiRow{
-				{"Filename / Language", "string", "Header label and tokenizer language selector"},
-				{"LineNumbers / LineNumbersToggle", "bool", "Initial gutter visibility and interactive # toggle"},
-				{"HighlightLines / MaxLines", "[]int / int", "Emphasized rows and Show-all collapse threshold"},
+				{"Filename / Language", "string", "", "Header label and tokenizer language selector"},
+				{"LineNumbers / LineNumbersToggle", "bool", "", "Initial gutter visibility and interactive # toggle"},
+				{"HighlightLines / MaxLines", "[]int / int", "", "Emphasized rows and Show-all collapse threshold"},
 			},
 			Preview: func(_ int) {
 				demoStack(func() {
@@ -567,9 +567,9 @@ func main() {
 				"Display chronological activity, audit logs, or deployment stages with clear visual hierarchy.",
 			},
 			API: []apiRow{
-				{"Items", "[]TimelineItem", "Events with Actor, Title, Time, Tone, Icon/Avatar, and Content slot"},
-				{"Pending", "bool", "Renders the trailing item with a dashed line and Spinner"},
-				{"Expandable", "bool", "Allows collapsing/expanding item Content slot"},
+				{"Items", "[]TimelineItem", "", "Events with Actor, Title, Time, Tone, Icon/Avatar, and Content slot"},
+				{"Pending", "bool", "", "Renders the trailing item with a dashed line and Spinner"},
+				{"Expandable", "bool", "", "Allows collapsing/expanding item Content slot"},
 			},
 			Preview: func(_ int) {
 				kit.Timeline([]kit.TimelineItem{
@@ -625,8 +625,8 @@ kit.Breadcrumb(path, "Page path", func(index int) {
 				"Show the user's location inside hierarchical pages and let them step back.",
 			},
 			API: []apiRow{
-				{"path", "ui.ListValue[string]", "Static or reactive slice of trail labels"},
-				{"choose", "func(int)", "Callback invoked when a parent breadcrumb is clicked"},
+				{"path", "ui.ListValue[string]", "", "Static or reactive slice of trail labels"},
+				{"choose", "func(int)", "", "Callback invoked when a parent breadcrumb is clicked"},
 			},
 			Preview: func(_ int) {
 				full := []string{"Components", "Tables & Lists", "Tree table", "Settings"}
@@ -654,8 +654,8 @@ kit.Pagination(pages, kit.PaginationOptions{Label: "Results pages"})`,
 				"Split large server-backed collections into deterministic pages.",
 			},
 			API: []apiRow{
-				{"NewPagination", "func(ui.Reader[int], int)", "Computes page bounds and clamps page changes"},
-				{"Compact", "bool", "Renders compact 'Page X / Y' summary"},
+				{"NewPagination", "func(ui.Reader[int], int)", "", "Computes page bounds and clamps page changes"},
+				{"Compact", "bool", "", "Renders compact 'Page X / Y' summary"},
 			},
 			Preview: func(_ int) {
 				pages := kit.NewPagination(ui.NewSignal(240), 20)
@@ -691,7 +691,7 @@ kit.Pagination(pages, kit.PaginationOptions{Label: "Results pages"})`,
 				"Present stacked FAQ answers or inspector groups that collapse cleanly.",
 			},
 			API: []apiRow{
-				{"sections", "[]Disclosure", "Each section accepts Title, Open signal, and Content"},
+				{"sections", "[]Disclosure", "", "Each section accepts Title, Open signal, and Content"},
 			},
 			Keyboard: []keyRow{
 				{"Enter / Space", "Expand or collapse focused section"},
@@ -737,7 +737,7 @@ kit.Collapsible(kit.Disclosure{
 				"Hide secondary options or diagnostic details until requested.",
 			},
 			API: []apiRow{
-				{"Disclosure.Open", "*ui.Signal[bool]", "Controls expanded state"},
+				{"Disclosure.Open", "*ui.Signal[bool]", "", "Controls expanded state"},
 			},
 			Preview: func(_ int) {
 				open := ui.NewSignal(true)
@@ -775,9 +775,9 @@ kit.Steps([]kit.StepItem{
 				"Use Stepper for numeric value adjustments (- / +) inside forms.",
 			},
 			API: []apiRow{
-				{"current", "IntValue", "Active step index (int or reactive reader); len(items) completes all"},
-				{"Orientation", "StepsOrientation", "StepsHorizontal or StepsVertical"},
-				{"OnSelect", "func(int)", "Makes completed steps clickable for stepping back"},
+				{"current", "IntValue", "", "Active step index (int or reactive reader); len(items) completes all"},
+				{"Orientation", "StepsOrientation", "", "StepsHorizontal or StepsVertical"},
+				{"OnSelect", "func(int)", "", "Makes completed steps clickable for stepping back"},
 			},
 			Keyboard: []keyRow{
 				{"Arrows / Home / End", "Move focus between step triggers"},
@@ -830,9 +830,9 @@ kit.DocumentTabs(tabs, selected, kit.DocumentTabsOptions{Label: "Open files"})`,
 				"Manage open editors, query buffers, or workspaces with drag reordering and close buttons.",
 			},
 			API: []apiRow{
-				{"NoReorder / NoClose", "bool", "Disable beta.13 TabsBase drag reorder or close buttons"},
-				{"Dirty / Pinned", "bool", "Show unsaved indicator dot or lock icon-only pinned tab"},
-				{"OnAdd", "func()", "Shows trailing + new-tab action button"},
+				{"NoReorder / NoClose", "bool", "", "Disable beta.13 TabsBase drag reorder or close buttons"},
+				{"Dirty / Pinned", "bool", "", "Show unsaved indicator dot or lock icon-only pinned tab"},
+				{"OnAdd", "func()", "", "Shows trailing + new-tab action button"},
 			},
 			Keyboard: []keyRow{
 				{"Left / Right / Home / End", "Navigate between open tabs"},
@@ -895,9 +895,9 @@ func desktopAndShellPages() []*docPage {
 				"Eliminate double-header mismatch by integrating app navigation straight into the native OS titlebar band.",
 			},
 			API: []apiRow{
-				{"WindowOptions / ConfigureWindow", "func(WindowChrome) mygo.WindowOptions", "Enables TitleBarHiddenInset, TrafficLightPosition(16,19), light-dark backing"},
-				{"TitleBar", "func(TitleBarOptions)", "Draggable titlebar clearing ControlsLeft/ControlsRight & RTL mirroring"},
-				{"ApplyWindowTheme", "func(*mygo.Window, *Appearance)", "Synchronizes NSApp appearance & window button ink"},
+				{"WindowOptions / ConfigureWindow", "func(WindowChrome) mygo.WindowOptions", "", "Enables TitleBarHiddenInset, TrafficLightPosition(16,19), light-dark backing"},
+				{"TitleBar", "func(TitleBarOptions)", "", "Draggable titlebar clearing ControlsLeft/ControlsRight & RTL mirroring"},
+				{"ApplyWindowTheme", "func(*mygo.Window, *Appearance)", "", "Synchronizes NSApp appearance & window button ink"},
 			},
 			Preview: func(_ int) {
 				tokens := kit.CurrentTokens()
@@ -945,9 +945,9 @@ func desktopAndShellPages() []*docPage {
 				"Build multi-pane desktop apps with unified full-height sidebars and responsive compact drawers.",
 			},
 			API: []apiRow{
-				{"FullWidthTitleBar", "bool", "Spans TitleBar across the entire window above split panes"},
-				{"CompactWidth", "float32", "Breakpoint below which Sidebar switches to a Drawer (default 760)"},
-				{"Inspector", "func()", "Optional collapsible right rail"},
+				{"FullWidthTitleBar", "bool", "", "Spans TitleBar across the entire window above split panes"},
+				{"CompactWidth", "float32", "", "Breakpoint below which Sidebar switches to a Drawer (default 760)"},
+				{"Inspector", "func()", "", "Optional collapsible right rail"},
 			},
 			Preview: func(_ int) {
 				collapsed := ui.NewSignal(false)
@@ -1000,9 +1000,9 @@ kit.SidebarWith(selected, "Navigation", kit.SidebarOptions{FadeEdges: true}, fun
 				"Navigate hierarchical or categorized views along the leading edge of a desktop window.",
 			},
 			API: []apiRow{
-				{"SidebarWith", "func(*Signal[string], string, SidebarOptions, func())", "Adds Header, Footer, FadeEdges, and Borderless options"},
-				{"SidebarSectionWith", "func(string, SidebarSectionOptions, func())", "Collapsible group with Count / CountFunc and Action"},
-				{"SidebarItem", "func(string, string, SidebarItemOptions)", "Neutral capsule selection with optional Icon and Badge"},
+				{"SidebarWith", "func(*Signal[string], string, SidebarOptions, func())", "", "Adds Header, Footer, FadeEdges, and Borderless options"},
+				{"SidebarSectionWith", "func(string, SidebarSectionOptions, func())", "", "Collapsible group with Count / CountFunc and Action"},
+				{"SidebarItem", "func(string, string, SidebarItemOptions)", "", "Neutral capsule selection with optional Icon and Badge"},
 			},
 			Preview: func(_ int) {
 				selected := ui.NewSignal("inbox")
@@ -1034,8 +1034,8 @@ kit.SplitPane(size, kit.SplitOptions{
 				"Divide workspaces into user-resizable horizontal or vertical panes.",
 			},
 			API: []apiRow{
-				{"Vertical / Percent", "bool", "Switches orientation or percentage-based split ratio"},
-				{"GripAlways", "bool", "Keeps centered pill handle visible at rest"},
+				{"Vertical / Percent", "bool", "", "Switches orientation or percentage-based split ratio"},
+				{"GripAlways", "bool", "", "Keeps centered pill handle visible at rest"},
 			},
 			Preview: func(_ int) {
 				pos := ui.NewSignal[float32](220)
@@ -1074,9 +1074,9 @@ kit.SplitPane(size, kit.SplitOptions{
 				"Scroll long lists, code, or documentation with crisp overlay scrollbars and top/bottom edge fades.",
 			},
 			API: []apiRow{
-				{"Orientation", "ScrollOrientation", "ScrollVertical, ScrollHorizontal, or ScrollBoth"},
-				{"FadeEdges / FadeSize", "bool / float32", "Applies dynamic gradient alpha masks on scrolled edges"},
-				{"OnEdgeChange", "func(ScrollAreaEdges)", "Fires when Top/Bottom/Left/Right overflow changes"},
+				{"Orientation", "ScrollOrientation", "", "ScrollVertical, ScrollHorizontal, or ScrollBoth"},
+				{"FadeEdges / FadeSize", "bool / float32", "", "Applies dynamic gradient alpha masks on scrolled edges"},
+				{"OnEdgeChange", "func(ScrollAreaEdges)", "", "Fires when Top/Bottom/Left/Right overflow changes"},
 			},
 			Preview: func(_ int) {
 				scrollState := ui.NewScrollState()
@@ -1116,9 +1116,9 @@ kit.SplitPane(size, kit.SplitOptions{
 				"Build desktop action strips and compact bottom telemetry bars.",
 			},
 			API: []apiRow{
-				{"Toolbar", "func(string, func(), ...Attr)", "Horizontal FocusGroup toolbar"},
-				{"StatusBar", "func(string, func(), ...Attr)", "Tabular-nums RoleStatus footer strip"},
-				{"Separator / ZStack", "layout helpers", "1px hairline divider and layered box container"},
+				{"Toolbar", "func(string, func(), ...Attr)", "", "Horizontal FocusGroup toolbar"},
+				{"StatusBar", "func(string, func(), ...Attr)", "", "Tabular-nums RoleStatus footer strip"},
+				{"Separator / ZStack", "layout helpers", "", "1px hairline divider and layered box container"},
 			},
 			Preview: func(_ int) {
 				ui.Column().
@@ -1169,9 +1169,9 @@ kit.SplitPane(size, kit.SplitOptions{
 				"Present system-tray menus, detached inspector popovers, or menus near screen edges on native desktop.",
 			},
 			API: []apiRow{
-				{"NewFlyout", "func(FlyoutOptions) (*FlyoutHost, error)", "Creates desktop OS-level flyout (unavailable on WASM)"},
-				{"FlyoutAnchor", "func(ui.Element) mygo.Rectangle", "Converts view DIP bounds into zoom-scaled parent window DIPs"},
-				{"FlyoutSurface", "func(FlyoutSurfaceOptions)", "Elevated popover card inside a flyout window"},
+				{"NewFlyout", "func(FlyoutOptions) (*FlyoutHost, error)", "", "Creates desktop OS-level flyout (unavailable on WASM)"},
+				{"FlyoutAnchor", "func(ui.Element) mygo.Rectangle", "", "Converts view DIP bounds into zoom-scaled parent window DIPs"},
+				{"FlyoutSurface", "func(FlyoutSurfaceOptions)", "", "Elevated popover card inside a flyout window"},
 			},
 			Preview: func(_ int) {
 				kit.FlyoutSurface(kit.FlyoutSurfaceOptions{
@@ -1203,10 +1203,10 @@ kit.KitProvider(appearance, func() {
 				"Access live theme tokens, isolate local ThemeScope palettes, debounce async queries, or bind reactive shortcuts.",
 			},
 			API: []apiRow{
-				{"KitProvider / ThemeScope", "func(...)", "Window-wide and subtree-scoped reactive Tokens"},
-				{"Palette / TokensOf / NeutralScale", "token helpers", "Resolve Oklab surface, border, text, and shadow tokens"},
-				{"Resource / Debounce", "async helpers", "Cancellable fetch + reactive debouncer"},
-				{"BindShortcut / BackDrag", "interaction helpers", "Dynamic shortcut binding and router back-swipe"},
+				{"KitProvider / ThemeScope", "func(...)", "", "Window-wide and subtree-scoped reactive Tokens"},
+				{"Palette / TokensOf / NeutralScale", "token helpers", "", "Resolve Oklab surface, border, text, and shadow tokens"},
+				{"Resource / Debounce", "async helpers", "", "Cancellable fetch + reactive debouncer"},
+				{"BindShortcut / BackDrag", "interaction helpers", "", "Dynamic shortcut binding and router back-swipe"},
 			},
 			Preview: func(_ int) {
 				tokens := kit.CurrentTokens()
@@ -1259,10 +1259,10 @@ kit.KitProvider(appearance, func() {
 				"Compose dashboards, preference panes, and master-detail split views rapidly. See the Blocks tab for full demos.",
 			},
 			API: []apiRow{
-				{"StatCard", "func(string, StringValue, StatOptions)", "KPI metric card with trend badge and tabular-nums"},
-				{"PropertyList / KeyValue", "helpers", "Structured key-value metadata container"},
-				{"PageHeader / PageHeaderWith", "helpers", "Level-1 heading with optional breadcrumb trail"},
-				{"SettingsShell / MasterDetail / ConfirmFlow", "blocks", "Full interactive pattern blocks"},
+				{"StatCard", "func(string, StringValue, StatOptions)", "", "KPI metric card with trend badge and tabular-nums"},
+				{"PropertyList / KeyValue", "helpers", "", "Structured key-value metadata container"},
+				{"PageHeader / PageHeaderWith", "helpers", "", "Level-1 heading with optional breadcrumb trail"},
+				{"SettingsShell / MasterDetail / ConfirmFlow", "blocks", "", "Full interactive pattern blocks"},
 			},
 			Preview: func(_ int) {
 				demoStack(func() {

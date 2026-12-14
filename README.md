@@ -14,6 +14,12 @@ Design system, visual tokens, interaction choreography, and 3-column gallery arc
 </picture>
 
 <picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/screens-dark.png" />
+  <source media="(prefers-color-scheme: light)" srcset="./docs/assets/screens-light.png" />
+  <img alt="mygoui full desktop application screens" src="./docs/assets/screens-light.png" width="100%" />
+</picture>
+
+<picture>
   <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/charts-dark.png" />
   <source media="(prefers-color-scheme: light)" srcset="./docs/assets/charts-light.png" />
   <img alt="mygoui native data visualization charts" src="./docs/assets/charts-light.png" width="100%" />
@@ -73,7 +79,7 @@ func main() {
 
 ## Run the Gallery Locally
 
-Browse all **110+ documented components**, composed desktop blocks, and **2,174 Lucide icons**:
+Browse all **113 documented components**, **14 Web & Desktop blocks**, **6 interactive desktop screens**, and **2,174 Lucide icons**:
 
 ```sh
 # Desktop app (native window & integrated custom titlebar)
@@ -92,7 +98,8 @@ Press **Cmd/Ctrl+K** inside the Gallery to search components, blocks, accents, a
 - **Desktop Chrome & Layout**: `WindowOptions` / `ConfigureWindow`, draggable `TitleBar` (macOS traffic-light & Windows/Linux inset clearing, RTL support, `Embedded` preview mode), `Scaffold`, `SplitPane`, collapsible `Sidebar` / `SidebarSectionWith`, `Toolbar`, and `StatusBar`.
 - **Controls, Inputs & Pickers**: `Button`, `CopyButton`, `ButtonGroup`, `ActionButton`, `ConfirmMorph`, `TextInput`, `SearchInput`, `PasswordInput`, `TextArea`, `NumberInput`, `ScrubInput`, `Stepper`, `Slider`, `RangeSlider`, `Rating`, `InlineEdit`, `OTPInput`, `ShortcutRecorder`, `FileUpload`, `FileDropzone`, `Select`, `MultiSelect`, `Combobox`, `Autocomplete`, `TagInput`, `Calendar`, `RangeCalendar`, `DatePicker`, `DateRangePicker`, `TimePicker`, `ColorPicker`, `ColorWell`, and validated `Form` / `FieldState`.
 - **Tables, Overlays & Navigation**: 10k-row virtualized `DataTable`, lazy-loading `TreeTable`, `VirtualList`, `TreeView`, `ReorderableList`, `FilterToolbar`, `Dialog`, `Sheet`, `Drawer`, `Popover`, `TooltipWith`, `ContextMenu`, `DropdownMenu`, `CommandPalette`, `ToastStack`, `DocumentTabs`, `Breadcrumb`, `Pagination`, `Accordion`, `Timeline`, and `Steps`.
-- **Developer Viewers & Media**: `JSONViewer`, `MarkdownView`, `DiffViewer`, `LogViewer`, `CodeBlock`, `ChatThread` (`FollowEnd`), `CommentThread`, `NotificationCenter`, `Carousel` (`SnapPaged` + edge fade), `ImageCompare`, `ExpandableCard`, `AnimatedCounter`, and shader-driven `TextShimmer`.
+- **Developer Viewers & Media**: `JSONViewer`, `MarkdownView`, `DiffViewer`, `LogViewer`, `CodeBlock`, `ChatThread` (`FollowEnd`), `CommentThread`, `NotificationCenter`, `Carousel` (`SnapPaged` + edge fade), `ImageCompare`, `ExpandableCard`, `AnimatedCounter`, `TextReveal`, `TextMorph`, `SlotText`, and shader-driven `TextShimmer`.
+- **Blocks, Screens & Documentation**: 14 composed Web & Desktop blocks, 6 full-size interactive application screens, and structured `Usage` / `Examples` / `API reference` / `Keyboard interactions` / `Notes for AI` / `Related` documentation on every page.
 - **Data Visualization (`ui/chart`)**: `LineChart`, `BarChart` (grouped & stacked), `DonutChart`, `Sparkline`, `Gauge` (thresholds & semicircle), and `ActivityHeatmap`.
 
 ---

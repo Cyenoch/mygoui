@@ -1,8 +1,6 @@
 package mygoui
 
 import (
-	"sync"
-
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -63,7 +61,11 @@ func labelContent[Label ui.StringValue](root ui.Element, label Label, override O
 		}
 		if text, ok := any(label).(string); !ok || text != "" || override.Content.Render != nil {
 			override.Content.build(func() ui.Element {
-				return ui.Text(label).BaseStyle(s.NoWrap(true), s.MaxLines(1))
+				t := ui.Text(label).BaseStyle(s.NoWrap(true), s.MaxLines(1))
+				if !ok {
+					t.ContentTransition(ui.ContentTransition{Morph: true, Animation: defaults.Spring.Morph})
+				}
+				return t
 			})
 		}
 		if override.Trailing != nil {
@@ -125,7 +127,7 @@ var (
 	buttonStyle = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
 		s.Gap(8), s.FontWeight(TypeScale.LabelWeight),
 		ui.Animate(&ui.Transition{Animation: defaults.Spring.Snappy, Colors: true, Pose: true, Shadow: true}))
-	buttonPress = s.Pressed(s.Scale(.975))
+	buttonPress = s.Pressed(s.Scale(.97))
 )
 
 func buttonFaceFor(variant ButtonVariant, t Tokens) s.Attr {
@@ -149,7 +151,7 @@ func buttonFaceFor(variant ButtonVariant, t Tokens) s.Attr {
 			s.Background(t.Surface), s.TextColor(t.Danger), s.BorderColor(t.Border),
 			s.Hover(s.Background(t.SurfaceMuted), s.BorderColor(t.Danger), s.TextColor(t.Danger)),
 			s.Pressed(s.Background(t.SurfaceMuted), s.BorderColor(t.Danger), s.TextColor(t.Danger)),
-			s.Disabled(s.Opacity(1), s.Background(t.SurfaceMuted), s.TextColor(t.Danger.MixOklab(t.SurfaceMuted, .45)), s.BorderColor(t.Border)),
+			s.Disabled(s.Opacity(1), s.Background(t.SurfaceMuted), s.TextColor(t.Danger.MixOklab(t.TextMuted, .28)), s.BorderColor(t.Border)),
 		)
 	default:
 		return s.Of(
@@ -161,42 +163,39 @@ func buttonFaceFor(variant ButtonVariant, t Tokens) s.Attr {
 	}
 }
 
-var buttonAlignScopes struct {
-	mu    sync.RWMutex
-	stack []s.Alignment
-}
-
-func pushButtonAlignScope(align s.Alignment) func() {
-	buttonAlignScopes.mu.Lock()
-	buttonAlignScopes.stack = append(buttonAlignScopes.stack, align)
-	buttonAlignScopes.mu.Unlock()
-	return func() {
-		buttonAlignScopes.mu.Lock()
-		if n := len(buttonAlignScopes.stack); n > 0 {
-			buttonAlignScopes.stack = buttonAlignScopes.stack[:n-1]
-		}
-		buttonAlignScopes.mu.Unlock()
-	}
-}
-
-func peekButtonAlignScope() s.Alignment {
-	buttonAlignScopes.mu.RLock()
-	defer buttonAlignScopes.mu.RUnlock()
-	if len(buttonAlignScopes.stack) == 0 {
-		return s.Start
-	}
-	return buttonAlignScopes.stack[len(buttonAlignScopes.stack)-1]
+func isIconOnlyButton[Label ui.StringValue](label Label, override Override) bool {
+	text, ok := any(label).(string)
+	return (ok && text == "") || override.Content.Render != nil
 }
 
 func buildButton[Label ui.StringValue](label Label, options ButtonOptions, pressScale bool) ui.Element {
 	tokens := CurrentTokens()
-	press := s.Attr{}
-	if pressScale {
-		press = buttonPress
+	window := ui.Current()
+	pressVal := float32(.97)
+	if isIconOnlyButton(label, options.Override) {
+		pressVal = .95
 	}
-	alignSelf := peekButtonAlignScope()
-	root := ui.ButtonBase().BaseStyle(buttonStyle, buttonSizes[options.Size], s.AlignSelf(alignSelf), s.BorderWidth(1), press).
-		Style(s.Dynamic(func() s.Attr { return buttonFaceFor(options.Variant, tokens()) }))
+	transition := buttonStyle
+	if _, static := any(label).(string); !static {
+		transition = s.Of(buttonStyle, ui.Animate(&ui.Transition{
+			Animation: defaults.Spring.Snappy,
+			Colors:    true,
+			Pose:      true,
+			Shadow:    true,
+			Width:     true,
+		}))
+	}
+	root := ui.ButtonBase().BaseStyle(transition, buttonSizes[options.Size], s.Width(s.Fit), s.Height(s.Fit), s.BorderWidth(1)).
+		Style(s.Dynamic(func() s.Attr {
+			face := buttonFaceFor(options.Variant, tokens())
+			if !pressScale {
+				return face
+			}
+			if window.Preferences().ReduceMotion {
+				return s.Of(face, s.Pressed(s.Scale(1)))
+			}
+			return s.Of(face, s.Pressed(s.Scale(pressVal)))
+		}))
 	return labeled(root, label, options.Override, nil)
 }
 

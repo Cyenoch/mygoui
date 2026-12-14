@@ -453,3 +453,48 @@ func TestBorderedRadioGroupHasGapAndCenterAlignment(t *testing.T) {
 		t.Fatalf("bordered RadioGroup gap = %v, want 8", gap)
 	}
 }
+
+func TestTabsAndSegmentedSlidingIndicator(t *testing.T) {
+	for _, reduceMotion := range []bool{false, true} {
+		mode := "Animated"
+		if reduceMotion {
+			mode = "ReduceMotion"
+		}
+		t.Run(mode, func(t *testing.T) {
+			tokens := kit.Palette(false, kit.Neutral)
+			tab := ui.NewSignal(0)
+			ul := ui.NewSignal(0)
+			seg := ui.NewSignal(0)
+			tester := ui.NewTesterWith(func() {
+				kit.ThemeScope(tokens.Theme(), func() {
+					ui.Column().Style(s.Padding(12), s.Gap(12), s.Background(tokens.Background)).Children(func() {
+						kit.Tabs(tab, kit.Choices{Label: "Tabs", Items: []kit.Choice{{Label: "Preview"}, {Label: "Code"}}})
+						kit.TabsUnderline(ul, kit.Choices{Label: "UL", Items: []kit.Choice{{Label: "Overview"}, {Label: "Activity"}}})
+						kit.SegmentedControl(seg, kit.Choices{Label: "Seg", Items: []kit.Choice{{Label: "Day"}, {Label: "Week"}}})
+					})
+				})
+			}, 420, 260, ui.TesterOptions{ReduceMotion: reduceMotion})
+			checkRetained(t, tester)
+			tester.Frame()
+
+			tab.Set(1)
+			ul.Set(1)
+			seg.Set(1)
+			tester.Frame()
+			if !reduceMotion && !tester.FrameRequested() {
+				t.Fatal("expected sliding indicator animation when ReduceMotion=false")
+			}
+			codeBounds, _ := tester.Find("Code")
+			weekBounds, _ := tester.Find("Week")
+			if reduceMotion {
+				// Under ReduceMotion, position/size indicator jumps immediately on the very next frame.
+				checkColor(t, tester, int(codeBounds.X)+6, int(codeBounds.Y)+6, tokens.Surface)
+				checkColor(t, tester, int(weekBounds.X)+6, int(weekBounds.Y)+6, tokens.Surface)
+			}
+			tester.Advance(time.Second)
+
+			checkColor(t, tester, int(codeBounds.X)+6, int(codeBounds.Y)+6, tokens.Surface)
+			checkColor(t, tester, int(weekBounds.X)+6, int(weekBounds.Y)+6, tokens.Surface)
+		})
+	}
+}

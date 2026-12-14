@@ -99,6 +99,23 @@ func (g *galleryState) selectScreen(id string) {
 	g.selectCatalogEntry(g.activeScreen, g.catalog.ScreenCategories, g.catalog.findScreen, id)
 }
 
+func (g *galleryState) navigateTo(section, id string) {
+	switch section {
+	case "Blocks":
+		g.blockQuery.Set("")
+		g.activeSection.Set("Blocks")
+		g.selectBlock(id)
+	case "Screens":
+		g.screenQuery.Set("")
+		g.activeSection.Set("Screens")
+		g.selectScreen(id)
+	default:
+		g.sidebarQuery.Set("")
+		g.activeSection.Set("Components")
+		g.selectPage(id)
+	}
+}
+
 func (g *galleryState) openCategory(cats []*categorySpec, title string) {
 	for _, cat := range cats {
 		if cat.Title == title {
@@ -406,7 +423,13 @@ func ViewWith(opts Options) {
 	}, nil)
 
 	sectionMotion := s.Of(
-		ui.Animate(&ui.Transition{Animation: kit.MotionTokens().Spring.Smooth, Opacity: true, Pose: true}),
+		ui.Animate(&ui.Transition{
+			Animation:    kit.MotionTokens().Spring.Responsive,
+			Opacity:      true,
+			Pose:         true,
+			ExitDuration: kit.MotionTokens().Duration.Instant,
+			ExitEase:     kit.MotionTokens().Ease.Exit,
+		}),
 		s.Enter(s.Opacity(0), s.Y(6)),
 		s.Exit(s.Opacity(0)),
 	)
@@ -418,7 +441,7 @@ func ViewWith(opts Options) {
 		ui.Column().
 			BaseStyle(
 				s.Width(s.Fill), s.Grow(1), s.MinWidth(0), s.MinHeight(0),
-				ui.Animate(&ui.Transition{Animation: kit.MotionTokens().Spring.Smooth, Opacity: true, Pose: true}),
+				ui.Animate(&ui.Transition{Animation: kit.MotionTokens().Spring.Responsive, Opacity: true, Pose: true}),
 			).
 			Style(s.Dynamic(func() s.Attr {
 				if isDocWorkspace() {

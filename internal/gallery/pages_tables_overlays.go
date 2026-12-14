@@ -115,12 +115,12 @@ kit.TreeTable(roots, func(n spendNode) string { return n.ID }, func(n spendNode)
 				"Use DataTable for flat datasets of thousands of rows with inline cell editing.",
 			},
 			API: []apiRow{
-				{"roots", "ui.ListValue[Item]", "Top-level slice or reactive signal of root items"},
-				{"children", "func(Item) []Item", "Returns immediate child slice for an item"},
-				{"Selectable", "bool", "Enables cascading tri-state selection checkboxes"},
-				{"Expanded / Selected", "*ui.Set[Key]", "Caller-owned sets for expansion and selection state"},
-				{"LoadChildren", "func(Item) ([]Item, error)", "Optional async lazy-loading hook with error retry"},
-				{"ShowFooter / Summary", "bool / func([]Key) string", "Bottom selection summary bar with Clear and Reset"},
+				{"roots", "ui.ListValue[Item]", "", "Top-level slice or reactive signal of root items"},
+				{"children", "func(Item) []Item", "", "Returns immediate child slice for an item"},
+				{"Selectable", "bool", "", "Enables cascading tri-state selection checkboxes"},
+				{"Expanded / Selected", "*ui.Set[Key]", "", "Caller-owned sets for expansion and selection state"},
+				{"LoadChildren", "func(Item) ([]Item, error)", "", "Optional async lazy-loading hook with error retry"},
+				{"ShowFooter / Summary", "bool / func([]Key) string", "", "Bottom selection summary bar with Clear and Reset"},
 			},
 			Keyboard: []keyRow{
 				{"↑ / ↓", "Move focus across visible tree rows"},
@@ -278,8 +278,8 @@ table := kit.DataTable(rows, keyFn, columns, cellFn, kit.TableOptions{
 				"Render large flat datasets (1,000+ rows) with sorting, filtering, and keyboard selection.",
 			},
 			API: []apiRow{
-				{"DataTable", "func(Items, key, cols, cell, TableOptions)", "Virtualized table with 48px default row height"},
-				{"TableRows", "func([]Item, match, SortOrder, compare)", "Filters and stably sorts rows without mutating input"},
+				{"DataTable", "func(Items, key, cols, cell, TableOptions)", "", "Virtualized table with 48px default row height"},
+				{"TableRows", "func([]Item, match, SortOrder, compare)", "", "Filters and stably sorts rows without mutating input"},
 			},
 			Keyboard: []keyRow{
 				{"↑ / ↓", "Navigate table rows"},
@@ -360,8 +360,8 @@ table := kit.DataTable(rows, keyFn, columns, cellFn, kit.TableOptions{
 				"Render large vertical collections without allocating DOM/element nodes for offscreen rows.",
 			},
 			API: []apiRow{
-				{"RowHeight", "float32", "Fixed virtual row height in DIPs"},
-				{"Borderless", "bool", "Omits outer 1px border container"},
+				{"RowHeight", "float32", "", "Fixed virtual row height in DIPs"},
+				{"Borderless", "bool", "", "Omits outer 1px border container"},
 			},
 			Keyboard: []keyRow{
 				{"↑ / ↓ / Home / End", "Move row selection and scroll into view"},
@@ -402,8 +402,8 @@ table := kit.DataTable(rows, keyFn, columns, cellFn, kit.TableOptions{
 				"Browse hierarchical file trees, workspaces, or nested categories.",
 			},
 			API: []apiRow{
-				{"roots", "ui.ListValue[Item]", "Root nodes"},
-				{"children", "func(Item) []Item", "Child resolver per node"},
+				{"roots", "ui.ListValue[Item]", "", "Root nodes"},
+				{"children", "func(Item) []Item", "", "Child resolver per node"},
 			},
 			Keyboard: []keyRow{
 				{"← / →", "Collapse or expand tree nodes"},
@@ -439,8 +439,8 @@ table := kit.DataTable(rows, keyFn, columns, cellFn, kit.TableOptions{
 				"Let users prioritize queues, playlists, or navigation sections.",
 			},
 			API: []apiRow{
-				{"OnReorder", "func(rows []int, to int)", "Callback invoked when items are moved"},
-				{"ShowPosition", "bool", "Displays 1-based tabular-nums rank badge"},
+				{"OnReorder", "func(rows []int, to int)", "", "Callback invoked when items are moved"},
+				{"ShowPosition", "bool", "", "Displays 1-based tabular-nums rank badge"},
 			},
 			Keyboard: []keyRow{
 				{"Alt+↑ / Alt+↓", "Move focused row up or down"},
@@ -479,9 +479,9 @@ kit.FilterToolbar(filters, kit.FilterToolbarOptions{
 				"Combine free-text search with multi-facet structured filter chips above a table or list.",
 			},
 			API: []apiRow{
-				{"filters", "*ui.Signal[[]FilterChip]", "Active filter chips"},
-				{"Fields", "[]FilterField", "Available attributes and option values"},
-				{"ResultCount", "func() string", "Right-aligned tabular-nums summary"},
+				{"filters", "*ui.Signal[[]FilterChip]", "", "Active filter chips"},
+				{"Fields", "[]FilterField", "", "Available attributes and option values"},
+				{"ResultCount", "func() string", "", "Right-aligned tabular-nums summary"},
 			},
 			Keyboard: []keyRow{
 				{"Backspace / Click X", "Remove active filter chip"},
@@ -525,7 +525,7 @@ kit.FilterToolbar(filters, kit.FilterToolbarOptions{
 				"Scaffold searchable side lists or master-detail item pickers with zero boilerplate.",
 			},
 			API: []apiRow{
-				{"Collection", "Collection[Item, Key]", "Data source, key/name mappers, Selected & Query signals"},
+				{"Collection", "Collection[Item, Key]", "", "Data source, key/name mappers, Selected & Query signals"},
 			},
 			Keyboard: []keyRow{
 				{"↑ / ↓", "Navigate filtered list items"},
@@ -571,9 +571,9 @@ kit.Dialog(open, kit.ModalOptions{
 				"Present focused tasks, forms, or confirmations that require user attention before returning.",
 			},
 			API: []apiRow{
-				{"open", "*ui.Signal[bool]", "Controls dialog visibility"},
-				{"Title / Description", "string", "Structured header text"},
-				{"Footer", "func()", "Right-aligned footer action slot"},
+				{"open", "*ui.Signal[bool]", "", "Controls dialog visibility"},
+				{"Title / Description", "string", "", "Structured header text"},
+				{"Footer", "func()", "", "Right-aligned footer action slot"},
 			},
 			Keyboard: []keyRow{
 				{"Escape", "Dismiss dialog and restore trigger focus"},
@@ -611,7 +611,7 @@ kit.AlertDialog(open, "Delete project?", "This permanently removes all deploymen
 				"Require deliberate confirmation before irreversible operations.",
 			},
 			API: []apiRow{
-				{"buttons", "...ui.AlertButton", "Cancel and Primary/Destructive action buttons"},
+				{"buttons", "...ui.AlertButton", "", "Cancel and Primary/Destructive action buttons"},
 			},
 			Keyboard: []keyRow{
 				{"Tab", "Cycle between Cancel and confirm buttons"},
@@ -638,7 +638,7 @@ kit.Sheet(open, kit.ModalOptions{Title: "Export snapshot"}, func() {
 				"Present contextual actions or previews rising smoothly from the bottom edge.",
 			},
 			API: []apiRow{
-				{"ModalOptions", "ModalOptions", "Title, Description, Footer, HideClose"},
+				{"ModalOptions", "ModalOptions", "", "Title, Description, Footer, HideClose"},
 			},
 			Keyboard: []keyRow{
 				{"Escape", "Close sheet"},
@@ -678,7 +678,7 @@ kit.Drawer(open, kit.ModalOptions{
 				"Show secondary navigation on compact viewports or slide-over detail inspectors.",
 			},
 			API: []apiRow{
-				{"Side", "DrawerSide", "DrawerRight, DrawerLeft, DrawerTop, or DrawerBottom"},
+				{"Side", "DrawerSide", "", "DrawerRight, DrawerLeft, DrawerTop, or DrawerBottom"},
 			},
 			Keyboard: []keyRow{
 				{"Escape", "Dismiss drawer"},
@@ -722,7 +722,7 @@ kit.Popover(anchor, open, kit.PopoverOptions{Placement: ui.Placement{Side: ui.Si
 				"Host rich interactive settings or quick forms anchored directly to a button.",
 			},
 			API: []apiRow{
-				{"Placement", "ui.Placement", "BottomStart, BottomEnd, Top, Right, etc."},
+				{"Placement", "ui.Placement", "", "BottomStart, BottomEnd, Top, Right, etc."},
 			},
 			Keyboard: []keyRow{
 				{"Escape", "Close popover and return focus to anchor"},
@@ -758,8 +758,8 @@ kit.Popconfirm(anchor, open, kit.PopconfirmOptions{
 				"Confirm single-item deletions or resets inline while keeping page context visible.",
 			},
 			API: []apiRow{
-				{"Destructive", "bool", "Shows warning indicator and Danger confirm styling"},
-				{"Loading", "func() bool", "Optional busy state during async confirmation"},
+				{"Destructive", "bool", "", "Shows warning indicator and Danger confirm styling"},
+				{"Loading", "func() bool", "", "Optional busy state during async confirmation"},
 			},
 			Keyboard: []keyRow{
 				{"Escape", "Cancel and dismiss"},
@@ -789,7 +789,7 @@ kit.HoverCard(anchor, ui.PreviewCardOptions{}, func() {
 				"Reveal supplementary profile, repository, or metric previews on hover.",
 			},
 			API: []apiRow{
-				{"options", "ui.PreviewCardOptions", "Hover open/close delays and placement"},
+				{"options", "ui.PreviewCardOptions", "", "Hover open/close delays and placement"},
 			},
 			Keyboard: []keyRow{
 				{"Tab / Focus", "Reveal card for keyboard users"},
@@ -821,8 +821,8 @@ kit.Tooltip(btn, "Synchronize remote branches", kit.Override{})`,
 				"Explain icon-only buttons or truncated labels concisely.",
 			},
 			API: []apiRow{
-				{"Tooltip", "func(Element, Text, Override)", "Standard anchored tooltip"},
-				{"TooltipWith", "func(Element, Text, TooltipOptions)", "Custom Placement or FollowsPointer"},
+				{"Tooltip", "func(Element, Text, Override)", "", "Standard anchored tooltip"},
+				{"TooltipWith", "func(Element, Text, TooltipOptions)", "", "Custom Placement or FollowsPointer"},
 			},
 			Keyboard: []keyRow{
 				{"Focus", "Displays tooltip after hover/focus delay"},
@@ -848,8 +848,8 @@ kit.Tooltip(btn, "Synchronize remote branches", kit.Override{})`,
 				"Group secondary commands, toggles, or submenus behind a single button.",
 			},
 			API: []apiRow{
-				{"Trigger", "ButtonOptions", "Styles the menu trigger button"},
-				{"MenuCheckbox / MenuRadio", "helpers", "Stateful check and radio rows inside *ui.Menu"},
+				{"Trigger", "ButtonOptions", "", "Styles the menu trigger button"},
+				{"MenuCheckbox / MenuRadio", "helpers", "", "Stateful check and radio rows inside *ui.Menu"},
 			},
 			Keyboard: []keyRow{
 				{"↑ / ↓ / → / ←", "Navigate items and open submenus"},
@@ -886,8 +886,8 @@ kit.ContextMenu(target, func(m *ui.Menu) {
 				"Provide contextual row or canvas actions on secondary click.",
 			},
 			API: []apiRow{
-				{"target", "ui.Element", "Element receiving right-click context menu"},
-				{"build", "func(*ui.Menu)", "Populates menu items on open"},
+				{"target", "ui.Element", "", "Element receiving right-click context menu"},
+				{"build", "func(*ui.Menu)", "", "Populates menu items on open"},
 			},
 			Keyboard: []keyRow{
 				{"Shift+F10 / ContextMenu key", "Open context menu via keyboard"},
@@ -920,8 +920,8 @@ kit.ContextMenu(target, func(m *ui.Menu) {
 				"Pair one default high-frequency action with alternative variants in a menu.",
 			},
 			API: []apiRow{
-				{"Primary", "bool", "Uses monochrome Primary styling instead of Secondary"},
-				{"Size", "Size", "Small, Medium, or Large"},
+				{"Primary", "bool", "", "Uses monochrome Primary styling instead of Secondary"},
+				{"Size", "Size", "", "Small, Medium, or Large"},
 			},
 			Keyboard: []keyRow{
 				{"Tab", "Focus primary button or dropdown arrow independently"},
@@ -953,8 +953,8 @@ kit.CommandPalette(palette, items, handleCommand)`,
 				"Give keyboard-first users instant navigation and command execution across the entire app.",
 			},
 			API: []apiRow{
-				{"CommandPalette", "func(*command.State, Items, func(string))", "Renders global modal palette"},
-				{"GroupCommands", "func(...CommandGroup) []command.Item", "Attaches section headers and group keywords"},
+				{"CommandPalette", "func(*command.State, Items, func(string))", "", "Renders global modal palette"},
+				{"GroupCommands", "func(...CommandGroup) []command.Item", "", "Attaches section headers and group keywords"},
 			},
 			Keyboard: []keyRow{
 				{"Cmd+K", "Open CommandPalette"},

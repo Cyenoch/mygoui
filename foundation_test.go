@@ -617,3 +617,68 @@ func TestSiblingThemeScopesSharingPointerIsolateUpdatesAndCleanup(t *testing.T) 
 	tester.Frame()
 	checkColor(t, tester, 20, 20, kit.Palette(true, kit.Green).Control.On)
 }
+
+func TestTokensOfPreservesCustomThemeSurfaceRoles(t *testing.T) {
+	// Built-in 8 palettes must remain 100% identical when round-tripped through TokensOf(p.Theme()).
+	for _, isDark := range []bool{false, true} {
+		for accent := kit.Neutral; accent <= kit.Rose; accent++ {
+			want := kit.Palette(isDark, accent)
+			got := kit.TokensOf(want.Theme())
+			if got.Background != want.Background || got.Surface != want.Surface ||
+				got.SurfaceRaised != want.SurfaceRaised || got.SurfaceMuted != want.SurfaceMuted ||
+				got.SurfaceHover != want.SurfaceHover || got.BorderSubtle != want.BorderSubtle ||
+				got.Border != want.Border || got.BorderStrong != want.BorderStrong ||
+				got.Foreground != want.Foreground || got.TextSecondary != want.TextSecondary ||
+				got.TextMuted != want.TextMuted {
+				t.Fatalf("built-in palette mismatch for dark=%v accent=%v: got=%+v want=%+v", isDark, accent, got, want)
+			}
+		}
+	}
+
+	// Catppuccin-style Dark (Mocha) and Light (Latte) custom themes must derive neutral roles
+	// from their own surface/text/border ramps rather than falling back to Neutral gray.
+	mocha := &ui.Theme{
+		Dark:         true,
+		Background:   s.Hex("#1e1e2e"),
+		Surface:      s.Hex("#313244"),
+		SurfaceHover: s.Hex("#45475a"),
+		Border:       s.Hex("#585b70"),
+		Text:         s.Hex("#cdd6f4"),
+		TextMuted:    s.Hex("#a6adc8"),
+		Accent:       s.Hex("#cba6f7"),
+	}
+	mochaTokens := kit.TokensOf(mocha)
+	neutralDark := kit.Palette(true, kit.Neutral)
+	if mochaTokens.SurfaceRaised == neutralDark.SurfaceRaised ||
+		mochaTokens.SurfaceMuted == neutralDark.SurfaceMuted ||
+		mochaTokens.SurfaceHover == neutralDark.SurfaceHover ||
+		mochaTokens.BorderSubtle == neutralDark.BorderSubtle ||
+		mochaTokens.BorderStrong == neutralDark.BorderStrong ||
+		mochaTokens.TextSecondary == neutralDark.TextSecondary ||
+		mochaTokens.TextMuted == neutralDark.TextMuted {
+		t.Fatalf("Catppuccin Mocha tokens fell back to Neutral grays: %+v", mochaTokens)
+	}
+	if mochaTokens.SurfaceMuted != s.Hex("#45475a") {
+		t.Fatalf("expected custom SurfaceHover to inform SurfaceMuted, got %v", mochaTokens.SurfaceMuted)
+	}
+
+	latte := &ui.Theme{
+		Dark:       false,
+		Background: s.Hex("#eff1f5"),
+		Surface:    s.Hex("#e6e9ef"),
+		Border:     s.Hex("#ccd0da"),
+		Text:       s.Hex("#4c4f69"),
+		Accent:     s.Hex("#8839ef"),
+	}
+	latteTokens := kit.TokensOf(latte)
+	neutralLight := kit.Palette(false, kit.Neutral)
+	if latteTokens.SurfaceRaised == neutralLight.SurfaceRaised ||
+		latteTokens.SurfaceMuted == neutralLight.SurfaceMuted ||
+		latteTokens.SurfaceHover == neutralLight.SurfaceHover ||
+		latteTokens.BorderSubtle == neutralLight.BorderSubtle ||
+		latteTokens.BorderStrong == neutralLight.BorderStrong ||
+		latteTokens.TextSecondary == neutralLight.TextSecondary ||
+		latteTokens.TextMuted == neutralLight.TextMuted {
+		t.Fatalf("Catppuccin Latte tokens fell back to Neutral grays: %+v", latteTokens)
+	}
+}

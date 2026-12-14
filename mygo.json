@@ -2,7 +2,7 @@
   "name": "MyGo UI Gallery",
   "slug": "mygoui-gallery",
   "identifier": "com.cyenoch.mygoui.gallery",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "license": "MIT",
   "main": "./cmd/gallery",
   "out": ".mygo/build",
