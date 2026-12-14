@@ -237,3 +237,53 @@ func TestSliderTicksStayInteriorToRoundedCapsAndRangeSnapsCleanly(test *testing.
 		test.Fatalf("RangeSlider 3x 0.1 steps gave %s, want clean 0.3", got)
 	}
 }
+
+func TestSliderAndRatingAnimationsAndAmberGhostPreview(test *testing.T) {
+	for _, reduceMotion := range []bool{false, true} {
+		tokens := kit.Palette(false, kit.Violet)
+		vol := ui.NewSignal(50.0)
+		stars := ui.NewSignal(4)
+		tester := ui.NewTesterWith(func() {
+			kit.ThemeScope(tokens.Theme(), func() {
+				ui.Column().Style(style.Padding(16), style.Gap(16)).Children(func() {
+					kit.Slider(vol, kit.NumberOptions{Label: "Volume", Max: 100, Style: []style.Attr{style.Width(222)}})
+					kit.Rating(stars, 5, "Score")
+				})
+			})
+		}, 280, 160, ui.TesterOptions{ReduceMotion: reduceMotion})
+		checkRetained(test, tester)
+
+		sl, ok1 := tester.Find("Volume")
+		rat, ok2 := tester.Find("Score")
+		if !ok1 || !ok2 {
+			test.Fatalf("missing controls: sl=%v rat=%v", ok1, ok2)
+		}
+
+		// 1. Hovering Slider triggers thumbMotion spring in normal mode, zero frames under ReduceMotion.
+		tester.MoveTo(sl.Center())
+		if got := tester.Animating(); got != !reduceMotion {
+			test.Fatalf("reduceMotion=%v: hovering Slider Animating=%v, want %v", reduceMotion, got, !reduceMotion)
+		}
+		tester.Advance(time.Second)
+		if tester.Animating() {
+			test.Fatalf("reduceMotion=%v: Slider hover animation did not settle", reduceMotion)
+		}
+
+		// 2. Hovering star 0 (< current 4) animates scale/tint in normal mode, settles,
+		// and renders dimmed Amber.Alpha(.30) ghost on star 2.
+		tester.MoveTo(ui.Point{X: rat.X + 16, Y: rat.Center().Y})
+		if !reduceMotion && !tester.Animating() {
+			test.Fatal("expected Rating hover animation")
+		}
+		tester.Advance(time.Second)
+		if tester.Animating() {
+			test.Fatalf("reduceMotion=%v: Rating hover animation did not settle", reduceMotion)
+		}
+		// Star index 2 (center x = rat.X + 2*(32+2) + 16) is above hovered star 0 but < rated 4 -> Amber.Alpha(.30) ghost over Surface.
+		star2 := tester.Image().RGBAAt(int(rat.X)+2*34+16, int(rat.Center().Y))
+		if star2.R <= star2.B+20 || star2.B <= tokens.Tones.Amber.B+40 {
+			test.Fatalf("reduceMotion=%v: expected dimmed amber ghost on star 2, got RGBA %v (full amber %v)",
+				reduceMotion, star2, tokens.Tones.Amber)
+		}
+	}
+}

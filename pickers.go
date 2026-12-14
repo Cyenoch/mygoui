@@ -22,13 +22,16 @@ type SelectOptions struct {
 }
 
 var (
+	pickerPanelRadius   = Radii.Control + 2
 	pickerTriggerMotion = ui.Animate(&ui.Transition{Animation: defaults.Spring.Snappy, Colors: true, Shadow: true})
 	chevronMotion       = ui.Animate(&ui.Transition{Animation: defaults.Spring.Snappy, Pose: true, Colors: true})
+	pickerPanelMotion   = ui.Animate(&ui.Transition{Animation: defaults.Spring.Snappy, Pose: true, Opacity: true, ExitDuration: defaults.Duration.Instant})
+	chipMotion          = ui.Animate(&ui.Transition{Animation: defaults.Spring.Snappy, Pose: true, Opacity: true, Position: true, Colors: true, ExitDuration: defaults.Duration.Instant})
 
 	// Never scale anchor triggers on press: popups measure them on pointerdown.
 	selectTriggerFace = s.Of(
-		s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.AlignSelf(s.Start),
-		s.NoShrink(true), s.MinHeight(ControlHeights.Medium), s.MinWidth(140),
+		choiceRow, s.Justify(s.SpaceBetween), s.AlignSelf(s.Start),
+		s.MinHeight(ControlHeights.Medium), s.MinWidth(140),
 		s.Padding(0, 12), s.Gap(10), s.Radius(Radii.Control), s.BorderWidth(1),
 		s.FontSize(TypeScale.SM), s.FontWeight(TypeScale.BodyWeight), s.Cursor(s.CursorPointer),
 		pickerTriggerMotion,
@@ -43,27 +46,32 @@ var (
 	multiTriggerFace = s.Of(selectTriggerFace, s.MinWidth(160), s.Padding(5, 11, 5, 12), s.Gap(8))
 
 	pickerPanelFace = s.Of(
-		s.Padding(6), s.Gap(2), s.Radius(Radii.Control+2), s.Overflow(s.Scroll),
+		s.Padding(6), s.Gap(2), s.Radius(pickerPanelRadius), s.Overflow(s.Scroll),
 		s.BorderWidth(1), s.MaxHeight(300),
+		s.Enter(s.Opacity(0), s.Y(-6), s.Scale(.97)),
+		s.Exit(s.Opacity(0), s.Y(-3), s.Scale(.98)),
+		pickerPanelMotion,
 	)
 
 	pickerOptionFace = s.Of(
-		s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.NoShrink(true),
-		s.Gap(12), s.MinHeight(36), s.Padding(8, 12), s.Radius(Radii.Control-4),
+		choiceRow, s.Justify(s.SpaceBetween),
+		s.Gap(12), s.MinHeight(36), s.Padding(8, 12), s.Radius(Radii.Inner(pickerPanelRadius, 6)),
 		s.FontSize(TypeScale.SM), s.FontWeight(TypeScale.BodyWeight), s.Cursor(s.CursorDefault),
 		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 80 * ms, Ease: defaults.Ease.Standard}, Colors: true}),
 	)
 
 	selectChipFace = s.Of(
-		s.Direction(s.Horizontal), s.Align(s.Center), s.NoShrink(true),
+		choiceRow,
 		s.Height(26), s.Padding(0, 5, 0, 9), s.Gap(4), s.Radius(Radii.Pill), s.BorderWidth(1),
 		s.FontSize(TypeScale.XS), s.FontWeight(TypeScale.BodyWeight),
+		s.Enter(s.Opacity(0), s.Scale(.88)), s.Exit(s.Opacity(0), s.Scale(.88)), chipMotion,
 	)
 
 	selectMoreChipFace = s.Of(
-		s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+		choiceRow, s.Justify(s.Center),
 		s.Height(26), s.Padding(0, 8), s.Radius(Radii.Pill), s.BorderWidth(1),
 		s.FontSize(TypeScale.XS), s.FontFeatures("tnum"),
+		s.Enter(s.Opacity(0), s.Scale(.88)), s.Exit(s.Opacity(0), s.Scale(.88)), chipMotion,
 	)
 
 	tagShellFace = s.Of(
@@ -74,8 +82,9 @@ var (
 	)
 
 	tagChipFace = s.Of(
-		s.Direction(s.Horizontal), s.Align(s.Center), s.NoShrink(true),
+		choiceRow,
 		s.Height(28), s.Padding(0, 6, 0, 10), s.Gap(4), s.Radius(Radii.Pill), s.BorderWidth(1),
+		s.Enter(s.Opacity(0), s.Scale(.88)), s.Exit(s.Opacity(0), s.Scale(.88)), chipMotion,
 	)
 
 	tagEditorFace = s.Of(
@@ -140,9 +149,35 @@ func rotatingChevron(open func() bool, tokens func() Tokens) ui.Element {
 
 func checkGlyph(tokens func() Tokens) ui.Element {
 	return ui.Icon(lucide.Check()).
-		BaseStyle(s.Size(14), s.NoShrink(true)).
+		BaseStyle(s.Size(14), s.NoShrink(true), s.Enter(s.Opacity(0), s.Scale(.5)), s.Exit(s.Opacity(0), s.Scale(.6)), pickerPanelMotion).
 		Style(s.TextColor(func() s.Color { return tokens().Foreground })).
 		AccessHidden(true)
+}
+
+func selectPopup[Values ui.ListValue[string]](
+	popup func(func(ui.Element), ...ui.Placement),
+	values Values,
+	options SelectOptions,
+	isSelected func(string) bool,
+	item func(string) ui.Element,
+	tokens func() Tokens,
+) {
+	popup(func(panel ui.Element) {
+		panel.BaseStyle(pickerPanelFace).
+			Style(s.Dynamic(func() s.Attr { return pickerPanelColors(tokens()) })).
+			Style(options.PanelStyle...)
+		ui.For(values, func(value string) string { return value }, func(value string) {
+			renderSelectOption(item(value), value, options.name(value), func() bool { return isSelected(value) }, options.Item, tokens)
+		})
+	}, ui.Placement{Offset: 6, MatchWidth: true})
+}
+
+func multiChipColors(t Tokens, open bool, textColor s.Color) s.Attr {
+	bg := t.SurfaceMuted
+	if open {
+		bg = t.Surface
+	}
+	return s.Of(s.Background(bg), s.BorderColor(t.Border), s.TextColor(textColor))
 }
 
 func Select[Values ui.ListValue[string]](selected *ui.Signal[string], values Values, options SelectOptions) ui.Element {
@@ -177,14 +212,7 @@ func Select[Values ui.ListValue[string]](selected *ui.Signal[string], values Val
 		})).
 		Value(summary)
 	labeled(trigger, options.Label, override, nil)
-	parts.Popup(func(panel ui.Element) {
-		panel.BaseStyle(pickerPanelFace).
-			Style(s.Dynamic(func() s.Attr { return pickerPanelColors(tokens()) })).
-			Style(options.PanelStyle...)
-		ui.For(values, func(value string) string { return value }, func(value string) {
-			renderSelectOption(parts.Item(value), value, options.name(value), func() bool { return selected.Get() == value }, options.Item, tokens)
-		})
-	}, ui.Placement{Offset: 6, MatchWidth: true})
+	selectPopup(parts.Popup, values, options, func(value string) bool { return selected.Get() == value }, parts.Item, tokens)
 	return trigger
 }
 
@@ -230,16 +258,12 @@ func MultiSelect[Values ui.ListValue[string]](selected *ui.Signal[[]string], val
 					ui.Row().BaseStyle(selectChipFace).
 						Style(s.Dynamic(func() s.Attr {
 							t := tokens()
-							bg := t.SurfaceMuted
-							if parts.Open() {
-								bg = t.Surface
-							}
-							return s.Of(s.Background(bg), s.BorderColor(t.Border), s.TextColor(t.Foreground))
+							return multiChipColors(t, parts.Open(), t.Foreground)
 						})).
 						Children(func() {
 							ui.Text(options.name(value)).BaseStyle(s.SingleLine(true), s.MaxWidth(110))
 							ui.ButtonBase().KeepFocus().Label("Remove "+options.name(value)).
-								BaseStyle(shellIconButtonFace, s.Size(16), s.Radius(Radii.Pill)).
+								BaseStyle(shellIconButtonFace, s.Size(16), s.Radius(Radii.Pill), s.Pressed(s.Scale(.92))).
 								Style(s.Dynamic(func() s.Attr { return shellIconColors(tokens()) })).
 								OnClick(func() { removeChoice(value) }).
 								Children(func() { ui.Icon(lucide.X()).BaseStyle(s.Size(11)) })
@@ -249,11 +273,7 @@ func MultiSelect[Values ui.ListValue[string]](selected *ui.Signal[[]string], val
 					ui.Row().BaseStyle(selectMoreChipFace).
 						Style(s.Dynamic(func() s.Attr {
 							t := tokens()
-							bg := t.SurfaceMuted
-							if parts.Open() {
-								bg = t.Surface
-							}
-							return s.Of(s.Background(bg), s.BorderColor(t.Border), s.TextColor(t.TextSecondary))
+							return multiChipColors(t, parts.Open(), t.TextSecondary)
 						})).
 						Children(func() {
 							ui.Text(func() string { return "+" + strconv.Itoa(len(selected.Get())-2) })
@@ -264,7 +284,7 @@ func MultiSelect[Values ui.ListValue[string]](selected *ui.Signal[[]string], val
 	}
 	if override.Trailing == nil {
 		override.Trailing = func() {
-			ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.NoShrink(true)).Children(func() {
+			ui.Row().BaseStyle(choiceRow, s.Gap(4)).Children(func() {
 				ui.Show(func() bool { return len(selected.Get()) > 0 }, func() {
 					ui.ButtonBase().KeepFocus().Label("Clear selection").
 						BaseStyle(shellIconButtonFace, s.Size(22), s.Radius(Radii.Pill)).
@@ -283,14 +303,7 @@ func MultiSelect[Values ui.ListValue[string]](selected *ui.Signal[[]string], val
 		})).
 		Value(summary)
 	labeled(trigger, options.Label, override, nil)
-	parts.Popup(func(panel ui.Element) {
-		panel.BaseStyle(pickerPanelFace).
-			Style(s.Dynamic(func() s.Attr { return pickerPanelColors(tokens()) })).
-			Style(options.PanelStyle...)
-		ui.For(values, func(value string) string { return value }, func(value string) {
-			renderSelectOption(parts.Item(value), value, options.name(value), func() bool { return slices.Contains(selected.Get(), value) }, options.Item, tokens)
-		})
-	}, ui.Placement{Offset: 6, MatchWidth: true})
+	selectPopup(parts.Popup, values, options, func(value string) bool { return slices.Contains(selected.Get(), value) }, parts.Item, tokens)
 	return trigger
 }
 
@@ -306,7 +319,7 @@ func renderSelectOption(item ui.Element, value, display string, isSelected func(
 	}
 	prevTrailing := override.Trailing
 	override.Trailing = func() {
-		ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.NoShrink(true)).Children(func() {
+		ui.Row().BaseStyle(choiceRow, s.Gap(8)).Children(func() {
 			if prevTrailing != nil {
 				prevTrailing()
 			}
@@ -363,8 +376,77 @@ func matchHighlightColor(t Tokens) s.Color {
 	return t.Accent.Alpha(alpha)
 }
 
-func newMatchHighlight(terms func() []string, initial Tokens) *ui.TextHighlight {
-	return &ui.TextHighlight{Terms: terms, Color: matchHighlightColor(initial)}
+func newMatchHighlight(terms func() []string, tokens func() Tokens) *ui.TextHighlight {
+	win := ui.Current()
+	hl := &ui.TextHighlight{Terms: terms, Color: matchHighlightColor(ui.Untrack(tokens))}
+	ui.Watch(func() s.Color {
+		win.Theme()
+		return matchHighlightColor(tokens())
+	}, func(c, _ s.Color) { hl.Color = c })
+	return hl
+}
+
+func stepOptionIndex(items []string, current string, up bool) string {
+	idx := slices.Index(items, current)
+	if idx < 0 {
+		if up {
+			return items[len(items)-1]
+		}
+		return items[0]
+	}
+	if up {
+		return items[max(idx-1, 0)]
+	}
+	return items[min(idx+1, len(items)-1)]
+}
+
+func suggestionPopover(
+	shell ui.Element,
+	editor *ui.TextInputElement,
+	popupOpen *ui.Signal[bool],
+	shown *ui.Memo[[]string],
+	hiOpt *ui.Signal[string],
+	hiSel *ui.Selector[string],
+	hl *ui.TextHighlight,
+	tokens func() Tokens,
+	onPick func(string),
+	isSelected func(string) bool,
+) {
+	ui.PopoverBase(shell, popupOpen, func(panel ui.Element) {
+		panel.KeepFocus().Role(ui.RoleListBox).
+			BaseStyle(pickerPanelFace).
+			Style(s.Dynamic(func() s.Attr { return pickerPanelColors(tokens()) }))
+		editor.Controls(panel)
+		ui.For(shown, func(v string) string { return v }, func(opt string) {
+			row := ui.Row().KeepFocus().FocusRing(false).Role(ui.RoleOption).Label(opt).
+				BaseStyle(pickerOptionFace).
+				Checked(func() bool { return hiSel.Is(opt) }).
+				Style(s.Dynamic(func() s.Attr {
+					t := tokens()
+					return s.Of(pickerOptionColors(t), s.Checked(s.Background(t.SurfaceMuted)))
+				}))
+			if isSelected != nil {
+				row.AccessSelected(func() bool { return isSelected(opt) })
+			}
+			row.OnHover(func(in bool) {
+				if in {
+					hiOpt.Set(opt)
+				}
+			})
+			row.OnClick(func() { onPick(opt) })
+			ui.Effect(func() {
+				if hiSel.Is(opt) {
+					row.Reveal(ui.Rect{W: 1, H: 36})
+				}
+			})
+			row.Children(func() {
+				ui.Text(opt).BaseStyle(s.SingleLine(true), s.Grow(1), s.MinWidth(0)).HighlightText(hl)
+				if isSelected != nil {
+					ui.Show(func() bool { return isSelected(opt) }, func() { checkGlyph(tokens) })
+				}
+			})
+		})
+	}, ui.Placement{Offset: 6, MatchWidth: true})
 }
 
 func syncPopupSignal(open *ui.Signal[bool], shown *ui.Memo[[]string], onClose func()) *ui.Signal[bool] {
@@ -491,7 +573,7 @@ func buildCombo[Values ui.ListValue[string]](
 			return []string{q}
 		}
 		return nil
-	}, ui.Untrack(tokens))
+	}, tokens)
 
 	shell := ui.Row().Group().BaseStyle(shellBoxFace, s.Padding(0, 10, 0, 12), s.Gap(8)).
 		Style(s.Dynamic(func() s.Attr {
@@ -506,14 +588,7 @@ func buildCombo[Values ui.ListValue[string]](
 		Style(options.Style...)
 
 	shell.Children(func() {
-		ui.Icon(lucide.Search()).BaseStyle(s.Size(15), s.NoShrink(true)).
-			Style(s.Dynamic(func() s.Attr {
-				t := tokens()
-				if draft.Get() != "" {
-					return s.TextColor(t.Foreground)
-				}
-				return s.Of(s.TextColor(t.TextMuted), s.GroupFocusWithin(s.TextColor(t.Foreground)))
-			}))
+		searchLeadingIcon(draft, tokens)
 
 		editor = configureShellEditor(ui.TextInputBase(draft), options, tokens)
 		editor.AutoComplete(ui.AutoCompleteList)
@@ -586,17 +661,16 @@ func buildCombo[Values ui.ListValue[string]](
 		items := shown.Peek()
 		switch k.Key {
 		case ui.KeyDown, ui.KeyUp:
+			up := k.Key == ui.KeyUp
 			if !open.Peek() {
 				filtering.Set(false)
 				open.Set(true)
 				items = shown.Peek()
 				if len(items) > 0 {
-					if k.Key == ui.KeyUp {
-						hiOpt.Set(items[len(items)-1])
-					} else if cur := committed.Peek(); cur != "" && slices.Contains(items, cur) {
+					if cur := committed.Peek(); cur != "" && !up && slices.Contains(items, cur) {
 						hiOpt.Set(cur)
 					} else {
-						hiOpt.Set(items[0])
+						hiOpt.Set(stepOptionIndex(items, "", up))
 					}
 				}
 				return true
@@ -604,21 +678,7 @@ func buildCombo[Values ui.ListValue[string]](
 			if len(items) == 0 {
 				return true
 			}
-			idx := slices.Index(items, hiOpt.Peek())
-			dir := 1
-			if k.Key == ui.KeyUp {
-				dir = -1
-			}
-			if idx < 0 {
-				if dir > 0 {
-					idx = 0
-				} else {
-					idx = len(items) - 1
-				}
-			} else {
-				idx = min(max(idx+dir, 0), len(items)-1)
-			}
-			hiOpt.Set(items[idx])
+			hiOpt.Set(stepOptionIndex(items, hiOpt.Peek(), up))
 			return true
 		case ui.KeyEnter:
 			if open.Peek() && len(items) > 0 {
@@ -637,41 +697,11 @@ func buildCombo[Values ui.ListValue[string]](
 		return false
 	})
 
-	ui.PopoverBase(shell, popupOpen, func(panel ui.Element) {
-		panel.KeepFocus().Role(ui.RoleListBox).
-			BaseStyle(pickerPanelFace).
-			Style(s.Dynamic(func() s.Attr {
-				t := tokens()
-				hl.Color = matchHighlightColor(t)
-				return pickerPanelColors(t)
-			}))
-		editor.Controls(panel)
-		ui.For(shown, func(v string) string { return v }, func(opt string) {
-			row := ui.Row().KeepFocus().FocusRing(false).Role(ui.RoleOption).Label(opt).
-				BaseStyle(pickerOptionFace).
-				Checked(func() bool { return hiSel.Is(opt) }).
-				AccessSelected(func() bool { return committed.Get() == opt }).
-				Style(s.Dynamic(func() s.Attr {
-					t := tokens()
-					return s.Of(pickerOptionColors(t), s.Checked(s.Background(t.SurfaceMuted)))
-				}))
-			row.OnHover(func(in bool) {
-				if in {
-					hiOpt.Set(opt)
-				}
-			})
-			row.OnClick(func() { choose(opt) })
-			row.Children(func() {
-				ui.Text(opt).BaseStyle(s.SingleLine(true), s.Grow(1), s.MinWidth(0)).HighlightText(hl)
-				ui.Show(func() bool { return committed.Get() == opt }, func() { checkGlyph(tokens) })
-			})
-			ui.Effect(func() {
-				if hiSel.Is(opt) {
-					row.Reveal(ui.Rect{W: 1, H: 36})
-				}
-			})
-		})
-	}, ui.Placement{Offset: 6, MatchWidth: true})
+	var isSelected func(string) bool
+	if !freeText {
+		isSelected = func(opt string) bool { return committed.Get() == opt }
+	}
+	suggestionPopover(shell, editor, popupOpen, shown, hiOpt, hiSel, hl, tokens, choose, isSelected)
 
 	return editor
 }
@@ -810,7 +840,7 @@ func TagInput[Values ui.ListValue[string]](tags *ui.Signal[[]string], suggestion
 			return []string{q}
 		}
 		return nil
-	}, ui.Untrack(tokens))
+	}, tokens)
 
 	shell := ui.Row().Role(ui.RoleNone).BaseStyle(tagShellFace).
 		Style(s.Dynamic(func() s.Attr {
@@ -829,7 +859,7 @@ func TagInput[Values ui.ListValue[string]](tags *ui.Signal[[]string], suggestion
 				Children(func() {
 					ui.Text(tok).BaseStyle(s.FontSize(TypeScale.SM), s.FontWeight(TypeScale.BodyWeight), s.NoWrap(true))
 					ui.Box().KeepFocus().Role(ui.RoleButton).Label("Remove "+tok).
-						BaseStyle(shellIconButtonFace, s.Size(18), s.Radius(Radii.Pill)).
+						BaseStyle(shellIconButtonFace, s.Size(18), s.Radius(Radii.Pill), s.Pressed(s.Scale(.92))).
 						Style(s.Dynamic(func() s.Attr {
 							t := tokens()
 							return s.Of(
@@ -878,15 +908,7 @@ func TagInput[Values ui.ListValue[string]](tags *ui.Signal[[]string], suggestion
 			if !open.Peek() || len(items) == 0 {
 				return false
 			}
-			idx := slices.Index(items, hiOpt.Peek())
-			if k.Key == ui.KeyDown {
-				idx = min(max(idx+1, 0), len(items)-1)
-			} else if idx < 0 {
-				idx = len(items) - 1
-			} else {
-				idx = max(idx-1, 0)
-			}
-			hiOpt.Set(items[idx])
+			hiOpt.Set(stepOptionIndex(items, hiOpt.Peek(), k.Key == ui.KeyUp))
 			return true
 		case ui.KeyEnter:
 			if open.Peek() && len(items) > 0 {
@@ -919,43 +941,11 @@ func TagInput[Values ui.ListValue[string]](tags *ui.Signal[[]string], suggestion
 		return false
 	})
 
-	ui.PopoverBase(shell, popupOpen, func(panel ui.Element) {
-		panel.KeepFocus().Role(ui.RoleListBox).
-			BaseStyle(pickerPanelFace).
-			Style(s.Dynamic(func() s.Attr {
-				t := tokens()
-				hl.Color = matchHighlightColor(t)
-				return pickerPanelColors(t)
-			}))
-		editor.Controls(panel)
-		ui.For(shown, func(v string) string { return v }, func(opt string) {
-			row := ui.Row().KeepFocus().FocusRing(false).Role(ui.RoleOption).Label(opt).
-				BaseStyle(pickerOptionFace).
-				Checked(func() bool { return hiSel.Is(opt) }).
-				Style(s.Dynamic(func() s.Attr {
-					t := tokens()
-					return s.Of(pickerOptionColors(t), s.Checked(s.Background(t.SurfaceMuted)))
-				}))
-			row.OnHover(func(in bool) {
-				if in {
-					hiOpt.Set(opt)
-				}
-			})
-			row.OnClick(func() {
-				add(opt)
-				editor.ReplaceText(0, math.MaxInt, "")
-				open.Set(false)
-			})
-			ui.Effect(func() {
-				if hiSel.Is(opt) {
-					row.Reveal(ui.Rect{W: 1, H: 36})
-				}
-			})
-			row.Children(func() {
-				ui.Text(opt).BaseStyle(s.SingleLine(true), s.Grow(1), s.MinWidth(0)).HighlightText(hl)
-			})
-		})
-	}, ui.Placement{Offset: 6, MatchWidth: true})
+	suggestionPopover(shell, editor, popupOpen, shown, hiOpt, hiSel, hl, tokens, func(opt string) {
+		add(opt)
+		editor.ReplaceText(0, math.MaxInt, "")
+		open.Set(false)
+	}, nil)
 
 	return &TagInputElement{Element: shell, shell: shell, editor: editor, draft: draft, given: given, popupOpen: popupOpen}
 }

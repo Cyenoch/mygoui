@@ -468,3 +468,69 @@ func TestTagInputInFieldBindingAndAsyncQueryReopen(test *testing.T) {
 		test.Fatalf("TagInput Query did not reflect Expanded=true: %+v ok=%v", ed, ok)
 	}
 }
+
+func TestPickerAnimationsAndReduceMotion(test *testing.T) {
+	for _, reduceMotion := range []bool{false, true} {
+		fruit := ui.NewSignal("")
+		multi := ui.NewSignalFunc([]string{"A"}, slices.Equal[[]string])
+		tags := ui.NewSignalFunc([]string(nil), slices.Equal[[]string])
+		tester := ui.NewTesterWith(func() {
+			ui.Column().Style(style.Padding(16), style.Gap(12)).Children(func() {
+				kit.Select(fruit, []string{"Apple", "Banana"}, kit.SelectOptions{Label: "Fruit", Placeholder: "Pick"})
+				kit.MultiSelect(multi, []string{"A", "B"}, kit.SelectOptions{Label: "Tags", Placeholder: "Add"})
+				kit.TagInput(tags, []string{"Alex", "Lea"}, kit.InputOptions{Label: "People", Style: []style.Attr{style.Width(260)}})
+			})
+		}, 340, 280, ui.TesterOptions{ReduceMotion: reduceMotion})
+		checkRetained(test, tester)
+
+		// 1. Opening Select triggers Enter scale/slide in normal mode; spatial pose settles at frame 0 under ReduceMotion.
+		if err := tester.Click("Fruit"); err != nil {
+			test.Fatal(err)
+		}
+		if !reduceMotion && !tester.Animating() {
+			test.Fatal("expected Select panel animation")
+		}
+		initialList, ok := tester.AccessByRole(ui.RoleList, "")
+		if !ok {
+			test.Fatal("missing Select listbox")
+		}
+		tester.Advance(time.Second)
+		if tester.Animating() {
+			test.Fatalf("reduceMotion=%v: Select enter animation did not settle", reduceMotion)
+		}
+		settledList, _ := tester.AccessByRole(ui.RoleList, "")
+		if reduceMotion && initialList.Bounds != settledList.Bounds {
+			test.Fatalf("ReduceMotion panel moved/scaled (%v -> %v)", initialList.Bounds, settledList.Bounds)
+		}
+		if !reduceMotion && initialList.Bounds == settledList.Bounds {
+			test.Fatalf("expected Select Enter pose change (%v)", settledList.Bounds)
+		}
+		tester.Key(0, ui.KeyEscape)
+		tester.Advance(time.Second)
+
+		// 2. Adding a TagInput chip scales in under normal motion, zero spatial scale under ReduceMotion.
+		tags.Set([]string{"Alex"})
+		tester.Frame()
+		if !reduceMotion && !tester.Animating() {
+			test.Fatal("expected TagInput chip enter animation")
+		}
+		initialChip, _ := tester.Find("Alex")
+		tester.Advance(time.Second)
+		settledChip, _ := tester.Find("Alex")
+		if reduceMotion && initialChip != settledChip {
+			test.Fatalf("ReduceMotion chip moved/scaled (%v -> %v)", initialChip, settledChip)
+		}
+		if !reduceMotion && initialChip == settledChip {
+			test.Fatalf("expected TagInput chip Enter scale change (%v)", settledChip)
+		}
+
+		// 3. Removing a MultiSelect chip runs exit animation and settles cleanly.
+		if err := tester.Click("Remove A"); err != nil {
+			test.Fatal(err)
+		}
+		tester.Advance(time.Second)
+		if tester.Animating() {
+			test.Fatalf("reduceMotion=%v: chip removal animation did not settle", reduceMotion)
+		}
+	}
+}

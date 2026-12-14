@@ -60,8 +60,7 @@ var (
 	numberStepBtnFace = s.Of(
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
 		s.Size(34), s.Radius(Radii.Inner(Radii.Control, 5)),
-		s.Cursor(s.CursorPointer), s.Pressed(s.Scale(.92)),
-		ui.Animate(&ui.Transition{Animation: defaults.Spring.Snappy, Colors: true, Pose: true}),
+		s.Cursor(s.CursorPointer), s.Pressed(s.Scale(.92)), checkMotion,
 	)
 
 	numberEditorFace = s.Of(
@@ -82,7 +81,7 @@ var (
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
 		s.MinWidth(30), s.Height(s.Fill), s.Padding(0, 6, 0, 10),
 		s.FontSize(TypeScale.SM), s.FontWeight(TypeScale.LabelWeight), s.NoWrap(true),
-		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: defaults.Duration.Fast, Ease: defaults.Ease.Standard}, Colors: true}),
+		inputMotion,
 	)
 
 	scrubEditorFace = s.Of(
@@ -99,8 +98,8 @@ var (
 
 	stepperCellFace = s.Of(
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
-		s.Width(34), s.Height(s.Fill), s.Cursor(s.CursorPointer),
-		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: defaults.Duration.Fast, Ease: defaults.Ease.Standard}, Colors: true}),
+		s.Width(34), s.Height(s.Fill), s.Cursor(s.CursorPointer), s.Pressed(s.Scale(.92)),
+		checkMotion,
 	)
 )
 
@@ -222,6 +221,30 @@ func buildNumberShell(
 	return shell, editor
 }
 
+func bindNumberEditor(editor *ui.TextInputElement, value *ui.Signal[float64], text *ui.Signal[string], minVal, maxVal float64, f numberFit, shown *float64) {
+	editor.OnFocus(func(in bool) {
+		if !in {
+			text.Set(f.format(value.Peek()))
+		}
+	})
+	ui.Watch(text.Get, func(raw, _ string) {
+		raw = strings.TrimSpace(raw)
+		if v, err := strconv.ParseFloat(raw, 64); err == nil && v >= minVal && v <= maxVal {
+			if fitted := f.fit(v); fitted != value.Peek() {
+				*shown = fitted
+				value.Set(fitted)
+			}
+		}
+	})
+	ui.Watch(value.Get, func(v, _ float64) {
+		editor.Range(minVal, maxVal, v)
+		if v != *shown {
+			*shown = v
+			text.Set(f.format(v))
+		}
+	})
+}
+
 func NumberInput(value *ui.Signal[float64], options NumberOptions) ui.Element {
 	step := options.Step
 	if step <= 0 {
@@ -246,27 +269,7 @@ func NumberInput(value *ui.Signal[float64], options NumberOptions) ui.Element {
 		stepDir, nil,
 	)
 
-	editor.OnFocus(func(in bool) {
-		if !in {
-			text.Set(f.format(value.Peek()))
-		}
-	})
-	ui.Watch(text.Get, func(raw, _ string) {
-		raw = strings.TrimSpace(raw)
-		if v, err := strconv.ParseFloat(raw, 64); err == nil && v >= options.Min && v <= options.Max {
-			if fitted := f.fit(v); fitted != value.Peek() {
-				shown = fitted
-				value.Set(fitted)
-			}
-		}
-	})
-	ui.Watch(value.Get, func(v, _ float64) {
-		editor.Range(options.Min, options.Max, v)
-		if v != shown {
-			shown = v
-			text.Set(f.format(v))
-		}
-	})
+	bindNumberEditor(editor, value, text, options.Min, options.Max, f, &shown)
 	return shell
 }
 
@@ -639,27 +642,7 @@ func ScrubInput(value *ui.Signal[float64], options ScrubInputOptions) ui.Element
 		}
 	})
 
-	editor.OnFocus(func(in bool) {
-		if !in {
-			text.Set(f.format(value.Peek()))
-		}
-	})
-	ui.Watch(text.Get, func(raw, _ string) {
-		raw = strings.TrimSpace(raw)
-		if v, err := strconv.ParseFloat(raw, 64); err == nil && v >= options.Min && v <= options.Max {
-			if fitted := f.fit(v); fitted != value.Peek() {
-				shown = fitted
-				value.Set(fitted)
-			}
-		}
-	})
-	ui.Watch(value.Get, func(v, _ float64) {
-		editor.Range(options.Min, options.Max, v)
-		if v != shown {
-			shown = v
-			text.Set(f.format(v))
-		}
-	})
+	bindNumberEditor(editor, value, text, options.Min, options.Max, f, &shown)
 	ui.Effect(func() {
 		value.Get()
 		scrubbing.Get()
@@ -741,12 +724,58 @@ func Stepper(value *ui.Signal[float64], options NumberOptions) ui.Element {
 	return el
 }
 
-func drawSliderThumb(p *ui.Painter, t Tokens, cx, cy float32) {
-	thumb := ui.Rect{X: cx - sliderThumbHalf, Y: cy - sliderThumbHalf, W: sliderThumbSize, H: sliderThumbSize}
-	for _, sh := range t.Control.ThumbShadow {
-		p.Shadow(thumb, sliderThumbHalf, sh.X, sh.Y, sh.Blur, sh.Spread, sh.Color)
+type thumbMotion struct {
+	lift     *ui.Animated
+	hovering bool
+	pressing bool
+}
+
+func newThumbMotion() *thumbMotion {
+	return &thumbMotion{lift: ui.NewAnimated(0, defaults.Spring.Snappy)}
+}
+
+func (m *thumbMotion) update() {
+	target := float32(0)
+	switch {
+	case m.pressing:
+		target = 1.35
+	case m.hovering:
+		target = 1
 	}
-	p.Fill(thumb, t.Control.Thumb, sliderThumbHalf)
+	m.lift.Set(target)
+}
+
+func (m *thumbMotion) attach(el ui.Element) {
+	el.OnHover(func(in bool) {
+		m.hovering = in
+		m.update()
+	})
+	el.OnPointer(func(ev ui.PointerEvent) {
+		if ev.Button != 0 && (ev.Kind == ui.PointerPress || ev.Kind == ui.PointerMove) {
+			return
+		}
+		switch ev.Kind {
+		case ui.PointerPress:
+			m.pressing = true
+			m.update()
+		case ui.PointerRelease, ui.PointerCancel:
+			m.pressing = false
+			m.update()
+		}
+	})
+}
+
+func drawSliderThumb(p *ui.Painter, t Tokens, cx, cy, lift float32) {
+	if p.ReduceMotion() {
+		lift = 0
+	}
+	size := sliderThumbSize + 2*lift
+	half := size / 2
+	thumb := ui.Rect{X: cx - half, Y: cy - half - 0.5*min(lift, 1), W: size, H: size}
+	for _, sh := range t.Control.ThumbShadow {
+		p.Shadow(thumb, half, sh.X, sh.Y+0.6*lift, sh.Blur+1.5*lift, sh.Spread, sh.Color)
+	}
+	p.Fill(thumb, t.Control.Thumb, half)
 }
 
 func drawSliderTicks(p *ui.Painter, t Tokens, track ui.Rect, lo, hi, step, f0, f1 float32, rtl bool) {
@@ -779,6 +808,8 @@ func Slider(value *ui.Signal[float64], options NumberOptions) ui.Element {
 		BaseStyle(s.Height(sliderTouchH), s.MinWidth(80), s.Padding(0, sliderThumbHalf), s.Cursor(s.CursorPointer), s.NoShrink(true),
 			s.Disabled(s.Opacity(.5), s.Cursor(s.CursorDefault)))
 	namedControl(el, options.Label, options.Style)
+	motion := newThumbMotion()
+	motion.attach(el)
 
 	el.Draw(func(p *ui.Painter, r ui.Rect) {
 		t := TokensOf(p.Theme())
@@ -799,13 +830,14 @@ func Slider(value *ui.Signal[float64], options NumberOptions) ui.Element {
 		}
 		p.Fill(fill, t.Control.Fill, sliderTrackH/2)
 		drawSliderTicks(p, t, track, float32(options.Min), float32(options.Max), float32(options.Step), 0, f, rtl)
-		drawSliderThumb(p, t, thumbX, r.Y+r.H/2)
+		drawSliderThumb(p, t, thumbX, r.Y+r.H/2, motion.lift.Peek())
 	})
 
 	ui.Effect(func() {
 		value.Get()
 		tokens()
 		ctx.Direction()
+		motion.lift.Get()
 		el.Repaint()
 	})
 	return el
@@ -837,6 +869,7 @@ func RangeSlider(low, high *ui.Signal[float64], options NumberOptions) ui.Elemen
 	}
 
 	var thumbs [2]ui.Element
+	thumbMotions := [2]*thumbMotion{newThumbMotion(), newThumbMotion()}
 	dragging := -1
 	var pressX float32
 
@@ -917,6 +950,7 @@ func RangeSlider(low, high *ui.Signal[float64], options NumberOptions) ui.Elemen
 					}
 					drag(ev.Kind, which, ev.Window.X)
 				})
+				thumbMotions[k].attach(thumb)
 				thumb.OnKey(func(ke ui.KeyEvent) bool {
 					if ke.Mods != 0 {
 						return false
@@ -962,8 +996,8 @@ func RangeSlider(low, high *ui.Signal[float64], options NumberOptions) ui.Elemen
 		}
 		p.Fill(ui.Rect{X: min(x0, x1), Y: trackY, W: max(x1, x0) - min(x0, x1), H: sliderTrackH}, t.Control.Fill, sliderTrackH/2)
 		drawSliderTicks(p, t, track, float32(lo), float32(hi), float32(step), f0, f1, rtl)
-		drawSliderThumb(p, t, x0, r.Y+r.H/2)
-		drawSliderThumb(p, t, x1, r.Y+r.H/2)
+		drawSliderThumb(p, t, x0, r.Y+r.H/2, thumbMotions[0].lift.Peek())
+		drawSliderThumb(p, t, x1, r.Y+r.H/2, thumbMotions[1].lift.Peek())
 	})
 
 	ui.Effect(func() {
@@ -971,6 +1005,8 @@ func RangeSlider(low, high *ui.Signal[float64], options NumberOptions) ui.Elemen
 		high.Get()
 		tokens()
 		ctx.Direction()
+		thumbMotions[0].lift.Get()
+		thumbMotions[1].lift.Get()
 		el.Repaint()
 	})
 	return el
@@ -1013,7 +1049,10 @@ func Rating(value *ui.Signal[int], maximum int, label string, attrs ...s.Attr) u
 
 	el.Children(func() {
 		for index := range maximum {
-			star := ui.Row().BaseStyle(s.Size(32), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer), s.NoShrink(true))
+			star := ui.Row().BaseStyle(
+				s.Size(32), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer), s.NoShrink(true),
+				s.Radius(Radii.Inner(Radii.Control, 6)), s.Hover(s.Scale(1.12)), s.Pressed(s.Scale(.88)), checkMotion,
+			)
 			star.OnHover(func(in bool) {
 				if in {
 					hover.Set(index)
@@ -1034,7 +1073,7 @@ func Rating(value *ui.Signal[int], maximum int, label string, attrs ...s.Attr) u
 						return starSolidIcon
 					}
 					return starOutlineIcon
-				}).BaseStyle(s.Size(24), s.NoShrink(true)).
+				}).BaseStyle(s.Size(24), s.NoShrink(true), checkMotion).
 					Style(s.TextColor(func() s.Color {
 						t := tokens()
 						cur := value.Get()
@@ -1045,6 +1084,9 @@ func Rating(value *ui.Signal[int], maximum int, label string, attrs ...s.Attr) u
 									return t.Tones.Amber.Alpha(.78)
 								}
 								return t.Tones.Amber
+							}
+							if index < cur {
+								return t.Tones.Amber.Alpha(.30)
 							}
 							return t.Border
 						}

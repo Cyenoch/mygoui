@@ -91,6 +91,17 @@ func configureShellEditor(editor *ui.TextInputElement, options InputOptions, tok
 	return editor
 }
 
+func searchLeadingIcon(text *ui.Signal[string], tokens func() Tokens) {
+	ui.Icon(lucide.Search()).BaseStyle(s.Size(15), s.NoShrink(true)).
+		Style(s.Dynamic(func() s.Attr {
+			t := tokens()
+			if text.Get() != "" {
+				return s.TextColor(t.Foreground)
+			}
+			return s.Of(s.TextColor(t.TextMuted), s.GroupFocusWithin(s.TextColor(t.Foreground)))
+		}))
+}
+
 func textEditorEditable(editor *ui.TextInputElement, focused *bool) bool {
 	if !*focused {
 		editor.Focus()
@@ -142,14 +153,7 @@ func TextArea(value *ui.Signal[string], options InputOptions) *ui.TextAreaElemen
 
 func SearchInput(query *ui.Signal[string], options InputOptions) *ui.TextInputElement {
 	return inputShell(options, s.Padding(0, 12), 8, func(_ ui.Element, tokens func() Tokens) *ui.TextInputElement {
-		ui.Icon(lucide.Search()).BaseStyle(s.Size(15), s.NoShrink(true)).
-			Style(s.Dynamic(func() s.Attr {
-				t := tokens()
-				if query.Get() != "" {
-					return s.TextColor(t.Foreground)
-				}
-				return s.Of(s.TextColor(t.TextMuted), s.GroupFocusWithin(s.TextColor(t.Foreground)))
-			}))
+		searchLeadingIcon(query, tokens)
 		editor := configureShellEditor(ui.TextInputBase(query).Search(), options, tokens)
 		var focused bool
 		editor.OnFocus(func(in bool) { focused = in })
@@ -189,7 +193,7 @@ func PasswordInput(value *ui.Signal[string], options PasswordOptions) *ui.TextIn
 			options.InputOptions, tokens,
 		)
 		toggle := ui.ToggleBase(visible).KeepFocus().
-			BaseStyle(shellIconButtonFace, s.Size(30), s.Radius(Radii.Inner(Radii.Control, 6))).
+			BaseStyle(shellIconButtonFace, s.Size(30), s.Radius(Radii.Inner(Radii.Control, 6)), s.Pressed(s.Scale(.94))).
 			Style(s.Dynamic(func() s.Attr {
 				t := tokens()
 				return s.Of(shellIconColors(t), s.Checked(s.TextColor(t.Foreground)))
