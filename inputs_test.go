@@ -2,6 +2,7 @@ package mygoui_test
 
 import (
 	"testing"
+	"time"
 
 	kit "github.com/Cyenoch/mygoui"
 	style "github.com/egoist/mygo/style"
@@ -83,8 +84,8 @@ func TestPasswordRevealCentersInTallInput(t *testing.T) {
 	checkRetained(t, tester)
 	field, foundField := tester.Find("Password")
 	reveal, foundReveal := tester.Find("Show password")
-	if !foundField || !foundReveal || field.H != 52 || reveal.H != 24 || field.Center().Y != reveal.Center().Y {
-		t.Fatalf("expected centered reveal button, got field %v and button %v", field, reveal)
+	if !foundField || !foundReveal || field.H != 50 || reveal.H != 24 || field.Center().Y != reveal.Center().Y {
+		t.Fatalf("expected centered reveal button inside 52px shell, got field %v and button %v", field, reveal)
 	}
 }
 
@@ -154,5 +155,52 @@ func BenchmarkRetainedTextInput(bench *testing.B) {
 	for bench.Loop() {
 		tester.Type("a")
 		tester.Key(0, ui.KeyBackspace)
+	}
+}
+
+func TestInputsUseNeutralFocusBordersAndFlexSearchClear(t *testing.T) {
+	for _, isDark := range []bool{false, true} {
+		tokens := kit.Palette(isDark, kit.Violet)
+		text := ui.NewSignal("")
+		query := ui.NewSignal("")
+		notes := ui.NewSignal("")
+		tester := ui.NewTesterWith(func() {
+			kit.ThemeScope(tokens.Theme(), func() {
+				ui.Column().Style(style.Width(320), style.Padding(16), style.Gap(12)).Children(func() {
+					kit.TextInput(text, kit.InputOptions{Label: "Title", Placeholder: "Title"})
+					kit.SearchInput(query, kit.InputOptions{Label: "Find", Placeholder: "Find"})
+					kit.TextArea(notes, kit.InputOptions{Label: "Notes", Placeholder: "Notes"})
+				})
+			})
+		}, 360, 320, ui.TesterOptions{ReduceMotion: true})
+		checkRetained(t, tester)
+
+		titleBox, _ := tester.Find("Title")
+		notesBox, _ := tester.Find("Notes")
+		if titleBox.H != kit.ControlHeights.Medium {
+			t.Fatalf("dark=%v: TextInput height=%v, want %v", isDark, titleBox.H, kit.ControlHeights.Medium)
+		}
+		if notesBox.H < 110 {
+			t.Fatalf("dark=%v: TextArea height=%v, want >= 110", isDark, notesBox.H)
+		}
+		// Resting border is BorderStrong, never purple.
+		checkColor(t, tester, int(titleBox.Center().X), int(titleBox.Y), tokens.BorderStrong)
+
+		if err := tester.Focus("Title"); err != nil {
+			t.Fatal(err)
+		}
+		tester.Advance(time.Second)
+		checkColor(t, tester, int(titleBox.Center().X), int(titleBox.Y), tokens.Foreground)
+
+		if err := tester.Focus("Find"); err != nil {
+			t.Fatal(err)
+		}
+		tester.Type("arc")
+		if err := tester.Click("Clear"); err != nil {
+			t.Fatal(err)
+		}
+		if query.Peek() != "" {
+			t.Fatalf("Clear button did not clear search query: %q", query.Peek())
+		}
 	}
 }

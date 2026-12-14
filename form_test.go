@@ -124,3 +124,37 @@ func BenchmarkRetainedValidation(bench *testing.B) {
 		tester.Frame()
 	}
 }
+
+func TestFieldStacksLabelControlDescriptionAndErrorVertically(test *testing.T) {
+	name := ui.NewSignal("")
+	var state *kit.FieldState
+	tester := ui.NewTesterWith(func() {
+		state = kit.NewField(name, requiredName)
+		kit.Form(func() {
+			kit.Field("Display name", kit.FieldOptions{
+				State:       state,
+				Description: "Visible to teammates",
+				Style:       []style.Attr{style.Width(300)},
+			}, func() {
+				kit.TextInput(name, kit.InputOptions{Placeholder: "Ada"})
+			})
+		})
+	}, 360, 220, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(test, tester)
+
+	state.Touch()
+	tester.Frame()
+
+	labelBox, ok1 := tester.Find("Display name")
+	editorInfo, ok2 := tester.AccessByRole(ui.RoleTextField, "Display name")
+	descBox, ok3 := tester.Find("Visible to teammates")
+	errBox, ok4 := tester.Find("Enter your name")
+	if !ok1 || !ok2 || !ok3 || !ok4 {
+		test.Fatalf("missing vertical field parts: label=%v editor=%v desc=%v err=%v", ok1, ok2, ok3, ok4)
+	}
+	if labelBox.X != editorInfo.Bounds.X || labelBox.Y >= editorInfo.Bounds.Y ||
+		editorInfo.Bounds.Y+editorInfo.Bounds.H > descBox.Y || descBox.Y >= errBox.Y {
+		test.Fatalf("expected vertical top-to-bottom stack, got label=%v editor=%v desc=%v err=%v",
+			labelBox, editorInfo.Bounds, descBox, errBox)
+	}
+}

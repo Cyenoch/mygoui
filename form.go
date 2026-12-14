@@ -3,7 +3,7 @@ package mygoui
 import (
 	"slices"
 
-	style "github.com/egoist/mygo/style"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -84,21 +84,60 @@ func (form *FormState) Reset() {
 type FieldOptions struct {
 	State       *FieldState
 	Description string
-	Style       []style.Attr
+	Style       []s.Attr
 }
 
-var formFace = style.Of(style.Gap(16), style.NoShrink(true))
+var (
+	formFace     = s.Of(s.Gap(16), s.NoShrink(true))
+	fieldsetFace = s.Of(s.Gap(12), s.NoShrink(true))
+	fieldFace    = s.Of(s.Gap(8), s.MinWidth(0))
+)
 
-func Form(content func(), attrs ...style.Attr) ui.Element {
-	return ui.Form(content).BaseStyle(formFace).Style(attrs...)
+var fieldInvalidStack []func() bool
+
+func pushFieldInvalid(fn func() bool) func() {
+	fieldInvalidStack = append(fieldInvalidStack, fn)
+	return func() {
+		if n := len(fieldInvalidStack); n > 0 {
+			fieldInvalidStack[n-1] = nil
+			fieldInvalidStack = fieldInvalidStack[:n-1]
+		}
+	}
 }
 
-func Fieldset(legend string, content func(), attrs ...style.Attr) ui.Element {
-	return ui.Fieldset(legend, content).Style(attrs...)
+func peekFieldInvalid() func() bool {
+	if len(fieldInvalidStack) == 0 {
+		return nil
+	}
+	return fieldInvalidStack[len(fieldInvalidStack)-1]
+}
+
+func Form(content func(), attrs ...s.Attr) ui.Element {
+	return ui.Column().BaseStyle(formFace).Style(attrs...).Children(content)
+}
+
+func Fieldset(legend string, content func(), attrs ...s.Attr) ui.Element {
+	tokens := CurrentTokens()
+	return ui.Column().Role(ui.RoleGroup).Label(legend).BaseStyle(fieldsetFace).Style(attrs...).Children(func() {
+		if legend != "" {
+			ui.Text(legend).BaseStyle(s.FontSize(TypeScale.SM), s.FontWeight(TypeScale.LabelWeight)).
+				Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+		}
+		content()
+	})
 }
 
 func Field(label string, options FieldOptions, control func()) *ui.FieldElement {
-	field := ui.Field(label, control).Style(options.Style...)
+	var invalidFn func() bool
+	if options.State != nil {
+		invalidFn = func() bool { return options.State.Error() != "" }
+	}
+	field := ui.Field(label, func() {
+		defer pushFieldInvalid(invalidFn)()
+		control()
+	})
+	field.Element.BaseStyle(fieldFace)
+	field.Style(options.Style...)
 	if options.Description != "" {
 		field.Description(options.Description)
 	}

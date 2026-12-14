@@ -3,6 +3,7 @@ package mygoui_test
 import (
 	"slices"
 	"testing"
+	"time"
 
 	kit "github.com/Cyenoch/mygoui"
 	style "github.com/egoist/mygo/style"
@@ -129,5 +130,165 @@ func BenchmarkRetainedSelect(bench *testing.B) {
 		index = 1 - index
 		selected.Set(units[index])
 		tester.Frame()
+	}
+}
+
+func TestSelectMatchesUiarcWithoutLeftBorder(test *testing.T) {
+	for _, isDark := range []bool{false, true} {
+		tokens := kit.Palette(isDark, kit.Violet)
+		team := ui.NewSignal("Design")
+		tester := ui.NewTesterWith(func() {
+			kit.ThemeScope(tokens.Theme(), func() {
+				ui.Column().Style(style.Width(320), style.Padding(16), style.Gap(8)).Children(func() {
+					kit.Select(team, []string{"Design", "Engineering", "Research"}, kit.SelectOptions{
+						Label:   "Team",
+						Trigger: kit.Override{Style: []style.Attr{style.Width(240)}},
+					})
+				})
+			})
+		}, 340, 280, ui.TesterOptions{ReduceMotion: true})
+		checkRetained(test, tester)
+
+		trigger, ok := tester.Find("Team")
+		if !ok || trigger.H != kit.ControlHeights.Medium {
+			test.Fatalf("dark=%v: trigger=%v, want height %v", isDark, trigger, kit.ControlHeights.Medium)
+		}
+		if err := tester.Focus("Team"); err != nil {
+			test.Fatal(err)
+		}
+		tester.Advance(time.Second)
+		// Focused trigger border must stay neutral BorderStrong (never Violet Focus).
+		checkColor(test, tester, int(trigger.Center().X), int(trigger.Y), tokens.BorderStrong)
+
+		tester.Key(0, ui.KeySpace)
+		tester.Advance(time.Second)
+
+		row, ok := tester.Find("Design")
+		if !ok {
+			test.Fatal("open Select option row missing")
+		}
+		// Left edge of selected option row must NOT have a 2px purple/colored stripe.
+		leftEdge := tester.Image().RGBAAt(int(row.X)+1, int(row.Center().Y))
+		if (leftEdge.R == tokens.AccentStrong.R && leftEdge.G == tokens.AccentStrong.G && leftEdge.B == tokens.AccentStrong.B) ||
+			(leftEdge.R == tokens.Accent.R && leftEdge.G == tokens.Accent.G && leftEdge.B == tokens.Accent.B) {
+			test.Fatalf("dark=%v: unexpected colored left border on Select row: %v", isDark, leftEdge)
+		}
+		// Trailing side of selected option row renders check glyph in Foreground.
+		img := tester.Image()
+		foundCheckInk := false
+		for y := int(row.Y) + 6; y < int(row.Y+row.H)-6; y++ {
+			for x := int(row.X+row.W) - 28; x < int(row.X+row.W)-8; x++ {
+				px := img.RGBAAt(x, y)
+				if px.R == tokens.Foreground.R && px.G == tokens.Foreground.G && px.B == tokens.Foreground.B {
+					foundCheckInk = true
+					break
+				}
+			}
+		}
+		if !foundCheckInk {
+			test.Fatalf("dark=%v: missing Foreground check glyph on trailing side of selected Select row", isDark)
+		}
+	}
+}
+
+func TestMultiSelectChipsOverflowAndClear(test *testing.T) {
+	labels := ui.NewSignalFunc([]string{"Bug", "Docs", "Task"}, slices.Equal[[]string])
+	tester := ui.NewTesterWith(func() {
+		ui.Column().Style(style.Padding(16)).Children(func() {
+			kit.MultiSelect(labels, []string{"Bug", "Docs", "Task", "Perf"}, kit.SelectOptions{
+				Label: "Labels", Placeholder: "Any label",
+				Trigger: kit.Override{Style: []style.Attr{style.Width(280)}},
+			})
+		})
+	}, 360, 200, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(test, tester)
+
+	if !tester.HasExactText("Bug") || !tester.HasExactText("Docs") || !tester.HasExactText("+1") {
+		test.Fatalf("expected 2 chips + +1 overflow, got texts %v", tester.Texts())
+	}
+	if err := tester.Click("Remove Bug"); err != nil {
+		test.Fatal(err)
+	}
+	if !slices.Equal(labels.Peek(), []string{"Docs", "Task"}) {
+		test.Fatalf("chip remove failed: %v", labels.Peek())
+	}
+	if err := tester.Click("Clear selection"); err != nil {
+		test.Fatal(err)
+	}
+	if len(labels.Peek()) != 0 || !tester.HasExactText("Any label") {
+		test.Fatalf("clear selection failed: %v, texts=%v", labels.Peek(), tester.Texts())
+	}
+}
+
+func TestComboboxPopupMatchesShellWidthAndNeutralHighlight(test *testing.T) {
+	tokens := kit.Palette(false, kit.Violet)
+	city := ui.NewSignal("Taipei")
+	tester := ui.NewTesterWith(func() {
+		kit.ThemeScope(tokens.Theme(), func() {
+			ui.Column().Style(style.Padding(16)).Children(func() {
+				kit.Combobox(city, []string{"Taipei", "Tainan", "Taichung"}, kit.InputOptions{
+					Label: "City", Style: []style.Attr{style.Width(240)},
+				})
+			})
+		})
+	}, 340, 260, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(test, tester)
+
+	if err := tester.Click("Toggle options"); err != nil {
+		test.Fatal(err)
+	}
+	tester.Advance(time.Second)
+
+	panel, ok := tester.AccessByRole(ui.RoleList, "")
+	if !ok {
+		test.Fatal("missing Combobox listbox popup")
+	}
+	if panel.Bounds.W != 240 || panel.Bounds.X != 16 {
+		test.Fatalf("popup bounds %v do not match 240px shell at x=16", panel.Bounds)
+	}
+	row, ok := tester.Find("Taipei")
+	if !ok {
+		test.Fatal("missing highlighted option")
+	}
+	checkColor(test, tester, int(row.X)+4, int(row.Center().Y), tokens.SurfaceMuted)
+}
+
+func TestTagInputVerticalAlignmentAndNeutralFocus(test *testing.T) {
+	for _, isDark := range []bool{false, true} {
+		tokens := kit.Palette(isDark, kit.Violet)
+		tags := ui.NewSignalFunc([]string{"Lea"}, slices.Equal[[]string])
+		tester := ui.NewTesterWith(func() {
+			kit.ThemeScope(tokens.Theme(), func() {
+				ui.Column().Style(style.Padding(16)).Children(func() {
+					kit.TagInput(tags, []string{"Alex", "Lea", "Sam"}, kit.InputOptions{
+						Label:       "Collaborators",
+						Placeholder: "Add collaborator",
+						Style:       []style.Attr{style.Width(300)},
+					})
+				})
+			})
+		}, 360, 200, ui.TesterOptions{ReduceMotion: true})
+		checkRetained(test, tester)
+
+		chipText, ok1 := tester.Find("Lea")
+		removeBtn, ok2 := tester.Find("Remove Lea")
+		editor, ok3 := tester.Find("Collaborators")
+		if !ok1 || !ok2 || !ok3 {
+			test.Fatalf("dark=%v: missing tag input parts: chip=%v remove=%v editor=%v", isDark, ok1, ok2, ok3)
+		}
+		if editor.H != 28 {
+			test.Fatalf("dark=%v: editor height=%v, want 28", isDark, editor.H)
+		}
+		if chipText.Center().Y != editor.Center().Y || removeBtn.Center().Y != editor.Center().Y {
+			test.Fatalf("dark=%v: tag alignment mismatch: chipY=%v removeY=%v editorY=%v",
+				isDark, chipText.Center().Y, removeBtn.Center().Y, editor.Center().Y)
+		}
+		if err := tester.Focus("Collaborators"); err != nil {
+			test.Fatal(err)
+		}
+		tester.Advance(time.Second)
+		// Focus border on 44px shell (y=16, height=44) must be Foreground, never Violet.
+		checkColor(test, tester, 16+150, 16, tokens.Foreground)
+		checkColor(test, tester, 16+150, 16+43, tokens.Foreground)
 	}
 }

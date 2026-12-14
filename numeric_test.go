@@ -2,6 +2,7 @@ package mygoui_test
 
 import (
 	"testing"
+	"time"
 
 	kit "github.com/Cyenoch/mygoui"
 	style "github.com/egoist/mygo/style"
@@ -136,5 +137,67 @@ func BenchmarkRetainedSlider(bench *testing.B) {
 	for bench.Loop() {
 		value.Set(1 - value.Peek())
 		tester.Frame()
+	}
+}
+
+func TestNumberInputUnifiedShellAndBounds(test *testing.T) {
+	tokens := kit.Palette(false, kit.Violet)
+	count := ui.NewSignal(1.0)
+	tester := ui.NewTesterWith(func() {
+		kit.ThemeScope(tokens.Theme(), func() {
+			ui.Column().Style(style.Padding(16)).Children(func() {
+				kit.NumberInput(count, kit.NumberOptions{Label: "Copies", Min: 1, Max: 3, Step: 1, Style: []style.Attr{style.Width(180)}})
+			})
+		})
+	}, 260, 100, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(test, tester)
+
+	editor, ok1 := tester.Find("Copies")
+	dec, ok2 := tester.Find("Decrease")
+	inc, ok3 := tester.Find("Increase")
+	if !ok1 || !ok2 || !ok3 {
+		test.Fatalf("missing number input parts")
+	}
+	if dec.H != 34 || inc.H != 34 || dec.Center().Y != editor.Center().Y || inc.Center().Y != editor.Center().Y ||
+		!(dec.X < editor.X && editor.X+editor.W <= inc.X) {
+		test.Fatalf("unified number layout mismatch: dec=%v editor=%v inc=%v", dec, editor, inc)
+	}
+	// 44px shell: 1px border + 4px pad above 34px buttons -> top border at dec.Y - 5, bottom at dec.Y + 38.
+	checkColor(test, tester, int(editor.Center().X), int(dec.Y)-5, tokens.BorderStrong)
+	checkColor(test, tester, int(editor.Center().X), int(dec.Y)+38, tokens.BorderStrong)
+	if err := tester.Click("Increase"); err != nil {
+		test.Fatal(err)
+	}
+	if count.Peek() != 2 {
+		test.Fatalf("Increase gave %v, want 2", count.Peek())
+	}
+}
+
+func TestSliderUsesCircularThumbAndControlTokens(test *testing.T) {
+	tokens := kit.Palette(true, kit.Neutral)
+	value := ui.NewSignal(50.0)
+	tester := ui.NewTesterWith(func() {
+		kit.ThemeScope(tokens.Theme(), func() {
+			ui.Column().Style(style.Padding(16)).Children(func() {
+				kit.Slider(value, kit.NumberOptions{Label: "Level", Max: 100, Step: 10, Style: []style.Attr{style.Width(222)}})
+			})
+		})
+	}, 280, 80, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(test, tester)
+
+	sl, ok := tester.Find("Level")
+	if !ok {
+		test.Fatal("missing slider")
+	}
+	// Center of 222px slider at value=50 holds the 22x22 circular Control.Thumb.
+	checkColor(test, tester, int(sl.Center().X), int(sl.Center().Y), tokens.Control.Thumb)
+	// Left side of track holds Control.Fill, right side holds Control.Track.
+	checkColor(test, tester, int(sl.X)+24, int(sl.Center().Y), tokens.Control.Fill)
+	checkColor(test, tester, int(sl.X+sl.W)-24, int(sl.Center().Y), tokens.Control.Track)
+
+	tester.Drag(sl.Center(), ui.Point{X: sl.X + sl.W - 11, Y: sl.Center().Y})
+	tester.Advance(time.Second)
+	if value.Peek() != 100 {
+		test.Fatalf("drag to end gave %v, want 100", value.Peek())
 	}
 }
