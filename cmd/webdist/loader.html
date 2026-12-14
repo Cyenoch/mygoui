@@ -1,0 +1,94 @@
+<style>
+      :root { color-scheme: light dark; --bg: #fff; --ink: #242426; --line: #e6e6e8; --accent: #5746c8; }
+      @media (prefers-color-scheme: dark) {
+        :root { --bg: #18181b; --ink: #f4f4f5; --line: #353539; --accent: #b1a5ff; }
+      }
+      body { margin: 0; }
+      #loader { position: fixed; inset: 0; z-index: 1; display: grid; place-items: center;
+        background: var(--bg); color: var(--ink); font: 15px system-ui, sans-serif; transition: opacity 160ms; }
+      #loader header { position: absolute; inset: 0 0 auto; padding: 18px 24px; border-bottom: 1px solid var(--line); }
+      #loader small { margin-left: 8px; opacity: .75; }
+      #loader section { width: min(320px, 80vw); text-align: center; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+      progress { width: 100%; height: 6px; border: 0; border-radius: 3px; overflow: hidden; background: var(--line); accent-color: var(--accent); }
+      progress::-webkit-progress-bar { background: var(--line); }
+      progress::-webkit-progress-value { background: var(--accent); }
+      progress::-moz-progress-bar { background: var(--accent); }
+      #loader button { min-height: 44px; padding: 0 20px; font: inherit; cursor: pointer; }
+      @media (prefers-reduced-motion: reduce) { #loader { transition: none; } }
+    </style>
+    <script>
+      const WASM_RAW_BYTES = {{bytes}}
+      window.__MYGOUI_ASSETS__ = { iconsCatalog: './{{catalog}}', integrity: '{{integrity}}' }
+      const wasmPromise = fetch("./{{wasm}}").then(trackDownload)
+      const parsed = new Promise(resolve => document.addEventListener('DOMContentLoaded', resolve))
+      Promise.all([wasmPromise, parsed]).then(start).catch(error => parsed.then(() => fail(error)))
+
+      function trackDownload(response) {
+        if (!response.ok) throw new Error('WASM HTTP ' + response.status)
+        if (!response.body?.getReader || typeof ReadableStream === 'undefined') return response
+        const reader = response.body.getReader()
+        let bytes = 0, frame = 0
+        function update() {
+          frame = 0
+          const bar = document.querySelector('progress')
+          if (!bar || bar.hidden || bar.value === 100) return
+          bar.value = Math.min(100, Math.floor(bytes * 100 / WASM_RAW_BYTES))
+          document.querySelector('#status').textContent = 'Loading mygoui… ' + bar.value + '%'
+        }
+        return new Response(new ReadableStream({
+          async pull(controller) {
+            const {done, value} = await reader.read()
+            if (done) return controller.close()
+            bytes += value.byteLength
+            if (!frame) frame = requestAnimationFrame(update)
+            controller.enqueue(value)
+          },
+          cancel(reason) { return reader.cancel(reason) }
+        }), {headers: {'Content-Type': 'application/wasm'}})
+      }
+      async function start() {
+        if (typeof Go === 'undefined') throw new Error('Could not load wasm_exec.js.')
+        const go = new Go()
+        const { instance } = await WebAssembly.instantiateStreaming(wasmPromise, go.importObject)
+        if (bar.value < 100) {
+          bar.value = 100
+          label.textContent = 'Loading mygoui… 100%'
+          await new Promise(requestAnimationFrame)
+        }
+        label.textContent = 'Starting…'
+        go.run(instance).then(() => fail(new Error('Gallery exited.')), fail)
+        function ready() {
+          if (bar.hidden) return
+          if (!document.querySelector('.mygo-window canvas')?.clientWidth) return requestAnimationFrame(ready)
+          loader.style.opacity = 0
+          loader.style.pointerEvents = 'none'
+          setTimeout(() => { if (!bar.hidden) loader.remove() }, 160)
+        }
+        requestAnimationFrame(ready)
+      }
+    </script>
+  </head>
+  <body>
+    <main id="loader">
+      <header><strong>mygoui</strong><small>v{{version}}</small></header>
+      <section>
+        <p id="status" role="status">Loading mygoui… 0%</p>
+        <progress max="100" value="0" aria-label="Download mygoui"></progress>
+        <button hidden onclick="location.reload()">Retry</button>
+      </section>
+    </main>
+    <script src="wasm_exec.js"></script>
+    <script>
+      const loader = document.querySelector('#loader')
+      const label = loader.querySelector('#status')
+      const bar = loader.querySelector('progress')
+      function fail(error) {
+        loader.style.removeProperty('opacity')
+        loader.style.removeProperty('pointer-events')
+        label.textContent = 'Could not start mygoui. ' + error.message
+        bar.hidden = true
+        loader.querySelector('button').hidden = false
+      }
+    </script>
+  </body>
+</html>

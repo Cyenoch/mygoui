@@ -4,40 +4,16 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/Cyenoch/mygoicons/catalog"
 	kit "github.com/Cyenoch/mygoui"
+	"github.com/Cyenoch/mygoui/internal/iconcatalog"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-type iconItem struct {
-	Name string
-	ID   string
-	SVG  func() *ui.SVG
-}
-
 type iconGridRow struct {
 	Key   string
 	Cols  int
-	Items []iconItem
-}
-
-var uniqueLucideIcons = loadUniqueLucideIcons()
-
-func loadUniqueLucideIcons() []iconItem {
-	col := catalog.Lucide()
-	out := make([]iconItem, 0, len(col.Icons))
-	for _, ic := range col.Icons {
-		if ic.AliasOf != "" || ic.SVG == nil {
-			continue
-		}
-		out = append(out, iconItem{
-			Name: ic.Name,
-			ID:   ic.ID,
-			SVG:  ic.SVG,
-		})
-	}
-	return out
+	Items []iconcatalog.Item
 }
 
 var iconCategoryFilters = []struct {
@@ -52,7 +28,7 @@ var iconCategoryFilters = []struct {
 	{"Status", []string{"alert", "info", "check", "shield", "lock", "bell", "flame", "sparkles"}},
 }
 
-func matchesIconFilter(ic iconItem, query, group string) bool {
+func matchesIconFilter(ic iconcatalog.Item, query, group string) bool {
 	if group != "" && group != "All" {
 		matchedGroup := false
 		lowerID := strings.ToLower(ic.ID)
@@ -84,7 +60,7 @@ func matchesIconFilter(ic iconItem, query, group string) bool {
 	return true
 }
 
-func renderIconsView(state *galleryState) {
+func renderIconGrid(state *galleryState, icons []iconcatalog.Item) {
 	tokens := kit.CurrentTokens()
 	window := ui.Current()
 	winSize := window.Size()
@@ -102,11 +78,11 @@ func renderIconsView(state *galleryState) {
 		}
 	}
 
-	filteredIcons := ui.NewMemoFunc(func() []iconItem {
+	filteredIcons := ui.NewMemoFunc(func() []iconcatalog.Item {
 		q := state.iconQuery.Get()
 		g := state.iconGroup.Get()
-		out := make([]iconItem, 0, 256)
-		for _, ic := range uniqueLucideIcons {
+		out := make([]iconcatalog.Item, 0, 256)
+		for _, ic := range icons {
 			if matchesIconFilter(ic, q, g) {
 				out = append(out, ic)
 			}
@@ -145,7 +121,7 @@ func renderIconsView(state *galleryState) {
 							Description:   "Complete deduplicated Lucide vector catalog. Click any icon to copy lucide.<Name>().",
 						})
 						ui.Text(func() string {
-							return fmt.Sprintf("%s of %s icons", formatIntComma(len(filteredIcons.Get())), formatIntComma(len(uniqueLucideIcons)))
+							return fmt.Sprintf("%s of %s icons", formatIntComma(len(filteredIcons.Get())), formatIntComma(len(icons)))
 						}).BaseStyle(s.FontSize(kit.TypeScale.XS), s.FontFeatures("tnum"), s.NoWrap(true)).
 							Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
 					})

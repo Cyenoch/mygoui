@@ -36,7 +36,8 @@ jobs:
           test -z "$(gofmt -l .)"
           go tool mygo vet .
           GOOS=js GOARCH=wasm go build ./...
-          go tool mygo build -platform web -o "$PWD/dist" ./cmd/gallery
+          GOFLAGS='-gcflags=github.com/Cyenoch/mygoui/...=-l' go tool mygo build -platform web -o "$PWD/dist" ./cmd/gallery
+          go run ./cmd/webdist -dir "$PWD/dist/web"
           test -s dist/web/index.html
           go test -race -short -count=1 ./...
       - run: go vet ./...

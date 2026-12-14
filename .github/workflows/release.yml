@@ -63,7 +63,8 @@ jobs:
         run: |
           go tool mygo build -platform darwin/arm64,windows/amd64,linux/amd64 \
             -skip-installer -skip-notarize -version "$RELEASE_TAG" -o dist
-          go tool mygo build -platform web -version "$RELEASE_TAG" -o dist
+          GOFLAGS='-gcflags=github.com/Cyenoch/mygoui/...=-l' go tool mygo build -platform web -version "$RELEASE_TAG" -o dist
+          go run ./cmd/webdist -dir "$PWD/dist/web"
       - name: Stage assets
         run: |
           rm -rf assets

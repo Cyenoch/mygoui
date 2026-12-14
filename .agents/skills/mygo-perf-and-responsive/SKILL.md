@@ -50,7 +50,10 @@ description: >-
   - Give inline `TagInput` editors a clean flex basis (`Grow(1), Basis(172), MinWidth(0), Shrink(1)`) so placeholders wrap to a new line instead of truncating next to chips.
   - Adapt modal/dialog margins on `<600px`, keep bottom scroll breathing room, and guard `Footer`-adjacent scroll margins so content is not clipped into a dead gap.
 
-## 4. Web/WASM Browser History (GitHub Pages Compatible)
+## 4. Web/WASM Build and Browser History (GitHub Pages Compatible)
+
+- Limit `GOFLAGS='-gcflags=github.com/Cyenoch/mygoui/...=-l'` to the Gallery web build. Keep engine and runtime inlining for scrolling performance.
+- Run `go run ./cmd/webdist -dir dist/web` after the build. Keep full icon catalogs out of WASM, fetch the hashed JSON on entry, and parse SVGs only in visible rows.
 
 - Keep a pure Go hash route codec (`route.go`: `#/components/<slug>`, `#/blocks/<slug>`, `#/screens/<slug>`, `#/icons`) with strict allowlist validation and safe fallback, unit-tested on all platforms.
 - Bridge `window.history.pushState`/`replaceState` and `popstate`/`hashchange` in a thin `//go:build js && wasm` file:

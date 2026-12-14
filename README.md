@@ -86,7 +86,8 @@ Browse all **113 documented components**, **14 Web & Desktop blocks**, **6 inter
 go run ./cmd/gallery
 
 # Static WebAssembly bundle
-go tool mygo build -platform web -o "$PWD/dist" ./cmd/gallery
+GOFLAGS='-gcflags=github.com/Cyenoch/mygoui/...=-l' go tool mygo build -platform web -o "$PWD/dist" ./cmd/gallery
+go run ./cmd/webdist -dir "$PWD/dist/web"
 python3 -m http.server 8080 --directory dist/web
 ```
 
