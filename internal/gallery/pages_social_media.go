@@ -17,7 +17,6 @@ func socialAndMediaPages() []*docPage {
 			Title:    "Chat thread",
 			Summary:  "Desktop AI and IM conversation thread powered by beta.13 ScrollView.FollowEnd, AvatarWith, streaming TextShimmer, copy actions, and composer.",
 			Keywords: "chat thread messages ai assistant conversation followend stream",
-			Tag:      "New",
 			Code: `msgs := ui.NewSignalFunc([]kit.ChatMessage{
 	{ID: "1", Author: "Alex", Role: kit.ChatUser, Text: "Summarize the beta.13 migration.", Timestamp: "14:02"},
 	{ID: "2", Author: "Model", Role: kit.ChatAssistant, Text: "Native ui/chart, SnapPaged, and FollowEnd are wired.", Timestamp: "14:02"},
@@ -72,7 +71,6 @@ kit.ChatThread(msgs, kit.ChatThreadOptions{
 			Title:    "Comment thread",
 			Summary:  "Nested discussion thread with 1px vertical guide lines, role badges, toggleable reactions, collapsible replies, and inline reply composers.",
 			Keywords: "comment thread reply reactions discussion nested collapse",
-			Tag:      "New",
 			Code: `kit.CommentThread(comments, kit.CommentThreadOptions{
 	Title: "Design review",
 	OnReply: func(parentID, text string) { /* persist reply */ },
@@ -120,7 +118,6 @@ kit.ChatThread(msgs, kit.ChatThreadOptions{
 			Title:    "Notification center",
 			Summary:  "Bell trigger with BadgeAnchor unread badge opening an elevated Popover with All/Unread SegmentedControl, Mark all read, dismiss, and EmptyState.",
 			Keywords: "notification center bell popover unread badge alert inbox",
-			Tag:      "New",
 			Code: `items := ui.NewSignalFunc([]kit.NotificationItem{
 	{ID: "1", Title: "Build #418 succeeded", Description: "All 110 gallery pages passed.", Time: "2m", Tone: kit.SuccessTone},
 }, nil)
@@ -162,7 +159,6 @@ kit.NotificationCenter(items, kit.NotificationCenterOptions{})`,
 			Title:    "Carousel",
 			Summary:  "Paged card carousel powered by beta.13 style.SnapPaged with circular prev/next buttons, morphing capsule dot indicators, keyboard arrows, and AutoPlay.",
 			Keywords: "carousel slider cards snap paged autoplay dots",
-			Tag:      "New",
 			Code: `kit.Carousel([]func(){
 	func() { kit.Card("Slide 1", kit.CardOptions{}, body1) },
 	func() { kit.Card("Slide 2", kit.CardOptions{}, body2) },
@@ -220,7 +216,6 @@ kit.NotificationCenter(items, kit.NotificationCenterOptions{})`,
 			Title:    "Image compare",
 			Summary:  "Interactive before/after split comparison using beta.13 ClipInset, pointer drag/seek, double-click reset, and arrow-key handle control.",
 			Keywords: "image compare slider before after split clipinset",
-			Tag:      "New",
 			Code: `pos := ui.NewSignal(50.0)
 kit.ImageCompare(beforeLayer, afterLayer, kit.ImageCompareOptions{
 	Position: pos,
@@ -282,7 +277,6 @@ kit.ImageCompare(beforeLayer, afterLayer, kit.ImageCompareOptions{
 			Title:    "Expandable card",
 			Summary:  "High-craft surface card that expands in place on click with rotatingChevron, spring Collapse/Opacity transition, and Escape-to-collapse.",
 			Keywords: "expandable card disclosure collapse smooth spring",
-			Tag:      "New",
 			Code: `kit.ExpandableCard("Edge Gateway SLA", kit.ExpandableCardOptions{
 	Description: "99.99% uptime guarantee across 24 PoPs",
 }, func() {
@@ -326,7 +320,6 @@ kit.ImageCompare(beforeLayer, afterLayer, kit.ImageCompareOptions{
 			Title:    "Animated counter",
 			Summary:  "Tabular-nums numeric readout that smoothly interpolates on value changes with Prefix/Suffix/Decimals formatting and instant ReduceMotion snap.",
 			Keywords: "animated counter number flip metrics tabular-nums",
-			Tag:      "New",
 			Code: `val := ui.NewSignal(14820.0)
 kit.AnimatedCounter(val, kit.AnimatedCounterOptions{
 	Label:  "Monthly revenue",
@@ -377,7 +370,6 @@ kit.AnimatedCounter(val, kit.AnimatedCounterOptions{
 			Title:    "Text shimmer",
 			Summary:  "AI thinking and loading shimmer text powered by beta.13 ui/shader ColorEffect and ui.Loop, settling cleanly to static TextSecondary under ReduceMotion.",
 			Keywords: "text shimmer ai thinking loading sweep shader gradient",
-			Tag:      "New",
 			Code: `kit.TextShimmer("Reasoning about architecture...", kit.TextShimmerOptions{
 	Active: active.Get,
 })`,

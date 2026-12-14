@@ -20,7 +20,6 @@ func controlsPages() []*docPage {
 			Title:    "Button",
 			Summary:  "Monochrome primary, bordered secondary, subtle ghost, and safe danger actions in three consistent heights.",
 			Keywords: "action click primary secondary ghost danger disabled icon",
-			Tag:      "Core",
 			Code: `kit.Button("Deploy release", kit.ButtonOptions{
 	Variant: kit.Primary,
 	Size:    kit.Medium,
@@ -90,7 +89,6 @@ func controlsPages() []*docPage {
 			Title:    "Copy button",
 			Summary:  "One-click clipboard trigger that morphs smoothly into a confirmation checkmark and optionally raises a Toast.",
 			Keywords: "clipboard copy code token snippet feedback",
-			Tag:      "Core",
 			Code: `kit.CopyButton("Copy API key", func() string {
 	return "arc_live_98a7bc21f0e"
 }, kit.CopyOptions{
@@ -137,7 +135,6 @@ func controlsPages() []*docPage {
 			Title:    "Checkbox",
 			Summary:  "Binary and tri-state selection control with optional supporting description and top-aligned optical mark.",
 			Keywords: "checkbox tri-state indeterminate check checkstate",
-			Tag:      "Core",
 			Code: `agree := ui.NewSignal(true)
 kit.Checkbox(agree, "Enable automatic backups", kit.CheckOptions{
 	Description: "Snapshots are encrypted before upload.",
@@ -185,7 +182,6 @@ kit.Checkbox(agree, "Enable automatic backups", kit.CheckOptions{
 			Title:    "Switch",
 			Summary:  "Borderless pill toggle using Control tokens with smooth spring thumb translation.",
 			Keywords: "toggle switch boolean on off",
-			Tag:      "Core",
 			Code: `enabled := ui.NewSignal(true)
 kit.Switch(enabled, "Live reload", kit.CheckOptions{
 	Description: "Rebuild views automatically on save.",
@@ -227,7 +223,6 @@ kit.Switch(enabled, "Live reload", kit.CheckOptions{
 			Title:    "Radio group",
 			Summary:  "Mutually exclusive choice list supporting compact inline rows or bordered option containers.",
 			Keywords: "radio group exclusive choice bordered",
-			Tag:      "Core",
 			Code: `tier := ui.NewSignal(0)
 kit.RadioGroup(tier, kit.Choices{
 	Label:    "Visibility",
@@ -277,7 +272,6 @@ kit.RadioGroup(tier, kit.Choices{
 			Title:    "Radio cards",
 			Summary:  "Rich selectable cards combining radio indicators, descriptions, and right-aligned pricing or metadata.",
 			Keywords: "radio cards plan pricing selector",
-			Tag:      "Core",
 			Code: `plan := ui.NewSignal(1)
 kit.RadioCards(plan, kit.Choices{
 	Label: "Plan",
@@ -314,7 +308,6 @@ kit.RadioCards(plan, kit.Choices{
 			Title:    "Segmented control",
 			Summary:  "Compact pill tray with a raised selection thumb for switching mutually exclusive view modes.",
 			Keywords: "segmented control tray mode switch",
-			Tag:      "Core",
 			Code: `view := ui.NewSignal(0)
 kit.SegmentedControl(view, kit.Choices{
 	Label: "Access",
@@ -363,7 +356,6 @@ kit.SegmentedControl(view, kit.Choices{
 			Title:    "Toggle group",
 			Summary:  "Flush multi-select toolbar group with joined rounded corners for adjacent active items.",
 			Keywords: "toggle group toolbar bold italic multi select",
-			Tag:      "Core",
 			Code: `bold, italic, underline := ui.NewSignal(true), ui.NewSignal(false), ui.NewSignal(false)
 kit.ToggleGroup("Formatting", []kit.ToggleItem{
 	{Choice: kit.Choice{Label: "Bold"}, On: bold},
@@ -397,7 +389,6 @@ kit.ToggleGroup("Formatting", []kit.ToggleItem{
 			Title:    "Chip group",
 			Summary:  "Wrapping pill filters that reveal a leading checkmark icon and subtle accent border when selected.",
 			Keywords: "chips filter pills multi-select tags",
-			Tag:      "Core",
 			Code: `design, eng := ui.NewSignal(true), ui.NewSignal(false)
 kit.ChipGroup("Topics", []kit.ToggleItem{
 	{Choice: kit.Choice{Label: "Design"}, On: design},
@@ -427,7 +418,6 @@ kit.ChipGroup("Topics", []kit.ToggleItem{
 			Title:    "Tabs",
 			Summary:  "Pill-tray Tabs and minimal TabsUnderline variants following uiarc spacing and focus rules.",
 			Keywords: "tabs underline segmented navigation panel",
-			Tag:      "Core",
 			Code: `tab := ui.NewSignal(0)
 kit.Tabs(tab, kit.Choices{
 	Label: "Workspace sections",
@@ -475,7 +465,6 @@ kit.Tabs(tab, kit.Choices{
 			Title:    "Link",
 			Summary:  "Accessible inline hyperlink with crisp hover underline and optional external-link indicator.",
 			Keywords: "link url external anchor navigation",
-			Tag:      "New",
 			Code:     `kit.Link("Read architecture guide", "https://github.com/Cyenoch/mygoui", kit.LinkOptions{External: true})`,
 			WhenToUse: []string{
 				"Navigate to external URLs or trigger lightweight inline navigation actions.",
@@ -501,7 +490,6 @@ kit.Tabs(tab, kit.Choices{
 			Title:    "Button group",
 			Summary:  "Joined horizontal or vertical button strip sharing 1px borders, outer Radii.Control corners, and hover/focus z-index lift.",
 			Keywords: "button group segmented split outline solid toolbar",
-			Tag:      "New",
 			Code: `kit.ButtonGroup([]kit.ButtonGroupItem{
 	{Label: "Cut", Icon: lucide.Scissors(), OnClick: func() {}},
 	{Label: "Copy", Icon: lucide.Copy(), OnClick: func() {}},
@@ -551,7 +539,6 @@ kit.Tabs(tab, kit.Choices{
 			Title:    "Action button",
 			Summary:  "Async-aware button with explicit Idle/Loading/Success/Error state machine, re-entry lock, and auto-reset.",
 			Keywords: "action button async spinner loading success error",
-			Tag:      "New",
 			Code: `kit.ActionButton("Save changes", func(ctx context.Context) error {
 	return saveRecord(ctx)
 }, kit.ActionButtonOptions{
@@ -611,7 +598,6 @@ kit.Tabs(tab, kit.Choices{
 			Title:    "Confirm morph",
 			Summary:  "In-place morphing confirmation pill that expands smoothly into Confirm/Cancel without a modal dialog.",
 			Keywords: "confirm morph inline destructive delete cancel",
-			Tag:      "New",
 			Code: `kit.ConfirmMorph("Delete project", func(ctx context.Context) error {
 	return deleteProject(ctx)
 }, kit.ConfirmMorphOptions{
@@ -683,7 +669,6 @@ func inputsAndFormPages() []*docPage {
 			Title:    "Text input",
 			Summary:  "Single-line text editor with BorderStrong rest outline, Foreground focus border, and zero purple ring.",
 			Keywords: "input text field editor placeholder",
-			Tag:      "Core",
 			Code: `name := ui.NewSignal("")
 kit.TextInput(name, kit.InputOptions{
 	Label:       "Project name",
@@ -722,7 +707,6 @@ kit.TextInput(name, kit.InputOptions{
 			Title:    "Search input",
 			Summary:  "Integrated search shell with leading magnifier that brightens on focus and inline clear button.",
 			Keywords: "search filter query clear input",
-			Tag:      "Core",
 			Code: `query := ui.NewSignal("")
 kit.SearchInput(query, kit.InputOptions{
 	Label:       "Search components",
@@ -763,7 +747,6 @@ kit.SearchInput(query, kit.InputOptions{
 			Title:    "Password input",
 			Summary:  "Masked credential field with integrated inline visibility toggle inside a single flex shell.",
 			Keywords: "password secret token reveal hide",
-			Tag:      "Core",
 			Code: `secret := ui.NewSignal("super-secret-token")
 kit.PasswordInput(secret, kit.PasswordOptions{
 	InputOptions: kit.InputOptions{Label: "API secret", Placeholder: "Enter secret"},
@@ -791,7 +774,6 @@ kit.PasswordInput(secret, kit.PasswordOptions{
 			Title:    "Text area",
 			Summary:  "Multi-line editor with generous 110px minimum height and crisp Focus border transition.",
 			Keywords: "textarea multiline notes comment description",
-			Tag:      "Core",
 			Code: `notes := ui.NewSignal("Release checklist:\n- Verify Retina renders\n- Run race detector")
 kit.TextArea(notes, kit.InputOptions{
 	Label:       "Release notes",
@@ -819,7 +801,6 @@ kit.TextArea(notes, kit.InputOptions{
 			Title:    "Number input",
 			Summary:  "Unified stepper capsule with tabular-nums centered readout and concentric minus/plus buttons.",
 			Keywords: "number numeric stepper min max quantity",
-			Tag:      "Core",
 			Code: `workers := ui.NewSignal(4.0)
 kit.NumberInput(workers, kit.NumberOptions{
 	Label:  "Workers",
@@ -851,7 +832,6 @@ kit.NumberInput(workers, kit.NumberOptions{
 			Title:    "Decimal input",
 			Summary:  "Exact string-backed decimal and currency input with prefix/suffix slots and zero floating-point drift.",
 			Keywords: "decimal money currency price exact",
-			Tag:      "Core",
 			Code: `price := ui.NewSignal("129.00")
 kit.DecimalInput(price, kit.DecimalOptions{
 	Label:  "Unit price",
@@ -888,7 +868,6 @@ kit.DecimalInput(price, kit.DecimalOptions{
 			Title:    "Scrub input",
 			Summary:  "Horizontal drag-to-scrub numeric field with a live fill bar, drag grip, and unit suffix.",
 			Keywords: "scrub drag slider opacity numeric unit",
-			Tag:      "Core",
 			Code: `opacity := ui.NewSignal(72.0)
 kit.ScrubInput(opacity, kit.ScrubInputOptions{
 	NumberOptions: kit.NumberOptions{Label: "Opacity", Min: 0, Max: 100, Step: 1},
@@ -925,7 +904,6 @@ kit.ScrubInput(opacity, kit.ScrubInputOptions{
 			Title:    "Slider & Range",
 			Summary:  "Custom-drawn 6px tracks, 22px circular thumbs with 3-layer ring shadows, RangeSlider, and Stepper.",
 			Keywords: "slider range stepper volume bounds",
-			Tag:      "Core",
 			Code: `vol := ui.NewSignal(60.0)
 kit.Slider(vol, kit.NumberOptions{Label: "Volume", Min: 0, Max: 100, Step: 1})`,
 			WhenToUse: []string{
@@ -961,7 +939,6 @@ kit.Slider(vol, kit.NumberOptions{Label: "Volume", Min: 0, Max: 100, Step: 1})`,
 			Title:    "Rating",
 			Summary:  "Crisp 24px vector star rating with hover preview, keyboard stepping, and amber fill.",
 			Keywords: "rating stars review score",
-			Tag:      "Core",
 			Code: `score := ui.NewSignal(4)
 kit.Rating(score, 5, "Experience rating")`,
 			WhenToUse: []string{
@@ -988,7 +965,6 @@ kit.Rating(score, 5, "Experience rating")`,
 			Title:    "Form & Field",
 			Summary:  "Vertical top-label Field, Fieldset grouping, sync/async NewAsyncField validation, and NewSubmission lifecycle.",
 			Keywords: "form field fieldset validation async submit",
-			Tag:      "Core",
 			Code: `name := ui.NewSignal("")
 field := kit.NewAsyncField(name, validateLocal, checkAvailability)
 form := kit.NewForm(field)
@@ -1065,7 +1041,6 @@ kit.Form(func() {
 			Title:    "File dropzone",
 			Summary:  "Dashed upload zone with live dragged-filename offer preview and native open-file dialog picker.",
 			Keywords: "file dropzone upload drag drop picker",
-			Tag:      "Core",
 			Code: `kit.FileDropzone("Drop assets here", func(paths []string, err error) {
 	if err == nil {
 		ui.Current().AddToast(ui.Toast{Title: fmt.Sprintf("Selected %d file(s)", len(paths))})
@@ -1103,7 +1078,6 @@ kit.Form(func() {
 			Title:    "Inline edit",
 			Summary:  "Click-to-edit text transforming in place into a neutral Foreground-focused input with Enter commit and Escape revert.",
 			Keywords: "inline edit rename editable text field",
-			Tag:      "New",
 			Code: `title := ui.NewSignal("Production cluster")
 kit.InlineEdit(title, kit.InlineEditOptions{
 	Label:       "Cluster name",
@@ -1154,7 +1128,6 @@ kit.InlineEdit(title, kit.InlineEditOptions{
 			Title:    "OTP input",
 			Summary:  "Segmented verification code input backed by beta.13 ui.OneTimeCodeInput with tabular numerals and neutral focus.",
 			Keywords: "otp verification code pin mfa 2fa digits",
-			Tag:      "New",
 			Code: `code := ui.NewSignal("")
 kit.OTPInput(code, kit.OTPInputOptions{
 	Label:  "Verification code",
@@ -1212,7 +1185,6 @@ kit.OTPInput(code, kit.OTPInputOptions{
 			Title:    "Shortcut recorder",
 			Summary:  "Native beta.13 ShortcutRecorder wrapped in flat centered Kbd keycaps with recording status and clear button.",
 			Keywords: "shortcut hotkey keybinding recorder kbd",
-			Tag:      "New",
 			Code: `hotkey := ui.NewSignal(ui.KeyShortcut{Mods: ui.Cmd | ui.Shift, Key: ui.KeyK})
 kit.ShortcutRecorder(hotkey, kit.ShortcutRecorderOptions{
 	Label: "Open command palette",
@@ -1261,7 +1233,6 @@ kit.ShortcutRecorder(hotkey, kit.ShortcutRecorderOptions{
 			Title:    "File upload",
 			Summary:  "Complete upload workflow combining FileDropzone with a reactive file queue, Progress bars, retry, and remove actions.",
 			Keywords: "file upload dropzone progress queue retry remove",
-			Tag:      "New",
 			Code: `files := ui.NewSignalFunc([]kit.FileUploadItem{
 	{ID: "1", Name: "release.tar.gz", Size: 4_820_000, Status: kit.FileUploading, Progress: 0.64},
 }, nil)

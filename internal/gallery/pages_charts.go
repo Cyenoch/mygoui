@@ -39,7 +39,6 @@ func chartsPages() []*docPage {
 			Title:    "Line chart",
 			Summary:  "Multi-series line and gradient area chart built on native beta.13 ui/chart Plot, Monotone curves, Oklab palette, interactive legend, and TooltipFollowsPointer.",
 			Keywords: "line chart area graph series trend tooltip legend",
-			Tag:      "New",
 			Code: `kit.LineChart(points, []kit.LineSeries{
 	{Key: "api", Label: "API requests"},
 	{Key: "edge", Label: "Edge cache", Dashed: true},
@@ -85,7 +84,6 @@ func chartsPages() []*docPage {
 			Title:    "Bar chart",
 			Summary:  "Grouped and stacked bar chart powered by ui/chart Band, Linear, Stack, and top-rounded Painter.FillRadii bars with average line and hover readout.",
 			Keywords: "bar chart column stacked grouped comparison average",
-			Tag:      "New",
 			Code: `kit.BarChart(bars, kit.BarChartOptions{
 	Title:       "Daily active minutes",
 	ShowAverage: true,
@@ -147,7 +145,6 @@ func chartsPages() []*docPage {
 			Title:    "Donut chart",
 			Summary:  "Proportional ring chart powered by ui/chart Pie, Sector, and SliceAt with centered tabular-nums readout, hover lift, and interactive legend.",
 			Keywords: "donut chart pie ring share proportion legend",
-			Tag:      "New",
 			Code: `kit.DonutChart(slices, kit.DonutChartOptions{
 	Title:      "Traffic by channel",
 	TotalLabel: "Visits",
@@ -178,7 +175,6 @@ func chartsPages() []*docPage {
 			Title:    "Sparkline",
 			Summary:  "Compact inline trend line powered by ui/chart Line/Area with semantic tones, gradient fill, and optional pointer/keyboard scrubbing.",
 			Keywords: "sparkline mini trend chart statcard inline",
-			Tag:      "New",
 			Code: `kit.Sparkline(values, kit.SparklineOptions{
 	Label:       "Latency",
 	Tone:        kit.BadgeSuccess,
@@ -235,7 +231,6 @@ func chartsPages() []*docPage {
 			Title:    "Gauge",
 			Summary:  "Animated 270deg or 180deg vector arc gauge with Oklab threshold coloring, round track caps, tabular-nums readout, and ReduceMotion support.",
 			Keywords: "gauge meter dial progress arc threshold cpu",
-			Tag:      "New",
 			Code: `kit.Gauge(cpuPct, kit.GaugeOptions{
 	Label: "CPU Utilization",
 	Thresholds: []kit.GaugeThreshold{
@@ -288,7 +283,6 @@ func chartsPages() []*docPage {
 			Title:    "Activity heatmap",
 			Summary:  "GitHub/Linear-style contribution grid with 5-tier Oklab Accent scaling, month/weekday labels, hover/keyboard cell selection, and Less-More legend.",
 			Keywords: "activity heatmap calendar contributions grid github linear",
-			Tag:      "New",
 			Code: `kit.ActivityHeatmap(days, kit.ActivityHeatmapOptions{
 	Title:  "Commit Activity",
 	Period: "the last 24 weeks",

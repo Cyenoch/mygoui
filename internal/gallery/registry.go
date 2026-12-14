@@ -32,7 +32,6 @@ type docPage struct {
 	Category     string
 	Summary      string
 	Keywords     string
-	Tag          string
 	Filename     string
 	Code         string
 	WhenToUse    []string

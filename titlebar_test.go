@@ -418,13 +418,15 @@ func TestTitleBarRTLInsets(t *testing.T) {
 func TestEmbeddedTitleBarAndScaffoldIgnoreHostTrafficLightInsets(t *testing.T) {
 	appearance := kit.NewAppearance(true, kit.Neutral)
 	collapsed := ui.NewSignal(false)
+	embeddedDoubleClicks := 0
 	tester := ui.NewTesterWith(func() {
 		kit.KitProvider(appearance, func() {
 			ui.Column().Style(s.Width(s.Fill), s.Padding(20), s.Gap(16)).Children(func() {
 				kit.TitleBar(kit.TitleBarOptions{
-					Title:     "Embedded Card",
-					MinHeight: 48,
-					Embedded:  true,
+					Title:         "Embedded Card",
+					MinHeight:     48,
+					Embedded:      true,
+					OnDoubleClick: func() { embeddedDoubleClicks++ },
 					Leading: func() {
 						ui.Text("DotsAnchor")
 					},
@@ -465,6 +467,23 @@ func TestEmbeddedTitleBarAndScaffoldIgnoreHostTrafficLightInsets(t *testing.T) {
 	}
 	if tog, ok := tester.Find("Embedded toggle"); !ok || tog.X > 42 {
 		t.Fatalf("expected Embedded Scaffold toggle clear of 78px host inset (X<=42), got ok=%v rect=%v", ok, tog)
+	}
+
+	// Embedded TitleBar must NOT register DragWindow or OnWindowDoubleClick on the host window.
+	embBanner, okBanner := tester.AccessByRole(ui.RoleBanner, "Embedded Card")
+	if !okBanner {
+		t.Fatal("missing Embedded Card banner")
+	}
+	embPt := ui.Point{X: embBanner.Bounds.Center().X, Y: embBanner.Bounds.Y + 8}
+	if tester.DragRegionAt(embPt) {
+		t.Fatalf("expected Embedded TitleBar %v NOT to be a window drag region", embPt)
+	}
+	tester.Drag(embPt, ui.Point{X: embPt.X + 40, Y: embPt.Y})
+	tester.PressButton(embPt, 0, 2)
+	tester.ReleaseButton(embPt, 0)
+	if tester.WindowDrags() != 0 || tester.TitleBarDoubleClicks() != 0 || embeddedDoubleClicks != 0 {
+		t.Fatalf("Embedded TitleBar must not trigger host drags/double-clicks: drags=%d sysDC=%d cb=%d",
+			tester.WindowDrags(), tester.TitleBarDoubleClicks(), embeddedDoubleClicks)
 	}
 }
 

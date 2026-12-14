@@ -16,7 +16,6 @@ func developerPages() []*docPage {
 			Title:    "JSON viewer",
 			Summary:  "Virtualized collapsible JSON tree with search highlighting, Oklab type colors, expand/collapse controls, and value/path copy.",
 			Keywords: "json viewer tree search inspect payload copy",
-			Tag:      "New",
 			Code: `kit.JSONViewer(payload, kit.JSONViewerOptions{
 	RootName:           "response",
 	DefaultExpandDepth: 2,
@@ -61,7 +60,6 @@ func developerPages() []*docPage {
 			Title:    "Markdown view",
 			Summary:  "Native beta.13 ui/markdown parser and renderer styled with mygoui typography, Oklab code tokens, tables, and alerts.",
 			Keywords: "markdown md view stream prose documentation alerts",
-			Tag:      "New",
 			Code: `kit.MarkdownView(markdownSource, kit.MarkdownOptions{
 	WrapCode: true,
 })`,
@@ -98,7 +96,6 @@ Built on **MyGo beta.13** native layout with *Oklab* color mixing and ` + "`Type
 			Title:    "Diff viewer",
 			Summary:  "Virtualized side-by-side and unified diff viewer powered by beta.13 ui/editor.DiffView with +N/-M stats and Oklab tints.",
 			Keywords: "diff viewer patch unified split compare editor",
-			Tag:      "New",
 			Code: `kit.DiffViewer(oldSource, newSource, kit.DiffViewerOptions{
 	Filename: "actions.go",
 	Layout:   kit.DiffSplit,
@@ -155,7 +152,6 @@ func DefaultServer() Server {
 			Title:    "Log viewer",
 			Summary:  "Virtualized log stream with level filter pills, SearchInput highlighting, beta.13 FollowEnd auto-scroll, and copy/clear.",
 			Keywords: "log viewer stream tail followend filter search debug warn error",
-			Tag:      "New",
 			Code: `entries := ui.NewSignalFunc([]kit.LogEntry{
 	{ID: "1", Timestamp: "14:20:01.012", Level: kit.LogInfo, Message: "listening on :8443"},
 }, nil)

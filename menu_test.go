@@ -1,6 +1,7 @@
 package mygoui_test
 
 import (
+	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -228,18 +229,28 @@ func TestContextMenuHighlightUnderVioletAndDropdownModifiers(test *testing.T) {
 		}
 		test.Run(mode, func(test *testing.T) {
 			tok := kit.Palette(dark, kit.Violet)
+			archiveClicks := 0
 			tt := ui.NewTesterWith(func() {
 				kit.ThemeScope(tok.Theme(), func() {
 					kit.ContextMenu(ui.Button("Target"), func(m *ui.Menu) {
 						m.Item("Open").Shortcut(ui.Cmd, ui.KeyO)
 						m.Item("Duplicate")
 						m.Separator()
-						m.Item("Archive").Disabled(true)
+						m.Item("Archive").Disabled(true).OnClick(func() { archiveClicks++ })
 						m.Item("Delete").Danger()
 					})
 				})
 			}, 480, 340, ui.TesterOptions{ReduceMotion: true})
 			checkRetained(test, tt)
+
+			wantHi := tok.Foreground
+			wantDisabledHover := tok.SurfaceRaised
+			if runtime.GOOS == "windows" {
+				// Windows sets menusReachUnavailable = true (ui/menu.go:1902), so disabled rows
+				// receive stateFocused; ContextMenu uses t.TextSecondary rather than solid t.Foreground.
+				wantHi = tok.TextSecondary
+				wantDisabledHover = tok.TextSecondary
+			}
 
 			tt.SetSystemMenus(false)
 			if err := tt.RightClick("Target"); err != nil {
@@ -253,26 +264,28 @@ func TestContextMenuHighlightUnderVioletAndDropdownModifiers(test *testing.T) {
 			if !okOpen {
 				test.Fatal("ContextMenu Open item missing")
 			}
-			checkColor(test, tt, int(openRect.X+4), int(openRect.Center().Y), tok.Foreground)
+			checkColor(test, tt, int(openRect.X+4), int(openRect.Center().Y), wantHi)
 
-			// Verify shortcut glyphs on the trailing side render with visible ink distinct from the highlight fill.
+			// Verify highlight stays neutral (zero Violet chroma) and shortcut glyphs (⌘O) maintain >= 4.5:1 contrast.
 			img := tt.Image()
-			bgPixel := img.RGBAAt(int(openRect.X+4), int(openRect.Center().Y))
-			shortcutLit := false
-			for y := int(openRect.Y) + 4; y < int(openRect.Y+openRect.H)-4 && !shortcutLit; y++ {
+			bgRGBA := img.RGBAAt(int(openRect.X+4), int(openRect.Center().Y))
+			if int(bgRGBA.B)-int(bgRGBA.G) > 10 || int(bgRGBA.R)-int(bgRGBA.G) > 10 {
+				test.Fatalf("ContextMenu highlight must be neutral monochrome, got %+v", bgRGBA)
+			}
+			bgLum := luminance(style.RGB(bgRGBA.R, bgRGBA.G, bgRGBA.B))
+			bestContrast := 0.0
+			for y := int(openRect.Y) + 4; y < int(openRect.Y+openRect.H)-4; y++ {
 				for x := int(openRect.X+openRect.W) - 42; x < int(openRect.X+openRect.W)-6; x++ {
 					p := img.RGBAAt(x, y)
-					dr := int(p.R) - int(bgPixel.R)
-					dg := int(p.G) - int(bgPixel.G)
-					db := int(p.B) - int(bgPixel.B)
-					if dr*dr+dg*dg+db*db > 10000 {
-						shortcutLit = true
-						break
+					fgLum := luminance(style.RGB(p.R, p.G, p.B))
+					hiL, loL := max(bgLum, fgLum), min(bgLum, fgLum)
+					if ratio := (hiL + 0.05) / (loL + 0.05); ratio > bestContrast {
+						bestContrast = ratio
 					}
 				}
 			}
-			if !shortcutLit {
-				test.Fatalf("ContextMenu highlighted row shortcut glyphs invisible on bg %+v", bgPixel)
+			if bestContrast < 4.5 {
+				test.Fatalf("ContextMenu highlighted row shortcut contrast %.2f < 4.5 on bg %+v", bestContrast, bgRGBA)
 			}
 
 			// Hovering enabled Duplicate updates focus highlight cleanly to neutral monochrome (never purple).
@@ -284,9 +297,9 @@ func TestContextMenuHighlightUnderVioletAndDropdownModifiers(test *testing.T) {
 			if !okDup {
 				test.Fatal("ContextMenu Duplicate item missing")
 			}
-			checkColor(test, tt, int(dupRect.X+4), int(dupRect.Center().Y), tok.Foreground)
+			checkColor(test, tt, int(dupRect.X+4), int(dupRect.Center().Y), wantHi)
 
-			// Hovering disabled Archive must NOT highlight its row.
+			// Hovering/clicking disabled Archive must NOT paint solid tok.Foreground or trigger OnClick.
 			if err := tt.Hover("Archive"); err != nil {
 				test.Fatal(err)
 			}
@@ -295,7 +308,17 @@ func TestContextMenuHighlightUnderVioletAndDropdownModifiers(test *testing.T) {
 			if !okArch {
 				test.Fatal("ContextMenu Archive item missing")
 			}
-			checkColor(test, tt, int(archRect.X+4), int(archRect.Center().Y), tok.SurfaceRaised)
+			archPx := tt.Image().RGBAAt(int(archRect.X+4), int(archRect.Center().Y))
+			if archPx.R == tok.Foreground.R && archPx.G == tok.Foreground.G && archPx.B == tok.Foreground.B {
+				test.Fatalf("disabled ContextMenu row must never paint solid Foreground %+v, got %+v", tok.Foreground, archPx)
+			}
+			checkColor(test, tt, int(archRect.X+4), int(archRect.Center().Y), wantDisabledHover)
+
+			tt.ClickAt(archRect.Center())
+			tt.Advance(time.Second)
+			if archiveClicks != 0 {
+				test.Fatalf("disabled ContextMenu Archive item triggered OnClick %d times", archiveClicks)
+			}
 		})
 	}
 }

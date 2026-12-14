@@ -20,7 +20,6 @@ func displayAndFeedbackPages() []*docPage {
 			Title:    "Card & Surface",
 			Summary:  "Structured Surface, SurfaceMuted, SurfaceRaised, and Card panels with Medium headings and footer slots.",
 			Keywords: "card surface container raised muted footer",
-			Tag:      "Core",
 			Code: `kit.Card("Deployment quota", kit.CardOptions{
 	Description: "Monthly compute and bandwidth allowance.",
 	Footer: func() {
@@ -68,7 +67,6 @@ func displayAndFeedbackPages() []*docPage {
 			Title:    "Badge",
 			Summary:  "Soft Oklab-tinted semantic and categorical badges supporting dots, pills, and outline variants.",
 			Keywords: "badge tone semantic pill dot outline",
-			Tag:      "Core",
 			Code: `kit.BadgeWith("Healthy", kit.BadgeOptions{
 	Tone: kit.BadgeSuccess,
 	Pill: true,
@@ -111,7 +109,6 @@ func displayAndFeedbackPages() []*docPage {
 			Title:    "Badge anchor",
 			Summary:  "Corner notification dot or tabular count pill overlaid onto buttons, icons, or avatars without shifting layout.",
 			Keywords: "badge anchor notification count dot unread",
-			Tag:      "New",
 			Code: `unread := ui.NewSignal(12)
 kit.BadgeAnchor(kit.BadgeAnchorOptions{
 	Count: unread,
@@ -147,7 +144,6 @@ kit.BadgeAnchor(kit.BadgeAnchorOptions{
 			Title:    "Tag",
 			Summary:  "Neutral or semantic tag tokens with optional pill geometry and inline close button.",
 			Keywords: "tag token removable chip",
-			Tag:      "Core",
 			Code: `kit.TagWith("us-east-1", kit.TagOptions{
 	Tone:    kit.BadgeSky,
 	Pill:    true,
@@ -185,7 +181,6 @@ kit.BadgeAnchor(kit.BadgeAnchorOptions{
 			Title:    "Avatar & Group",
 			Summary:  "1px-bordered neutral Avatar presets (SM–XL) with presence dot and overlapping AvatarGroup +N stack.",
 			Keywords: "avatar initials group stack status online",
-			Tag:      "Core",
 			Code: `kit.AvatarGroup([]kit.AvatarItem{
 	{Name: "Nathan Cole", Status: kit.AvatarOnline},
 	{Name: "Olivia Lin"},
@@ -215,7 +210,6 @@ kit.BadgeAnchor(kit.BadgeAnchorOptions{
 			Title:    "Kbd",
 			Summary:  "Flat, vertically centered keycaps (Kbd) and borderless inline shortcut hints (KbdSubtle).",
 			Keywords: "kbd shortcut keycap hotkey",
-			Tag:      "Core",
 			Code: `kit.Kbd(ui.KeyShortcut{Mods: ui.Cmd, Key: ui.KeyK}, kit.Override{})
 kit.KbdSubtle(ui.KeyShortcut{Mods: ui.Cmd, Key: ui.KeyK}, kit.Override{})`,
 			WhenToUse: []string{
@@ -240,7 +234,6 @@ kit.KbdSubtle(ui.KeyShortcut{Mods: ui.Cmd, Key: ui.KeyK}, kit.Override{})`,
 			Title:    "Status dot",
 			Summary:  "Semantic indicator dot with optional Pulse ripple (live) and Breathe opacity animation (syncing).",
 			Keywords: "status dot pulse breathe indicator online",
-			Tag:      "New",
 			Code:     `kit.StatusDot(kit.StatusDotOptions{Tone: kit.BadgeSuccess, Pulse: true, Label: "Connected"})`,
 			WhenToUse: []string{
 				"Indicate live health, synchronization, or connection status with minimal visual noise.",
@@ -271,7 +264,6 @@ kit.KbdSubtle(ui.KeyShortcut{Mods: ui.Cmd, Key: ui.KeyK}, kit.Override{})`,
 			Title:    "Alert",
 			Summary:  "Elevated notification card with top-aligned leading tone icon, concise description, and optional dismiss.",
 			Keywords: "alert notification warning error info success",
-			Tag:      "Core",
 			Code: `kit.Alert("Backup paused", kit.NoticeOptions{
 	Tone:        kit.WarningTone,
 	Description: "Waiting for a stable network connection before resuming.",
@@ -302,7 +294,6 @@ kit.KbdSubtle(ui.KeyShortcut{Mods: ui.Cmd, Key: ui.KeyK}, kit.Override{})`,
 			Title:    "Callout",
 			Summary:  "Static inline tinted callout block visually differentiated from elevated Alert cards.",
 			Keywords: "callout note tip inline notice",
-			Tag:      "Core",
 			Code: `kit.Callout("Tip: press Cmd+K anytime", kit.NoticeOptions{
 	Tone:        kit.InfoTone,
 	Description: "Jump directly to any component, block, or appearance preset.",
@@ -331,7 +322,6 @@ kit.KbdSubtle(ui.KeyShortcut{Mods: ui.Cmd, Key: ui.KeyK}, kit.Override{})`,
 			Title:    "Banner",
 			Summary:  "Full-width edge-to-edge announcement strip with optional Inverted high-contrast mode and actions.",
 			Keywords: "banner announcement top bar notice",
-			Tag:      "Core",
 			Code: `kit.Banner("Scheduled maintenance Sunday 02:00 UTC", kit.NoticeOptions{
 	Tone:     kit.InfoTone,
 	Inverted: true,
@@ -365,7 +355,6 @@ kit.KbdSubtle(ui.KeyShortcut{Mods: ui.Cmd, Key: ui.KeyK}, kit.Override{})`,
 			Title:    "Toast stack",
 			Summary:  "3-card stacked toast deck with hover expansion, swipe dismissal, semantic icons, and inline actions.",
 			Keywords: "toast notification snackbar deck stack",
-			Tag:      "Core",
 			Code: `kit.ToastStack(kit.ToastOptions{Position: kit.ToastBottomRight})
 ui.Current().AddToast(ui.Toast{Title: "Changes saved"})`,
 			WhenToUse: []string{
@@ -398,7 +387,6 @@ ui.Current().AddToast(ui.Toast{Title: "Changes saved"})`,
 			Title:    "Progress & Meter",
 			Summary:  "Linear ProgressWith readout and threshold-aware UsageMeter for storage and quota gauges.",
 			Keywords: "progress bar usage meter quota storage",
-			Tag:      "Core",
 			Code: `val := ui.NewSignal(0.68)
 kit.ProgressWith(val, kit.ProgressOptions{Label: "Uploading bundle", ShowValue: true})
 kit.UsageMeter(84, kit.UsageMeterOptions{Label: "Storage", Unit: "GB", Max: 100, WarnAt: 75, DangerAt: 90})`,
@@ -424,7 +412,6 @@ kit.UsageMeter(84, kit.UsageMeterOptions{Label: "Storage", Unit: "GB", Max: 100,
 			Title:    "Progress circle & Spinner",
 			Summary:  "Vector ring ProgressCircle with optional center percentage and fluid rotating Spinner.",
 			Keywords: "spinner loading progress circle ring",
-			Tag:      "Core",
 			Code: `kit.ProgressCircle(0.75, "Syncing", kit.ProgressCircleOptions{ShowValue: true})
 kit.SpinnerWith(kit.Medium, "Loading data")`,
 			WhenToUse: []string{
@@ -451,7 +438,6 @@ kit.SpinnerWith(kit.Medium, "Loading data")`,
 			Title:    "Skeleton & LoadingOverlay",
 			Summary:  "Animated placeholder blocks (Skeleton) and interaction-blocking LoadingOverlay scrim.",
 			Keywords: "skeleton shimmer placeholder loading overlay",
-			Tag:      "Core",
 			Code: `busy := ui.NewSignal(false)
 kit.LoadingOverlay(busy, kit.LoadingOverlayOptions{Label: "Refreshing", ShowLabel: true}, content)`,
 			WhenToUse: []string{
@@ -486,7 +472,6 @@ kit.LoadingOverlay(busy, kit.LoadingOverlayOptions{Label: "Refreshing", ShowLabe
 			Title:    "Empty state & Result",
 			Summary:  "Centered EmptyState placeholder and full Result card for completed, warning, or error outcomes.",
 			Keywords: "empty state result 404 success error placeholder",
-			Tag:      "Core",
 			Code: `kit.EmptyState("No deployments yet", kit.NoticeOptions{
 	Description: "Push a commit or create your first service.",
 })`,
@@ -523,7 +508,6 @@ kit.LoadingOverlay(busy, kit.LoadingOverlayOptions{Label: "Refreshing", ShowLabe
 			Title:    "Code block & Snippet",
 			Summary:  "Syntax-highlighted CodeBlock powered by mygo/ui/syntax and single-line Snippet command bar.",
 			Keywords: "codeblock syntax highlight snippet go copy",
-			Tag:      "New",
 			Code: `kit.Snippet("go get github.com/Cyenoch/mygoui", kit.SnippetOptions{Prefix: "$", NotifyToast: true})
 kit.CodeBlock(sourceCode, kit.CodeBlockOptions{
 	Filename:          "main.go",
@@ -575,7 +559,6 @@ func main() {
 			Title:    "Timeline",
 			Summary:  "Vertical activity timeline with 1px connectors, semantic icon/dot nodes, tabular monospace timestamps, and custom slots.",
 			Keywords: "timeline activity feed audit log events history",
-			Tag:      "New",
 			Code: `kit.Timeline([]kit.TimelineItem{
 	{Actor: "CI Runner", Title: "verified 428 unit & race tests", Time: "14:22", Tone: kit.TimelineSuccess, Icon: lucide.Check()},
 	{Actor: "Alex", Title: "pushed commit 8a18e74 to main", Time: "14:18", Tone: kit.TimelineInfo, Icon: lucide.GitCommitHorizontal()},
@@ -634,7 +617,6 @@ func navigationPages() []*docPage {
 			Title:    "Breadcrumb",
 			Summary:  "Reactive navigation trail with chevron separators and Medium active segment.",
 			Keywords: "breadcrumb trail path navigation",
-			Tag:      "Core",
 			Code: `path := ui.NewSignal([]string{"Workspace", "Platform", "API gateway"})
 kit.Breadcrumb(path, "Page path", func(index int) {
 	path.Set(path.Peek()[:index+1])
@@ -666,7 +648,6 @@ kit.Breadcrumb(path, "Page path", func(index int) {
 			Title:    "Pagination",
 			Summary:  "Ellipsis-folding page bar driven by PaginationState with keyboard navigation and compact variant.",
 			Keywords: "pagination pages pagebar table paging",
-			Tag:      "Core",
 			Code: `pages := kit.NewPagination(func() int { return 240 }, 20)
 kit.Pagination(pages, kit.PaginationOptions{Label: "Results pages"})`,
 			WhenToUse: []string{
@@ -698,7 +679,6 @@ kit.Pagination(pages, kit.PaginationOptions{Label: "Results pages"})`,
 			Title:    "Accordion",
 			Summary:  "Frameless hairline-separated disclosure sections with smooth spring height collapse.",
 			Keywords: "accordion disclosure faq expand collapse",
-			Tag:      "Core",
 			Code: `kit.Accordion([]kit.Disclosure{
 	{Title: "Does mygoui support WebAssembly?", Open: ui.NewSignal(true), Content: func() {
 		ui.Text("Yes, build with GOOS=js GOARCH=wasm.")
@@ -747,7 +727,6 @@ kit.Pagination(pages, kit.PaginationOptions{Label: "Results pages"})`,
 			Title:    "Collapsible",
 			Summary:  "Single disclosure container with rotating chevron and collapse animation.",
 			Keywords: "collapsible expand toggle section",
-			Tag:      "Core",
 			Code: `open := ui.NewSignal(true)
 kit.Collapsible(kit.Disclosure{
 	Title: "Advanced build flags",
@@ -780,7 +759,6 @@ kit.Collapsible(kit.Disclosure{
 			Title:    "Steps",
 			Summary:  "Horizontal and vertical multi-step wizard indicator with completed checkmarks, current ring, and error states.",
 			Keywords: "steps stepper wizard onboarding progress flow",
-			Tag:      "New",
 			Code: `step := ui.NewSignal(1)
 kit.Steps([]kit.StepItem{
 	{Title: "Account", Description: "Configure workspace"},
@@ -842,7 +820,6 @@ kit.Steps([]kit.StepItem{
 			Title:    "Document tabs",
 			Summary:  "IDE-style reorderable document tab strip built on beta.13 TabsBase with close buttons, dirty dots, pinned tabs, and + button.",
 			Keywords: "document tabs editor strip drag reorder close dirty pinned",
-			Tag:      "New",
 			Code: `tabs := ui.NewSignalFunc([]kit.DocumentTab{
 	{Key: "main.go", Title: "main.go", Icon: lucide.FileCode2(), Dirty: true},
 	{Key: "tokens.go", Title: "tokens.go", Icon: lucide.Palette()},
@@ -906,7 +883,6 @@ func desktopAndShellPages() []*docPage {
 			Title:    "Title bar & Window",
 			Summary:  "Draggable native-integrated TitleBar clearing macOS traffic lights via Context.TitleBar plus WindowOptions & ApplyWindowTheme.",
 			Keywords: "titlebar window traffic lights chrome native desktop",
-			Tag:      "New",
 			Code: `mygo.NewWindow(kit.WindowOptions(kit.WindowChrome{
 	Title:          "My App",
 	Width:          1280,
@@ -958,7 +934,6 @@ func desktopAndShellPages() []*docPage {
 			Title:    "Scaffold",
 			Summary:  "Full desktop shell uniting TitleBar, collapsible Sidebar, main Content, optional right Inspector, and StatusBar.",
 			Keywords: "scaffold shell layout sidebar inspector statusbar",
-			Tag:      "New",
 			Code: `kit.Scaffold(kit.ScaffoldOptions{
 	TitleBar:         kit.TitleBarOptions{Title: "Inspector"},
 	Sidebar:          sidebarFn,
@@ -1014,7 +989,6 @@ func desktopAndShellPages() []*docPage {
 			Title:    "Sidebar",
 			Summary:  "Neutral navigation sidebar with collapsible SidebarSectionWith counts, search header, and keyboard type-ahead.",
 			Keywords: "sidebar navigation section item toggle",
-			Tag:      "New",
 			Code: `selected := ui.NewSignal("Inbox")
 kit.SidebarWith(selected, "Navigation", kit.SidebarOptions{FadeEdges: true}, func() {
 	kit.SidebarSectionWith("Workspace", kit.SidebarSectionOptions{Open: open, Count: "2"}, func() {
@@ -1051,7 +1025,6 @@ kit.SidebarWith(selected, "Navigation", kit.SidebarOptions{FadeEdges: true}, fun
 			Title:    "Split pane",
 			Summary:  "Resizable split container with centered 4×32px pill hover grip, Limits clamping, and Collapsed animation.",
 			Keywords: "split pane resizable divider grip",
-			Tag:      "New",
 			Code: `size := ui.NewSignal[float32](220)
 kit.SplitPane(size, kit.SplitOptions{
 	Limits:     ui.SplitLimits{FirstMin: 140, SecondMin: 200},
@@ -1093,7 +1066,6 @@ kit.SplitPane(size, kit.SplitOptions{
 			Title:    "Scroll area",
 			Summary:  "Overlay pill scrollbar container with dynamic edge-fade masks proportional to remaining scroll distance.",
 			Keywords: "scroll area fade mask scrollbar followend",
-			Tag:      "New",
 			Code: `kit.ScrollArea(kit.ScrollAreaOptions{
 	FadeEdges: true,
 	Style:     []s.Attr{s.Height(200)},
@@ -1135,7 +1107,6 @@ kit.SplitPane(size, kit.SplitOptions{
 			Title:    "Toolbar & Status bar",
 			Summary:  "Keyboard FocusGroup Toolbar that preserves button borders, paired with bottom StatusBar, Separator, and ZStack.",
 			Keywords: "toolbar statusbar separator zstack chrome",
-			Tag:      "Core",
 			Code: `kit.Toolbar("Actions", func() {
 	kit.Button("New", kit.ButtonOptions{Size: kit.Small})
 	ui.Spacer()
@@ -1185,7 +1156,6 @@ kit.SplitPane(size, kit.SplitOptions{
 			Title:    "Flyout",
 			Summary:  "Native OS-level floating window (NewFlyout / FlyoutAnchor / FlyoutSurface) capable of extending beyond parent window bounds.",
 			Keywords: "flyout popover native os window desktop tray",
-			Tag:      "New",
 			Code: `host, err := kit.NewFlyout(kit.FlyoutOptions{
 	Parent:        mygo.CurrentWindow(),
 	AnchorFunc:    func() mygo.Rectangle { return kit.FlyoutAnchor(btn) },
@@ -1222,7 +1192,6 @@ kit.SplitPane(size, kit.SplitOptions{
 			Title:    "Theme & Utilities",
 			Summary:  "KitProvider, ThemeScope, ThemeSwitch, Oklab Tokens/Palette/NeutralScale, MotionTokens, Resource, Debounce, BindShortcut, and BackDrag.",
 			Keywords: "theme tokens palette oklab provider scope shortcut resource debounce",
-			Tag:      "Core",
 			Code: `appearance := kit.NewAppearance(false, kit.Neutral)
 kit.KitProvider(appearance, func() {
 	tokens := kit.CurrentTokens()
@@ -1282,7 +1251,6 @@ kit.KitProvider(appearance, func() {
 			Title:    "Blocks & Chrome",
 			Summary:  "Ready-made composition blocks: StatCard, PropertyList, KeyValue, PageHeader, SettingsSection, SettingsShell, MasterDetail, and ConfirmFlow.",
 			Keywords: "blocks statcard propertylist keyvalue pageheader settings masterdetail confirmflow",
-			Tag:      "Core",
 			Code: `kit.StatCard("Active users", "14,280", kit.StatOptions{
 	Delta:   "+12.4%",
 	Caption: "Compared to last 30 days",

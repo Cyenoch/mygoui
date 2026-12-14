@@ -421,7 +421,9 @@ func renderAppearancePopover(anchor ui.Element, state *galleryState) {
 
 func renderSidebar(state *galleryState, borderless bool) {
 	tokens := kit.CurrentTokens()
-	clear(state.sidebarSectionEl)
+	if !borderless {
+		clear(state.sidebarSectionEl)
+	}
 
 	kit.SidebarWith(state.activePage, "Components directory", kit.SidebarOptions{
 		Borderless: borderless,
@@ -485,7 +487,9 @@ func renderSidebar(state *galleryState, borderless bool) {
 					})
 				}
 			})
-			state.sidebarSectionEl[c.ID] = sec
+			if !borderless {
+				state.sidebarSectionEl[c.ID] = sec
+			}
 			sec.Hidden(func() bool { return !hasVisible() })
 		}
 	})

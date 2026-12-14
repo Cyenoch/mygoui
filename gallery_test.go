@@ -449,6 +449,39 @@ func TestGalleryResponsiveBreakpointsAndNarrowToggleIsolation(t *testing.T) {
 	}
 }
 
+func TestGalleryCompactDrawerPreservesDesktopSidebarScrollTarget(t *testing.T) {
+	// At 960x480 desktop width, bottom Charts sidebar section starts off-screen below Y=480.
+	tester := ui.NewTesterWith(func() {
+		gallery.ViewWith(gallery.Options{Page: "ActivityHeatmap"})
+	}, 960, 480, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+
+	// Shrink <780px to mount compact Drawer, dismiss Drawer, then widen back to desktop.
+	tester.Resize(720, 480)
+	tester.Frame()
+	if err := tester.Click("Toggle sidebar"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	tester.Key(0, ui.KeyEscape)
+	tester.Frame()
+	tester.Resize(960, 480)
+	tester.Frame()
+
+	// Click "Charts" category breadcrumb: desktop sidebar must still hold valid section elements
+	// and scroll "Line chart" into the desktop sidebar viewport (< 480px).
+	catLink, ok := tester.AccessByRole(ui.RoleLink, "Charts")
+	if !ok {
+		t.Fatal("missing Charts breadcrumb link")
+	}
+	tester.ClickAt(catLink.Bounds.Center())
+	tester.Frame()
+	lineRect, okLine := tester.Find("Line chart")
+	if !okLine || lineRect.Y < 48 || lineRect.Y+lineRect.H > 480 {
+		t.Fatalf("expected desktop sidebar to scroll Charts item into view (0..480) after Drawer cycle, got ok=%v rect=%v", okLine, lineRect)
+	}
+}
+
 func TestGalleryEveryRegisteredPageMountsCleanly(t *testing.T) {
 	for _, pageID := range gallery.Pages() {
 		id := pageID

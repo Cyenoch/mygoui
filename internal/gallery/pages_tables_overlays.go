@@ -77,7 +77,6 @@ func tablesAndListsPages() []*docPage {
 			Title:    "Tree table",
 			Summary:  "A table with nested rows, tri-state selection, hierarchy-preserving sort, and lazy-loaded children.",
 			Keywords: "tree table hierarchy nested sort tri-state spend",
-			Tag:      "New",
 			Code: `expanded := ui.NewSet("platform", "api-gw")
 selected := ui.NewSet[string]()
 
@@ -270,7 +269,6 @@ kit.TreeTable(roots, func(n spendNode) string { return n.ID }, func(n spendNode)
 			Title:    "Data table",
 			Summary:  "Virtualized 10,000-row table with sortable headers, restrained selection wash, and inline EditableText.",
 			Keywords: "datatable table sort edit 10000 virtual",
-			Tag:      "Core",
 			Code: `rows := kit.TableRows(items, match, order.Get(), compare)
 table := kit.DataTable(rows, keyFn, columns, cellFn, kit.TableOptions{
 	Label: "Records",
@@ -355,7 +353,6 @@ table := kit.DataTable(rows, keyFn, columns, cellFn, kit.TableOptions{
 			Title:    "Virtual list",
 			Summary:  "Bordered 10,000-row virtualized list with subtle dividers, smooth selection, and programmatic scroll-to.",
 			Keywords: "list virtual 10000 scroll",
-			Tag:      "Core",
 			Code: `list := kit.VirtualList(items, keyFn, func(item int, row ui.ListRow) {
 	ui.Textf("Record %05d", item)
 }, kit.ListOptions{Label: "Results", RowHeight: 40}).Select(selected)`,
@@ -398,7 +395,6 @@ table := kit.DataTable(rows, keyFn, columns, cellFn, kit.TableOptions{
 			Title:    "Tree view",
 			Summary:  "Expandable hierarchical file/category tree with 1px ancestor guide lines and keyboard navigation.",
 			Keywords: "tree view files folders hierarchy",
-			Tag:      "Core",
 			Code: `kit.TreeView(roots, keyFn, childrenFn, func(name string, row ui.TreeRow) {
 	ui.Text(name)
 }, kit.ListOptions{Label: "Project files"}).Expanded(expanded)`,
@@ -434,7 +430,6 @@ table := kit.DataTable(rows, keyFn, columns, cellFn, kit.TableOptions{
 			Title:    "Reorderable list",
 			Summary:  "Drag-handle and Alt+Up/Down keyboard-reorderable list with neighbor displacement animations.",
 			Keywords: "reorderable drag sort list priority",
-			Tag:      "New",
 			Code: `kit.ReorderableList(items, keyFn, rowFn, kit.ReorderableOptions[taskItem, string]{
 	Label:        "Priority queue",
 	ShowPosition: true,
@@ -475,7 +470,6 @@ table := kit.DataTable(rows, keyFn, columns, cellFn, kit.TableOptions{
 			Title:    "Filter toolbar",
 			Summary:  "Unified search input, attribute filter menu, active filter chips, tabular result count, and reset action.",
 			Keywords: "filter toolbar search chips facet",
-			Tag:      "New",
 			Code: `filters := ui.NewSignal([]kit.FilterChip{{ID: "status", Label: "Status", Value: "Active"}})
 kit.FilterToolbar(filters, kit.FilterToolbarOptions{
 	Query:  query,
@@ -520,7 +514,6 @@ kit.FilterToolbar(filters, kit.FilterToolbarOptions{
 			Title:    "Filterable collection",
 			Summary:  "Ready-made SearchInput paired with a virtualized list and automatic query match highlighting.",
 			Keywords: "collection filterable search list",
-			Tag:      "Core",
 			Code: `kit.FilterableCollection(kit.Collection[string, string]{
 	Items:    func() []string { return items },
 	Key:      func(s string) string { return s },
@@ -563,7 +556,6 @@ func overlaysAndMenusPages() []*docPage {
 			Title:    "Dialog",
 			Summary:  "SurfaceRaised modal dialog with structured header, close button, Escape dismissal, and spring entrance.",
 			Keywords: "dialog modal overlay popup",
-			Tag:      "Core",
 			Code: `open := ui.NewSignal(false)
 kit.Button("Open dialog", kit.ButtonOptions{}).OnClick(func() { open.Set(true) })
 kit.Dialog(open, kit.ModalOptions{
@@ -610,7 +602,6 @@ kit.Dialog(open, kit.ModalOptions{
 			Title:    "Alert dialog",
 			Summary:  "Blocking confirmation modal that prevents accidental backdrop/Escape dismissal on destructive paths.",
 			Keywords: "alert dialog confirm destructive delete",
-			Tag:      "Core",
 			Code: `open := ui.NewSignal(false)
 kit.AlertDialog(open, "Delete project?", "This permanently removes all deployments.",
 	ui.AlertButton{Label: "Cancel"},
@@ -639,7 +630,6 @@ kit.AlertDialog(open, "Delete project?", "This permanently removes all deploymen
 			Title:    "Sheet",
 			Summary:  "Bottom-anchored SurfaceRaised sheet with drag grabber pill and structured header/footer.",
 			Keywords: "sheet bottom modal drawer grabber",
-			Tag:      "Core",
 			Code: `open := ui.NewSignal(false)
 kit.Sheet(open, kit.ModalOptions{Title: "Export snapshot"}, func() {
 	ui.Text("Choose SVG, PNG, or PDF.")
@@ -677,7 +667,6 @@ kit.Sheet(open, kit.ModalOptions{Title: "Export snapshot"}, func() {
 			Title:    "Drawer",
 			Summary:  "Four-edge sliding drawer (Left, Right, Top, Bottom) with SurfaceRaised elevation and responsive scrim.",
 			Keywords: "drawer slide panel left right top bottom",
-			Tag:      "Core",
 			Code: `open := ui.NewSignal(false)
 kit.Drawer(open, kit.ModalOptions{
 	Side:  kit.DrawerRight,
@@ -724,7 +713,6 @@ kit.Drawer(open, kit.ModalOptions{
 			Title:    "Popover",
 			Summary:  "Anchor-positioned floating panel with SurfaceRaised background, 12 placements, and outside-click dismissal.",
 			Keywords: "popover floating anchored panel",
-			Tag:      "Core",
 			Code: `open := ui.NewSignal(false)
 anchor := kit.Button("Configure", kit.ButtonOptions{}).OnClick(func() { open.Set(!open.Peek()) })
 kit.Popover(anchor, open, kit.PopoverOptions{Placement: ui.Placement{Side: ui.SideBottom, Align: s.Start}}, func() {
@@ -759,7 +747,6 @@ kit.Popover(anchor, open, kit.PopoverOptions{Placement: ui.Placement{Side: ui.Si
 			Title:    "Popconfirm",
 			Summary:  "Lightweight anchored confirmation bubble for quick inline actions without darkening the entire screen.",
 			Keywords: "popconfirm confirm popover destructive inline",
-			Tag:      "New",
 			Code: `open := ui.NewSignal(false)
 anchor := kit.Button("Revoke key", kit.ButtonOptions{Variant: kit.Danger}).OnClick(func() { open.Set(true) })
 kit.Popconfirm(anchor, open, kit.PopconfirmOptions{
@@ -794,7 +781,6 @@ kit.Popconfirm(anchor, open, kit.PopconfirmOptions{
 			Title:    "Hover card",
 			Summary:  "Rich preview card shown on pointer hover or keyboard focus without stealing focus.",
 			Keywords: "hover card preview profile card",
-			Tag:      "Core",
 			Code: `anchor := kit.Link("@mygoui", "https://github.com/Cyenoch/mygoui", kit.LinkOptions{})
 kit.HoverCard(anchor, ui.PreviewCardOptions{}, func() {
 	ui.Text("mygoui · Native Go UI Kit")
@@ -829,7 +815,6 @@ kit.HoverCard(anchor, ui.PreviewCardOptions{}, func() {
 			Title:    "Tooltip",
 			Summary:  "High-contrast floating hint supporting directional placement and pointer-following mode.",
 			Keywords: "tooltip hint hover label",
-			Tag:      "Core",
 			Code: `btn := kit.Button("Sync", kit.ButtonOptions{Variant: kit.Secondary})
 kit.Tooltip(btn, "Synchronize remote branches", kit.Override{})`,
 			WhenToUse: []string{
@@ -854,7 +839,6 @@ kit.Tooltip(btn, "Synchronize remote branches", kit.Override{})`,
 			Title:    "Dropdown menu",
 			Summary:  "Menu trigger with SurfaceRaised panel, neutral hover wash, checkable MenuCheckbox, and radio MenuRadio items.",
 			Keywords: "dropdown menu checkbox radio submenu",
-			Tag:      "Core",
 			Code: `kit.DropdownMenu("Options", func(m *ui.Menu) {
 	kit.MenuCheckbox(m, "Show hidden files", showHidden)
 	m.Separator()
@@ -893,7 +877,6 @@ kit.Tooltip(btn, "Synchronize remote branches", kit.Override{})`,
 			Title:    "Context menu",
 			Summary:  "Right-click / Shift+F10 context menu with clean SurfaceRaised styling and zero purple selection bars.",
 			Keywords: "context menu right click popup",
-			Tag:      "Core",
 			Code: `target := kit.Surface(func() { ui.Text("Right-click here") }, s.Padding(16))
 kit.ContextMenu(target, func(m *ui.Menu) {
 	m.Item("Duplicate").OnClick(duplicateFn)
@@ -929,7 +912,6 @@ kit.ContextMenu(target, func(m *ui.Menu) {
 			Title:    "Split button",
 			Summary:  "Joined primary action button and attached dropdown chevron sharing matching height and SurfaceRaised menu.",
 			Keywords: "split button action menu export",
-			Tag:      "Core",
 			Code: `kit.SplitButton("Deploy", deployFn, func(m *ui.Menu) {
 	m.Item("Deploy to Staging").OnClick(stagingFn)
 	m.Item("Schedule Rollout").OnClick(scheduleFn)
@@ -962,7 +944,6 @@ kit.ContextMenu(target, func(m *ui.Menu) {
 			Title:    "Command palette",
 			Summary:  "Grouped fuzzy search palette (Cmd+K) with GroupCommands section headings and zero purple focus artifacts.",
 			Keywords: "command palette search cmd+k shortcuts",
-			Tag:      "Core",
 			Code: `palette := command.NewState()
 items := kit.GroupCommands(
 	kit.CommandGroup{Label: "Actions", Items: []command.Item{{ID: "new", Title: "New project"}}},

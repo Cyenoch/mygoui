@@ -22,7 +22,6 @@ func pickersPages() []*docPage {
 			Title:    "Select",
 			Summary:  "Clean dropdown trigger with 180° rotating chevron, SurfaceRaised floating menu, and right-aligned checkmarks without weight shifts.",
 			Keywords: "select dropdown menu picker option",
-			Tag:      "Core",
 			Code: `region := ui.NewSignal("us-east-1 (N. Virginia)")
 kit.Select(region, []string{
 	"us-east-1 (N. Virginia)",
@@ -90,7 +89,6 @@ kit.Select(region, []string{
 			Title:    "Multi-select",
 			Summary:  "Multi-value picker displaying inline removable chips, +N overflow pill, clear button, and checkmark menu rows.",
 			Keywords: "multi select chips tags dropdown picker",
-			Tag:      "New",
 			Code: `owners := ui.NewSignal([]string{"Nathan", "Olivia"})
 kit.MultiSelect(owners, []string{"Nathan", "Daniel", "Olivia", "Marcus", "Chloe"}, kit.SelectOptions{
 	Label:       "Reviewers",
@@ -129,7 +127,6 @@ kit.MultiSelect(owners, []string{"Nathan", "Daniel", "Olivia", "Marcus", "Chloe"
 			Title:    "Combobox",
 			Summary:  "Searchable dropdown picker matching trigger width with instant filtering, clear button, and checkmark indicator.",
 			Keywords: "combobox searchable select filter dropdown",
-			Tag:      "Core",
 			Code: `owner := ui.NewSignal("Daniel")
 kit.Combobox(owner, []string{"Nathan", "Daniel", "Olivia", "Marcus"}, kit.InputOptions{
 	Label:       "Service owner",
@@ -160,7 +157,6 @@ kit.Combobox(owner, []string{"Nathan", "Daniel", "Olivia", "Marcus"}, kit.InputO
 			Title:    "Autocomplete",
 			Summary:  "Free-solo text input enhanced with live SurfaceRaised suggestion completions.",
 			Keywords: "autocomplete suggestions free text input",
-			Tag:      "Core",
 			Code: `cmd := ui.NewSignal("")
 kit.Autocomplete(cmd, []string{"deploy", "rollback", "scale", "inspect"}, kit.InputOptions{
 	Label:       "Command",
@@ -191,7 +187,6 @@ kit.Autocomplete(cmd, []string{"deploy", "rollback", "scale", "inspect"}, kit.In
 			Title:    "Tag input",
 			Summary:  "Balanced 42px multi-token editor with centered pill chips, inline input, and optional suggestions.",
 			Keywords: "tag input tokens chips keywords",
-			Tag:      "Core",
 			Code: `labels := ui.NewSignalFunc([]string{"Design", "Platform"}, nil)
 kit.TagInput(labels, []string{"Design", "Platform", "Security", "Mobile"}, kit.InputOptions{
 	Label:       "Labels",
@@ -227,7 +222,6 @@ func datesAndColorPages() []*docPage {
 			Title:    "Calendar",
 			Summary:  "Circular 6×7 day grid with today dot marker, keyboard month stepping, and neutral or accent selection.",
 			Keywords: "calendar date month day grid",
-			Tag:      "Core",
 			Code: `day := ui.NewSignal(time.Now())
 kit.Calendar(day, "Release date")`,
 			WhenToUse: []string{
@@ -256,7 +250,6 @@ kit.Calendar(day, "Release date")`,
 			Title:    "Range calendar",
 			Summary:  "Two-month calendar grid with circular endpoints and subtle range pill bridging intermediate days.",
 			Keywords: "range calendar period interval start end",
-			Tag:      "Core",
 			Code: `period := ui.NewSignal(ui.DateRange{
 	Start: time.Now(),
 	End:   time.Now().AddDate(0, 0, 5),
@@ -291,7 +284,6 @@ kit.RangeCalendar(period, "Billing window")`,
 			Title:    "Date picker",
 			Summary:  "Compact date trigger opening a SurfaceRaised calendar popover with Clear and Today footer actions.",
 			Keywords: "date picker popover schedule",
-			Tag:      "Core",
 			Code: `due := ui.NewSignal(time.Now())
 kit.DatePicker(due, "Target date")`,
 			WhenToUse: []string{
@@ -319,7 +311,6 @@ kit.DatePicker(due, "Target date")`,
 			Title:    "Date range picker",
 			Summary:  "Date-range trigger opening a dual-month RangeCalendar popover with quick presets (7d, 30d, quarter).",
 			Keywords: "date range picker presets analytics",
-			Tag:      "Core",
 			Code: `window := ui.NewSignal(ui.DateRange{Start: start, End: end})
 kit.DateRangePicker(window, "Report period")`,
 			WhenToUse: []string{
@@ -344,7 +335,6 @@ kit.DateRangePicker(window, "Report period")`,
 			Title:    "Time picker",
 			Summary:  "Segmented hour/minute time editor with BorderStrong rest border and crisp Foreground focus.",
 			Keywords: "time picker clock hour minute",
-			Tag:      "Core",
 			Code: `clock := ui.NewSignal(time.Now())
 kit.TimePicker(clock, "Reminder time")`,
 			WhenToUse: []string{
@@ -371,7 +361,6 @@ kit.TimePicker(clock, "Reminder time")`,
 			Title:    "Color picker",
 			Summary:  "2D saturation/brightness canvas, circular hue/alpha thumbs, hex editor, and curated swatch presets.",
 			Keywords: "color picker hex alpha swatches gradient",
-			Tag:      "Core",
 			Code: `tint := ui.NewSignal(s.Hex("#3b82f6"))
 kit.ColorPicker(tint, "Brand color")`,
 			WhenToUse: []string{
@@ -393,7 +382,6 @@ kit.ColorPicker(tint, "Brand color")`,
 			Title:    "Color well",
 			Summary:  "Compact pill trigger showing a circular checkerboard-backed swatch and monospace hex readout.",
 			Keywords: "color well swatch trigger hex",
-			Tag:      "Core",
 			Code: `accent := ui.NewSignal(s.Hex("#10b981"))
 kit.ColorWell(accent, "Badge tint")`,
 			WhenToUse: []string{
