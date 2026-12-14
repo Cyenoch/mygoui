@@ -151,8 +151,9 @@ func selectPopup[Values ui.ListValue[string]](
 		panel.BaseStyle(pickerPanelFace).
 			Style(s.Dynamic(func() s.Attr { return pickerPanelColors(tokens()) })).
 			Style(options.PanelStyle...)
+		colors := ui.NewMemo(func() s.Attr { return pickerOptionColors(tokens()) })
 		ui.For(values, func(value string) string { return value }, func(value string) {
-			renderSelectOption(item(value), value, options.name(value), func() bool { return isSelected(value) }, options.Item, tokens)
+			renderSelectOption(item(value), value, options.name(value), func() bool { return isSelected(value) }, options.Item, tokens, s.Dynamic(colors))
 		})
 	}, ui.Placement{Offset: 6, MatchWidth: true})
 }
@@ -292,7 +293,7 @@ func MultiSelect[Values ui.ListValue[string]](selected *ui.Signal[[]string], val
 	return trigger
 }
 
-func renderSelectOption(item ui.Element, value, display string, isSelected func() bool, itemOverride func(string) Override, tokens func() Tokens) {
+func renderSelectOption(item ui.Element, value, display string, isSelected func() bool, itemOverride func(string) Override, tokens func() Tokens, colors s.Attr) {
 	var override Override
 	if itemOverride != nil {
 		override = itemOverride(value)
@@ -311,7 +312,7 @@ func renderSelectOption(item ui.Element, value, display string, isSelected func(
 			ui.Show(isSelected, func() { checkGlyph(tokens) })
 		})
 	}
-	item.FocusRing(false).BaseStyle(pickerOptionFace).Style(s.Dynamic(func() s.Attr { return pickerOptionColors(tokens()) }))
+	item.FocusRing(false).BaseStyle(pickerOptionFace).Style(colors)
 	labeled(item, display, override, nil)
 }
 
@@ -388,14 +389,15 @@ func suggestionPopover(
 			BaseStyle(pickerPanelFace).
 			Style(s.Dynamic(func() s.Attr { return pickerPanelColors(tokens()) }))
 		editor.Controls(panel)
+		colors := ui.NewMemo(func() s.Attr {
+			t := tokens()
+			return s.Of(pickerOptionColors(t), s.Checked(s.Background(t.SurfaceMuted)))
+		})
 		ui.For(shown, func(v string) string { return v }, func(opt string) {
 			row := ui.Row().KeepFocus().FocusRing(false).Role(ui.RoleOption).Label(opt).
 				BaseStyle(pickerOptionFace).
 				Checked(func() bool { return hiSel.Is(opt) }).
-				Style(s.Dynamic(func() s.Attr {
-					t := tokens()
-					return s.Of(pickerOptionColors(t), s.Checked(s.Background(t.SurfaceMuted)))
-				}))
+				Style(s.Dynamic(colors))
 			if isSelected != nil {
 				row.AccessSelected(func() bool { return isSelected(opt) })
 			}
@@ -769,9 +771,13 @@ func TagInput[Values ui.ListValue[string]](tags *ui.Signal[[]string], suggestion
 			all = matchSuggestions(all, q, false)
 		}
 		have := tags.Get()
+		members := make(map[string]bool, len(have))
+		for _, tag := range have {
+			members[tag] = true
+		}
 		var out []string
 		for _, item := range all {
-			if !slices.Contains(have, item) {
+			if !members[item] {
 				out = append(out, item)
 			}
 		}
@@ -821,23 +827,25 @@ func TagInput[Values ui.ListValue[string]](tags *ui.Signal[[]string], suggestion
 		Style(options.Style...)
 
 	shell.Children(func() {
+		chipColors := ui.NewMemo(func() s.Attr {
+			t := tokens()
+			return s.Of(s.Background(t.SurfaceMuted), s.BorderColor(t.Border), s.TextColor(t.Foreground))
+		})
+		removeColors := ui.NewMemo(func() s.Attr {
+			t := tokens()
+			return s.Of(
+				s.Background(s.Transparent), s.TextColor(t.TextSecondary),
+				s.Hover(s.Background(t.Surface), s.TextColor(t.Foreground)),
+			)
+		})
 		ui.For(tags, func(v string) string { return v }, func(tok string) {
 			ui.Row().BaseStyle(tagChipFace).
-				Style(s.Dynamic(func() s.Attr {
-					t := tokens()
-					return s.Of(s.Background(t.SurfaceMuted), s.BorderColor(t.Border), s.TextColor(t.Foreground))
-				})).
+				Style(s.Dynamic(chipColors)).
 				Children(func() {
 					ui.Text(tok).BaseStyle(s.FontSize(TypeScale.SM), s.FontWeight(TypeScale.BodyWeight), s.NoWrap(true))
 					ui.Box().KeepFocus().Role(ui.RoleButton).Label("Remove "+tok).
 						BaseStyle(shellIconButtonFace, s.Size(18), s.Radius(Radii.Pill), s.Pressed(s.Scale(.92))).
-						Style(s.Dynamic(func() s.Attr {
-							t := tokens()
-							return s.Of(
-								s.Background(s.Transparent), s.TextColor(t.TextSecondary),
-								s.Hover(s.Background(t.Surface), s.TextColor(t.Foreground)),
-							)
-						})).
+						Style(s.Dynamic(removeColors)).
 						OnClick(func() { remove(tok) }).
 						Children(func() { ui.Icon(lucide.X()).BaseStyle(s.Size(12)) })
 				})

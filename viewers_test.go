@@ -78,6 +78,35 @@ func TestJSONViewerExpandSearchHighlightCopyAndInvalid(t *testing.T) {
 	}
 }
 
+func TestJSONViewerCopiesOriginalSnapshot(t *testing.T) {
+	data := map[string]any{"port": 8080}
+	tester := ui.NewTester(func() { kit.JSONViewer(data, kit.JSONViewerOptions{}) }, 420, 180)
+	checkRetained(t, tester)
+	data["port"] = 9090
+	if err := tester.Click("Copy JSON"); err != nil || tester.Clipboard() != "{\n  \"port\": 8080\n}" {
+		t.Fatalf("copied %q, want the displayed snapshot: %v", tester.Clipboard(), err)
+	}
+}
+
+func TestJSONViewerHighlightOnRetainedRow(t *testing.T) {
+	query := ui.NewSignal("")
+	tester := ui.NewTesterWith(func() {
+		kit.JSONViewer(`{"service":"gateway"}`, kit.JSONViewerOptions{Query: query, HideToolbar: true, HidePathBar: true})
+	}, 420, 160, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+	before := tester.Image()
+	query.Set("gateway")
+	tester.Advance(time.Second)
+	if slices.Equal(before.Pix, tester.Image().Pix) {
+		t.Fatal("no highlight for matching value")
+	}
+	query.Set("")
+	tester.Advance(time.Second)
+	if !slices.Equal(before.Pix, tester.Image().Pix) {
+		t.Fatal("highlight persisted after clearing query")
+	}
+}
+
 func TestMarkdownViewAndStreamWithThemeSwitch(t *testing.T) {
 	app := kit.NewAppearance(false, kit.Neutral)
 	src := ui.NewSignal("# Release Notes\n\n- **Fast** native `Markdown`\n")

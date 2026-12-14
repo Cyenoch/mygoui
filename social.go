@@ -106,18 +106,9 @@ func renderChatComposer(draft *ui.Signal[string], placeholder string, onSend fun
 
 // ChatThread renders a desktop AI/IM conversation feed with beta.13 ScrollView.FollowEnd,
 // AvatarWith, streaming TextShimmer state, copy actions, and an optional message composer.
+// Publish a new message slice for edits, with stable unique IDs.
 func ChatThread[Messages ui.ListValue[ChatMessage]](messages Messages, options ChatThreadOptions) ui.Element {
 	tokens := CurrentTokens()
-	read := readListValue[ChatMessage](messages)
-	byID := ui.NewMemoFunc(func() map[string]ChatMessage {
-		list := read()
-		out := make(map[string]ChatMessage, len(list))
-		for _, m := range list {
-			out[m.ID] = m
-		}
-		return out
-	}, nil)
-	listMemo := ui.NewMemoFunc(read, nil)
 	scrollState := ui.NewScrollState()
 	draft := ui.NewSignal("")
 
@@ -146,39 +137,32 @@ func ChatThread[Messages ui.ListValue[ChatMessage]](messages Messages, options C
 			ui.Column().Role(ui.RoleLog).BaseStyle(
 				s.Width(s.Fill), s.MinWidth(0), s.Padding(16), s.Gap(14),
 			).Children(func() {
-				ui.For(listMemo, func(item ChatMessage) string { return item.ID }, func(initial ChatMessage) {
-					id := initial.ID
-					live := func() ChatMessage {
-						if cur, ok := byID.Get()[id]; ok {
-							return cur
-						}
-						return initial
-					}
-					if initial.Day != "" {
+				ui.For(messages, func(item ChatMessage) string { return item.ID }, func(item ChatMessage) {
+					if item.Day != "" {
 						ui.Row().BaseStyle(s.Width(s.Fill), s.Justify(s.Center), s.Padding(2, 0)).Children(func() {
 							ui.Box().BaseStyle(s.Padding(3, 10), s.Radius(Radii.Pill), s.BorderWidth(1)).
 								Style(s.Dynamic(func() s.Attr {
 									t := tokens()
 									return s.Of(s.Background(t.SurfaceMuted), s.BorderColor(t.BorderSubtle))
 								})).Children(func() {
-								ui.Text(func() string { return live().Day }).BaseStyle(s.FontSize(11), s.FontWeight(TypeScale.LabelWeight)).
+								ui.Text(item.Day).BaseStyle(s.FontSize(11), s.FontWeight(TypeScale.LabelWeight)).
 									Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
 							})
 						})
 					}
 
-					if initial.Role == ChatSystem {
+					if item.Role == ChatSystem {
 						ui.Row().BaseStyle(s.Width(s.Fill), s.Justify(s.Center)).Children(func() {
 							ui.Box().BaseStyle(s.Padding(6, 12), s.Radius(Radii.Pill), s.BorderWidth(1), s.MaxWidth(520)).
 								Style(s.Dynamic(func() s.Attr { return chatBubbleColors(ChatSystem, tokens()) })).
 								Children(func() {
-									ui.Text(func() string { return live().Text }).BaseStyle(s.FontSize(TypeScale.XS), s.TextAlign(s.Center))
+									ui.Text(item.Text).BaseStyle(s.FontSize(TypeScale.XS), s.TextAlign(s.Center))
 								})
 						})
 						return
 					}
 
-					isUser := initial.Role == ChatUser
+					isUser := item.Role == ChatUser
 					rowJustify := s.Start
 					if isUser {
 						rowJustify = s.End
@@ -188,11 +172,11 @@ func ChatThread[Messages ui.ListValue[ChatMessage]](messages Messages, options C
 						s.Width(s.Fill), s.Gap(10), s.MinWidth(0),
 					).Children(func() {
 						if !isUser {
-							author := initial.Author
+							author := item.Author
 							if author == "" {
 								author = "Assistant"
 							}
-							AvatarWith(author, AvatarOptions{Size: AvatarSM, Image: initial.Avatar})
+							AvatarWith(author, AvatarOptions{Size: AvatarSM, Image: item.Avatar})
 						}
 
 						colAlign := s.Start
@@ -201,45 +185,45 @@ func ChatThread[Messages ui.ListValue[ChatMessage]](messages Messages, options C
 						}
 						ui.Column().BaseStyle(s.Align(colAlign), s.Gap(4), s.MaxWidth(s.Percent(78)), s.MinWidth(0)).Children(func() {
 							ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8)).Children(func() {
-								if initial.Author != "" && !isUser {
-									ui.Text(func() string { return live().Author }).BaseStyle(s.FontSize(TypeScale.XS), s.FontWeight(TypeScale.LabelWeight)).
+								if item.Author != "" && !isUser {
+									ui.Text(item.Author).BaseStyle(s.FontSize(TypeScale.XS), s.FontWeight(TypeScale.LabelWeight)).
 										Style(s.TextColor(func() s.Color { return tokens().Foreground }))
 								}
-								if initial.Timestamp != "" {
-									ui.Text(func() string { return live().Timestamp }).BaseStyle(s.FontSize(11), s.FontFeatures("tnum")).
+								if item.Timestamp != "" {
+									ui.Text(item.Timestamp).BaseStyle(s.FontSize(11), s.FontFeatures("tnum")).
 										Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
 								}
-								ui.Show(func() bool { return live().Streaming }, func() {
+								if item.Streaming {
 									TextShimmer("Streaming", TextShimmerOptions{
 										Style: []s.Attr{s.FontSize(11), s.FontWeight(TypeScale.LabelWeight)},
 									})
-								})
+								}
 							})
 
 							ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.End), s.Gap(6), s.MinWidth(0)).Children(func() {
 								if isUser && !options.HideCopy {
-									iconCopyButton("Copy message", 26, 8, func() string { return live().Text }, nil)
+									iconCopyButton("Copy message", 26, 8, func() string { return item.Text }, nil)
 								}
 								ui.Box().BaseStyle(
 									s.Padding(10, 14), s.Radius(16), s.BorderWidth(1), s.MinWidth(0),
-								).Style(s.Dynamic(func() s.Attr { return chatBubbleColors(initial.Role, tokens()) })).
+								).Style(s.Dynamic(func() s.Attr { return chatBubbleColors(item.Role, tokens()) })).
 									Children(func() {
-										ui.Text(func() string { return live().Text }).
+										ui.Text(item.Text).
 											BaseStyle(s.FontSize(TypeScale.SM), s.LineHeight(1.48), s.MinWidth(0)).
 											Selectable()
 									})
 								if !isUser && !options.HideCopy {
-									iconCopyButton("Copy message", 26, 8, func() string { return live().Text }, nil)
+									iconCopyButton("Copy message", 26, 8, func() string { return item.Text }, nil)
 								}
 							})
 						})
 
 						if isUser {
-							author := initial.Author
+							author := item.Author
 							if author == "" {
 								author = "You"
 							}
-							AvatarWith(author, AvatarOptions{Size: AvatarSM, Image: initial.Avatar})
+							AvatarWith(author, AvatarOptions{Size: AvatarSM, Image: item.Avatar})
 						}
 					})
 				})
@@ -442,75 +426,54 @@ func findCommentInTree(list []CommentItem, id string) (CommentItem, bool) {
 }
 
 func renderCommentItem(
-	initial CommentItem,
+	item CommentItem,
 	depth int,
-	listSig *ui.Signal[[]CommentItem],
 	replyTarget *ui.Signal[string],
 	onReact func(id, emoji string),
 	onReply func(parentID, text string),
 	onToggleCollapse func(id string, collapsed bool),
 	tokens func() Tokens,
 ) {
-	id := initial.ID
-	live := func() CommentItem {
-		if cur, ok := findCommentInTree(listSig.Get(), id); ok {
-			return cur
-		}
-		return initial
-	}
-	repliesMemo := ui.NewMemoFunc(func() []CommentItem {
-		return live().Replies
-	}, nil)
-	hasReplies := func() bool { return len(live().Replies) > 0 }
-	expanded := func() bool { return !live().Collapsed }
+	id := item.ID
+	hasReplies := len(item.Replies) > 0
+	expanded := func() bool { return !item.Collapsed }
 
 	ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(10), s.Width(s.Fill), s.MinWidth(0)).Children(func() {
 		// Left avatar + 1px vertical guide line
 		ui.Column().BaseStyle(s.Width(28), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-			AvatarWith(initial.Author.Name, AvatarOptions{Size: AvatarSM, Image: initial.Author.Avatar})
-			ui.Show(func() bool { return hasReplies() && expanded() }, func() {
+			AvatarWith(item.Author.Name, AvatarOptions{Size: AvatarSM, Image: item.Author.Avatar})
+			if hasReplies && expanded() {
 				ui.Box().BaseStyle(s.Width(1), s.Grow(1), s.MinHeight(12), s.Margin(6, 0, 2, 0)).
 					Style(s.Background(func() s.Color { return tokens().Border })).AccessHidden(true)
-			})
+			}
 		})
 
 		// Right comment body + actions + nested replies
 		ui.Column().BaseStyle(s.Grow(1), s.MinWidth(0), s.Gap(6), s.Padding(2, 0, 8, 0)).Children(func() {
 			// Author row
 			ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
-				ui.Text(initial.Author.Name).BaseStyle(s.FontSize(TypeScale.SM), s.FontWeight(TypeScale.LabelWeight)).
+				ui.Text(item.Author.Name).BaseStyle(s.FontSize(TypeScale.SM), s.FontWeight(TypeScale.LabelWeight)).
 					Style(s.TextColor(func() s.Color { return tokens().Foreground }))
-				if initial.Author.Role != "" {
-					BadgeWith(initial.Author.Role, BadgeOptions{Size: Small, Pill: true, Tone: BadgeNeutral})
+				if item.Author.Role != "" {
+					BadgeWith(item.Author.Role, BadgeOptions{Size: Small, Pill: true, Tone: BadgeNeutral})
 				}
-				if initial.Time != "" {
-					ui.Text(initial.Time).BaseStyle(s.FontSize(TypeScale.XS), s.FontFeatures("tnum")).
+				if item.Time != "" {
+					ui.Text(item.Time).BaseStyle(s.FontSize(TypeScale.XS), s.FontFeatures("tnum")).
 						Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
 				}
 			})
 
 			// Body
-			ui.Text(func() string { return live().Body }).BaseStyle(s.FontSize(TypeScale.SM), s.LineHeight(1.5)).
+			ui.Text(item.Body).BaseStyle(s.FontSize(TypeScale.SM), s.LineHeight(1.5)).
 				Style(s.TextColor(func() s.Color { return tokens().Foreground })).Selectable()
 
 			// Reactions & actions row
 			ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6), s.Wrap(true)).Children(func() {
-				reactionsMemo := ui.NewMemoFunc(func() []CommentReaction {
-					return live().Reactions
-				}, nil)
-				ui.For(reactionsMemo, func(r CommentReaction) string { return r.Emoji }, func(rxInit CommentReaction) {
-					emoji := rxInit.Emoji
-					rxLive := func() CommentReaction {
-						for _, r := range live().Reactions {
-							if r.Emoji == emoji {
-								return r
-							}
-						}
-						return rxInit
-					}
+				ui.For(item.Reactions, func(r CommentReaction) string { return r.Emoji }, func(reaction CommentReaction) {
+					emoji := reaction.Emoji
 					ui.ButtonBase().Role(ui.RoleButton).
-						Label(func() string { return fmt.Sprintf("React %s %d", emoji, rxLive().Count) }).
-						Checked(func() bool { return rxLive().Mine }).
+						Label(fmt.Sprintf("React %s %d", emoji, reaction.Count)).
+						Checked(reaction.Mine).
 						BaseStyle(
 							s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4),
 							s.Height(24), s.Padding(0, 8), s.Radius(Radii.Pill), s.BorderWidth(1),
@@ -518,7 +481,7 @@ func renderCommentItem(
 						).
 						Style(s.Dynamic(func() s.Attr {
 							t := tokens()
-							if rxLive().Mine {
+							if reaction.Mine {
 								return s.Of(s.Background(t.AccentSubtle), s.BorderColor(t.AccentBorder), s.TextColor(t.Foreground))
 							}
 							return s.Of(s.Background(t.SurfaceMuted), s.BorderColor(t.BorderSubtle), s.TextColor(t.TextSecondary),
@@ -527,13 +490,13 @@ func renderCommentItem(
 						OnClick(func() { onReact(id, emoji) }).
 						Children(func() {
 							ui.Text(emoji).BaseStyle(s.FontSize(12))
-							ui.Text(func() string { return fmt.Sprintf("%d", rxLive().Count) }).
+							ui.Textf("%d", reaction.Count).
 								BaseStyle(s.FontSize(11), s.FontWeight(TypeScale.LabelWeight), s.FontFeatures("tnum"))
 						})
 				})
 
 				if depth < 3 {
-					ui.ButtonBase().Role(ui.RoleButton).Label("Reply to "+initial.Author.Name).
+					ui.ButtonBase().Role(ui.RoleButton).Label("Reply to "+item.Author.Name).
 						BaseStyle(
 							s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4),
 							s.Height(24), s.Padding(0, 8), s.Radius(Radii.Pill),
@@ -552,12 +515,12 @@ func renderCommentItem(
 							ui.Text("Reply").BaseStyle(s.FontSize(11), s.FontWeight(TypeScale.LabelWeight))
 						})
 
-					ui.Show(hasReplies, func() {
+					if hasReplies {
 						toggleText := func() string {
 							if expanded() {
 								return "Hide replies"
 							}
-							n := len(live().Replies)
+							n := len(item.Replies)
 							if n == 1 {
 								return "Show 1 reply"
 							}
@@ -570,19 +533,19 @@ func renderCommentItem(
 								s.Cursor(s.CursorPointer), inputMotion,
 							).
 							Style(s.Dynamic(func() s.Attr { return shellIconColors(tokens()) })).
-							OnClick(func() { onToggleCollapse(id, !live().Collapsed) }).
+							OnClick(func() { onToggleCollapse(id, !item.Collapsed) }).
 							Children(func() {
 								rotatingIcon(lucide.ChevronDown, 12, expanded, 180, tokens)
 								ui.Text(toggleText).BaseStyle(s.FontSize(11), s.FontWeight(TypeScale.LabelWeight))
 							})
-					})
+					}
 				}
 			})
 
 			if depth < 3 {
 				// Inline reply composer
 				ui.Show(func() bool { return replyTarget.Get() == id }, func() {
-					renderInlineReplyBox("Reply to "+initial.Author.Name+"...", func(text string) {
+					renderInlineReplyBox("Reply to "+item.Author.Name+"...", func(text string) {
 						replyTarget.Set("")
 						onReply(id, text)
 					}, func() {
@@ -591,18 +554,18 @@ func renderCommentItem(
 				})
 
 				// Nested replies
-				ui.Show(func() bool { return hasReplies() && expanded() }, func() {
+				if hasReplies && expanded() {
 					ui.Column().BaseStyle(
 						s.Width(s.Fill), s.MinWidth(0), s.Padding(6, 0, 0, 0), s.Gap(4),
 						ui.Animate(&ui.Transition{Animation: defaults.Spring.Smooth, Opacity: true, Height: true}),
 						s.Enter(s.Collapse(true), s.Opacity(0)),
 						s.Exit(s.Collapse(true), s.Opacity(0)),
 					).Children(func() {
-						ui.For(repliesMemo, func(child CommentItem) string { return child.ID }, func(childInit CommentItem) {
-							renderCommentItem(childInit, depth+1, listSig, replyTarget, onReact, onReply, onToggleCollapse, tokens)
+						ui.For(item.Replies, func(child CommentItem) string { return child.ID }, func(childInit CommentItem) {
+							renderCommentItem(childInit, depth+1, replyTarget, onReact, onReply, onToggleCollapse, tokens)
 						})
 					})
-				})
+				}
 			}
 		})
 	})
@@ -610,6 +573,7 @@ func renderCommentItem(
 
 // CommentThread renders nested discussion comments with 1px vertical guide lines,
 // role badges, toggleable emoji reactions, collapsible replies, and inline reply input.
+// Use immutable snapshots with stable unique IDs. Copy changed reply and reaction slices too.
 func CommentThread[Comments ui.ListValue[CommentItem]](comments Comments, options CommentThreadOptions) ui.Element {
 	tokens := CurrentTokens()
 	var controlled *ui.Signal[[]CommentItem]
@@ -689,7 +653,7 @@ func CommentThread[Comments ui.ListValue[CommentItem]](comments Comments, option
 
 		ui.Column().BaseStyle(s.Width(s.Fill), s.MinWidth(0), s.Gap(6), s.Padding(8, 0, 0, 0)).Children(func() {
 			ui.For(listSig, func(item CommentItem) string { return item.ID }, func(itemInit CommentItem) {
-				renderCommentItem(itemInit, 0, listSig, replyTarget, onReact, onReply, onToggleCollapse, tokens)
+				renderCommentItem(itemInit, 0, replyTarget, onReact, onReply, onToggleCollapse, tokens)
 			})
 		})
 
@@ -747,6 +711,7 @@ func countUnreadNotifications(items []NotificationItem) int {
 // NotificationCenter renders a bell trigger with BadgeAnchor unread count and an
 // elevated Popover panel featuring All/Unread SegmentedControl, Mark all read,
 // per-item read/dismiss actions, and EmptyState fallback.
+// Publish edits as a new slice with stable unique IDs and immutable actor data.
 func NotificationCenter(items *ui.Signal[[]NotificationItem], options NotificationCenterOptions) ui.Element {
 	tokens := CurrentTokens()
 	open := options.Open
@@ -906,15 +871,6 @@ func NotificationCenter(items *ui.Signal[[]NotificationItem], options Notificati
 			}
 			return out
 		}, nil)
-		byIDMemo := ui.NewMemoFunc(func() map[string]NotificationItem {
-			all := items.Get()
-			out := make(map[string]NotificationItem, len(all))
-			for _, it := range all {
-				out[it.ID] = it
-			}
-			return out
-		}, nil)
-
 		scrollArea(ScrollAreaOptions{
 			Label:     label + " list",
 			FadeEdges: true,
@@ -941,74 +897,66 @@ func NotificationCenter(items *ui.Signal[[]NotificationItem], options Notificati
 						})
 					})
 				}, func() {
-					ui.For(visibleMemo, func(it NotificationItem) string { return it.ID }, func(initial NotificationItem) {
-						id := initial.ID
-						live := func() NotificationItem {
-							if cur, ok := byIDMemo.Get()[id]; ok {
-								return cur
-							}
-							return initial
-						}
+					ui.For(visibleMemo, func(it NotificationItem) string { return it.ID }, func(item NotificationItem) {
+						id := item.ID
 						ui.Row().BaseStyle(
 							s.Direction(s.Horizontal), s.Align(s.Start), s.Gap(10),
 							s.Width(s.Fill), s.Padding(10), s.Radius(Radii.Control-4), s.BorderWidth(1),
 							inputMotion,
 						).Style(s.Dynamic(func() s.Attr {
 							t := tokens()
-							if !live().Read {
+							if !item.Read {
 								return s.Of(s.Background(t.SurfaceMuted), s.BorderColor(t.BorderSubtle))
 							}
 							return s.Of(s.Background(s.Transparent), s.BorderColor(s.Transparent), s.Hover(s.Background(t.SurfaceMuted)))
 						})).Children(func() {
-							if initial.Actor != nil {
-								AvatarWith(initial.Actor.Name, AvatarOptions{Size: AvatarSM, Image: initial.Actor.Image, Status: initial.Actor.Status})
+							if item.Actor != nil {
+								AvatarWith(item.Actor.Name, AvatarOptions{Size: AvatarSM, Image: item.Actor.Image, Status: item.Actor.Status})
 							} else {
 								ui.Box().BaseStyle(s.Size(28), s.Radius(Radii.Pill), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).
 									Style(s.Dynamic(func() s.Attr {
 										t := tokens()
-										c := noticeToneColor(t, initial.Tone)
+										c := noticeToneColor(t, item.Tone)
 										return s.Of(s.Background(t.Surface.MixOklab(c, .12)), s.TextColor(c))
 									})).
 									Children(func() {
-										ui.Icon(noticeIcons[initial.Tone]()).BaseStyle(s.Size(14)).AccessHidden(true)
+										ui.Icon(noticeIcons[item.Tone]()).BaseStyle(s.Size(14)).AccessHidden(true)
 									})
 							}
 
 							ui.Column().BaseStyle(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
 								ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6), s.Width(s.Fill)).Children(func() {
-									ui.Text(func() string { return live().Title }).
+									ui.Text(item.Title).
 										BaseStyle(s.FontSize(TypeScale.SM), s.FontWeight(TypeScale.LabelWeight), s.Grow(1), s.MinWidth(0), s.MaxLines(1)).
 										Style(s.TextColor(func() s.Color { return tokens().Foreground }))
-									ui.Show(func() bool { return !live().Read }, func() {
+									if !item.Read {
 										ui.Box().BaseStyle(s.Size(7), s.Radius(Radii.Pill), s.NoShrink(true)).
 											Style(s.Background(func() s.Color { return tokens().Info })).AccessHidden(true)
-									})
-									if initial.Time != "" {
-										ui.Text(func() string { return live().Time }).
+									}
+									if item.Time != "" {
+										ui.Text(item.Time).
 											BaseStyle(s.FontSize(11), s.FontFeatures("tnum"), s.NoWrap(true), s.NoShrink(true)).
 											Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
 									}
 								})
-								if initial.Description != "" {
-									ui.Text(func() string { return live().Description }).
+								if item.Description != "" {
+									ui.Text(item.Description).
 										BaseStyle(s.FontSize(TypeScale.XS), s.LineHeight(1.4)).
 										Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
 								}
 								ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6), s.MarginTop(2)).Children(func() {
-									actionText := func() string {
-										if live().Read {
-											return "Mark unread"
-										}
-										return "Mark read"
+									actionText := "Mark read"
+									if item.Read {
+										actionText = "Mark unread"
 									}
-									ui.ButtonBase().Label(func() string { return actionText() + " " + live().Title }).
+									ui.ButtonBase().Label(actionText+" "+item.Title).
 										BaseStyle(s.Padding(2, 6), s.Radius(6), s.Cursor(s.CursorPointer), inputMotion).
 										Style(s.Dynamic(func() s.Attr { return shellIconColors(tokens()) })).
-										OnClick(func() { markRead(id, !live().Read) }).
+										OnClick(func() { markRead(id, !item.Read) }).
 										Children(func() {
 											ui.Text(actionText).BaseStyle(s.FontSize(11), s.FontWeight(TypeScale.LabelWeight))
 										})
-									ui.ButtonBase().Label("Dismiss "+initial.Title).
+									ui.ButtonBase().Label("Dismiss "+item.Title).
 										BaseStyle(s.Padding(2, 6), s.Radius(6), s.Cursor(s.CursorPointer), inputMotion).
 										Style(s.Dynamic(func() s.Attr { return shellIconColors(tokens()) })).
 										OnClick(func() { dismissItem(id) }).

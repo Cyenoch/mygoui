@@ -208,8 +208,10 @@ func (choices Choices) row(selected *ui.Signal[int], root ui.Element, trayFace, 
 		Style(s.Dynamic(func() s.Attr { return trayDyn(tokens()) })).
 		Style(choices.Style...).
 		Children(func() {
+			colors := ui.NewMemo(func() s.Attr { return itemDyn(tokens()) })
+			shared := func(Tokens) s.Attr { return colors.Get() }
 			for _, choice := range choices.Items {
-				itemEls = append(itemEls, buildChoiceItem(choice, item(), itemFace, itemDyn, nil, false))
+				itemEls = append(itemEls, buildChoiceItem(choice, item(), itemFace, shared, nil, false))
 			}
 		})
 	attachSlidingIndicator(el, selected, itemEls, underline, pillRadius, tokens)

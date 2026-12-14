@@ -328,7 +328,7 @@ func renderMonthGrid(
 						col := d
 						offset := int64(w*7 + d)
 						dayFn := func() int64 { return monthStart.Get() + offset }
-						stateFn := func() calCellState { return cellState(col, dayFn(), monthVal()) }
+						stateFn := ui.NewMemo(func() calCellState { return cellState(col, dayFn(), monthVal()) }).Get
 						slot := ui.Box().BaseStyle(style.Width(calendarCellW), style.Height(calendarCellH), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true))
 						slot.Children(func() {
 							// Range band behind the circular disc, inset at endpoints so it stays flush inside the disc rim.

@@ -2,7 +2,6 @@ package mygoui
 
 import (
 	"fmt"
-	"slices"
 
 	"github.com/Cyenoch/mygoicons/lucide"
 	s "github.com/egoist/mygo/style"
@@ -261,6 +260,32 @@ func TreeTable[Item any, Key comparable, Items ui.ListValue[Item]](
 		})
 	}
 
+	// Keep only pending siblings on the stack, even for a fully expanded chain.
+	walk := func(items []Item, visit func(Item, Key, Key, int) []Item) {
+		type frame struct {
+			items  []Item
+			parent Key
+			depth  int
+		}
+		stack := []frame{{items: items}}
+		for len(stack) > 0 {
+			i := len(stack) - 1
+			f := stack[i]
+			stack = stack[:i]
+			if len(f.items) == 0 {
+				continue
+			}
+			it := f.items[0]
+			if len(f.items) > 1 {
+				stack = append(stack, frame{f.items[1:], f.parent, f.depth})
+			}
+			k := key(it)
+			if kids := visit(it, k, f.parent, f.depth); len(kids) > 0 {
+				stack = append(stack, frame{kids, k, f.depth + 1})
+			}
+		}
+	}
+
 	model := ui.NewMemo(func() *treeTableModel[Item, Key] {
 		_ = lazyVer.Get()
 		order := sortOrder.Get()
@@ -271,81 +296,52 @@ func TreeTable[Item any, Key comparable, Items ui.ListValue[Item]](
 			items:     map[Key]Item{},
 			lineByKey: map[Key]int{},
 		}
-		var visitIndex func(items []Item, parent Key, hasP bool)
-		visitIndex = func(items []Item, parent Key, hasP bool) {
-			for _, it := range items {
-				k := key(it)
-				m.allKeys = append(m.allKeys, k)
-				m.items[k] = it
-				if hasP {
-					m.parent[k] = parent
-					m.hasParent[k] = true
-					m.children[parent] = append(m.children[parent], k)
-				} else {
-					m.roots = append(m.roots, k)
-				}
-				if kids, _ := kidsOf(it, k); len(kids) > 0 {
-					m.expandables = append(m.expandables, k)
-					visitIndex(kids, k, true)
-				} else if options.HasChildren != nil && options.HasChildren(it) {
-					if entry, ok := lazyMap[k]; !ok || entry.phase != lazyLoaded {
-						m.expandables = append(m.expandables, k)
-					}
-				}
-			}
-		}
 		rootList := readRoots()
-		visitIndex(rootList, *new(Key), false)
-
-		var walk func(items []Item, depth int, parent Key, hasP bool)
-		walk = func(items []Item, depth int, parent Key, hasP bool) {
-			sorted := sortSiblings(items, order)
-			for _, it := range sorted {
-				k := key(it)
-				exp := canExpand(it, k)
-				isOpen := exp && expanded.Has(k)
-				m.lineByKey[k] = len(m.lines)
-				m.lines = append(m.lines, treeTableLine[Item, Key]{
-					kind:       treeTableRowLine,
-					rowKey:     fmt.Sprintf("r:%v", k),
-					key:        k,
-					parentKey:  parent,
-					hasParent:  hasP,
-					item:       it,
-					depth:      depth,
-					expandable: exp,
-				})
-				if !isOpen {
-					continue
-				}
-				kids, phase := kidsOf(it, k)
-				switch {
-				case kids != nil:
-					walk(kids, depth+1, k, true)
-				case phase == lazyFailed:
-					m.lines = append(m.lines, treeTableLine[Item, Key]{
-						kind:      treeTableErrorLine,
-						rowKey:    fmt.Sprintf("e:%v", k),
-						key:       k,
-						parentKey: k,
-						hasParent: true,
-						item:      it,
-						depth:     depth + 1,
-					})
-				default:
-					m.lines = append(m.lines, treeTableLine[Item, Key]{
-						kind:      treeTableLoadingLine,
-						rowKey:    fmt.Sprintf("l:%v", k),
-						key:       k,
-						parentKey: k,
-						hasParent: true,
-						item:      it,
-						depth:     depth + 1,
-					})
+		walk(rootList, func(it Item, k, parent Key, depth int) []Item {
+			m.allKeys = append(m.allKeys, k)
+			m.items[k] = it
+			if depth > 0 {
+				m.parent[k] = parent
+				m.hasParent[k] = true
+				m.children[parent] = append(m.children[parent], k)
+			} else {
+				m.roots = append(m.roots, k)
+			}
+			kids, _ := kidsOf(it, k)
+			if len(kids) > 0 {
+				m.expandables = append(m.expandables, k)
+			} else if options.HasChildren != nil && options.HasChildren(it) {
+				if entry, ok := lazyMap[k]; !ok || entry.phase != lazyLoaded {
+					m.expandables = append(m.expandables, k)
 				}
 			}
-		}
-		walk(rootList, 0, *new(Key), false)
+			return kids
+		})
+
+		walk(sortSiblings(rootList, order), func(it Item, k, parent Key, depth int) []Item {
+			exp := canExpand(it, k)
+			m.lineByKey[k] = len(m.lines)
+			m.lines = append(m.lines, treeTableLine[Item, Key]{
+				kind: treeTableRowLine, rowKey: fmt.Sprintf("r:%v", k), key: k,
+				parentKey: parent, hasParent: depth > 0, item: it, depth: depth, expandable: exp,
+			})
+			if !exp || !expanded.Has(k) {
+				return nil
+			}
+			kids, phase := kidsOf(it, k)
+			if kids != nil {
+				return sortSiblings(kids, order)
+			}
+			kind, prefix := treeTableLoadingLine, "l:"
+			if phase == lazyFailed {
+				kind, prefix = treeTableErrorLine, "e:"
+			}
+			m.lines = append(m.lines, treeTableLine[Item, Key]{
+				kind: kind, rowKey: fmt.Sprintf("%s%v", prefix, k), key: k,
+				parentKey: k, hasParent: true, item: it, depth: depth + 1,
+			})
+			return nil
+		})
 		return m
 	})
 
@@ -372,20 +368,12 @@ func TreeTable[Item any, Key comparable, Items ui.ListValue[Item]](
 				}
 				lazyMap[k] = lazyState[Item]{phase: lazyLoaded, kids: kids}
 				if options.Selectable && selected.PeekHas(k) && len(kids) > 0 {
-					next := slices.Clone(selected.PeekKeys())
-					var collect func([]Item)
-					collect = func(list []Item) {
-						for _, child := range list {
-							ck := key(child)
-							if !slices.Contains(next, ck) {
-								next = append(next, ck)
-							}
-							if sub, _ := kidsOf(child, ck); len(sub) > 0 {
-								collect(sub)
-							}
-						}
-					}
-					collect(kids)
+					next := selected.PeekKeys()
+					walk(kids, func(child Item, ck, _ Key, _ int) []Item {
+						next = append(next, ck)
+						sub, _ := kidsOf(child, ck)
+						return sub
+					})
 					selected.Replace(next...)
 				}
 				lazyVer.Set(lazyVer.Peek() + 1)
@@ -430,27 +418,20 @@ func TreeTable[Item any, Key comparable, Items ui.ListValue[Item]](
 
 	normalizeSelection := func(next map[Key]bool) []Key {
 		m := model.Peek()
-		var settle func(Key) bool
-		settle = func(k Key) bool {
+		// Reverse preorder visits every child before its parent, including hidden rows.
+		for i := len(m.allKeys) - 1; i >= 0; i-- {
+			k := m.allKeys[i]
 			kids := m.children[k]
 			if len(kids) == 0 {
-				return next[k]
+				continue
 			}
-			allKids := true
+			next[k] = true
 			for _, kid := range kids {
-				if !settle(kid) {
-					allKids = false
+				if !next[kid] {
+					delete(next, k)
+					break
 				}
 			}
-			if allKids {
-				next[k] = true
-			} else {
-				delete(next, k)
-			}
-			return next[k]
-		}
-		for _, root := range m.roots {
-			settle(root)
 		}
 		out := make([]Key, 0, len(next))
 		for k := range next {
@@ -466,77 +447,41 @@ func TreeTable[Item any, Key comparable, Items ui.ListValue[Item]](
 		for _, cur := range selected.PeekKeys() {
 			next[cur] = true
 		}
-		var applyDesc func(Key)
-		applyDesc = func(node Key) {
+		stack := []Key{k}
+		for len(stack) > 0 {
+			i := len(stack) - 1
+			node := stack[i]
+			stack = stack[:i]
 			if turnOn {
 				next[node] = true
 			} else {
 				delete(next, node)
 			}
-			for _, kid := range m.children[node] {
-				applyDesc(kid)
-			}
+			stack = append(stack, m.children[node]...)
 		}
-		applyDesc(k)
 		selected.Replace(normalizeSelection(next)...)
 	}
 
-	allSelected := func() bool {
+	isMixed := func(k Key) bool {
+		if selected.Len() == 0 || selected.PeekHas(k) {
+			return false
+		}
 		m := model.Get()
-		if len(m.roots) == 0 {
-			return false
-		}
-		for _, r := range m.roots {
-			if !selected.Has(r) {
-				return false
-			}
-		}
-		return true
-	}
-
-	someSelected := func() bool {
-		if allSelected() {
-			return false
-		}
-		for _, k := range model.Get().allKeys {
-			if selected.Has(k) {
-				return true
+		stack := []Key{k}
+		for len(stack) > 0 {
+			i := len(stack) - 1
+			kids := m.children[stack[i]]
+			stack = stack[:i]
+			for _, kid := range kids {
+				if selected.PeekHas(kid) {
+					return true
+				}
+				if len(m.children[kid]) > 0 {
+					stack = append(stack, kid)
+				}
 			}
 		}
 		return false
-	}
-
-	toggleAll := func() {
-		m := model.Peek()
-		all := len(m.roots) > 0
-		for _, r := range m.roots {
-			if !selected.PeekHas(r) {
-				all = false
-				break
-			}
-		}
-		if all {
-			selected.Clear()
-			return
-		}
-		selected.Replace(m.allKeys...)
-	}
-
-	isMixed := func(k Key) bool {
-		if selected.Has(k) {
-			return false
-		}
-		m := model.Get()
-		var hasDesc func(Key) bool
-		hasDesc = func(node Key) bool {
-			for _, kid := range m.children[node] {
-				if selected.Has(kid) || hasDesc(kid) {
-					return true
-				}
-			}
-			return false
-		}
-		return hasDesc(k)
 	}
 
 	everyExpanded := func() bool {
@@ -638,13 +583,43 @@ func TreeTable[Item any, Key comparable, Items ui.ListValue[Item]](
 					return s.Of(s.Background(t.Surface), s.BorderColor(t.Border))
 				}))
 
+			var toggleAll func()
 			header.Children(func() {
 				if options.Selectable {
+					state := ui.NewMemo(func() ui.CheckState {
+						if selected.Len() == 0 {
+							return ui.CheckOff
+						}
+						m := model.Get()
+						all := len(m.roots) > 0
+						for _, root := range m.roots {
+							if !selected.PeekHas(root) {
+								all = false
+								break
+							}
+						}
+						if all {
+							return ui.CheckOn
+						}
+						for _, k := range m.allKeys {
+							if selected.PeekHas(k) {
+								return ui.CheckMixed
+							}
+						}
+						return ui.CheckOff
+					})
+					toggleAll = func() {
+						if state.Peek() == ui.CheckOn {
+							selected.Clear()
+						} else {
+							selected.Replace(model.Peek().allKeys...)
+						}
+					}
 					ui.ButtonBase().Group().Role(ui.RoleColumnHeader).Label("Select all rows").
 						BaseStyle(s.Direction(s.Horizontal), s.Width(treeTableCheckColWidth), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(0, 0, 0, 6), s.NoShrink(true), s.Cursor(s.CursorPointer)).
 						OnClick(toggleAll).
 						Children(func() {
-							checkMark(func() bool { return allSelected() || someSelected() }, someSelected, false)
+							checkMark(func() bool { return state.Get() != ui.CheckOff }, func() bool { return state.Get() == ui.CheckMixed }, false)
 						})
 				}
 				for colIdx, col := range columns {

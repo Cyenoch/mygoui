@@ -175,7 +175,13 @@ func Carousel(slides []func(), options CarouselOptions) ui.Element {
 			})
 		}
 		ui.OnCleanup(func() { stopManagedTimer(&cancelTimer) })
-		scheduleNext()
+		ui.Effect(func() {
+			if window.Preferences().ReduceMotion {
+				stopManagedTimer(&cancelTimer)
+			} else if cancelTimer == nil {
+				scheduleNext()
+			}
+		})
 	}
 
 	root := ui.Column().Role(ui.RoleRegion).Label(label).

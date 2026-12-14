@@ -154,18 +154,8 @@ func DocumentTabs(tabs *ui.Signal[[]DocumentTab], selected *ui.Signal[int], opti
 			}
 
 			parts.List.Children(func() {
-				ui.For(tabs, func(t DocumentTab) string { return t.Key }, func(initial DocumentTab) {
-					key := initial.Key
-					current := func() DocumentTab {
-						for _, t := range tabs.Get() {
-							if t.Key == key {
-								return t
-							}
-						}
-						return initial
-					}
-
-					tabEl := parts.Tab().Group().Label(func() string { return current().Title }).
+				ui.For(tabs, func(t DocumentTab) string { return t.Key }, func(row DocumentTab) {
+					tabEl := parts.Tab().Group().Label(row.Title).
 						BaseStyle(docTabItemFace).
 						Style(s.Dynamic(func() s.Attr {
 							t := tokens()
@@ -191,45 +181,38 @@ func DocumentTabs(tabs *ui.Signal[[]DocumentTab], selected *ui.Signal[int], opti
 								s.Disabled(s.Opacity(.45), s.Cursor(s.CursorDefault)),
 							)
 						})).
-						Disabled(func() bool { return current().Disabled })
-					if initial.Tooltip != "" {
-						tabEl.Tooltip(initial.Tooltip)
+						Disabled(row.Disabled)
+					if row.Tooltip != "" {
+						tabEl.Tooltip(row.Tooltip)
 					}
 
 					tabEl.Children(func() {
-						if initial.Icon != nil {
-							ui.Icon(func() *ui.SVG {
-								if ic := current().Icon; ic != nil {
-									return ic
-								}
-								return initial.Icon
-							}).BaseStyle(s.Size(14), s.NoShrink(true)).
+						if row.Icon != nil {
+							ui.Icon(row.Icon).BaseStyle(s.Size(14), s.NoShrink(true)).
 								Style(s.TextColor(func() s.Color { return tokens().TextMuted })).
 								AccessHidden(true)
 						}
 
-						ui.Show(func() bool { return !current().Pinned }, func() {
-							ui.Text(func() string { return current().Title }).
+						if !row.Pinned {
+							ui.Text(row.Title).
 								BaseStyle(
 									s.FontSize(TypeScale.SM), s.FontWeight(TypeScale.LabelWeight),
 									s.SingleLine(true), s.MaxWidth(160),
 								)
-						})
+						}
 
-						ui.Show(func() bool { return current().Dirty }, func() {
+						if row.Dirty {
 							ui.Box().BaseStyle(s.Size(6), s.Radius(Radii.Pill), s.NoShrink(true)).
 								Style(s.Background(func() s.Color { return tokens().Tones.Sky })).
 								AccessHidden(true)
-						})
+						}
 
-						if !options.NoClose {
-							ui.Show(func() bool { return !current().Pinned }, func() {
-								closeBtn := parts.CloseButton().Label(func() string { return closeLabel + " " + current().Title }).
-									BaseStyle(shellIconButtonFace, s.Size(18), s.Radius(Radii.Pill), s.MarginLeft(2)).
-									Style(s.Dynamic(func() s.Attr { return shellIconColors(tokens()) }))
-								closeBtn.Children(func() {
-									ui.Icon(lucide.X()).BaseStyle(s.Size(11)).AccessHidden(true)
-								})
+						if !options.NoClose && !row.Pinned {
+							closeBtn := parts.CloseButton().Label(closeLabel+" "+row.Title).
+								BaseStyle(shellIconButtonFace, s.Size(18), s.Radius(Radii.Pill), s.MarginLeft(2)).
+								Style(s.Dynamic(func() s.Attr { return shellIconColors(tokens()) }))
+							closeBtn.Children(func() {
+								ui.Icon(lucide.X()).BaseStyle(s.Size(11)).AccessHidden(true)
 							})
 						}
 					})

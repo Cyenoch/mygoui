@@ -170,6 +170,7 @@ func TestExclusiveChoiceNavigation(t *testing.T) {
 		role  ui.AccessRole
 	}{
 		{"tabs", kit.Tabs, ui.RoleTab},
+		{"underline", kit.TabsUnderline, ui.RoleTab},
 		{"segments", kit.SegmentedControl, ui.RoleRadio},
 		{"radio", kit.RadioGroup, ui.RoleRadio},
 		{"cards", kit.RadioCards, ui.RoleRadio},

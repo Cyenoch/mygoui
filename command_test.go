@@ -133,11 +133,13 @@ func TestCommandPaletteFuzzyPrefixExactEmptyIDAndHeaderSemantics(test *testing.T
 	state := command.NewState()
 	chosenID := "<unset>"
 	items := kit.GroupCommands(
+		kit.CommandGroup{Label: "Other", Items: []command.Item{{ID: "slow", Title: "Go to open", Disabled: true}}},
 		kit.CommandGroup{Label: "Recent", Items: []command.Item{
 			{ID: "", Title: "Untitled workspace"},
 			{ID: "nonprefix", Title: "Go to open symbol"},
 			{ID: "prefix", Title: "Open recent"},
 			{ID: "exact", Title: "open"},
+			{ID: "tie", Title: "open"},
 		}},
 	)
 	tester := ui.NewTesterWith(func() {
@@ -168,6 +170,11 @@ func TestCommandPaletteFuzzyPrefixExactEmptyIDAndHeaderSemantics(test *testing.T
 	tester.Frame()
 	tester.Type("open")
 	tester.Frame()
+	recent, ok := tester.Find("Recent")
+	other, found := tester.Find("Other")
+	if !ok || !found || recent.Y >= other.Y {
+		test.Fatalf("groups did not follow their highest-scoring command: %v", tester.Texts())
+	}
 	tester.Key(0, ui.KeyEnter)
 	if chosenID != "exact" {
 		test.Fatalf("expected exact match 'open' to rank first, chose %q", chosenID)

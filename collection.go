@@ -78,8 +78,18 @@ func collectionContainerStyle(tokens func() Tokens, borderless bool) s.Attr {
 }
 
 func drawTreeGuides(p *ui.Painter, r ui.Rect, depth int, indent, leadingOffset float32, activeLevel int, border, activeBorder s.Color) {
+	// Visible disables paint replay, so only read it for overflowing guides.
+	clipGuides := indent > 0 && leadingOffset+float32(depth-1)*indent+1 > r.W
+	var right float32
+	if clipGuides {
+		clip := p.Visible()
+		right = clip.X + clip.W + 1/p.Scale()
+	}
 	for level := range depth {
 		x := r.X + leadingOffset + float32(level)*indent
+		if clipGuides && x > right {
+			break
+		}
 		color := border
 		if level == activeLevel {
 			color = activeBorder

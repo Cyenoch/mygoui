@@ -107,7 +107,7 @@ func commandEntryKey(order int, id string) string {
 	return "\x00item:" + strconv.Itoa(order)
 }
 
-func rankPaletteEntries(items []command.Item, query string) ([]paletteEntry, []command.Item) {
+func rankPaletteEntries(items []command.Item, query string) []paletteEntry {
 	groups := lookupCommandGroups(items)
 	terms := strings.Fields(query)
 	queries := make([][]rune, len(terms))
@@ -137,26 +137,23 @@ func rankPaletteEntries(items []command.Item, query string) ([]paletteEntry, []c
 
 	if groups == nil {
 		entries := make([]paletteEntry, len(ranked))
-		matchedItems := make([]command.Item, len(ranked))
 		for i, rc := range ranked {
 			entries[i] = paletteEntry{key: commandEntryKey(rc.order, rc.item.ID), item: rc.item}
-			matchedItems[i] = rc.item
 		}
-		return entries, matchedItems
+		return entries
 	}
 
 	// Preserve group order when unfiltered, or order groups by top match score when filtering.
 	var groupOrder []string
-	byGroup := make(map[string][]rankedCommand)
-	for _, rc := range ranked {
+	byGroup := make(map[string][]int)
+	for i, rc := range ranked {
 		if _, exists := byGroup[rc.groupLabel]; !exists {
 			groupOrder = append(groupOrder, rc.groupLabel)
 		}
-		byGroup[rc.groupLabel] = append(byGroup[rc.groupLabel], rc)
+		byGroup[rc.groupLabel] = append(byGroup[rc.groupLabel], i)
 	}
 
 	entries := make([]paletteEntry, 0, len(ranked)+len(groupOrder))
-	matchedItems := make([]command.Item, 0, len(ranked))
 	for _, grp := range groupOrder {
 		if grp != "" {
 			entries = append(entries, paletteEntry{
@@ -165,12 +162,12 @@ func rankPaletteEntries(items []command.Item, query string) ([]paletteEntry, []c
 				groupLabel: grp,
 			})
 		}
-		for _, rc := range byGroup[grp] {
+		for _, i := range byGroup[grp] {
+			rc := ranked[i]
 			entries = append(entries, paletteEntry{key: commandEntryKey(rc.order, rc.item.ID), item: rc.item})
-			matchedItems = append(matchedItems, rc.item)
 		}
 	}
-	return entries, matchedItems
+	return entries
 }
 
 func commandItemScore(item command.Item, terms [][]rune) (int, bool) {
@@ -387,7 +384,7 @@ func CommandPalette[Items ui.ListValue[command.Item]](state *command.State, item
 			catalog := readItems()
 			q := state.Query.Get()
 			ui.Untrack(func() struct{} {
-				entries, _ := rankPaletteEntries(catalog, q)
+				entries := rankPaletteEntries(catalog, q)
 				shownEntries.Set(entries)
 				curID := chosen.Peek()
 				nextIdx := -1

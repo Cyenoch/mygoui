@@ -1998,6 +1998,10 @@ func ActivityHeatmap(days []ActivityDay, options ActivityHeatmapOptions) ui.Elem
 							return
 						}
 						t := TokensOf(p.Theme())
+						var colors [5]s.Color
+						for level := range colors {
+							colors[level] = heatmapLevelColor(level, t, options.Color)
+						}
 						hl := ui.Untrack(activeHighlight)
 						hi := hoveredIdx.Peek()
 						sel := selected.Peek()
@@ -2009,7 +2013,7 @@ func ActivityHeatmap(days []ActivityDay, options ActivityHeatmapOptions) ui.Elem
 							cx := r.X + float32(col)*step
 							cy := r.Y + float32(row)*step
 							cellRect := ui.Rect{X: cx, Y: cy, W: cellSize, H: cellSize}
-							fill := heatmapLevelColor(c.level, t, options.Color)
+							fill := colors[c.level]
 							if hl >= 0 && c.level != hl {
 								fill = fill.Alpha(.22)
 							}

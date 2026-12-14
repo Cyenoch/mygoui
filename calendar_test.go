@@ -97,6 +97,30 @@ func TestRangeCalendarOrdersEndpoints(test *testing.T) {
 	}
 }
 
+func TestRangeCalendarReverseHoverAcrossMonths(t *testing.T) {
+	jan := time.Date(2026, time.January, 30, 0, 0, 0, 0, time.Local)
+	period := ui.NewSignal(ui.DateRange{Start: jan.AddDate(0, 0, -2)})
+	tester := ui.NewTesterWith(func() {
+		kit.RangeCalendar(period, "Stay").Months(2)
+	}, 720, 460, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+	if err := tester.Click("February 2, 2026"); err != nil {
+		t.Fatal(err)
+	}
+	start, ok := tester.Find("January 30, 2026")
+	if !ok {
+		t.Fatal("missing January endpoint")
+	}
+	tester.MoveTo(start.Center())
+	if day, found := tester.AccessByRole(ui.RoleButton, "January 30, 2026"); !found || !day.Checked || !period.Peek().End.IsZero() {
+		t.Fatal("hover should preview the reverse range without committing it")
+	}
+	tester.ClickAt(start.Center())
+	if got := period.Peek(); !got.Start.Equal(jan) || !got.End.Equal(jan.AddDate(0, 0, 3)) {
+		t.Fatalf("unexpected cross-month range %v", got)
+	}
+}
+
 func TestColorPickerUpdatesWellWithAlpha(test *testing.T) {
 	tint := ui.NewSignal(style.Hex("#7747ff"))
 	tester := ui.NewTesterWith(func() {

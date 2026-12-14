@@ -3,6 +3,7 @@ package mygoui_test
 import (
 	"fmt"
 	"math"
+	"slices"
 	"testing"
 	"time"
 
@@ -44,6 +45,13 @@ func TestChatThreadSendCopyTypingAndFollowEnd(t *testing.T) {
 
 		if !tester.HasText("Session started") || !tester.HasText("Initial reply") {
 			t.Fatalf("missing initial chat messages: %v", tester.Texts())
+		}
+		updated := slices.Clone(msgs.Peek())
+		updated[2].Text, updated[2].Timestamp, updated[2].Streaming = "Updated reply", "10:03", true
+		msgs.Set(updated)
+		tester.Frame()
+		if !tester.HasText("Updated reply") || !tester.HasText("10:03") || !tester.HasText("Streaming") {
+			t.Fatalf("stale message after same-ID update: %v", tester.Texts())
 		}
 
 		// Append many messages to force overflow and verify FollowEnd keeps latest visible.
@@ -161,6 +169,15 @@ func TestCommentThreadReactionsCollapseAndInlineReply(t *testing.T) {
 	if !tester.HasText("Nested follow-up") || !tester.HasText("3 comments") {
 		t.Fatalf("expected new inline reply and updated 3 comments badge, got %v", tester.Texts())
 	}
+	updated := slices.Clone(comments.Peek())
+	updated[0].Replies = slices.Clone(updated[0].Replies)
+	updated[0].Replies[0].Body = "Edited reply"
+	updated[0].Replies[0].Reactions = []kit.CommentReaction{{Emoji: "👍", Count: 7}}
+	comments.Set(updated)
+	tester.Frame()
+	if _, ok := tester.Find("React 👍 7"); !ok || !tester.HasText("Edited reply") {
+		t.Fatalf("stale nested comment: %v", tester.Texts())
+	}
 }
 
 func TestNotificationCenterFilterMarkReadDismissAndEmpty(t *testing.T) {
@@ -190,13 +207,20 @@ func TestNotificationCenterFilterMarkReadDismissAndEmpty(t *testing.T) {
 	if !tester.HasText("2 unread") || !tester.HasText("Deploy finished") {
 		t.Fatalf("expected opened notification popover, got %v", tester.Texts())
 	}
+	updated := slices.Clone(items.Peek())
+	updated[2].Title, updated[2].Description = "Edited notice", "New description"
+	items.Set(updated)
+	tester.Frame()
+	if _, ok := tester.Find("Mark unread Edited notice"); !ok || !tester.HasText("New description") {
+		t.Fatalf("stale notification: %v", tester.Texts())
+	}
 
-	// Filter Unread hides "Old notice".
+	// Filter Unread hides the edited read item.
 	if err := tester.Click("Unread"); err != nil {
 		t.Fatal(err)
 	}
 	tester.Frame()
-	if tester.HasText("Old notice") {
+	if tester.HasText("Edited notice") {
 		t.Fatal("expected Unread filter to hide read items")
 	}
 
@@ -220,6 +244,33 @@ func TestNotificationCenterFilterMarkReadDismissAndEmpty(t *testing.T) {
 	tester.Frame()
 	if !tester.HasText("All clear") {
 		t.Fatalf("expected All clear empty state after Clear read, got %v", tester.Texts())
+	}
+}
+
+func TestCarouselAutoPlayFollowsReduceMotion(t *testing.T) {
+	index := ui.NewSignal(0)
+	tester := ui.NewTester(func() {
+		kit.Carousel([]func(){func() { ui.Text("A") }, func() { ui.Text("B") }},
+			kit.CarouselOptions{Index: index, AutoPlay: time.Second, SlideWidth: 260})
+	}, 360, 240)
+	checkRetained(t, tester)
+	tester.Advance(500 * time.Millisecond)
+	if tester.Timers() != 1 {
+		t.Fatal("autoplay did not start")
+	}
+	tester.SetPreferences(ui.Preferences{ReduceMotion: true})
+	tester.Advance(2 * time.Second)
+	if tester.Timers() != 0 || index.Peek() != 0 {
+		t.Fatal("autoplay stayed active under ReduceMotion")
+	}
+	tester.SetPreferences(ui.Preferences{})
+	tester.Advance(750 * time.Millisecond)
+	if tester.Timers() != 1 || index.Peek() != 0 {
+		t.Fatal("autoplay did not restart with a full interval")
+	}
+	tester.Advance(300 * time.Millisecond)
+	if index.Peek() != 1 {
+		t.Fatal("autoplay did not advance after resuming")
 	}
 }
 

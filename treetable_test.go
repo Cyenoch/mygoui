@@ -5,6 +5,7 @@ import (
 	"errors"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -177,11 +178,51 @@ func TestTreeTableTriStateCascadeSortAndKeyboard(t *testing.T) {
 	}
 }
 
+func TestTreeTableDeepCascade(t *testing.T) {
+	const depth = 10000
+	keys := make([]int, depth)
+	for i := range keys {
+		keys[i] = i
+	}
+	selected := ui.NewSet(depth - 1)
+	var table *kit.TreeTableElement[int, int]
+	tester := ui.NewTesterWith(func() {
+		table = kit.TreeTable(keys[:1], func(i int) int { return i }, func(i int) []int {
+			return keys[i+1 : min(i+2, depth)]
+		}, []kit.TreeTableColumn[int]{{Title: "Node"}}, func(i, _ int, ctx kit.TreeTableCell) {
+			ui.Textf("Level %d", ctx.Depth)
+		}, kit.TreeTableOptions[int, int]{
+			Selectable: true, Selected: selected, Expanded: ui.NewSet(keys...), RowLabel: strconv.Itoa,
+			Style: []s.Attr{s.Height(240)},
+		})
+	}, 320, 280, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+	if err := tester.Click("Select 0"); err != nil || selected.PeekLen() != depth {
+		t.Fatalf("root cascade selected %d rows: %v", selected.PeekLen(), err)
+	}
+	table.Rows.ScrollTo(depth-1, 0)
+	tester.Advance(time.Second)
+	leaf, found := tester.Find("Select 9999")
+	grid, ok := tester.AccessByRole(ui.RoleTreeGrid, "")
+	if !found || !ok {
+		t.Fatal("missing deep leaf or grid")
+	}
+	// A guide near the right edge stays visible even when the label is far outside.
+	x, y := int(grid.Bounds.X)+44+22+11*20, int(leaf.Center().Y)
+	img := tester.Image()
+	if img.RGBAAt(x, y) == img.RGBAAt(x-5, y) {
+		t.Fatal("clipped a visible ancestor guide on the last row")
+	}
+	if err := tester.Click("Select 9999"); err != nil || selected.PeekLen() != 0 {
+		t.Fatalf("leaf deselection left %d rows selected: %v", selected.PeekLen(), err)
+	}
+}
+
 func TestTreeTableLazyLoadAndRetry(t *testing.T) {
 	failFirst := true
 	roots := []*ttNode{{id: "remote", name: "Remote cluster", lazy: true}}
 	expanded := ui.NewSet[string]()
-	selected := ui.NewSet[string]()
+	selected := ui.NewSet("external")
 	cols := []kit.TreeTableColumn[*ttNode]{{ID: "name", Title: "Name"}}
 	tester := ui.NewTesterWith(func() {
 		kit.TreeTable(roots, func(n *ttNode) string { return n.id }, nil, cols,
@@ -231,7 +272,7 @@ func TestTreeTableLazyLoadAndRetry(t *testing.T) {
 			break
 		}
 	}
-	if !tester.HasExactText("pod-1") || !selected.PeekHas("pod-1") {
+	if !tester.HasExactText("pod-1") || !selected.PeekHas("pod-1") || !selected.PeekHas("external") {
 		t.Fatalf("retry did not load or auto-select child: texts=%v sel=%v", tester.Texts(), selected.PeekKeys())
 	}
 }
@@ -405,4 +446,19 @@ func TestTreeTableInitialExpandedLazyAndStaleSelection(t *testing.T) {
 	if !tester.HasExactText("pod-1") {
 		t.Fatalf("initially expanded lazy node never loaded: %v", tester.Texts())
 	}
+	// Equal-sized replacements move the header through mixed, on, then off.
+	x, y := int(headCheck.Bounds.Center().X)+3, int(headCheck.Bounds.Center().Y)
+	selected.Replace("pod-1")
+	tester.Advance(time.Second)
+	mixed := tester.Image().RGBAAt(x, y)
+	selected.Replace("remote")
+	tester.Advance(time.Second)
+	on := tester.Image().RGBAAt(x, y)
+	selected.Replace("external")
+	tester.Advance(time.Second)
+	off := tester.Image().RGBAAt(x, y)
+	if mixed == off || on == mixed || on == off {
+		t.Fatalf("header did not distinguish mixed, on, off: %v %v %v", mixed, on, off)
+	}
+	checkColor(t, tester, x, y, darkTokens.Surface)
 }

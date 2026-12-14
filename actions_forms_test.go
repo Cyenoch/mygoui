@@ -1000,6 +1000,18 @@ func TestDocumentTabsDragPinBoundaryDeleteFocusAndReactiveUpdates(t *testing.T) 
 		if !tester.HasExactText("beta_renamed.go") {
 			t.Fatalf("expected reactive title update to beta_renamed.go, texts=%v", tester.Texts())
 		}
+		if alpha, ok := tester.AccessByRole(ui.RoleTab, "alpha.go"); !ok || !alpha.Disabled {
+			t.Fatal("reordered alpha tab should be disabled")
+		}
+		clean, ok := tester.Find("Close tab beta_renamed.go")
+		updated = slices.Clone(updated)
+		updated[1].Dirty = true
+		tabs.Set(updated)
+		tester.Advance(time.Second)
+		dirty, found := tester.Find("Close tab beta_renamed.go")
+		if !ok || !found || dirty.X <= clean.X {
+			t.Fatal("dirty marker did not appear before the renamed close button")
+		}
 	}
 }
 

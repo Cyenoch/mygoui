@@ -19,6 +19,10 @@ description: >-
 
 ## 2. Verified MyGo (`v1.0.0-beta.13`) Rendering & Runtime Pitfalls
 
+- **Share theme-only styles** with one `ui.NewMemo` per popup or homogeneous group. Apply `s.Dynamic(colors)` before row overrides and keep interactive state local.
+- **Subscribe once for set aggregates** with `Set.Len()` and scan via `PeekHas`. Equal-size `Replace` can change membership. Keep `Has` for individual rows.
+- **Use `ui.For` row values directly** with stable unique keys and immutable snapshots. Copy edited slices including nested replies and reactions. Changed rows remount, moved rows retain identity.
+- **Traverse deep trees iteratively** to avoid WASM stack overflow at 10,000 levels. Preserve sibling order with a pending-sibling stack and use reverse preorder for child-before-parent aggregation.
 - **Use the two GPU paths for `ScrollArea` edge fades (v0.5.4)**:
   - For a matching opaque background set `FadeEdges: true, FadeColor: s.Palette.Surface` (or `s.Palette.Background`). `DrawOver` paints smooth gradient strips without a framebuffer. Omit `FadeColor` over images, gradients or Vibrancy to fade the composited layer via `ColorEffect`.
   - The 36-card Chrome WebGL 2 prototype (390×844, DPR 3, M5 Pro) measured median synchronous wheel RAF times of 0.7 ms for a matching solid overlay and 2.6 ms for `ColorEffect` on a checkerboard. Profile the actual screen on target hardware.

@@ -41,14 +41,12 @@ type jsonNode struct {
 }
 
 type jsonRow struct {
-	Node    *jsonNode
-	Open    bool
-	Matched bool
+	Node *jsonNode
+	Open bool
 }
 
 type jsonSearchResult struct {
 	needle     string
-	matched    map[string]bool
 	ancestors  map[string]bool
 	matchPaths []string
 }
@@ -267,7 +265,7 @@ func collectAllBranches(node *jsonNode, out map[string]bool) {
 	}
 }
 
-func searchJSONTree(node *jsonNode, needle string, matched, ancestors map[string]bool, matchPaths *[]string) bool {
+func searchJSONTree(node *jsonNode, needle string, ancestors map[string]bool, matchPaths *[]string) bool {
 	if node == nil {
 		return false
 	}
@@ -279,12 +277,11 @@ func searchJSONTree(node *jsonNode, needle string, matched, ancestors map[string
 		hit = true
 	}
 	if hit {
-		matched[node.Path] = true
 		*matchPaths = append(*matchPaths, node.Path)
 	}
 	childHit := false
 	for _, ch := range node.Children {
-		if searchJSONTree(ch, needle, matched, ancestors, matchPaths) {
+		if searchJSONTree(ch, needle, ancestors, matchPaths) {
 			childHit = true
 		}
 	}
@@ -383,7 +380,6 @@ func JSONViewer(data any, options JSONViewerOptions) ui.Element {
 	}
 
 	treeRoot := buildJSONTree(parsed, rootName, rootName, -1, 0, map[uintptr]bool{})
-	fullPretty := jsonCopyPayload(treeRoot)
 
 	initialExpanded := map[string]bool{}
 	collectBranchesToDepth(treeRoot, expandDepth, initialExpanded)
@@ -417,13 +413,11 @@ func JSONViewer(data any, options JSONViewerOptions) ui.Element {
 		if needle == "" {
 			return jsonSearchResult{}
 		}
-		matched := map[string]bool{}
 		ancestors := map[string]bool{}
 		var matchPaths []string
-		searchJSONTree(treeRoot, needle, matched, ancestors, &matchPaths)
+		searchJSONTree(treeRoot, needle, ancestors, &matchPaths)
 		return jsonSearchResult{
 			needle:     needle,
-			matched:    matched,
 			ancestors:  ancestors,
 			matchPaths: matchPaths,
 		}
@@ -441,14 +435,13 @@ func JSONViewer(data any, options JSONViewerOptions) ui.Element {
 		walk = func(n *jsonNode) {
 			isBranch := n.Kind == jsonObject || n.Kind == jsonArray
 			isOpen := isBranch && (exp[n.Path] || (sr.ancestors != nil && sr.ancestors[n.Path] && !closed[n.Path]))
-			openByPath[n.Path] = isOpen
 			rowIndexByPath[n.Path] = len(rows)
 			rows = append(rows, jsonRow{
-				Node:    n,
-				Open:    isOpen,
-				Matched: sr.matched != nil && sr.matched[n.Path],
+				Node: n,
+				Open: isOpen,
 			})
 			if isOpen {
+				openByPath[n.Path] = true
 				for _, ch := range n.Children {
 					walk(ch)
 				}
@@ -529,6 +522,7 @@ func JSONViewer(data any, options JSONViewerOptions) ui.Element {
 	root := viewerPanel(options.Label, options.Style, tokens)
 	return root.Children(func() {
 		if !options.HideToolbar {
+			fullPretty := jsonCopyPayload(treeRoot)
 			ui.Row().BaseStyle(
 				s.Direction(s.Horizontal), s.Align(s.Center), s.Width(s.Fill), s.MinHeight(46),
 				s.Padding(7, 10), s.Gap(4), s.BorderWidth(0, 0, 1, 0),

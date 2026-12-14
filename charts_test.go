@@ -1,6 +1,7 @@
 package mygoui_test
 
 import (
+	"fmt"
 	"math"
 	"slices"
 	"testing"
@@ -245,6 +246,38 @@ func TestActivityHeatmapSelectionAndLegendLevels(t *testing.T) {
 	tester.Frame()
 	if selected.Peek() == "" {
 		t.Fatal("expected Enter on ActivityHeatmap grid to select a date")
+	}
+}
+
+func TestActivityHeatmapMatchesLegendAcrossThemes(t *testing.T) {
+	var days []kit.ActivityDay
+	for i := range 5 {
+		days = append(days, kit.ActivityDay{Date: fmt.Sprintf("2025-05-%02d", 4+i), Count: i})
+	}
+	theme := ui.NewSignal(kit.Palette(false, kit.Blue).Theme())
+	tester := ui.NewTesterWith(func() {
+		kit.ThemeScope(theme, func() { kit.ActivityHeatmap(days, kit.ActivityHeatmapOptions{}) })
+	}, 540, 320, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+	for _, dark := range []bool{false, true} {
+		theme.Set(kit.Palette(dark, kit.Blue).Theme())
+		tester.Advance(time.Second)
+		grid, ok := tester.AccessByRole(ui.RoleGrid, "")
+		if !ok {
+			t.Fatal("missing grid")
+		}
+		img := tester.Image()
+		for level := range 5 {
+			swatch, found := tester.Find(fmt.Sprintf("Activity level %d", level))
+			if !found {
+				t.Fatalf("missing swatch %d", level)
+			}
+			got := img.RGBAAt(int(grid.Bounds.X)+6, int(grid.Bounds.Y)+6+15*level)
+			want := img.RGBAAt(int(swatch.Center().X), int(swatch.Center().Y))
+			if got != want {
+				t.Fatalf("dark=%v level=%d cell=%v legend=%v", dark, level, got, want)
+			}
+		}
 	}
 }
 

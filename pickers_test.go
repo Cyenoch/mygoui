@@ -12,14 +12,17 @@ import (
 
 func TestSelectKeepsStoredValueAndReturnsFocus(test *testing.T) {
 	unit := ui.NewSignal("km")
+	theme := ui.NewSignal(kit.Palette(false, kit.Blue).Theme())
 	labels := map[string]string{"km": "Kilometres", "mi": "Miles"}
 	tester := ui.NewTesterWith(func() {
-		kit.Select(unit, []string{"km", "mi"}, kit.SelectOptions{
-			Label: "Distance", Name: func(value string) string { return labels[value] },
-			Trigger: kit.Override{Style: []style.Attr{style.Width(180)}},
-			Item: func(value string) kit.Override {
-				return kit.Override{Trailing: func() { ui.Text(value) }}
-			},
+		kit.ThemeScope(theme, func() {
+			kit.Select(unit, []string{"km", "mi"}, kit.SelectOptions{
+				Label: "Distance", Name: func(value string) string { return labels[value] },
+				Trigger: kit.Override{Style: []style.Attr{style.Width(180)}},
+				Item: func(value string) kit.Override {
+					return kit.Override{Trailing: func() { ui.Text(value) }}
+				},
+			})
 		})
 	}, 360, 260, ui.TesterOptions{ReduceMotion: true})
 	checkRetained(test, tester)
@@ -27,6 +30,16 @@ func TestSelectKeepsStoredValueAndReturnsFocus(test *testing.T) {
 		test.Fatal(err)
 	}
 	tester.Key(0, ui.KeySpace)
+	dark := kit.Palette(true, kit.Blue)
+	theme.Set(dark.Theme())
+	tester.Advance(time.Second)
+	row, ok := tester.Find("Miles")
+	if !ok {
+		test.Fatal("missing option after local theme change")
+	}
+	tester.MoveTo(row.Center())
+	tester.Advance(time.Second)
+	checkColor(test, tester, int(row.X)+4, int(row.Center().Y), dark.SurfaceMuted)
 	if !tester.HasExactText("mi") {
 		test.Fatal("custom option missing")
 	}
@@ -222,9 +235,10 @@ func TestMultiSelectChipsOverflowAndClear(test *testing.T) {
 
 func TestComboboxPopupMatchesShellWidthAndNeutralHighlight(test *testing.T) {
 	tokens := kit.Palette(false, kit.Violet)
+	theme := ui.NewSignal(tokens.Theme())
 	city := ui.NewSignal("Taipei")
 	tester := ui.NewTesterWith(func() {
-		kit.ThemeScope(tokens.Theme(), func() {
+		kit.ThemeScope(theme, func() {
 			ui.Column().Style(style.Padding(16)).Children(func() {
 				kit.Combobox(city, []string{"Taipei", "Tainan", "Taichung"}, kit.InputOptions{
 					Label: "City", Style: []style.Attr{style.Width(240)},
@@ -251,6 +265,10 @@ func TestComboboxPopupMatchesShellWidthAndNeutralHighlight(test *testing.T) {
 		test.Fatal("missing highlighted option")
 	}
 	checkColor(test, tester, int(row.X)+4, int(row.Center().Y), tokens.SurfaceMuted)
+	dark := kit.Palette(true, kit.Violet)
+	theme.Set(dark.Theme())
+	tester.Advance(time.Second)
+	checkColor(test, tester, int(row.X)+4, int(row.Center().Y), dark.SurfaceMuted)
 }
 
 func TestTagInputVerticalAlignmentAndNeutralFocus(test *testing.T) {
@@ -459,13 +477,17 @@ func TestTagInputInFieldBindingAndAsyncQueryReopen(test *testing.T) {
 		test.Fatal("empty async suggestions should not show popup yet")
 	}
 
-	suggestions.Set([]string{"go", "golang"})
+	suggestions.Set([]string{"ada", "Ada", "go", "golang"})
 	tester.Advance(time.Second)
 	if _, open := tester.AccessByRole(ui.RoleList, ""); !open || !tester.HasExactText("golang") {
 		test.Fatalf("async suggestions arrival did not open TagInput popup; texts=%v", tester.Texts())
 	}
 	if ed, ok := tester.AccessByRole(ui.RoleComboBox, "Tags"); !ok || !ed.Expanded {
 		test.Fatalf("TagInput Query did not reflect Expanded=true: %+v ok=%v", ed, ok)
+	}
+	tester.Key(0, ui.KeyEnter)
+	if !slices.Equal(tags.Peek(), []string{"ada", "Ada"}) {
+		test.Fatalf("expected first suggestion with distinct case, got %v", tags.Peek())
 	}
 }
 
