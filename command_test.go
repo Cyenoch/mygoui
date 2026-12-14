@@ -127,3 +127,49 @@ func TestCommandPaletteNeutralHighlightEscAndEmptyState(test *testing.T) {
 		test.Fatal("ESC button did not close palette")
 	}
 }
+
+func TestCommandPaletteFuzzyPrefixExactEmptyIDAndHeaderSemantics(test *testing.T) {
+	tokens := kit.Palette(false, kit.Neutral)
+	state := command.NewState()
+	chosenID := "<unset>"
+	items := kit.GroupCommands(
+		kit.CommandGroup{Label: "Recent", Items: []command.Item{
+			{ID: "", Title: "Untitled workspace"},
+			{ID: "nonprefix", Title: "Go to open symbol"},
+			{ID: "prefix", Title: "Open recent"},
+			{ID: "exact", Title: "open"},
+		}},
+	)
+	tester := ui.NewTesterWith(func() {
+		kit.ThemeScope(tokens.Theme(), func() {
+			kit.CommandPalette(state, items, func(id string) { chosenID = id })
+		})
+	}, 640, 440, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(test, tester)
+
+	// Open and enter item with empty ID "": key sentinel separation lets it execute and return "".
+	tester.Key(ui.Cmd, ui.KeyK)
+	tester.Frame()
+	if hdr, found := tester.Find("Recent"); !found {
+		test.Fatal("missing group header")
+	} else {
+		_ = hdr
+	}
+	if acc, found := tester.AccessByRole(ui.RoleHeading, "Recent"); !found || acc.Disabled {
+		test.Fatalf("group header should have heading role without disabled state: found=%v acc=%+v", found, acc)
+	}
+	tester.Key(0, ui.KeyEnter)
+	if chosenID != "" {
+		test.Fatalf("empty ID command did not invoke choose with empty string: %q", chosenID)
+	}
+
+	// Reopen and query "open": exact match "open" ranks above prefix "Open recent" and non-prefix "Go to open symbol".
+	state.Open.Set(true)
+	tester.Frame()
+	tester.Type("open")
+	tester.Frame()
+	tester.Key(0, ui.KeyEnter)
+	if chosenID != "exact" {
+		test.Fatalf("expected exact match 'open' to rank first, chose %q", chosenID)
+	}
+}

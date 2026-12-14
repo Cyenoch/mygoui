@@ -56,13 +56,13 @@ var (
 	)
 	toastActionFace = style.Of(
 		buttonStyle,
-		style.Height(28), style.MinHeight(28), style.Padding(0, 12), style.Radius(Radii.Pill),
+		style.Height(28), style.MinHeight(28), style.Margin(-4, 0), style.Padding(0, 12), style.Radius(Radii.Pill),
 		style.BorderWidth(1), style.FontSize(TypeScale.XS),
 		buttonPress,
 	)
 	toastCloseFace = style.Of(
 		buttonStyle,
-		style.Size(28), style.MinHeight(28), style.Padding(0), style.Radius(Radii.Pill),
+		style.Size(28), style.MinHeight(28), style.Margin(-4, 0), style.Padding(0), style.Radius(Radii.Pill),
 		style.BorderWidth(1), style.BorderColor(style.Transparent),
 		buttonPress,
 	)
@@ -119,24 +119,34 @@ func toastSemanticColor(toastType string, t Tokens) style.Color {
 }
 
 type toastDeckEntry struct {
-	id       string
-	seq      uint64
-	hovered  bool
-	departed bool
-	focusEl  ui.Element
-	hasFocus func() bool
+	id        string
+	seq       uint64
+	hovered   bool
+	dragging  bool
+	departed  bool
+	lastDepth int
+	lastTotal int
+	focusEl   ui.Element
+	hasFocus  func() bool
 }
 
 type toastDeck struct {
 	window      *ui.Context
+	viewportEl  ui.Element
 	visibleCap  int
 	nextSeq     uint64
 	seqByID     map[string]uint64
 	entries     []*toastDeckEntry
 	orderSig    *ui.Signal[[]*toastDeckEntry]
 	hullHovered *ui.Signal[bool]
-	deckHovered *ui.Memo[bool]
+	hoverCount  *ui.Signal[int]
+	dragCount   *ui.Signal[int]
+	hoverHeld   *ui.Signal[bool]
+	cancelHold  func()
+	expanded    *ui.Memo[bool]
 }
+
+const toastHoverGrace = 80 * time.Millisecond
 
 func newToastDeck(window *ui.Context, visibleCap int) *toastDeck {
 	if visibleCap <= 0 {
@@ -148,19 +158,77 @@ func newToastDeck(window *ui.Context, visibleCap int) *toastDeck {
 		seqByID:     make(map[string]uint64, 16),
 		orderSig:    ui.NewSignalFunc[[]*toastDeckEntry](nil, nil).OwnedWrite(),
 		hullHovered: ui.NewSignal(false).OwnedWrite(),
+		hoverCount:  ui.NewSignal(0).OwnedWrite(),
+		dragCount:   ui.NewSignal(0).OwnedWrite(),
+		hoverHeld:   ui.NewSignal(false).OwnedWrite(),
 	}
-	d.deckHovered = ui.NewMemo(func() bool {
-		if d.hullHovered.Get() {
-			return true
-		}
-		for _, item := range d.orderSig.Get() {
-			if item.hovered {
-				return true
-			}
-		}
-		return false
+	d.expanded = ui.NewMemo(func() bool {
+		return d.hullHovered.Get() ||
+			d.hoverCount.Get() > 0 ||
+			d.dragCount.Get() > 0 ||
+			d.hoverHeld.Get() ||
+			(d.viewportEl.Valid() && d.viewportEl.FocusWithin())
 	})
+	ui.OnCleanup(d.clearHold)
 	return d
+}
+
+func (d *toastDeck) clearHold() {
+	if d.cancelHold != nil {
+		d.cancelHold()
+		d.cancelHold = nil
+	}
+}
+
+func (d *toastDeck) updateHoverHold(left bool) {
+	if d.hullHovered.Peek() || d.hoverCount.Peek() > 0 || d.dragCount.Peek() > 0 {
+		d.clearHold()
+		d.hoverHeld.Set(false)
+		return
+	}
+	if !left {
+		return
+	}
+	d.clearHold()
+	d.hoverHeld.Set(true)
+	d.cancelHold = d.window.After(toastHoverGrace, func() {
+		d.cancelHold = nil
+		d.hoverHeld.Set(false)
+	})
+}
+
+func (d *toastDeck) setHullHovered(on bool) {
+	if d.hullHovered.Peek() == on {
+		return
+	}
+	d.hullHovered.Set(on)
+	d.updateHoverHold(!on)
+}
+
+func (d *toastDeck) setHovered(entry *toastDeckEntry, on bool) {
+	if entry == nil || entry.hovered == on {
+		return
+	}
+	entry.hovered = on
+	delta := -1
+	if on {
+		delta = 1
+	}
+	d.hoverCount.Set(max(0, d.hoverCount.Peek()+delta))
+	d.updateHoverHold(!on)
+}
+
+func (d *toastDeck) setDragging(entry *toastDeckEntry, on bool) {
+	if entry == nil || entry.dragging == on {
+		return
+	}
+	entry.dragging = on
+	delta := -1
+	if on {
+		delta = 1
+	}
+	d.dragCount.Set(max(0, d.dragCount.Peek()+delta))
+	d.updateHoverHold(!on)
 }
 
 func (d *toastDeck) syncOrder() {
@@ -198,26 +266,11 @@ func (d *toastDeck) register(id string, focusEl ui.Element, hasFocus func() bool
 	// Replace an existing in-place update without shifting its deck position.
 	for _, item := range d.entries {
 		if item.id == id && !item.departed {
-			item.departed = true
+			d.markDeparted(item, false)
 		}
 	}
 	entry := &toastDeckEntry{id: id, seq: seq, focusEl: focusEl, hasFocus: hasFocus}
 	d.entries = append(d.entries, entry)
-
-	// Adding a new entry beyond visibleCap evicts the oldest non-departed entry from view.
-	activeCount := 0
-	var oldest *toastDeckEntry
-	for _, item := range d.entries {
-		if !item.departed {
-			activeCount++
-			if oldest == nil || item.seq < oldest.seq {
-				oldest = item
-			}
-		}
-	}
-	if activeCount > d.visibleCap && oldest != nil && oldest != entry {
-		oldest.departed = true
-	}
 	d.syncOrder()
 	return entry
 }
@@ -229,9 +282,19 @@ func (d *toastDeck) markDeparted(entry *toastDeckEntry, closedByUser bool) {
 	if entry.departed {
 		return
 	}
+	active := d.orderSig.Peek()
+	total := len(active)
+	for idx, item := range active {
+		if item == entry {
+			entry.lastDepth = total - 1 - idx
+			entry.lastTotal = total
+			break
+		}
+	}
 	hadFocus := entry.hasFocus != nil && entry.hasFocus()
 	entry.departed = true
-	entry.hovered = false
+	d.setHovered(entry, false)
+	d.setDragging(entry, false)
 	d.syncOrder()
 	if hadFocus {
 		d.focusNewest()
@@ -244,6 +307,8 @@ func (d *toastDeck) remove(entry *toastDeckEntry) {
 		return
 	}
 	hadFocus := entry.hasFocus != nil && entry.hasFocus()
+	d.setHovered(entry, false)
+	d.setDragging(entry, false)
 	d.entries = slices.Delete(d.entries, idx, idx+1)
 	d.syncOrder()
 	if hadFocus {
@@ -265,12 +330,17 @@ func (d *toastDeck) focusNewest() {
 func (d *toastDeck) positionOf(entry *toastDeckEntry) (depth, total int) {
 	active := d.orderSig.Get()
 	total = len(active)
-	for idx, item := range active {
-		if item == entry {
-			return total - 1 - idx, total
+	if !entry.departed {
+		for idx, item := range active {
+			if item == entry {
+				depth = total - 1 - idx
+				entry.lastDepth = depth
+				entry.lastTotal = total
+				return depth, total
+			}
 		}
 	}
-	return 0, max(total, 1)
+	return entry.lastDepth, max(entry.lastTotal, max(total, 1))
 }
 
 func ToastStack(options ToastOptions) {
@@ -286,26 +356,23 @@ func ToastStack(options ToastOptions) {
 	}
 	deck := newToastDeck(window, options.VisibleCount)
 	isTop := options.Position.isTop()
-	var viewportEl ui.Element
 
 	ui.Shortcut(0, ui.KeyF6, func() {
-		if viewportEl.Valid() && !viewportEl.FocusWithin() {
+		if deck.viewportEl.Valid() && !deck.viewportEl.FocusWithin() {
 			deck.focusNewest()
 		}
 	})
 
 	ui.ToastViewportBase(func(viewport ui.Element) {
-		viewportEl = viewport
+		deck.viewportEl = viewport
 		viewport.BaseStyle(toastBaseViewport, toastViewportPlacement(options.Position)).Style(options.Style...)
 		// Transparent hover hull behind cards so moving across expanded gaps keeps the deck open.
 		viewport.Children(func() {
 			ui.Box().BaseStyle(style.Position(style.Absolute), style.Insets(0), style.ZIndex(0)).
-				OnHover(func(in bool) { deck.hullHovered.Set(in) })
+				OnHover(deck.setHullHovered)
 		})
 	}, func(parts ui.ToastParts) {
-		expanded := ui.NewMemo(func() bool {
-			return deck.deckHovered.Get() || (viewportEl.Valid() && viewportEl.FocusWithin())
-		})
+		expanded := deck.expanded
 		reduceMotion := func() bool {
 			prefs := window.Preferences()
 			return prefs.ReduceMotion
@@ -340,26 +407,29 @@ func ToastStack(options ToastOptions) {
 		entry = deck.register(parts.Toast.ID, ui.Element{}, func() bool {
 			return parts.Root.Valid() && parts.Root.FocusWithin()
 		})
-		parts.Root.OnHover(func(in bool) {
-			entry.hovered = in
-			deck.syncOrder()
-		})
+		ui.Watch(dragging.Get, func(on, _ bool) { deck.setDragging(entry, on) })
+		parts.Root.OnHover(func(in bool) { deck.setHovered(entry, in) })
 		ui.OnCleanup(func() {
 			deck.remove(entry)
 		})
 
-		parts.Root.BaseStyle(style.Width(style.Fill)).Style(sDynamicToastSlot(entry, deck, expanded, isTop, reduceMotion, enterOffsetY))
+		parts.Root.BaseStyle(style.Width(style.Fill)).
+			Hidden(func() bool {
+				depth, _ := deck.positionOf(entry)
+				return depth >= deck.visibleCap
+			}).
+			Style(sDynamicToastSlot(entry, deck, expanded, isTop, reduceMotion, enterOffsetY))
 
 		parts.Root.Children(func() {
 			cardEl = ui.Row().BaseStyle(toastCardShell, toastCardMotion).
 				Style(sDynamicToastCard(entry, deck, expanded, isTop, tokens)).
 				Style(options.RowStyle...).
 				Style(ui.LiveOpacity(func() float32 {
-					x := dragShown.Get().X
-					if x <= 0 {
+					dist := float32(math.Abs(float64(dragShown.Get().X)))
+					if dist <= 0 {
 						return 1
 					}
-					return max(0.25, 1-min(x/toastSwipeFadeDist, 1)*0.75)
+					return max(0.25, 1-min(dist/toastSwipeFadeDist, 1)*0.75)
 				}))
 
 			cardEl.Draggable(dragOffset, ui.DraggableOptions{
@@ -482,6 +552,9 @@ func sDynamicToastSlot(entry *toastDeckEntry, deck *toastDeck, expanded *ui.Memo
 			)
 		}
 		isExpanded := expanded.Get()
+		if depth >= deck.visibleCap {
+			return style.Of(base, style.Height(0), style.Margin(0), style.Opacity(0))
+		}
 		if depth > 0 && !isExpanded {
 			return style.Of(base, style.Height(toastDeckPeek), style.Margin(0))
 		}

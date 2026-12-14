@@ -182,3 +182,64 @@ func TestMenusAndSplitButtonMatchUiarcUnderVioletAccent(test *testing.T) {
 	}
 	checkColor(test, tester, int(dupRect.X+8), int(dupRect.Center().Y), tokens.SurfaceMuted)
 }
+
+func TestContextMenuHighlightUnderVioletAndDropdownModifiers(test *testing.T) {
+	tokens := kit.Palette(false, kit.Violet)
+	hidden := ui.NewSignal(false)
+	var dropRect ui.Rect
+	tester := ui.NewTesterWith(func() {
+		kit.ThemeScope(tokens.Theme(), func() {
+			ui.Column().Style(style.Width(360), style.Padding(20), style.Gap(12)).Children(func() {
+				kit.DropdownMenu("StretchedMenu", func(m *ui.Menu) {
+					m.Item("Action")
+				}, kit.DropdownOptions{}).
+					Hidden(hidden.Get).
+					Style(style.Width(style.Fill))
+
+				kit.ContextMenu(ui.Button("Target"), func(m *ui.Menu) {
+					m.Item("Open").Shortcut(ui.Cmd, ui.KeyO)
+					m.Item("Duplicate")
+					m.Separator()
+					m.Item("Delete").Danger()
+				})
+			})
+		})
+	}, 520, 380, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(test, tester)
+
+	// Width(Fill) on DropdownMenu's returned element stretches the visible button (360 - 40 = 320px).
+	var ok bool
+	dropRect, ok = tester.Find("StretchedMenu")
+	if !ok || dropRect.W < 300 {
+		test.Fatalf("DropdownMenu Width(Fill) did not reach outer width: %v", dropRect)
+	}
+	hidden.Set(true)
+	tester.Frame()
+	if _, visible := tester.Find("StretchedMenu"); visible {
+		test.Fatal("DropdownMenu Hidden(true) did not hide outermost wrapper")
+	}
+
+	// ContextMenu drawn fallback under Violet must highlight with SurfaceMuted (never solid Accent purple).
+	tester.SetSystemMenus(false)
+	if err := tester.RightClick("Target"); err != nil {
+		test.Fatal(err)
+	}
+	tester.Advance(time.Second)
+	tester.Key(0, ui.KeyDown)
+	tester.Advance(time.Second)
+	openRect, okOpen := tester.Find("Open")
+	if !okOpen {
+		test.Fatal("ContextMenu Open item missing")
+	}
+	checkColor(test, tester, int(openRect.X+8), int(openRect.Center().Y), tokens.SurfaceMuted)
+
+	if err := tester.Hover("Duplicate"); err != nil {
+		test.Fatal(err)
+	}
+	tester.Advance(time.Second)
+	dupRect, okDup := tester.Find("Duplicate")
+	if !okDup {
+		test.Fatal("ContextMenu Duplicate item missing")
+	}
+	checkColor(test, tester, int(dupRect.X+8), int(dupRect.Center().Y), tokens.SurfaceMuted)
+}

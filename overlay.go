@@ -86,6 +86,13 @@ var (
 		style.Enter(style.Scale(.96), style.Y(8), style.Opacity(0)),
 		style.Exit(style.Scale(.98), style.Y(4), style.Opacity(0)),
 	)
+	alertPanelFace = style.Of(
+		modalFace,
+		style.Width(420), style.Radius(modalCornerRadius),
+		style.Padding(22), style.Gap(10),
+		style.Enter(style.Scale(.96), style.Y(8), style.Opacity(0)),
+		style.Exit(style.Scale(.98), style.Y(4), style.Opacity(0)),
+	)
 	sheetFace = style.Of(
 		modalFace,
 		style.Width(style.Fill), style.MaxWidth(sheetMaxWidth),
@@ -284,7 +291,11 @@ func modal(open *ui.Signal[bool], options ModalOptions, backdropFace, panelFace 
 		if setupPanel != nil {
 			setupPanel(panel)
 		}
-		namedControl(panel, options.Label, options.Style)
+		a11yLabel := options.Label
+		if a11yLabel == "" {
+			a11yLabel = options.Title
+		}
+		namedControl(panel, a11yLabel, options.Style)
 		renderStructuredModalBody(open, options, isSheet, tokens, content)
 	})
 }
@@ -331,19 +342,28 @@ func Drawer(open *ui.Signal[bool], options ModalOptions, content func()) {
 
 func destructiveButtonFace(t Tokens) style.Attr {
 	fill := t.Danger
-	if t.Dark {
-		fill = t.Danger.MixOklab(t.Background, .28)
+	ink := t.Background
+	edge := neutrals[0]
+	if !t.Dark {
+		ink = neutrals[0]
+		edge = neutrals[11]
 	}
-	ink := neutrals[0]
+	hover := fill.MixOklab(edge, .08)
+	press := fill.MixOklab(edge, .16)
 	return style.Of(
 		style.Background(fill), style.TextColor(ink), style.BorderColor(fill),
-		style.Hover(style.Background(fill.MixOklab(ink, .10)), style.BorderColor(fill.MixOklab(ink, .10)), t.Shadows.RestingAttr()),
-		style.Pressed(style.Background(fill.MixOklab(ink, .18)), style.BorderColor(fill.MixOklab(ink, .18))),
-		style.Disabled(sOpacityDisabled()),
+		style.Hover(style.Background(hover), style.BorderColor(hover), t.Shadows.RestingAttr()),
+		style.Pressed(style.Background(press), style.BorderColor(press)),
+		style.Disabled(style.Opacity(.52)),
 	)
 }
 
-func sOpacityDisabled() style.Attr { return style.Opacity(.52) }
+func destructiveButton(label string, tokens func() Tokens) ui.Element {
+	el := ui.ButtonBase().BaseStyle(buttonStyle, buttonSizes[Small], style.BorderWidth(1), buttonPress).
+		Style(style.Dynamic(func() style.Attr { return destructiveButtonFace(tokens()) }))
+	labeled(el, label, Override{}, nil)
+	return el
+}
 
 func AlertDialog[Title, Message ui.StringValue](open *ui.Signal[bool], title Title, message Message, buttons ...ui.AlertButton) {
 	tokens := CurrentTokens()
@@ -356,13 +376,6 @@ func AlertDialog[Title, Message ui.StringValue](open *ui.Signal[bool], title Tit
 			def = i
 		}
 	}
-	alertPanelFace := style.Of(
-		modalFace,
-		style.MinWidth(300), style.MaxWidth(420), style.Radius(modalCornerRadius),
-		style.Padding(22), style.Gap(10),
-		style.Enter(style.Scale(.96), style.Y(8), style.Opacity(0)),
-		style.Exit(style.Scale(.98), style.Y(4), style.Opacity(0)),
-	)
 	ui.DialogBase(open, func(backdrop, panel ui.Element) {
 		backdrop.Style(dialogBackdrop).OnPointer(func(ui.PointerEvent) {})
 		panel.BaseStyle(alertPanelFace).
@@ -403,9 +416,7 @@ func AlertDialog[Title, Message ui.StringValue](open *ui.Signal[bool], title Tit
 				var el ui.Element
 				switch {
 				case b.Destructive:
-					el = ui.ButtonBase().BaseStyle(buttonStyle, buttonSizes[Small], style.BorderWidth(1), buttonPress).
-						Style(style.Dynamic(func() style.Attr { return destructiveButtonFace(tokens()) }))
-					labeled(el, b.Label, Override{}, nil)
+					el = destructiveButton(b.Label, tokens)
 				case !hasDestructive && i == def:
 					el = Button(b.Label, ButtonOptions{Variant: Primary, Size: Small})
 				default:
@@ -530,16 +541,16 @@ func Popconfirm(anchor ui.Element, open *ui.Signal[bool], options PopconfirmOpti
 				})
 			var confirmBtn ui.Element
 			if options.Destructive {
-				confirmBtn = ui.ButtonBase().BaseStyle(buttonStyle, buttonSizes[Small], style.BorderWidth(1), buttonPress).
-					Style(style.Dynamic(func() style.Attr { return destructiveButtonFace(tokens()) }))
-				labeled(confirmBtn, confirmLabel, Override{}, nil)
+				confirmBtn = destructiveButton(confirmLabel, tokens)
 			} else {
 				confirmBtn = Button(confirmLabel, ButtonOptions{Variant: Primary, Size: Small})
 			}
 			confirmBtn.Disabled(isLoading).OnClick(func() {
-				open.Set(false)
 				if options.OnConfirm != nil {
 					options.OnConfirm()
+				}
+				if !isLoading() {
+					open.Set(false)
 				}
 			})
 			if options.Destructive {

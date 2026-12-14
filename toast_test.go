@@ -290,3 +290,62 @@ func TestToastSwipeToDismissAndTopPosition(test *testing.T) {
 		test.Fatalf("horizontal swipe did not dismiss toast: closed=%v texts=%v", closed, tester.Texts())
 	}
 }
+
+func TestToastVisibleCountAndMotionExit(test *testing.T) {
+	var window *ui.Context
+	tester := ui.NewTesterWith(func() {
+		window = ui.Current()
+		kit.ToastStack(kit.ToastOptions{
+			Position:     kit.ToastBottomRight,
+			VisibleCount: 2,
+		})
+	}, 640, 440, ui.TesterOptions{ReduceMotion: false})
+	checkRetained(test, tester)
+
+	window.AddToast(ui.Toast{ID: "v1", Title: "Hidden third", Timeout: -1})
+	window.AddToast(ui.Toast{ID: "v2", Title: "Back card", Timeout: -1})
+	window.AddToast(ui.Toast{ID: "v3", Title: "Front card", Timeout: -1, Action: "Ok"})
+	tester.Advance(600 * time.Millisecond)
+
+	// VisibleCount=2 keeps "Hidden third" hidden instead of jumping on top of "Front card".
+	if tester.HasExactText("Hidden third") {
+		test.Fatalf("VisibleCount=2 rendered 3rd overflowing toast: %v", tester.Texts())
+	}
+	frontRect, okFront := tester.Find("Front card")
+	backStatus, okBack := tester.AccessByRole(ui.RoleStatus, "Back card")
+	if !okFront || !okBack {
+		test.Fatalf("expected Front and Back cards visible: front=%v back=%v", okFront, okBack)
+	}
+	if backStatus.Bounds.Y >= frontRect.Y {
+		test.Fatalf("tucked Back card did not stack behind Front card: back=%v front=%v", backStatus.Bounds, frontRect)
+	}
+
+	// Hover expands deck so "Back card" separates cleanly above "Front card".
+	if err := tester.Hover("Front card"); err != nil {
+		test.Fatal(err)
+	}
+	tester.Advance(400 * time.Millisecond)
+	backExp, okBackExp := tester.Find("Back card")
+	if !okBackExp || backExp.Y >= frontRect.Y-20 {
+		test.Fatalf("hover did not expand Back card cleanly: back=%v front=%v", backExp, frontRect)
+	}
+
+	// Dismissing the back card mid-motion preserves its lower depth (never jumps to front Y during exit frames).
+	backDismiss, _ := tester.Find("Back card")
+	// Click Back card's Dismiss button on the right edge of its row.
+	tester.ClickAt(ui.Point{X: backDismiss.X + backDismiss.W - 18, Y: backDismiss.Center().Y})
+	tester.Advance(60 * time.Millisecond)
+	if midBack, stillVisible := tester.Find("Back card"); stillVisible && midBack.Y > frontRect.Y+4 {
+		test.Fatalf("exiting back card jumped in front of Front card mid-exit: midBack=%v front=%v", midBack, frontRect)
+	}
+	tester.Advance(500 * time.Millisecond)
+
+	// Re-add a back toast, hover-expand -> collapse past 80ms grace -> left swipe Front card to promote "Hidden third".
+	frontNow, _ := tester.Find("Front card")
+	start := frontNow.Center()
+	tester.Drag(start, ui.Point{X: start.X - 180, Y: start.Y})
+	tester.Advance(600 * time.Millisecond)
+	if tester.HasExactText("Front card") || !tester.HasExactText("Hidden third") {
+		test.Fatalf("left swipe did not dismiss Front card and promote Hidden third: %v", tester.Texts())
+	}
+}

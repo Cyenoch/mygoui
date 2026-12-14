@@ -496,3 +496,98 @@ func TestPopconfirmAndTooltipWith(test *testing.T) {
 		test.Fatal("TooltipWith did not show on hover")
 	}
 }
+
+func TestSheetGesturesDrawerEdgesAndPopconfirmLoading(test *testing.T) {
+	sheetOpen := ui.NewSignal(false)
+	topOpen := ui.NewSignal(false)
+	bottomOpen := ui.NewSignal(false)
+	confirmOpen := ui.NewSignal(false)
+	loading := ui.NewSignal(false)
+	confirmCalls := 0
+
+	tester := ui.NewTesterWith(func() {
+		ui.Row().Style(style.Padding(24), style.Gap(12)).Children(func() {
+			anchor := kit.Button("Delete", kit.ButtonOptions{Variant: kit.Secondary}).OnClick(func() { confirmOpen.Set(true) })
+			kit.Popconfirm(anchor, confirmOpen, kit.PopconfirmOptions{
+				Title:        "Delete item?",
+				ConfirmLabel: "Confirm",
+				Destructive:  true,
+				Loading:      loading.Get,
+				OnConfirm: func() {
+					confirmCalls++
+					loading.Set(true)
+				},
+			})
+		})
+		kit.Sheet(sheetOpen, kit.ModalOptions{Title: "Upload"}, func() {
+			ui.Text("Sheet content")
+		})
+		kit.Drawer(topOpen, kit.ModalOptions{Title: "Top panel", Side: kit.DrawerTop}, func() {
+			ui.Text("Top drawer body")
+		})
+		kit.Drawer(bottomOpen, kit.ModalOptions{Title: "Edge panel", Side: kit.DrawerBottom}, func() {
+			ui.Text("Bottom drawer body")
+		})
+	}, 640, 480, ui.TesterOptions{ReduceMotion: false})
+	checkRetained(test, tester)
+
+	// Sheet: sub-threshold downward drag snaps back; large downward drag dismisses.
+	sheetOpen.Set(true)
+	tester.Advance(500 * time.Millisecond)
+	panel, ok := tester.AccessByRole(ui.RoleDialog, "Upload")
+	if !ok {
+		test.Fatal("Sheet missing title accessibility fallback")
+	}
+	dragStart := ui.Point{X: panel.Bounds.Center().X, Y: panel.Bounds.Y + 12}
+	tester.Drag(dragStart, ui.Point{X: dragStart.X, Y: dragStart.Y + 24})
+	tester.Advance(500 * time.Millisecond)
+	if !sheetOpen.Peek() || !tester.HasExactText("Sheet content") {
+		test.Fatal("sub-threshold drag closed Sheet instead of snapping back")
+	}
+	tester.Drag(dragStart, ui.Point{X: dragStart.X, Y: dragStart.Y + 220})
+	tester.Advance(600 * time.Millisecond)
+	if sheetOpen.Peek() || tester.HasExactText("Sheet content") {
+		test.Fatal("downward drag past threshold did not dismiss Sheet")
+	}
+
+	// Top Drawer docks at Y == 0 full width.
+	topOpen.Set(true)
+	tester.Advance(500 * time.Millisecond)
+	tPanel, okTop := tester.AccessByRole(ui.RoleDialog, "Top panel")
+	if !okTop || tPanel.Bounds.W != 640 || tPanel.Bounds.Y != 0 {
+		test.Fatalf("top drawer bounds unexpected: %+v", tPanel.Bounds)
+	}
+	topOpen.Set(false)
+	tester.Advance(400 * time.Millisecond)
+
+	// Bottom Drawer docks at bottom edge full width.
+	bottomOpen.Set(true)
+	tester.Advance(500 * time.Millisecond)
+	dPanel, okDrawer := tester.AccessByRole(ui.RoleDialog, "Edge panel")
+	if !okDrawer || dPanel.Bounds.W != 640 || dPanel.Bounds.Y+dPanel.Bounds.H < 479 {
+		test.Fatalf("bottom drawer bounds unexpected: %+v", dPanel.Bounds)
+	}
+	bottomOpen.Set(false)
+	tester.Advance(400 * time.Millisecond)
+
+	// Popconfirm calls OnConfirm first and refuses to close while Loading() becomes true.
+	if err := tester.Click("Delete"); err != nil {
+		test.Fatal(err)
+	}
+	tester.Advance(300 * time.Millisecond)
+	if err := tester.Click("Confirm"); err != nil {
+		test.Fatal(err)
+	}
+	if !confirmOpen.Peek() || confirmCalls != 1 {
+		test.Fatalf("Popconfirm closed while Loading became true: open=%v calls=%d", confirmOpen.Peek(), confirmCalls)
+	}
+	loading.Set(false)
+	tester.Frame()
+	if err := tester.Click("Cancel"); err != nil {
+		test.Fatal(err)
+	}
+	tester.Advance(300 * time.Millisecond)
+	if confirmOpen.Peek() || confirmCalls != 1 {
+		test.Fatalf("Popconfirm did not close after Loading cleared: open=%v calls=%d", confirmOpen.Peek(), confirmCalls)
+	}
+}

@@ -1,7 +1,6 @@
 package mygoui
 
 import (
-	"github.com/Cyenoch/mygoicons/lucide"
 	style "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -35,10 +34,17 @@ var (
 		style.Enter(style.Opacity(0), style.Y(-5), style.Scale(.97)),
 		style.Exit(style.Opacity(0), style.Y(-3), style.Scale(.985)),
 	)
+	menuHighlightFace = style.Of(
+		style.Background(neutralRowHoverBg),
+		style.TextColor(style.Palette.Text),
+	)
 	menuRowFace = style.Of(
 		style.MinHeight(34), style.Padding(0, 11), style.Gap(10),
 		style.Radius(Radii.Inner(Radii.Control, 5)),
 		style.FontSize(TypeScale.SM), style.FontWeight(TypeScale.BodyWeight),
+		style.Hover(menuHighlightFace),
+		style.Focused(menuHighlightFace),
+		style.FocusVisible(menuHighlightFace),
 	)
 	menuSeparatorFace = style.Of(
 		style.Height(1), style.Margin(4, 0), style.NoShrink(true),
@@ -98,11 +104,13 @@ func DropdownMenu[Label ui.StringValue](label Label, build func(*ui.Menu), optio
 	}
 	options.Trigger.Override = withChevron(options.Trigger.Override, options.Menu.Open.Get, tokens)
 	menuTheme := menuThemeMemo(tokens)
-	var trigger ui.Element
-	ui.Themed(menuTheme.Get).BaseStyle(style.Background(style.Transparent), style.Padding(0), style.AlignSelf(style.Start)).Children(func() {
-		trigger = menuButton(buildButton(label, options.Trigger, false), build, options.Menu)
+	wrapper := ui.Themed(menuTheme.Get).BaseStyle(style.Background(style.Transparent), style.Padding(0), style.AlignSelf(style.Start))
+	wrapper.Children(func() {
+		trigger := buildButton(label, options.Trigger, false)
+		trigger.Style(style.AlignSelf(style.Stretch))
+		menuButton(trigger, build, options.Menu)
 	})
-	return trigger
+	return wrapper
 }
 
 // ContextMenu honors MyGo's menu presentation. System menus ignore drawn styles.
@@ -166,7 +174,8 @@ func SplitButton(label string, action func(), build func(*ui.Menu), options Spli
 	trailCorners := style.Radius(0, innerRadius, innerRadius, 0)
 	isRTL := func() bool { return window.Direction() == ui.RightToLeft }
 
-	group := ui.Row().Role(ui.RoleGroup).
+	menuTheme := menuThemeMemo(tokens)
+	group := ui.Themed(menuTheme.Get).Role(ui.RoleGroup).
 		BaseStyle(splitGroupFace, style.MinHeight(height)).
 		Style(style.Dynamic(func() style.Attr {
 			t := tokens()
@@ -178,7 +187,6 @@ func SplitButton(label string, action func(), build func(*ui.Menu), options Spli
 		Style(options.Style...)
 
 	var btn, arrow ui.Element
-	menuTheme := menuThemeMemo(tokens)
 
 	group.Children(func() {
 		btn = ui.ButtonBase().Role(ui.RoleButton).Label(label).
@@ -212,44 +220,32 @@ func SplitButton(label string, action func(), build func(*ui.Menu), options Spli
 		if arrowLabel == "" {
 			arrowLabel = "More options"
 		}
-		ui.Themed(menuTheme.Get).BaseStyle(style.Background(style.Transparent), style.Padding(0), style.Direction(style.Horizontal), style.Align(style.Stretch)).Children(func() {
-			arrow = ui.ButtonBase().Role(ui.RoleButton).
-				BaseStyle(splitSegmentBase, style.Width(arrowW), style.MinHeight(height-2), style.Padding(0)).
-				Style(style.Dynamic(func() style.Attr {
-					t := tokens()
-					corners := trailCorners
-					if isRTL() {
-						corners = leadCorners
-					}
-					if options.Primary {
-						return style.Of(corners, splitPrimarySegmentColors(t, menuOpen.Get()))
-					}
-					return style.Of(corners, splitSecondarySegmentColors(t, menuOpen.Get(), true))
-				}))
-			arrow.Children(func() {
-				ui.Icon(lucide.ChevronDown()).
-					BaseStyle(style.Size(15), style.NoShrink(true), chevronMotion).
-					Style(
-						style.TextColor(func() style.Color {
-							t := tokens()
-							if options.Primary {
-								return t.Background
-							}
-							if menuOpen.Get() {
-								return t.Foreground
-							}
-							return t.TextMuted
-						}),
-						style.Rotate(func() float32 {
-							if menuOpen.Get() {
-								return 180
-							}
-							return 0
-						}),
-					).AccessHidden(true)
-			})
-			menuButton(namedControl(arrow, arrowLabel, options.ArrowStyle), build, options.Menu)
+		arrow = ui.ButtonBase().Role(ui.RoleButton).
+			BaseStyle(splitSegmentBase, style.Width(arrowW), style.MinHeight(height-2), style.Padding(0)).
+			Style(style.Dynamic(func() style.Attr {
+				t := tokens()
+				corners := trailCorners
+				if isRTL() {
+					corners = leadCorners
+				}
+				if options.Primary {
+					return style.Of(corners, splitPrimarySegmentColors(t, menuOpen.Get()))
+				}
+				return style.Of(corners, splitSecondarySegmentColors(t, menuOpen.Get(), true))
+			}))
+		arrow.Children(func() {
+			rotatingChevron(menuOpen.Get, tokens).Style(style.TextColor(func() style.Color {
+				t := tokens()
+				if options.Primary {
+					return t.Background
+				}
+				if menuOpen.Get() {
+					return t.Foreground
+				}
+				return t.TextMuted
+			}))
 		})
+		menuButton(namedControl(arrow, arrowLabel, options.ArrowStyle), build, options.Menu)
 	})
 
 	btn.OnKey(func(k ui.KeyEvent) bool {

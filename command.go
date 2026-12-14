@@ -3,13 +3,14 @@ package mygoui
 import (
 	"cmp"
 	"math"
-	"reflect"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"unicode"
 	"unicode/utf8"
+	"weak"
 
 	"github.com/Cyenoch/mygoicons/lucide"
 	style "github.com/egoist/mygo/style"
@@ -23,8 +24,8 @@ type CommandGroup struct {
 }
 
 var commandGroupRegistry struct {
-	mu    sync.RWMutex
-	byPtr map[uintptr]commandGroupMeta
+	mu      sync.RWMutex
+	byFirst map[weak.Pointer[command.Item]]commandGroupMeta
 }
 
 type commandGroupMeta struct {
@@ -55,18 +56,18 @@ func GroupCommands(groups ...CommandGroup) []command.Item {
 		}
 	}
 	if len(items) > 0 {
-		ptr := reflect.ValueOf(items).Pointer()
+		wp := weak.Make(&items[0])
 		commandGroupRegistry.mu.Lock()
-		if commandGroupRegistry.byPtr == nil {
-			commandGroupRegistry.byPtr = make(map[uintptr]commandGroupMeta)
+		if commandGroupRegistry.byFirst == nil {
+			commandGroupRegistry.byFirst = make(map[weak.Pointer[command.Item]]commandGroupMeta)
 		}
-		commandGroupRegistry.byPtr[ptr] = commandGroupMeta{length: len(items), groups: groupLabels}
+		commandGroupRegistry.byFirst[wp] = commandGroupMeta{length: len(items), groups: groupLabels}
 		commandGroupRegistry.mu.Unlock()
-		runtime.AddCleanup(&items[0], func(p uintptr) {
+		runtime.AddCleanup(&items[0], func(k weak.Pointer[command.Item]) {
 			commandGroupRegistry.mu.Lock()
-			delete(commandGroupRegistry.byPtr, p)
+			delete(commandGroupRegistry.byFirst, k)
 			commandGroupRegistry.mu.Unlock()
-		}, ptr)
+		}, wp)
 	}
 	return items
 }
@@ -75,9 +76,9 @@ func lookupCommandGroups(items []command.Item) []string {
 	if len(items) == 0 {
 		return nil
 	}
-	ptr := reflect.ValueOf(items).Pointer()
+	wp := weak.Make(&items[0])
 	commandGroupRegistry.mu.RLock()
-	meta, ok := commandGroupRegistry.byPtr[ptr]
+	meta, ok := commandGroupRegistry.byFirst[wp]
 	commandGroupRegistry.mu.RUnlock()
 	if !ok || meta.length != len(items) {
 		return nil
@@ -97,6 +98,13 @@ type rankedCommand struct {
 	groupLabel string
 	score      int
 	order      int
+}
+
+func commandEntryKey(order int, id string) string {
+	if id != "" {
+		return id
+	}
+	return "\x00item:" + strconv.Itoa(order)
 }
 
 func rankPaletteEntries(items []command.Item, query string) ([]paletteEntry, []command.Item) {
@@ -131,7 +139,7 @@ func rankPaletteEntries(items []command.Item, query string) ([]paletteEntry, []c
 		entries := make([]paletteEntry, len(ranked))
 		matchedItems := make([]command.Item, len(ranked))
 		for i, rc := range ranked {
-			entries[i] = paletteEntry{key: rc.item.ID, item: rc.item}
+			entries[i] = paletteEntry{key: commandEntryKey(rc.order, rc.item.ID), item: rc.item}
 			matchedItems[i] = rc.item
 		}
 		return entries, matchedItems
@@ -158,7 +166,7 @@ func rankPaletteEntries(items []command.Item, query string) ([]paletteEntry, []c
 			})
 		}
 		for _, rc := range byGroup[grp] {
-			entries = append(entries, paletteEntry{key: rc.item.ID, item: rc.item})
+			entries = append(entries, paletteEntry{key: commandEntryKey(rc.order, rc.item.ID), item: rc.item})
 			matchedItems = append(matchedItems, rc.item)
 		}
 	}
@@ -219,10 +227,13 @@ func commandFuzzyFrom(text string, query []rune, start int) (int, bool) {
 	if len(query) > n-start {
 		return 0, false
 	}
-	score, qi, prevMatch, prev := 0, 0, -2, rune(0)
+	score, qi, prevMatch, first, last, prev := 0, 0, -2, -1, -2, rune(0)
 	pos := 0
 	for _, r := range text {
 		if pos >= start && qi < len(query) && commandFoldEqual(r, query[qi]) {
+			if first < 0 {
+				first = pos
+			}
 			if pos == 0 {
 				score += 40
 			} else if commandWordStart(prev, r, pos) {
@@ -233,6 +244,7 @@ func commandFuzzyFrom(text string, query []rune, start int) (int, bool) {
 			} else {
 				score -= pos - prevMatch
 			}
+			last = pos
 			prevMatch = pos
 			qi++
 		}
@@ -240,6 +252,12 @@ func commandFuzzyFrom(text string, query []rune, start int) (int, bool) {
 	}
 	if qi < len(query) {
 		return 0, false
+	}
+	if first == 0 && last == len(query)-1 {
+		score += 2000
+		if n == len(query) {
+			score += 2000
+		}
 	}
 	return score, true
 }
@@ -288,7 +306,7 @@ var (
 	paletteGroupFace = style.Of(
 		style.Direction(style.Horizontal), style.Align(style.Center),
 		style.MinHeight(28), style.Padding(8, 10, 4, 10),
-		style.Background(style.Transparent),
+		style.Background(style.LightDark(light.SurfaceRaised, dark.SurfaceRaised)),
 	)
 	paletteKbdFace = style.Of(
 		style.Direction(style.Horizontal), style.Align(style.Center), style.Justify(style.Center),
@@ -342,12 +360,12 @@ func CommandPalette[Items ui.ListValue[command.Item]](state *command.State, item
 		var list *ui.ListElement[paletteEntry, string]
 		var input *ui.TextInputElement
 
-		selectableIndexOf := func(entries []paletteEntry, id string) int {
-			if id == "" {
+		selectableIndexOf := func(entries []paletteEntry, key string) int {
+			if key == "" {
 				return -1
 			}
 			for idx, e := range entries {
-				if !e.isGroup && !e.item.Disabled && e.item.ID == id {
+				if !e.isGroup && !e.item.Disabled && e.key == key {
 					return idx
 				}
 			}
@@ -357,7 +375,7 @@ func CommandPalette[Items ui.ListValue[command.Item]](state *command.State, item
 		firstSelectable := func(entries []paletteEntry) (int, string) {
 			for idx, e := range entries {
 				if !e.isGroup && !e.item.Disabled {
-					return idx, e.item.ID
+					return idx, e.key
 				}
 			}
 			return -1, ""
@@ -392,11 +410,13 @@ func CommandPalette[Items ui.ListValue[command.Item]](state *command.State, item
 			})
 		})
 
-		pick := func(id string) {
+		pick := func(key string) {
 			entries := shownEntries.Peek()
-			if idx := selectableIndexOf(entries, id); idx < 0 {
+			idx := selectableIndexOf(entries, key)
+			if idx < 0 {
 				return
 			}
+			id := entries[idx].item.ID
 			state.Open.Set(false)
 			if choose != nil {
 				choose(id)
@@ -424,7 +444,7 @@ func CommandPalette[Items ui.ListValue[command.Item]](state *command.State, item
 				}
 			}
 			if cur >= 0 && cur < len(entries) && !entries[cur].isGroup && !entries[cur].item.Disabled {
-				chosen.Set(entries[cur].item.ID)
+				chosen.Set(entries[cur].key)
 				if list != nil {
 					list.ScrollTo(cur, 0)
 				}
@@ -436,7 +456,7 @@ func CommandPalette[Items ui.ListValue[command.Item]](state *command.State, item
 			if last {
 				for idx := len(entries) - 1; idx >= 0; idx-- {
 					if !entries[idx].isGroup && !entries[idx].item.Disabled {
-						chosen.Set(entries[idx].item.ID)
+						chosen.Set(entries[idx].key)
 						if list != nil {
 							list.ScrollTo(idx, 0)
 						}
@@ -445,8 +465,8 @@ func CommandPalette[Items ui.ListValue[command.Item]](state *command.State, item
 				}
 				return
 			}
-			if idx, id := firstSelectable(entries); idx >= 0 {
-				chosen.Set(id)
+			if idx, key := firstSelectable(entries); idx >= 0 {
+				chosen.Set(key)
 				if list != nil {
 					list.ScrollTo(idx, 0)
 				}
@@ -538,19 +558,21 @@ func CommandPalette[Items ui.ListValue[command.Item]](state *command.State, item
 
 		list = ui.List(shownEntries, func(e paletteEntry) string { return e.key }, func(entry paletteEntry, row ui.ListRow) {
 			if entry.isGroup {
-				row.Element().Disabled(true).FocusRing(false).Style(paletteGroupFace)
+				row.Element().FocusRing(false).Style(paletteGroupFace)
 				ui.Text(entry.groupLabel).BaseStyle(
 					style.FontSize(TypeScale.XS), style.FontWeight(TypeScale.LabelWeight), style.SingleLine(true),
-				).Style(style.TextColor(func() style.Color { return tokens().TextMuted }))
+				).Style(style.TextColor(func() style.Color { return tokens().TextMuted })).Role(ui.RoleHeading).Level(3)
 				return
 			}
 			it := entry.item
-			row.Element().Style(style.Dynamic(func() style.Attr {
-				t := tokens()
-				return style.Of(style.Hover(style.Background(t.SurfaceMuted.Alpha(.65))))
-			})).
+			row.Element().
 				Disabled(it.Disabled).
-				OnClick(func() { pick(it.ID) })
+				OnHover(func(in bool) {
+					if in && !it.Disabled {
+						chosen.Set(entry.key)
+					}
+				}).
+				OnClick(func() { pick(entry.key) })
 			if it.Detail != "" {
 				row.Element().Description(it.Detail)
 			}
@@ -600,6 +622,7 @@ func CommandPalette[Items ui.ListValue[command.Item]](state *command.State, item
 		// Apply selection color before RowStyle: SelectionColor re-applies internal rowStyle in mygo.
 		list.SelectionColor(neutralRowHoverBg).SelectionTextColor(style.Palette.Text)
 		list.RowStyle(paletteRowFace)
+		list.Header(func(e paletteEntry) bool { return e.isGroup })
 		list.EstimatedRowHeight(38)
 		list.KeepFocus()
 		list.Label(label).Style(style.Height(height), style.MinHeight(0), style.Padding(6, 8), style.BorderWidth(0), style.Background(style.Transparent))
