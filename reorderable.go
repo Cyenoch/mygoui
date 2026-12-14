@@ -33,7 +33,7 @@ var (
 	)
 	reorderHandleFace = s.Of(
 		s.Size(36), s.Radius(8), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
-		s.Cursor(s.CursorGrab), collectionMotion,
+		s.Cursor(s.CursorGrab), inputMotion,
 	)
 )
 
@@ -50,7 +50,7 @@ func ReorderableList[Item any, Key comparable, Items ui.ListValue[Item]](
 	if selected == nil {
 		selected = ui.NewSignal(*new(Key))
 	}
-	readItems := readTreeTableItems[Item](items)
+	readItems := readListValue[Item](items)
 
 	moveItems := func(rows []int, to int) {
 		if options.OnReorder != nil {
@@ -73,7 +73,8 @@ func ReorderableList[Item any, Key comparable, Items ui.ListValue[Item]](
 			return s.Of(
 				s.Background(t.SurfaceRaised),
 				s.BorderColor(t.BorderStrong),
-				t.Shadows.RaisedAttr(),
+				s.Scale(1.015),
+				t.Shadows.FloatingAttr(),
 			)
 		}))
 

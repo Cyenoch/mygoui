@@ -18,7 +18,6 @@ type ListOptions struct {
 
 const (
 	collectionContainerRadius float32 = 16
-	collectionRowRadius       float32 = 10
 	defaultListRowHeight      float32 = 40
 	defaultTreeRowHeight      float32 = 36
 	defaultTreeIndent         float32 = 18
@@ -27,7 +26,7 @@ const (
 )
 
 var (
-	collectionMotion = ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: defaults.Duration.Fast, Ease: defaults.Ease.Standard}, Colors: true})
+	collectionRowRadius = Radii.Inner(collectionContainerRadius, 6)
 
 	listContainerFace = s.Of(s.Overflow(s.Scroll), s.MinHeight(0), s.Radius(collectionContainerRadius), s.Padding(6))
 
@@ -46,9 +45,26 @@ var (
 		s.Hover(s.Background(tableRowHoverBg)),
 	)
 
-	listRow = s.Of(choiceRow, s.Gap(8), s.Padding(0, collectionRowPadX), s.Radius(collectionRowRadius), collectionMotion, neutralRowColors)
+	listRow = s.Of(choiceRow, s.Gap(8), s.Padding(0, collectionRowPadX), s.Radius(collectionRowRadius), inputMotion, neutralRowColors)
 	treeRow = s.Of(listRow, s.Gap(6))
 )
+
+func readListValue[Item any, Items ui.ListValue[Item]](items Items) func() []Item {
+	switch src := any(items).(type) {
+	case []Item:
+		return func() []Item { return src }
+	case func() []Item:
+		return src
+	case *ui.Signal[[]Item]:
+		return src.Get
+	case *ui.Memo[[]Item]:
+		return src.Get
+	case *ui.Async[[]Item]:
+		return src.Get
+	default:
+		return func() []Item { return nil }
+	}
+}
 
 func collectionContainerStyle(tokens func() Tokens, borderless bool) s.Attr {
 	return s.Dynamic(func() s.Attr {
@@ -72,14 +88,14 @@ func drawTreeGuides(p *ui.Painter, r ui.Rect, depth int, indent, leadingOffset f
 	}
 }
 
-func treeDisclosureChevron(expanded func() bool, size float32, tokens func() Tokens) ui.Element {
-	return ui.Icon(lucide.ChevronRight()).
+func rotatingIcon(svg func() *ui.SVG, size float32, open func() bool, openAngle float32, tokens func() Tokens) ui.Element {
+	return ui.Icon(svg()).
 		BaseStyle(s.Size(size), s.NoShrink(true), chevronMotion).
 		Style(
 			s.TextColor(func() s.Color { return tokens().TextMuted }),
 			s.Rotate(func() float32 {
-				if expanded() {
-					return 90
+				if open() {
+					return openAngle
 				}
 				return 0
 			}),
@@ -130,14 +146,18 @@ func TreeView[Item any, Key comparable, Items ui.ListValue[Item]](roots Items, k
 		}
 		row(item, tr)
 	}).Indent(defaultTreeIndent).Prefix(func(tr ui.TreeRow) {
-		if d := tr.Depth(); d > 0 {
-			ui.Box().BaseStyle(s.Width(float32(d)*defaultTreeIndent), s.NoShrink(true))
-		}
-		arrow := tr.Arrow().BaseStyle(s.Width(treeArrowWidth), s.Height(16), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center))
-		if tr.HasChildren() {
-			arrow.Children(func() { treeDisclosureChevron(tr.Expanded, 14, tokens) })
-		}
+		// Group indent + arrow in a Gap(0) row so depth >= 1 chevrons stay aligned with vertical guides.
+		ui.Box().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+			if d := tr.Depth(); d > 0 {
+				ui.Box().BaseStyle(s.Width(float32(d)*defaultTreeIndent), s.NoShrink(true))
+			}
+			arrow := tr.Arrow().BaseStyle(s.Width(treeArrowWidth), s.Height(16), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center))
+			if tr.HasChildren() {
+				arrow.Children(func() { rotatingIcon(lucide.ChevronRight, 14, tr.Expanded, 90, tokens) })
+			}
+		})
 	})
 	styleList(tree.ListElement, treeRow, defaultTreeRowHeight, options, tokens)
+	tree.ListElement.MoveAnimation(defaults.Spring.Smooth)
 	return tree
 }

@@ -66,16 +66,12 @@ var (
 	)
 	filterActionsFace = s.Of(
 		s.Direction(s.Horizontal), s.Wrap(true), s.Align(s.Center),
-		s.NoShrink(true), s.Gap(8),
+		s.NoShrink(true), s.MaxWidth(s.Fill), s.MinWidth(0), s.Gap(8),
 	)
 	filterChipFace = s.Of(
 		choiceRow, s.MinHeight(ControlHeights.Small), s.Padding(0, 6, 0, 12), s.Gap(6),
 		s.Radius(Radii.Pill), s.BorderWidth(1),
 		s.Enter(s.Opacity(0), s.Scale(.9)), s.Exit(s.Opacity(0), s.Scale(.9)), chipMotion,
-	)
-	filterChipRemoveFace = s.Of(
-		buttonStyle, s.Size(22), s.Padding(0), s.Radius(Radii.Pill),
-		s.Pressed(s.Scale(.94)),
 	)
 	filterSearchOverrides = []s.Attr{
 		s.MinHeight(ControlHeights.Small), s.Height(ControlHeights.Small),
@@ -100,12 +96,8 @@ func filterToolbarAddMenu(
 		BaseStyle(buttonStyle, buttonSizes[Small], s.BorderWidth(1), s.Radius(Radii.Control)).
 		Style(s.Dynamic(func() s.Attr {
 			t := tokens()
-			isOpen := open.Get()
-			base := s.Of(
-				s.Background(t.Surface), s.TextColor(t.Foreground), s.BorderColor(t.Border),
-				s.Hover(s.Background(t.SurfaceMuted), s.BorderColor(t.BorderStrong)),
-			)
-			if isOpen {
+			base := buttonFaceFor(Secondary, t)
+			if open.Get() {
 				base = s.Of(base, s.Background(t.SurfaceMuted), s.BorderColor(t.BorderStrong))
 			}
 			return base
@@ -295,15 +287,9 @@ func FilterToolbar(filters *ui.Signal[[]FilterChip], options FilterToolbarOption
 							ui.Text(chip.Value).BaseStyle(s.FontSize(TypeScale.XS), s.FontWeight(TypeScale.LabelWeight), s.NoWrap(true)).
 								Style(s.TextColor(func() s.Color { return tokens().Foreground }))
 						}
-						ui.ButtonBase().Label("Remove " + chip.Label).
-							BaseStyle(filterChipRemoveFace).
-							Style(s.Dynamic(func() s.Attr {
-								t := tokens()
-								return s.Of(
-									s.Background(s.Transparent), s.TextColor(t.TextMuted),
-									s.Hover(s.Background(t.Border), s.TextColor(t.Foreground)),
-								)
-							})).
+						ui.ButtonBase().Label("Remove "+chip.Label).
+							BaseStyle(shellIconButtonFace, s.Size(22), s.Radius(Radii.Pill), s.Pressed(s.Scale(.94))).
+							Style(s.Dynamic(func() s.Attr { return shellIconColors(tokens()) })).
 							OnClick(func() { removeChip(chip.ID) }).
 							Children(func() {
 								ui.Icon(lucide.X()).BaseStyle(s.Size(13)).AccessHidden(true)
@@ -346,7 +332,7 @@ func FilterToolbar(filters *ui.Signal[[]FilterChip], options FilterToolbarOption
 					Size:    Small,
 					Override: Override{
 						Leading: func() { ui.Icon(lucide.X()).BaseStyle(s.Size(14)) },
-						Style:   []s.Attr{s.MinHeight(ControlHeights.Small), s.Padding(0, 10)},
+						Style:   []s.Attr{s.MinHeight(ControlHeights.Small), s.Padding(0, 10), s.AlignSelf(s.Center)},
 					},
 				}).OnClick(clearAll)
 			})

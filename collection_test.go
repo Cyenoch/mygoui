@@ -153,6 +153,46 @@ func TestTreeViewVirtualChildren(test *testing.T) {
 	}
 }
 
+func TestTreeViewDepthOneGuideAlignsWithArrowCenter(test *testing.T) {
+	kids := map[string][]string{
+		"src":        {"components"},
+		"components": {"table.go"},
+	}
+	expanded := ui.NewSet("src", "components")
+	darkTokens := kit.Palette(true, kit.Neutral)
+	tester := ui.NewTesterWith(func() {
+		kit.ThemeScope(darkTokens.Theme(), func() {
+			kit.TreeView([]string{"src"}, func(s string) string { return s }, func(s string) []string {
+				return kids[s]
+			}, func(s string, _ ui.TreeRow) {
+				ui.Text(s)
+			}, kit.ListOptions{Label: "Repo", Style: []style.Attr{style.Height(160)}}).
+				Expanded(expanded)
+		})
+	}, 320, 200, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(test, tester)
+
+	srcText, ok1 := tester.Find("src")
+	compText, ok2 := tester.Find("components")
+	leafText, ok3 := tester.Find("table.go")
+	if !ok1 || !ok2 || !ok3 {
+		test.Fatalf("missing tree items: %v %v %v", ok1, ok2, ok3)
+	}
+	// depth=1 text starts exactly 18px right of depth=0 text (no extra Gap(6) before arrow!).
+	if compText.X-srcText.X != 18 {
+		test.Fatalf("depth=1 text delta=%v, want 18 (src=%v, comp=%v)", compText.X-srcText.X, srcText.X, compText.X)
+	}
+	// level=1 guide line X under components sits at row.X + 10 + 18 + 7.
+	row, _ := tester.AccessByRole(ui.RoleTreeItem, "")
+	guideX := int(row.Bounds.X) + 10 + 18 + 7
+	guideY := int(leafText.Center().Y)
+	bg := tester.Image().RGBAAt(guideX-4, guideY)
+	got := tester.Image().RGBAAt(guideX, guideY)
+	if got == bg {
+		test.Fatalf("missing level=1 guide line at (%d,%d), got bg %v", guideX, guideY, bg)
+	}
+}
+
 func BenchmarkVirtualList(bench *testing.B) {
 	benchmarkRows(bench, func(rows []int, selected *ui.Signal[int]) *ui.ListElement[int, int] {
 		return kit.VirtualList(rows, rowKey, numberRow, kit.ListOptions{RowHeight: 32}).Select(selected)

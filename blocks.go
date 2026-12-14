@@ -83,6 +83,7 @@ type Collection[Item any, Key comparable] struct {
 }
 
 func FilterableCollection[Item any, Key comparable](collection Collection[Item, Key]) *ui.ListElement[Item, Key] {
+	tokens := CurrentTokens()
 	rows := ui.NewMemoFunc(func() []Item {
 		items := collection.Items()
 		query := strings.ToLower(strings.TrimSpace(collection.Query.Get()))
@@ -97,15 +98,13 @@ func FilterableCollection[Item any, Key comparable](collection Collection[Item, 
 	if rowFn == nil {
 		rowFn = func(item Item, row ui.ListRow) { ui.Text(collection.Name(item)).BaseStyle(style.SingleLine(true)) }
 	}
-	highlight := &ui.TextHighlight{
-		Terms: func() []string {
-			q := strings.TrimSpace(collection.Query.Get())
-			if q == "" {
-				return nil
-			}
-			return []string{q}
-		},
-	}
+	highlight := newMatchHighlight(func() []string {
+		q := strings.TrimSpace(collection.Query.Get())
+		if q == "" {
+			return nil
+		}
+		return []string{q}
+	}, tokens)
 	var list *ui.ListElement[Item, Key]
 	pane := ui.Column().BaseStyle(filterPane).Style(collection.Style...)
 	pane.Children(func() {

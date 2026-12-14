@@ -19,7 +19,7 @@ const defaultTableRowHeight float32 = 48
 
 var (
 	tableFace = style.Of(style.Overflow(style.Clip), style.MinHeight(0), style.Radius(Radii.Control))
-	tableRow  = style.Of(collectionMotion, accentRowColors)
+	tableRow  = style.Of(inputMotion, accentRowColors)
 )
 
 // TableRows filters before sorting without mutating items. With no predicate
@@ -52,13 +52,22 @@ func TableRows[Item any](items []Item, match func(Item) bool, order ui.SortOrder
 // hover wash, and restrained selection tint without vertical column rules.
 func DataTable[Item any, Key comparable, Items ui.ListValue[Item]](items Items, key func(Item) Key, columns []ui.TableColumn, cell func(Item, int), options TableOptions) *ui.TableElement[Item, Key] {
 	tokens := CurrentTokens()
+	wrappedCell := func(item Item, col int) {
+		var align style.Alignment
+		if col >= 0 && col < len(columns) {
+			align = columns[col].Align
+		}
+		// Natural-height Row keeps children carrying AlignSelf(Start) (Tag/Badge/Button) centered in the 48px cell.
+		ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Justify(align), style.Gap(4), style.Overflow(style.Clip)).
+			Children(func() { cell(item, col) })
+	}
 	var table *ui.TableElement[Item, Key]
 	if source, ok := any(items).(func() []Item); ok && options.Empty != nil {
 		rows := ui.NewMemoFunc(source, nil)
-		table = ui.Table(rows, key, columns, cell)
+		table = ui.Table(rows, key, columns, wrappedCell)
 		collectionEmpty(table.Element, table.Rows, rows, options.Empty)
 	} else {
-		table = ui.Table(items, key, columns, cell)
+		table = ui.Table(items, key, columns, wrappedCell)
 		if options.Empty != nil {
 			switch source := any(items).(type) {
 			case []Item:
@@ -76,6 +85,7 @@ func DataTable[Item any, Key comparable, Items ui.ListValue[Item]](items Items, 
 
 	table.Rows.SelectionColor(style.Palette.Accent.Alpha(.08)).
 		SelectionTextColor(style.Palette.Text).
+		MoveAnimation(defaults.Spring.Smooth).
 		RowStyle(style.Of(tableRow, style.Of(options.RowStyle...))).
 		Dividers(style.Rule{Width: 1, Color: style.LightDark(light.BorderSubtle, dark.BorderSubtle)})
 
@@ -87,7 +97,7 @@ func DataTable[Item any, Key comparable, Items ui.ListValue[Item]](items Items, 
 
 	table.HeaderCell(func(header ui.Element, column int) {
 		interactive := column >= 0 && column < len(columns) && (columns[column].Sortable || columns[column].RowHeader)
-		header.Style(collectionMotion, style.Dynamic(func() style.Attr {
+		header.Style(inputMotion, style.Dynamic(func() style.Attr {
 			t := tokens()
 			base := style.Of(style.Background(t.Surface), style.TextColor(t.TextMuted))
 			if interactive {

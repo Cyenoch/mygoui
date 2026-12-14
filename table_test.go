@@ -2,6 +2,7 @@ package mygoui_test
 
 import (
 	"cmp"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -201,6 +202,32 @@ func TestDataTableHasCleanHeadersDefaultRowHeightAndSubtleDividers(test *testing
 	checkColor(test, tester, int(row1.Bounds.Center().X), int(row1.Bounds.Y+row1.Bounds.H), tokens.BorderSubtle)
 	checkColor(test, tester, int(row2.Bounds.Center().X), int(row2.Bounds.Y+row2.Bounds.H)-1, tokens.Surface)
 	checkColor(test, tester, int(row2.Bounds.Center().X), int(row2.Bounds.Y+row2.Bounds.H), tokens.Border)
+}
+
+func TestDataTableCentersTagCellsVertically(test *testing.T) {
+	tester := ui.NewTesterWith(func() {
+		kit.DataTable([]int{1}, rowKey,
+			[]ui.TableColumn{{Title: "Name", Width: 120}, {Title: "Status", Width: 140}},
+			func(item, col int) {
+				if col == 0 {
+					ui.Text("Core")
+				} else {
+					kit.Tag("Healthy", kit.Override{})
+				}
+			},
+			kit.TableOptions{Label: "Services"},
+		).RowLabel(strconv.Itoa)
+	}, 320, 160, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(test, tester)
+
+	row, okRow := tester.AccessByRole(ui.RoleRow, "1")
+	tag, okTag := tester.Find("Healthy")
+	if !okRow || !okTag {
+		test.Fatalf("missing row (%v) or tag (%v)", okRow, okTag)
+	}
+	if diff := math.Abs(float64(tag.Center().Y - row.Bounds.Center().Y)); diff > 1 {
+		test.Fatalf("tag Center.Y=%v drifted from row Center.Y=%v (diff=%v)", tag.Center().Y, row.Bounds.Center().Y, diff)
+	}
 }
 
 func TestDataTableVirtualCells(test *testing.T) {

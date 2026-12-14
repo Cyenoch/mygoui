@@ -133,18 +133,7 @@ func pickerOptionColors(t Tokens) s.Attr {
 }
 
 func rotatingChevron(open func() bool, tokens func() Tokens) ui.Element {
-	return ui.Icon(lucide.ChevronDown()).
-		BaseStyle(s.Size(15), s.NoShrink(true), chevronMotion).
-		Style(
-			s.TextColor(func() s.Color { return tokens().TextMuted }),
-			s.Rotate(func() float32 {
-				if open() {
-					return 180
-				}
-				return 0
-			}),
-		).
-		AccessHidden(true)
+	return rotatingIcon(lucide.ChevronDown, 15, open, 180, tokens)
 }
 
 func checkGlyph(tokens func() Tokens) ui.Element {
@@ -330,20 +319,6 @@ func renderSelectOption(item ui.Element, value, display string, isSelected func(
 	labeled(item, display, override, nil)
 }
 
-func readStringList[Values ui.ListValue[string]](values Values) []string {
-	switch list := any(values).(type) {
-	case []string:
-		return list
-	case func() []string:
-		return list()
-	case *ui.Signal[[]string]:
-		return list.Get()
-	case *ui.Memo[[]string]:
-		return list.Get()
-	}
-	return nil
-}
-
 func matchSuggestions(all []string, query string, excludeExact bool) []string {
 	q := strings.ToLower(strings.TrimSpace(query))
 	if q == "" {
@@ -496,7 +471,7 @@ func buildCombo[Values ui.ListValue[string]](
 		if !open.Get() {
 			return nil
 		}
-		all := readStringList(values)
+		all := readListValue[string](values)()
 		if !filtering.Get() {
 			return all
 		}
@@ -793,7 +768,7 @@ func TagInput[Values ui.ListValue[string]](tags *ui.Signal[[]string], suggestion
 		if !open.Get() || q == "" {
 			return nil
 		}
-		all := readStringList(suggestions)
+		all := readListValue[string](suggestions)()
 		if !given.Get() {
 			all = matchSuggestions(all, q, false)
 		}

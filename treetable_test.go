@@ -3,6 +3,7 @@ package mygoui_test
 import (
 	"cmp"
 	"errors"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -270,5 +271,138 @@ func TestTreeTableGuideLinesAndReduceMotion(t *testing.T) {
 	tester.Click("Platform")
 	if tester.HasExactText("api-prod") {
 		t.Fatalf("ReduceMotion collapse did not hide child immediately: %v", tester.Texts())
+	}
+}
+
+func TestTreeTableDepthOneAlignmentAndTagCentering(t *testing.T) {
+	roots := sampleTreeData()
+	expanded := ui.NewSet("platform", "gateway")
+	darkTokens := kit.Palette(true, kit.Neutral)
+	tester := ui.NewTesterWith(func() {
+		kit.ThemeScope(darkTokens.Theme(), func() {
+			kit.TreeTable(roots, func(n *ttNode) string { return n.id }, func(n *ttNode) []*ttNode { return n.children },
+				[]kit.TreeTableColumn[*ttNode]{
+					{ID: "name", Title: "Name", Sortable: true},
+					{ID: "status", Title: "Status", Width: 110},
+				},
+				func(n *ttNode, col int, _ kit.TreeTableCell) {
+					if col == 0 {
+						ui.Text(n.name)
+					} else {
+						kit.Tag("Healthy", kit.Override{})
+					}
+				},
+				kit.TreeTableOptions[*ttNode, string]{
+					Style: []s.Attr{s.Height(260)}, Expanded: expanded,
+				},
+			)
+		})
+	}, 460, 320, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+
+	grid, _ := tester.AccessByRole(ui.RoleTreeGrid, "")
+	platformText, okP := tester.Find("Platform")
+	gwText, okG := tester.Find("API gateway")
+	prodText, okProd := tester.Find("api-prod")
+	tag, okTag := tester.Find("Healthy")
+	if !okP || !okG || !okProd || !okTag {
+		t.Fatalf("missing elements: %v %v %v %v", okP, okG, okProd, okTag)
+	}
+	// API gateway (depth=1) text starts exactly 20px right of Platform (depth=0) text (no extra Gap(4) before chevron).
+	if gwText.X-platformText.X != 20 {
+		t.Fatalf("depth=1 indent delta=%v, want 20 (Platform=%v, API gateway=%v)", gwText.X-platformText.X, platformText.X, gwText.X)
+	}
+	// level=1 guide line sits at grid.X + 10 + 20 + 12 = grid.X + 42.
+	guideX1 := int(grid.Bounds.X) + 10 + 20 + 12
+	guideY := int(prodText.Center().Y)
+	bg := tester.Image().RGBAAt(guideX1-5, guideY)
+	if got := tester.Image().RGBAAt(guideX1, guideY); got == bg {
+		t.Fatalf("missing level=1 guide line at (%d,%d) against bg %v", guideX1, guideY, bg)
+	}
+	// Tag in column 1 is vertically centered on the Platform row.
+	if diff := math.Abs(float64(tag.Center().Y - platformText.Center().Y)); diff > 1 {
+		t.Fatalf("TreeTable col 1 Tag Center.Y=%v drifted from row text Center.Y=%v", tag.Center().Y, platformText.Center().Y)
+	}
+}
+
+func TestTreeTableExpandPreservesRowAndPlaysChevronSpring(t *testing.T) {
+	roots := sampleTreeData()
+	expanded := ui.NewSet[string]()
+	platformBuilds := 0
+	tester := ui.NewTesterWith(func() {
+		kit.TreeTable(roots, func(n *ttNode) string { return n.id }, func(n *ttNode) []*ttNode { return n.children },
+			[]kit.TreeTableColumn[*ttNode]{{ID: "name", Title: "Name"}},
+			func(n *ttNode, _ int, _ kit.TreeTableCell) {
+				if n.id == "platform" {
+					platformBuilds++
+				}
+				ui.Text(n.name)
+			},
+			kit.TreeTableOptions[*ttNode, string]{
+				Style: []s.Attr{s.Height(260)}, Expanded: expanded,
+			},
+		)
+	}, 420, 300, ui.TesterOptions{ReduceMotion: false})
+	checkRetained(t, tester)
+
+	if platformBuilds != 1 {
+		t.Fatalf("initial platformBuilds=%d, want 1", platformBuilds)
+	}
+	if err := tester.Click("Platform"); err != nil {
+		t.Fatal(err)
+	}
+	if !expanded.PeekHas("platform") || platformBuilds != 1 {
+		t.Fatalf("expanding rebuilt parent row: expanded=%v builds=%d", expanded.PeekHas("platform"), platformBuilds)
+	}
+	if !tester.Animating() {
+		t.Fatal("expected chevron/row spring animation when ReduceMotion is false")
+	}
+	tester.Advance(time.Second)
+	if !tester.HasExactText("API gateway") {
+		t.Fatal("missing expanded child after animation")
+	}
+}
+
+func TestTreeTableInitialExpandedLazyAndStaleSelection(t *testing.T) {
+	roots := []*ttNode{{id: "remote", name: "Remote cluster", lazy: true}}
+	expanded := ui.NewSet("remote")
+	selected := ui.NewSet("stale-missing-key")
+	darkTokens := kit.Palette(false, kit.Blue)
+	cols := []kit.TreeTableColumn[*ttNode]{{ID: "name", Title: "Name"}}
+	tester := ui.NewTesterWith(func() {
+		kit.ThemeScope(darkTokens.Theme(), func() {
+			kit.TreeTable(roots, func(n *ttNode) string { return n.id }, nil, cols,
+				func(n *ttNode, _ int, _ kit.TreeTableCell) { ui.Text(n.name) },
+				kit.TreeTableOptions[*ttNode, string]{
+					Style:       []s.Attr{s.Height(240)},
+					Selectable:  true,
+					Selected:    selected,
+					Expanded:    expanded,
+					HasChildren: func(n *ttNode) bool { return n.lazy },
+					LoadChildren: func(n *ttNode) ([]*ttNode, error) {
+						return []*ttNode{{id: "pod-1", name: "pod-1"}}, nil
+					},
+				},
+			)
+		})
+	}, 420, 280, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+
+	// Stale key must NOT put Select all rows header checkbox into indeterminate state.
+	headCheck, ok := tester.AccessByRole(ui.RoleColumnHeader, "Select all rows")
+	if !ok {
+		t.Fatal("missing Select all rows header")
+	}
+	checkColor(t, tester, int(headCheck.Bounds.Center().X)+3, int(headCheck.Bounds.Center().Y), darkTokens.Surface)
+
+	// Initial Expanded("remote") must trigger LoadChildren automatically.
+	for range 20 {
+		tester.Advance(10 * time.Millisecond)
+		if tester.HasExactText("pod-1") {
+			break
+		}
+	}
+	if !tester.HasExactText("pod-1") {
+		t.Fatalf("initially expanded lazy node never loaded: %v", tester.Texts())
 	}
 }

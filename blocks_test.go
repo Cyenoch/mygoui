@@ -138,7 +138,7 @@ func TestConfirmFlowGuardsAction(test *testing.T) {
 func TestFilterableCollectionHighlightsQueryMatches(test *testing.T) {
 	query := ui.NewSignal("gate")
 	items := []string{"Platform", "API gateway", "Build runners"}
-	tokens := kit.Palette(false, kit.Neutral)
+	tokens := kit.Palette(false, kit.Blue)
 	tester := ui.NewTesterWith(func() {
 		kit.ThemeScope(tokens.Theme(), func() {
 			kit.FilterableCollection(kit.Collection[string, string]{
@@ -156,18 +156,18 @@ func TestFilterableCollectionHighlightsQueryMatches(test *testing.T) {
 	if !ok {
 		test.Fatal("missing filtered item API gateway")
 	}
-	// Highlight mark paints a warm translucent tint behind "gate" (distinct from Surface/SurfaceMuted).
+	// newMatchHighlight paints Accent-tinted highlight under "gate" (under Blue accent, B > R + 8).
 	hasHighlight := false
 	img := tester.Image()
 	for x := int(match.X); x < int(match.X+match.W); x++ {
 		c := img.RGBAAt(x, int(match.Center().Y))
-		if c.R > c.B+12 {
+		if int(c.B) > int(c.R)+8 {
 			hasHighlight = true
 			break
 		}
 	}
 	if !hasHighlight {
-		test.Fatalf("expected warm TextHighlight tint in %q row", "API gateway")
+		test.Fatalf("expected themed Accent TextHighlight tint in %q row", "API gateway")
 	}
 }
 

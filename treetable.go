@@ -90,18 +90,17 @@ const (
 	treeTableErrorLine
 )
 
+// treeTableLine stores only structural identity fields so toggling expansion
+// keeps existing rows mounted in place for smooth chevron spring animations.
 type treeTableLine[Item any, Key comparable] struct {
-	kind        treeTableLineKind
-	rowKey      string
-	key         Key
-	parentKey   Key
-	hasParent   bool
-	item        Item
-	depth       int
-	ancestors   []Key
-	expandable  bool
-	expanded    bool
-	hasLazyKids bool
+	kind       treeTableLineKind
+	rowKey     string
+	key        Key
+	parentKey  Key
+	hasParent  bool
+	item       Item
+	depth      int
+	expandable bool
 }
 
 // TreeTableElement is the returned handle for a TreeTable widget.
@@ -123,23 +122,6 @@ type treeTableModel[Item any, Key comparable] struct {
 	children    map[Key][]Key
 	items       map[Key]Item
 	lineByKey   map[Key]int
-}
-
-func readTreeTableItems[Item any, Items ui.ListValue[Item]](items Items) func() []Item {
-	switch src := any(items).(type) {
-	case []Item:
-		return func() []Item { return src }
-	case func() []Item:
-		return src
-	case *ui.Signal[[]Item]:
-		return src.Get
-	case *ui.Memo[[]Item]:
-		return src.Get
-	case *ui.Async[[]Item]:
-		return src.Get
-	default:
-		return func() []Item { return nil }
-	}
 }
 
 func columnTrackAttr[Item any](col TreeTableColumn[Item]) s.Attr {
@@ -231,7 +213,7 @@ func TreeTable[Item any, Key comparable, Items ui.ListValue[Item]](
 	hoverKey := ui.NewSignal(*new(Key))
 	hasHoverKey := ui.NewSignal(false)
 
-	readRoots := readTreeTableItems[Item](roots)
+	readRoots := readListValue[Item](roots)
 
 	kidsOf := func(item Item, k Key) ([]Item, lazyPhase) {
 		if children != nil {
@@ -274,14 +256,9 @@ func TreeTable[Item any, Key comparable, Items ui.ListValue[Item]](
 		if cmpFn == nil {
 			return list
 		}
-		cloned := slices.Clone(list)
-		slices.SortStableFunc(cloned, func(left, right Item) int {
-			if order.Descending {
-				left, right = right, left
-			}
+		return TableRows(list, nil, order, func(_ string, left, right Item) int {
 			return cmpFn(left, right)
 		})
-		return cloned
 	}
 
 	model := ui.NewMemo(func() *treeTableModel[Item, Key] {
@@ -311,7 +288,7 @@ func TreeTable[Item any, Key comparable, Items ui.ListValue[Item]](
 					m.expandables = append(m.expandables, k)
 					visitIndex(kids, k, true)
 				} else if options.HasChildren != nil && options.HasChildren(it) {
-					if _, loaded := lazyMap[k]; !loaded {
+					if entry, ok := lazyMap[k]; !ok || entry.phase != lazyLoaded {
 						m.expandables = append(m.expandables, k)
 					}
 				}
@@ -320,8 +297,8 @@ func TreeTable[Item any, Key comparable, Items ui.ListValue[Item]](
 		rootList := readRoots()
 		visitIndex(rootList, *new(Key), false)
 
-		var walk func(items []Item, depth int, parent Key, hasP bool, ancestors []Key)
-		walk = func(items []Item, depth int, parent Key, hasP bool, ancestors []Key) {
+		var walk func(items []Item, depth int, parent Key, hasP bool)
+		walk = func(items []Item, depth int, parent Key, hasP bool) {
 			sorted := sortSiblings(items, order)
 			for _, it := range sorted {
 				k := key(it)
@@ -336,18 +313,15 @@ func TreeTable[Item any, Key comparable, Items ui.ListValue[Item]](
 					hasParent:  hasP,
 					item:       it,
 					depth:      depth,
-					ancestors:  ancestors,
 					expandable: exp,
-					expanded:   isOpen,
 				})
 				if !isOpen {
 					continue
 				}
 				kids, phase := kidsOf(it, k)
-				nextAncestors := append(slices.Clone(ancestors), k)
 				switch {
 				case kids != nil:
-					walk(kids, depth+1, k, true, nextAncestors)
+					walk(kids, depth+1, k, true)
 				case phase == lazyFailed:
 					m.lines = append(m.lines, treeTableLine[Item, Key]{
 						kind:      treeTableErrorLine,
@@ -357,7 +331,6 @@ func TreeTable[Item any, Key comparable, Items ui.ListValue[Item]](
 						hasParent: true,
 						item:      it,
 						depth:     depth + 1,
-						ancestors: nextAncestors,
 					})
 				default:
 					m.lines = append(m.lines, treeTableLine[Item, Key]{
@@ -368,12 +341,11 @@ func TreeTable[Item any, Key comparable, Items ui.ListValue[Item]](
 						hasParent: true,
 						item:      it,
 						depth:     depth + 1,
-						ancestors: nextAncestors,
 					})
 				}
 			}
 		}
-		walk(rootList, 0, *new(Key), false, nil)
+		walk(rootList, 0, *new(Key), false)
 		return m
 	})
 
@@ -419,6 +391,24 @@ func TreeTable[Item any, Key comparable, Items ui.ListValue[Item]](
 				lazyVer.Set(lazyVer.Peek() + 1)
 			})
 		}()
+	}
+
+	// Trigger lazy loads even when rows start expanded or are opened externally via Expanded.Set.
+	if options.LoadChildren != nil {
+		ui.Effect(func() {
+			for _, ln := range model.Get().lines {
+				if ln.kind == treeTableLoadingLine {
+					if cur, ok := lazyMap[ln.parentKey]; !ok || cur.phase == lazyIdle {
+						item, parentKey := ln.item, ln.parentKey
+						c.Post(func() {
+							if alive {
+								fetchChildren(item, parentKey)
+							}
+						})
+					}
+				}
+			}
+		})
 	}
 
 	setOpen := func(item Item, k Key, open bool) {
@@ -505,7 +495,15 @@ func TreeTable[Item any, Key comparable, Items ui.ListValue[Item]](
 	}
 
 	someSelected := func() bool {
-		return !allSelected() && selected.Len() > 0
+		if allSelected() {
+			return false
+		}
+		for _, k := range model.Get().allKeys {
+			if selected.Has(k) {
+				return true
+			}
+		}
+		return false
 	}
 
 	toggleAll := func() {
@@ -609,7 +607,7 @@ func TreeTable[Item any, Key comparable, Items ui.ListValue[Item]](
 		}
 		if idx, found := m.lineByKey[k]; found {
 			line := m.lines[idx]
-			if line.expanded {
+			if line.expandable && expanded.Has(line.key) {
 				return branchKey{key: k, ok: true}
 			}
 			if line.hasParent {
@@ -642,7 +640,7 @@ func TreeTable[Item any, Key comparable, Items ui.ListValue[Item]](
 
 			header.Children(func() {
 				if options.Selectable {
-					ui.ButtonBase().Role(ui.RoleColumnHeader).Label("Select all rows").
+					ui.ButtonBase().Group().Role(ui.RoleColumnHeader).Label("Select all rows").
 						BaseStyle(s.Direction(s.Horizontal), s.Width(treeTableCheckColWidth), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(0, 0, 0, 6), s.NoShrink(true), s.Cursor(s.CursorPointer)).
 						OnClick(toggleAll).
 						Children(func() {
@@ -662,7 +660,7 @@ func TreeTable[Item any, Key comparable, Items ui.ListValue[Item]](
 						if colIdx == 0 {
 							ui.Show(func() bool { return len(model.Get().expandables) > 0 }, func() {
 								ui.ButtonBase().Label("Expand or collapse all").
-									BaseStyle(s.Size(28), s.Radius(10), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true), s.Cursor(s.CursorPointer), collectionMotion).
+									BaseStyle(s.Size(28), s.Radius(10), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true), s.Cursor(s.CursorPointer), inputMotion).
 									Style(s.Dynamic(func() s.Attr {
 										t := tokens()
 										return s.Of(s.Background(s.Transparent), s.Hover(s.Background(t.SurfaceMuted)), s.Pressed(s.Scale(.94)))
@@ -675,7 +673,7 @@ func TreeTable[Item any, Key comparable, Items ui.ListValue[Item]](
 						}
 						if col.Sortable {
 							sortBtn := ui.ButtonBase().Label(col.Title).
-								BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Height(28), s.Padding(0, 8), s.Margin(0, -4), s.Gap(4), s.Radius(10), s.Cursor(s.CursorPointer), collectionMotion).
+								BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Height(28), s.Padding(0, 8), s.Margin(0, -8), s.Gap(4), s.Radius(10), s.Cursor(s.CursorPointer), inputMotion).
 								Style(s.Dynamic(func() s.Attr {
 									t := tokens()
 									ink := t.TextMuted
@@ -719,7 +717,7 @@ func TreeTable[Item any, Key comparable, Items ui.ListValue[Item]](
 				if options.RowLabel != nil && line.kind == treeTableRowLine {
 					rowEl.Label(options.RowLabel(line.item))
 				}
-				rowEl.BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.MinWidth(0), collectionMotion).
+				rowEl.BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.MinWidth(0), inputMotion).
 					Style(s.Dynamic(func() s.Attr {
 						t := tokens()
 						isSel := options.Selectable && line.kind == treeTableRowLine && selected.Has(line.key)
@@ -799,32 +797,33 @@ func TreeTable[Item any, Key comparable, Items ui.ListValue[Item]](
 							})
 							ui.Effect(func() {
 								branch := activeBranchKey.Get()
+								m := model.Get()
 								activeLevel = -1
 								if branch.ok {
-									for idx, anc := range line.ancestors {
-										if anc == branch.key {
-											activeLevel = idx
+									cur := line.parentKey
+									has := line.hasParent
+									for level := line.depth - 1; level >= 0 && has; level-- {
+										if cur == branch.key {
+											activeLevel = level
 											break
 										}
+										cur, has = m.parent[cur], m.hasParent[cur]
 									}
 								}
 								cellBox.Repaint()
 							})
 						}
 						cellBox.Children(func() {
-							if line.depth > 0 {
-								ui.Box().BaseStyle(s.Width(float32(line.depth)*treeTableIndent), s.NoShrink(true))
-							}
 							switch line.kind {
 							case treeTableLoadingLine:
-								ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Padding(0, 0, 0, 4)).Children(func() {
+								ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Padding(0, 0, 0, float32(line.depth)*treeTableIndent+treeTableChevronSize+4)).Children(func() {
 									ui.Icon(lucide.LoaderCircle()).BaseStyle(s.Size(15), s.NoShrink(true)).
 										Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
 									ui.Text("Loading…").BaseStyle(s.FontSize(TypeScale.SM)).
 										Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
 								})
 							case treeTableErrorLine:
-								ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Padding(0, 0, 0, 4)).Children(func() {
+								ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Padding(0, 0, 0, float32(line.depth)*treeTableIndent+treeTableChevronSize+4)).Children(func() {
 									ui.Text("Couldn't load").BaseStyle(s.FontSize(TypeScale.SM)).
 										Style(s.TextColor(func() s.Color { return tokens().Danger }))
 									ui.ButtonBase().Label("Retry").
@@ -840,29 +839,38 @@ func TreeTable[Item any, Key comparable, Items ui.ListValue[Item]](
 										})
 								})
 							default:
-								if line.expandable {
-									ui.ButtonBase().Label("Toggle expand").
-										BaseStyle(s.Size(treeTableChevronSize), s.Radius(8), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true), s.Cursor(s.CursorPointer), collectionMotion).
-										Style(s.Dynamic(func() s.Attr {
-											t := tokens()
-											return s.Of(s.Background(s.Transparent), s.Hover(s.Background(t.SurfaceMuted)))
-										})).
-										OnClick(func() {
-											focusKey.Set(line.key)
-											hasFocusKey.Set(true)
-											toggleOpen(line.item, line.key)
-										}).
-										Children(func() {
-											treeDisclosureChevron(func() bool { return expanded.Has(line.key) }, 15, tokens)
-										})
-								} else {
-									ui.Box().BaseStyle(s.Width(treeTableChevronSize), s.Height(treeTableChevronSize), s.NoShrink(true))
-								}
+								// Group indent + chevron/leaf inside a Gap(0) box so depth >= 1 arrows align with guides.
+								ui.Box().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+									if line.depth > 0 {
+										ui.Box().BaseStyle(s.Width(float32(line.depth)*treeTableIndent), s.NoShrink(true))
+									}
+									if line.expandable {
+										ui.ButtonBase().Label("Toggle expand").
+											BaseStyle(s.Size(treeTableChevronSize), s.Radius(8), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true), s.Cursor(s.CursorPointer), inputMotion).
+											Style(s.Dynamic(func() s.Attr {
+												t := tokens()
+												return s.Of(s.Background(s.Transparent), s.Hover(s.Background(t.SurfaceMuted)))
+											})).
+											OnClick(func() {
+												focusKey.Set(line.key)
+												hasFocusKey.Set(true)
+												toggleOpen(line.item, line.key)
+											}).
+											Children(func() {
+												rotatingIcon(lucide.ChevronRight, 15, func() bool { return expanded.Has(line.key) }, 90, tokens)
+											})
+									} else {
+										ui.Box().BaseStyle(s.Width(treeTableChevronSize), s.Height(treeTableChevronSize), s.NoShrink(true))
+									}
+								})
 								ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Align(s.Center), s.Gap(8), s.Overflow(s.Clip)).Children(func() {
+									_, phase := kidsOf(line.item, line.key)
 									cell(line.item, 0, TreeTableCell{
 										Depth:       line.depth,
-										Expanded:    line.expanded,
+										Expanded:    expanded.PeekHas(line.key),
 										HasChildren: line.expandable,
+										Loading:     phase == lazyLoading,
+										LoadError:   phase == lazyFailed,
 									})
 								})
 							}
@@ -875,10 +883,15 @@ func TreeTable[Item any, Key comparable, Items ui.ListValue[Item]](
 						cellBox.Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
 						if line.kind == treeTableRowLine {
 							cellBox.Children(func() {
-								cell(line.item, colIdx, TreeTableCell{
-									Depth:       line.depth,
-									Expanded:    line.expanded,
-									HasChildren: line.expandable,
+								_, phase := kidsOf(line.item, line.key)
+								ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Align(s.Center), s.Justify(col.Align), s.Gap(4), s.Overflow(s.Clip)).Children(func() {
+									cell(line.item, colIdx, TreeTableCell{
+										Depth:       line.depth,
+										Expanded:    expanded.PeekHas(line.key),
+										HasChildren: line.expandable,
+										Loading:     phase == lazyLoading,
+										LoadError:   phase == lazyFailed,
+									})
 								})
 							})
 						}
@@ -888,6 +901,7 @@ func TreeTable[Item any, Key comparable, Items ui.ListValue[Item]](
 
 			list.SelectionColor(s.Transparent).
 				SelectionTextColor(s.Palette.Text).
+				MoveAnimation(defaults.Spring.Smooth).
 				RowHeight(rowHeight).
 				Style(s.Grow(1), s.MinHeight(0)).
 				Role(ui.RoleTreeGrid).
@@ -952,11 +966,11 @@ func TreeTable[Item any, Key comparable, Items ui.ListValue[Item]](
 							return moveToRow(0)
 						}
 						ln := m.lines[curIdx]
-						if ln.expandable && !ln.expanded {
+						if ln.expandable && !expanded.PeekHas(ln.key) {
 							setOpen(ln.item, ln.key, true)
 							return true
 						}
-						if ln.expanded && curIdx+1 < len(m.lines) && m.lines[curIdx+1].kind == treeTableRowLine && m.lines[curIdx+1].parentKey == ln.key {
+						if ln.expandable && expanded.PeekHas(ln.key) && curIdx+1 < len(m.lines) && m.lines[curIdx+1].kind == treeTableRowLine && m.lines[curIdx+1].parentKey == ln.key {
 							focusKey.Set(m.lines[curIdx+1].key)
 							hasFocusKey.Set(true)
 							list.ScrollTo(curIdx+1, 0)
@@ -968,7 +982,7 @@ func TreeTable[Item any, Key comparable, Items ui.ListValue[Item]](
 							return false
 						}
 						ln := m.lines[curIdx]
-						if ln.expanded {
+						if ln.expandable && expanded.PeekHas(ln.key) {
 							setOpen(ln.item, ln.key, false)
 							return true
 						}
@@ -1027,7 +1041,7 @@ func TreeTable[Item any, Key comparable, Items ui.ListValue[Item]](
 					if n := selected.Len(); n > 0 {
 						return fmt.Sprintf("%d selected", n)
 					}
-					return "Select rows to total their spend"
+					return "No rows selected"
 				}).BaseStyle(s.FontSize(TypeScale.SM), s.FontFeatures("tnum")).
 					Style(s.TextColor(func() s.Color {
 						t := tokens()
