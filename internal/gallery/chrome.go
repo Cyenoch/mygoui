@@ -91,7 +91,7 @@ func renderTopBar(state *galleryState) {
 		MinHeight: 52,
 		Leading: func() {
 			ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.NoShrink(true)).
-				Hidden(func() bool { return !phone() && state.activeSection.Get() == "Icons" }).
+				Hidden(func() bool { return state.activeSection.Get() == "Icons" }).
 				Children(func() {
 					kit.Button("Toggle sidebar", kit.ButtonOptions{
 						Variant: kit.Ghost,

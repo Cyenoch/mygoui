@@ -562,7 +562,7 @@ func renderDesktopShellInspectorBlock() {
 					})
 				},
 				Content: func() {
-					ui.Watch(compact, func(vertical, _ bool) {
+					ui.DynamicOn(compact, func(vertical bool) {
 						minTable := float32(240)
 						if vertical {
 							minTable = 120

@@ -38,10 +38,9 @@ type CodeBlockOptions struct {
 }
 
 const (
-	codeBlockFontSize   float32 = 13
-	codeBlockLineHeight float32 = 1.7
-	codeBlockMinRowH    float32 = 22
-	monoFontFamily              = "monospace"
+	codeBlockFontSize float32 = 13
+	codeBlockMinRowH  float32 = 22
+	monoFontFamily            = "monospace"
 )
 
 var (
@@ -448,7 +447,7 @@ func CodeBlock[Code ui.StringValue](code Code, options CodeBlockOptions) ui.Elem
 					ui.For(groups, func(lines []codeLineItem) int { return lines[0].number }, func(lines []codeLineItem) {
 						el := ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Width(s.Fill), s.MinHeight(codeBlockMinRowH), s.Align(s.Start),
 							s.Padding(0, 16), s.Gap(12), s.NoShrink(true),
-							s.Font(monoFontFamily), s.FontSize(codeBlockFontSize), s.LineHeight(codeBlockLineHeight))
+							s.Font(monoFontFamily), s.FontSize(codeBlockFontSize), s.FixedLineHeight(codeBlockMinRowH))
 						if _, highlight := highlightedSet[lines[0].number]; highlight {
 							el.Style(s.Dynamic(func() s.Attr {
 								t := tokens()

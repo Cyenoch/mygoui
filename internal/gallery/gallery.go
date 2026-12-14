@@ -541,7 +541,7 @@ func viewWith(opts Options, history *browserHistory) {
 			kit.Drawer(state.compactDrawer, kit.ModalOptions{
 				Side:  kit.DrawerLeft,
 				Label: "Directory navigation",
-				Style: []s.Attr{s.Padding(0), s.Width(280)},
+				Style: []s.Attr{s.Padding(0), s.Width(280), s.Overflow(s.Clip)},
 			}, func() {
 				ui.Show(phone, func() { renderMobileTabs(state) })
 				renderSidebar(state, true)

@@ -9,6 +9,7 @@ import (
 	kit "github.com/Cyenoch/mygoui"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/syntax"
 )
 
 func TestSnippetCopiesWithoutPrefix(t *testing.T) {
@@ -148,6 +149,50 @@ func TestCodeBlockSyntaxLineNumbersHighlightSearchAndCollapse(t *testing.T) {
 	}
 	if tester.Clipboard() != sample || !tester.HasExactText("Copied") {
 		t.Fatalf("clipboard mismatch or missing Copied label: %q texts=%v", tester.Clipboard(), tester.Texts())
+	}
+}
+
+func TestCodeBlockBatchedLines(t *testing.T) {
+	lang := syntax.LanguageNamed("go")
+	lexer := lang.Tokenizer
+	t.Cleanup(func() { lang.Tokenizer = lexer })
+	calls := 0
+	lang.Tokenizer = syntax.TokenizerFunc(func(line string, state uint64, tokens []syntax.Token) ([]syntax.Token, uint64) {
+		calls++
+		return lexer.Tokenize(line, state, tokens)
+	})
+	const first = "package demo\n\n// 字形 🌐\nfunc run() {\n\tstart()\n\tstop()\n}\n"
+	const tail = "var a = 1\nvar b = 2"
+	const extra = "\nvar c = 3\nvar d = 4"
+	appearance := kit.NewAppearance(false, kit.Neutral)
+	tt := ui.NewTesterWith(func() {
+		kit.KitProvider(appearance, func() {
+			kit.CodeBlock(first+"\n"+tail+extra, kit.CodeBlockOptions{Language: "go", LineNumbers: true, MaxLines: 10})
+		})
+	}, 390, 600, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tt)
+	code, ok := tt.Find(first)
+	gutter, numbered := tt.Find("1\n2\n3\n4\n5\n6\n7\n8")
+	if !ok || !numbered || code.Y != gutter.Y || code.H != gutter.H || code.H != 8*22 {
+		t.Fatalf("code and gutter must span eight aligned rows including the blank line: %v %v", code, gutter)
+	}
+	if !tt.HasExactText(tail) || !tt.HasExactText("9\n10") {
+		t.Fatalf("missing collapsed lines: %v", tt.Texts())
+	}
+	if err := tt.Click("Show all 12 lines"); err != nil {
+		t.Fatal(err)
+	}
+	before := calls
+	appearance.Dark.Set(true)
+	tt.Frame()
+	if before == 0 || calls != before || !tt.HasExactText(tail+extra) || !tt.HasExactText("9\n10\n11\n12") {
+		t.Fatalf("theme change lost expanded lines or repeated tokenization (%d → %d): %v", before, calls, tt.Texts())
+	}
+	if err := tt.Click("Show fewer lines"); err != nil {
+		t.Fatal(err)
+	}
+	if !tt.HasExactText(tail) || !tt.HasExactText("9\n10") || tt.HasText("var d = 4") {
+		t.Fatalf("collapse did not restore ten lines: %v", tt.Texts())
 	}
 }
 

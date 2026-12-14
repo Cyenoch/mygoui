@@ -696,6 +696,28 @@ func TestGalleryKPIDrilldownComparePeriodCodeAndFullscreen(t *testing.T) {
 	tester.Advance(500 * time.Millisecond)
 }
 
+func TestGalleryDesktopShellInspectorResize(t *testing.T) {
+	tt := ui.NewTesterWith(func() {
+		gallery.ViewWith(gallery.Options{Section: "Blocks", Page: "DesktopShellInspector"})
+	}, 800, 600, ui.TesterOptions{ReduceMotion: true})
+	defer tt.Close()
+	tt.Resize(390, 844)
+	table, found := tt.Find("Cluster nodes")
+	inspector, ok := tt.Find("Inspector")
+	if !found || !ok || inspector.Y < table.Y+table.H {
+		t.Fatalf("expected stacked table and inspector: %v %v", table, inspector)
+	}
+	if err := tt.Click("api-prod-02"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Resize(800, 600)
+	table, found = tt.Find("Cluster nodes")
+	inspector, ok = tt.Find("Inspector")
+	if !found || !ok || inspector.X < table.X+table.W || !tt.HasExactText("Selected: api-prod-02") {
+		t.Fatalf("expected side-by-side panes retaining selection: %v %v", table, inspector)
+	}
+}
+
 func TestGalleryEmbeddedDesktopShellBlockIgnoresHostTrafficLights(t *testing.T) {
 	tester := ui.NewTesterWith(func() {
 		gallery.ViewWith(gallery.Options{Section: "Blocks", Page: "DesktopShellInspector"})
