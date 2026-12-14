@@ -185,6 +185,41 @@ func TestScrollAreaSwitchesBetweenSolidAndTransparentFade(t *testing.T) {
 	}
 }
 
+func TestScrollAreaFadeUsesLocalThemeAfterWindowChanges(t *testing.T) {
+	window := kit.NewAppearance(false, kit.Neutral)
+	local := ui.NewSignal(kit.Palette(true, kit.Neutral).Theme())
+	tester := ui.NewTesterWith(func() {
+		kit.KitProvider(window, func() {
+			kit.ThemeScope(local, func() {
+				kit.ScrollArea(kit.ScrollAreaOptions{
+					FadeEdges: true, FadeColor: s.LightDark(s.RGB(255, 255, 255), s.Transparent),
+					Style: []s.Attr{s.Width(100), s.Height(80)},
+				}, func() {
+					ui.Box().Style(s.Width(100), s.Height(240), s.NoShrink(true), s.Background(s.RGB(255, 0, 0)))
+				})
+			}).Style(s.Width(120), s.Height(80), s.Background(s.RGB(0, 0, 255)))
+		})
+	}, 120, 80, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+	check := func(transparent bool) {
+		t.Helper()
+		tester.Frame()
+		tester.Frame()
+		edge := tester.Image().RGBAAt(40, 79)
+		if edge.B < 250 || transparent && edge.R > 5 || !transparent && edge.G < 250 {
+			t.Fatalf("expected transparent=%t over blue, got %v", transparent, edge)
+		}
+	}
+	check(true)
+	window.Accent.Set(kit.Violet)
+	check(true)
+	window.Dark.Set(true)
+	local.Set(kit.Palette(false, kit.Neutral).Theme())
+	check(false)
+	local.Set(kit.Palette(true, kit.Neutral).Theme())
+	check(true)
+}
+
 func TestScrollAreaFollowEnd(t *testing.T) {
 	lines := ui.NewSignal(10)
 	state := ui.NewScrollState()
@@ -288,9 +323,55 @@ func TestScrollAreaFadeResizesWithViewport(t *testing.T) {
 		t.Fatal("expected a deep fade before shrinking")
 	}
 	tester.Resize(120, 40)
-	tester.Frame()
-	tester.Frame()
 	if tester.Image().RGBAAt(60, 20).R > 2 {
 		t.Fatal("opposing fades overlapped in a short viewport")
+	}
+}
+
+func TestScrollAreaSolidFadeStaysInsideFirstResizedFrame(t *testing.T) {
+	tester := ui.NewTester(func() {
+		ui.Box().Style(s.Width(s.Fill), s.Height(40), s.NoShrink(true), s.Background(s.RGB(0, 0, 0)))
+		kit.ScrollArea(kit.ScrollAreaOptions{
+			FadeSize: 60, FadeColor: s.RGB(255, 255, 255),
+			Style: []s.Attr{s.Width(s.Fill), s.Grow(1)},
+		}, func() {
+			ui.Box().Style(s.Height(300), s.Width(s.Fill), s.NoShrink(true), s.Background(s.RGB(0, 0, 0)))
+		})
+	}, 120, 160)
+	checkRetained(t, tester)
+	tester.Frame()
+	// Resize itself draws the first frame, before Size publishes the new height.
+	tester.Resize(120, 60)
+	img := tester.Image()
+	if header, edge := img.RGBAAt(60, 39), img.RGBAAt(60, 59); header.R != 0 || edge.R < 240 {
+		t.Fatalf("fade should stay below the header, got header %v, bottom edge %v", header, edge)
+	}
+}
+
+func TestScrollAreaOnlyCompositesOverflowingContent(t *testing.T) {
+	height := ui.NewSignal[float32](60)
+	var child ui.Element
+	tester := ui.NewTester(func() {
+		ui.Current().Root().Style(s.Background(s.Transparent))
+		kit.ScrollArea(kit.ScrollAreaOptions{
+			FadeEdges: true, Style: []s.Attr{s.Width(100), s.Height(60)},
+		}, func() {
+			child = ui.Box().Style(s.Width(100), s.Height(height), s.NoShrink(true), s.Background(s.RGB(0, 0, 0)))
+		})
+	}, 100, 60)
+	checkRetained(t, tester)
+	for _, h := range []float32{60, 180, 60} {
+		height.Set(h)
+		tester.Frame()
+		tester.Frame()
+		// Force fresh content so a cached layer cannot hide the cost of an idle effect.
+		before := tester.Stats().Layers
+		child.Repaint()
+		tester.Frame()
+		layers := tester.Stats().Layers - before
+		alpha := tester.Image().RGBAAt(50, 59).A
+		if h == 60 && (layers != 0 || alpha != 255) || h > 60 && (layers != 1 || alpha > 2) {
+			t.Errorf("height %v: painted %d layers, bottom alpha %d", h, layers, alpha)
+		}
 	}
 }

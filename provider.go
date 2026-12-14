@@ -32,39 +32,50 @@ func NewAppearance(isDark bool, accent Accent) *Appearance {
 		ReduceMotion: ui.NewSignal(false), Reveal: ui.NewSignal(Crossfade), Spacing: ui.NewSignal[float32](4)}
 }
 
-var tokenScopes struct {
-	mu    sync.RWMutex
-	stack []func() Tokens
-	byRef map[*ui.Theme]func() Tokens
+type tokenScope struct {
+	tokens func() Tokens
+	theme  func() *ui.Theme
 }
 
-func pushTokenScope(reader func() Tokens) func() {
+var tokenScopes struct {
+	mu    sync.RWMutex
+	stack []tokenScope
+	byRef map[*ui.Theme]tokenScope
+}
+
+func pushTokenScope(reader tokenScope) func() {
 	tokenScopes.mu.Lock()
 	tokenScopes.stack = append(tokenScopes.stack, reader)
 	tokenScopes.mu.Unlock()
 	return func() {
 		tokenScopes.mu.Lock()
 		if n := len(tokenScopes.stack); n > 0 {
-			tokenScopes.stack[n-1] = nil
+			tokenScopes.stack[n-1] = tokenScope{}
 			tokenScopes.stack = tokenScopes.stack[:n-1]
 		}
 		tokenScopes.mu.Unlock()
 	}
 }
 
-func peekTokenScope() func() Tokens {
+func currentScope() tokenScope {
 	tokenScopes.mu.RLock()
 	defer tokenScopes.mu.RUnlock()
-	if len(tokenScopes.stack) == 0 {
-		return nil
+	if n := len(tokenScopes.stack); n > 0 {
+		return tokenScopes.stack[n-1]
 	}
-	return tokenScopes.stack[len(tokenScopes.stack)-1]
+	window := ui.Current()
+	if scope, ok := tokenScopes.byRef[ui.Untrack(window.Theme)]; ok {
+		return scope
+	}
+	return tokenScope{tokens: func() Tokens { return TokensOf(window.Theme()) }, theme: window.Theme}
 }
 
-func registerScopeRef(ref *ui.Theme, reader func() Tokens) {
+func currentTheme() func() *ui.Theme { return currentScope().theme }
+
+func registerScopeRef(ref *ui.Theme, reader tokenScope) {
 	tokenScopes.mu.Lock()
 	if tokenScopes.byRef == nil {
-		tokenScopes.byRef = map[*ui.Theme]func() Tokens{}
+		tokenScopes.byRef = map[*ui.Theme]tokenScope{}
 	}
 	tokenScopes.byRef[ref] = reader
 	tokenScopes.mu.Unlock()
@@ -83,22 +94,7 @@ func unregisterScopeRef(ref *ui.Theme) {
 // or ThemeScope (including nested ThemeScopes), falling back to TokensOf(ui.Current().Theme()).
 // Call inside a view or component builder, and invoke the returned reader inside bindings.
 func CurrentTokens() func() Tokens {
-	if scoped := peekTokenScope(); scoped != nil {
-		return scoped
-	}
-	window := ui.Current()
-	initial := ui.Untrack(window.Theme)
-	if initial != nil {
-		tokenScopes.mu.RLock()
-		reader := tokenScopes.byRef[initial]
-		tokenScopes.mu.RUnlock()
-		if reader != nil {
-			return reader
-		}
-	}
-	return func() Tokens {
-		return TokensOf(window.Theme())
-	}
+	return currentScope().tokens
 }
 
 // KitProvider owns the window theme and motion settings for its lifetime.
@@ -174,7 +170,7 @@ func KitProvider(appearance *Appearance, content func()) ui.Element {
 			drawReveal(painter, bounds, previous, reveal, value)
 		}
 	}).Children(func() {
-		defer pushTokenScope(windowTokens.Get)()
+		defer pushTokenScope(tokenScope{tokens: windowTokens.Get, theme: window.Theme})()
 		content()
 	})
 }
@@ -202,26 +198,20 @@ func drawReveal(painter *ui.Painter, bounds ui.Rect, previous s.Color, reveal Re
 
 // ThemeScope keeps native controls, overlays, and scoped Tokens in the local theme.
 func ThemeScope[Theme ui.ThemeValue](theme Theme, content func()) ui.Element {
-	window := ui.Current()
-	parent := peekTokenScope()
-	if parent == nil {
-		parent = func() Tokens { return TokensOf(window.Theme()) }
-	}
-	var reader func() Tokens
+	parent := currentScope()
 	var readTheme func() *ui.Theme
 	switch value := any(theme).(type) {
 	case *ui.Theme:
 		if value == nil {
-			reader = parent
 			return ui.Themed(value).Children(func() {
-				defer pushTokenScope(reader)()
+				defer pushTokenScope(parent)()
 				content()
 			})
 		}
 		clone := *value
 		ref := &clone
 		resolved := TokensOf(ref)
-		reader = func() Tokens { return resolved }
+		reader := tokenScope{tokens: func() Tokens { return resolved }, theme: func() *ui.Theme { return ref }}
 		registerScopeRef(ref, reader)
 		ui.OnCleanup(func() { unregisterScopeRef(ref) })
 		return ui.Themed(ref).Children(func() {
@@ -242,9 +232,14 @@ func ThemeScope[Theme ui.ThemeValue](theme Theme, content func()) ui.Element {
 		if local := readTheme(); local != nil {
 			return TokensOf(local)
 		}
-		return parent()
+		return parent.tokens()
 	})
-	reader = memo.Get
+	reader := tokenScope{tokens: memo.Get, theme: func() *ui.Theme {
+		if local := readTheme(); local != nil {
+			return local
+		}
+		return parent.theme()
+	}}
 	var lastLocal, activeRef *ui.Theme
 	themedArg := func() *ui.Theme {
 		local := readTheme()
@@ -263,7 +258,7 @@ func ThemeScope[Theme ui.ThemeValue](theme Theme, content func()) ui.Element {
 		nextRef := &clone
 		tokenScopes.mu.Lock()
 		if tokenScopes.byRef == nil {
-			tokenScopes.byRef = map[*ui.Theme]func() Tokens{}
+			tokenScopes.byRef = map[*ui.Theme]tokenScope{}
 		}
 		if activeRef != nil {
 			delete(tokenScopes.byRef, activeRef)

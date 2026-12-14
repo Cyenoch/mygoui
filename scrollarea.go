@@ -67,6 +67,12 @@ func fadeStops(color s.Color) []ui.GradientStop {
 }
 
 func drawScrollFade(p *ui.Painter, r ui.Rect, depths [4]float32, stops []ui.GradientStop) {
+	if r.W <= 0 || r.H <= 0 {
+		return
+	}
+	// Size publishes after paint. DrawOver already sees the resized box.
+	depths[0], depths[1] = min(depths[0], r.H/2), min(depths[1], r.H/2)
+	depths[2], depths[3] = min(depths[2], r.W/2), min(depths[3], r.W/2)
 	bands := [4]ui.Rect{
 		{X: r.X, Y: r.Y, W: r.W, H: depths[0]},
 		{X: r.X, Y: r.Y + r.H - depths[1], W: r.W, H: depths[1]},
@@ -88,46 +94,47 @@ func ramp(distance float, depth float) float {
 }
 func ColorEffect(pos vec2, color vec4) vec4 {
 	size := rectSize()
-	a := ramp(pos.y, Depth.x) * ramp(size.y-pos.y, Depth.y) *
-		ramp(pos.x, Depth.z) * ramp(size.x-pos.x, Depth.w)
+	d := min(Depth, size.yyxx * 0.5)
+	a := ramp(pos.y, d.x) * ramp(size.y-pos.y, d.y) *
+		ramp(pos.x, d.z) * ramp(size.x-pos.x, d.w)
 	return color * a
 }`)
 
 var fadeUniform = fadeShader.Uniform("Depth")
 
 func scrollFade(el ui.Element, background func() s.Color, measure func() [4]float32) {
-	window := ui.Current()
+	theme := currentTheme()
+	type fade struct {
+		color  s.Color
+		depths [4]float32
+	}
 	var depths [4]float32
 	var values *shader.Values
-	ui.Watch(func() s.Color {
-		color := background()
-		if window.Theme().Resolve(color).A < 255 {
-			return s.Transparent
+	ui.Watch(func() fade {
+		color := theme().Resolve(background())
+		if color.A < 255 {
+			color = s.Transparent
 		}
-		// Keep palette references in the stops so the painter resolves them
-		// in the current local ThemeScope, including after a scope change.
-		return color
-	}, func(color, prev s.Color) {
-		if color.A == 255 {
-			if values != nil {
-				el.Effect(nil)
-				values = nil
+		return fade{color, measure()}
+	}, func(next, prev fade) {
+		depths = next.depths
+		if next.color != prev.color {
+			if next.color.A == 255 {
+				stops := fadeStops(next.color)
+				el.DrawOver(func(p *ui.Painter, r ui.Rect) { drawScrollFade(p, r, depths, stops) })
+			} else if prev.color.A == 255 {
+				el.DrawOver(nil)
 			}
-			stops := fadeStops(color)
-			el.DrawOver(func(p *ui.Painter, r ui.Rect) { drawScrollFade(p, r, depths, stops) })
-			return
 		}
-		if prev.A == 255 {
-			el.DrawOver(nil)
-		}
-		values = fadeShader.NewValues()
-		values.Vec4(fadeUniform, depths[0], depths[1], depths[2], depths[3])
-		el.Effect(fadeShader.Effect(shader.Options{Values: values}))
-	})
-	ui.Watch(measure, func(d, _ [4]float32) {
-		depths = d
-		if values != nil {
-			values.Vec4(fadeUniform, d[0], d[1], d[2], d[3])
+		if next.color.A < 255 && depths != [4]float32{} {
+			if values == nil {
+				values = fadeShader.NewValues()
+				el.Effect(fadeShader.Effect(shader.Options{Values: values}))
+			}
+			values.Vec4(fadeUniform, depths[0], depths[1], depths[2], depths[3])
+		} else if values != nil {
+			el.Effect(nil)
+			values = nil
 		}
 		el.Repaint()
 	})
