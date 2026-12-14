@@ -26,9 +26,14 @@ var (
 		ui.Animate(&ui.Transition{Animation: spring(300 * time.Millisecond), Position: true, Width: true, Colors: true}))
 )
 
+func wrapChoiceLabel(override *Override) {
+	override.Content.Style = append([]s.Attr{s.MinWidth(0), s.Shrink(1), s.NoWrap(false), s.MaxLines(0)}, override.Content.Style...)
+}
+
 func (options CheckOptions) build(root ui.Element, label string, row s.Attr, render func() ui.Element) ui.Element {
 	tokens := CurrentTokens()
 	override := options.Override
+	wrapChoiceLabel(&override)
 	if options.Description != "" {
 		row = s.Of(row, s.Align(s.Start))
 		if override.Content.Render == nil {

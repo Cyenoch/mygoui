@@ -27,6 +27,31 @@ var (
 	)
 )
 
+func phone() bool   { return ui.Current().Size().Get().Width < 640 }
+func compact() bool { return ui.Current().Size().Get().Width < 600 }
+
+func pageSpacing() s.Attr {
+	return s.Dynamic(func() s.Attr {
+		switch w := ui.Current().Size().Get().Width; {
+		case w < 600:
+			return s.Of(s.Padding(14, 12), s.Gap(20))
+		case w < 1024:
+			return s.Of(s.Padding(22, 24, 40, 24), s.Gap(24))
+		default:
+			return s.Of()
+		}
+	})
+}
+
+// Keep fixed columns reachable without widening the documentation stage.
+func tableViewport(minWidth float32, content func()) {
+	view := ui.ScrollView().BaseStyle(s.Width(s.Fill), s.Overflow(s.ScrollX))
+	size := view.Size()
+	view.Children(func() {
+		ui.Column().BaseStyle(s.NoShrink(true)).Style(s.Width(func() float32 { return max(minWidth, size.Get().Width) })).Children(content)
+	})
+}
+
 func demoRow(content func()) ui.Element {
 	return ui.Row().BaseStyle(demoRowStyle).Children(content)
 }
@@ -38,7 +63,7 @@ func demoStack(content func()) ui.Element {
 func demoPanel(title string, content func()) ui.Element {
 	tokens := kit.CurrentTokens()
 	return ui.Column().
-		BaseStyle(s.Width(s.Fill), s.MinWidth(0), s.Radius(variantsCardRadius), s.BorderWidth(1), s.Padding(20), s.Gap(14)).
+		BaseStyle(s.Width(s.Fill), s.MinWidth(0), s.Radius(variantsCardRadius), s.BorderWidth(1), s.Padding(20), s.Gap(14)).Style(s.When(compact, s.Padding(12))).
 		Style(s.Dynamic(func() s.Attr {
 			t := tokens()
 			return s.Of(s.Background(t.Surface), s.BorderColor(t.Border), t.Shadows.RestingAttr())
@@ -147,7 +172,7 @@ func renderDocStage(state *galleryState, rootSection string, page *docPage, rese
 			}),
 			s.Enter(s.Opacity(0), s.Y(6)),
 			s.Exit(s.Opacity(0)),
-		).
+		).Style(pageSpacing()).
 		Children(func() {
 			// 1. Header: Interactive Breadcrumb + Title + Summary (clean, zero CLI/badge noise)
 			ui.Column().BaseStyle(s.Width(s.Fill), s.Gap(12), s.MinWidth(0)).Children(func() {
@@ -183,7 +208,7 @@ func renderDocStage(state *galleryState, rootSection string, page *docPage, rese
 						s.FontWeight(kit.TypeScale.HeadingWeight),
 						s.LetterSpacing(-0.9),
 						s.LineHeight(1.15),
-					).
+					).Style(s.When(compact, s.FontSize(26))).
 					Style(s.TextColor(func() s.Color { return tokens().Foreground })).
 					Role(ui.RoleHeading).Level(1)
 
@@ -222,9 +247,12 @@ func renderDocStage(state *galleryState, rootSection string, page *docPage, rese
 							s.Width(s.Fill), s.MinWidth(0), s.MinHeight(240),
 							s.Radius(previewCanvasRad), s.BorderWidth(1),
 							s.Padding(canvasPad), s.Align(s.Center), s.Justify(s.Center),
-						).
+						).Style(s.When(compact, s.Padding(11), s.MinHeight(148))).
 						Style(s.Dynamic(func() s.Attr {
 							t := tokens()
+							if compact() && rootSection != "Components" {
+								return s.Of(s.BorderWidth(0), s.Padding(0), s.MinHeight(0))
+							}
 							bg := t.SurfaceMuted
 							if t.Dark {
 								bg = t.Background.MixOklab(t.Surface, 0.65)
@@ -487,7 +515,7 @@ func renderStageTabBar(state *galleryState) {
 					default:
 						return "Live · keyboard ready"
 					}
-				}).BaseStyle(s.FontSize(kit.TypeScale.XS), s.NoWrap(true)).
+				}).Hidden(phone).BaseStyle(s.FontSize(kit.TypeScale.XS), s.NoWrap(true)).
 					Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
 
 				kit.SegmentedControl(state.previewWidth, kit.Choices{
@@ -497,7 +525,7 @@ func renderStageTabBar(state *galleryState) {
 						vpIconChoice("Desktop viewport", lucide.Scan),
 						vpIconChoice("Phone viewport", lucide.Smartphone),
 					},
-				}).Hidden(func() bool { return state.viewTab.Get() != 0 })
+				}).Hidden(func() bool { return phone() || state.viewTab.Get() != 0 })
 
 				kit.Button("Fullscreen preview", kit.ButtonOptions{
 					Variant: kit.Ghost,
@@ -532,31 +560,22 @@ func renderFullscreenPreviewDialog(state *galleryState) {
 	kit.Dialog(state.fullscreenOpen, kit.ModalOptions{
 		Title: "Fullscreen preview",
 		Label: "Fullscreen preview",
-		Style: []s.Attr{s.Width(s.Percent(92)), s.MaxWidth(1220), s.MaxHeight(s.Percent(90))},
+		Style: []s.Attr{s.Width(s.Percent(92)), s.MaxWidth(1220), s.MaxHeight(s.Percent(90)), s.When(compact, s.Width(s.Fill), s.MaxHeight(s.Fill))},
 	}, func() {
 		var p *docPage
-		var pad float32 = 28
+		pad := float32(28)
 		switch state.activeSection.Peek() {
 		case "Blocks":
-			p = state.catalog.findBlock(ui.Untrack(state.activeBlock.Get))
+			p = state.catalog.findBlock(state.activeBlock.Peek())
 		case "Screens":
-			p = state.catalog.findScreen(ui.Untrack(state.activeScreen.Get))
+			p = state.catalog.findScreen(state.activeScreen.Peek())
 			pad = 16
 		default:
-			p = state.catalog.find(ui.Untrack(state.activePage.Get))
+			p = state.catalog.find(state.activePage.Peek())
 		}
-		reset := ui.Untrack(state.resetNonce.Get)
-		kit.ScrollArea(kit.ScrollAreaOptions{
-			Label:     "Fullscreen preview canvas",
-			FadeEdges: true,
-			Style:     []s.Attr{s.Width(s.Fill), s.MaxHeight(760)},
-		}, func() {
-			ui.Column().BaseStyle(s.Width(s.Fill), s.Padding(pad), s.Gap(16)).Children(func() {
-				if p != nil && p.Preview != nil {
-					p.Preview(reset)
-				}
-			})
-		})
+		if p != nil && p.Preview != nil {
+			ui.Column().Role(ui.RoleGroup).Label("Fullscreen preview canvas").BaseStyle(s.Width(s.Fill), s.Padding(pad), s.Gap(16)).Style(s.When(compact, s.Padding(0))).Children(func() { p.Preview(state.resetNonce.Peek()) })
+		}
 	})
 }
 

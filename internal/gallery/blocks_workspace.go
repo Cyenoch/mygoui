@@ -383,64 +383,66 @@ func renderTeamAccessBlock() {
 			{Title: "Status", Width: 92},
 			{Title: "Actions", Width: 86, Align: s.End},
 		}
-		kit.DataTable(filtered, func(m teamMemberRow) string { return m.ID }, cols, func(m teamMemberRow, col int) {
-			row := m
-			switch col {
-			case 0:
-				ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(10), s.MinWidth(0)).Children(func() {
-					status := kit.AvatarOnline
-					if row.Status != "Active" {
-						status = kit.AvatarOffline
-					}
-					kit.AvatarWith(row.Name, kit.AvatarOptions{Size: kit.AvatarSM, Status: status})
-					ui.Column().BaseStyle(s.MinWidth(0), s.Gap(1)).Children(func() {
-						ui.Text(row.Name).BaseStyle(s.FontSize(kit.TypeScale.SM), s.FontWeight(kit.TypeScale.LabelWeight), s.SingleLine(true)).
-							Style(s.TextColor(func() s.Color { return tokens().Foreground }))
-						ui.Text(row.Email).BaseStyle(s.FontSize(kit.TypeScale.XS), s.SingleLine(true)).
-							Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+		tableViewport(500, func() {
+			kit.DataTable(filtered, func(m teamMemberRow) string { return m.ID }, cols, func(m teamMemberRow, col int) {
+				row := m
+				switch col {
+				case 0:
+					ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(10), s.MinWidth(0)).Children(func() {
+						status := kit.AvatarOnline
+						if row.Status != "Active" {
+							status = kit.AvatarOffline
+						}
+						kit.AvatarWith(row.Name, kit.AvatarOptions{Size: kit.AvatarSM, Status: status})
+						ui.Column().BaseStyle(s.MinWidth(0), s.Gap(1)).Children(func() {
+							ui.Text(row.Name).BaseStyle(s.FontSize(kit.TypeScale.SM), s.FontWeight(kit.TypeScale.LabelWeight), s.SingleLine(true)).
+								Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+							ui.Text(row.Email).BaseStyle(s.FontSize(kit.TypeScale.XS), s.SingleLine(true)).
+								Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+						})
 					})
-				})
-			case 1:
-				roleSig := ui.NewSignal(row.Role)
-				ui.Watch(roleSig.Get, func(next, prev string) {
-					if next != prev && next != row.Role {
-						updateRole(row.ID, next)
+				case 1:
+					roleSig := ui.NewSignal(row.Role)
+					ui.Watch(roleSig.Get, func(next, prev string) {
+						if next != prev && next != row.Role {
+							updateRole(row.ID, next)
+						}
+					})
+					kit.Select(roleSig, roles, kit.SelectOptions{
+						Label:   "Role for " + row.Name,
+						Trigger: kit.Override{Style: []s.Attr{s.MinHeight(30), s.Height(30), s.Width(116)}},
+					})
+				case 2:
+					tone := kit.BadgeSuccess
+					if row.Status != "Active" {
+						tone = kit.BadgeWarning
 					}
-				})
-				kit.Select(roleSig, roles, kit.SelectOptions{
-					Label:   "Role for " + row.Name,
-					Trigger: kit.Override{Style: []s.Attr{s.MinHeight(30), s.Height(30), s.Width(116)}},
-				})
-			case 2:
-				tone := kit.BadgeSuccess
-				if row.Status != "Active" {
-					tone = kit.BadgeWarning
+					kit.BadgeWith(row.Status, kit.BadgeOptions{Tone: tone, Size: kit.Small, Pill: true})
+				case 3:
+					if row.Role == "Owner" {
+						ui.Text("Locked").BaseStyle(s.FontSize(kit.TypeScale.XS)).
+							Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+						return
+					}
+					popOpen := ui.NewSignal(false)
+					btn := kit.Button("Remove", kit.ButtonOptions{
+						Variant:  kit.Ghost,
+						Size:     kit.Small,
+						Override: kit.Override{Style: []s.Attr{s.MinHeight(28), s.Height(28), s.Padding(0, 8), s.Radius(8)}},
+					}).OnClick(func() { popOpen.Set(true) })
+					kit.Popconfirm(btn, popOpen, kit.PopconfirmOptions{
+						Title:        "Remove " + row.Name + "?",
+						Description:  "They will immediately lose access to this workspace.",
+						ConfirmLabel: "Remove",
+						Destructive:  true,
+						OnConfirm:    func() { removeMember(row.ID, row.Name) },
+					})
 				}
-				kit.BadgeWith(row.Status, kit.BadgeOptions{Tone: tone, Size: kit.Small, Pill: true})
-			case 3:
-				if row.Role == "Owner" {
-					ui.Text("Locked").BaseStyle(s.FontSize(kit.TypeScale.XS)).
-						Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
-					return
-				}
-				popOpen := ui.NewSignal(false)
-				btn := kit.Button("Remove", kit.ButtonOptions{
-					Variant:  kit.Ghost,
-					Size:     kit.Small,
-					Override: kit.Override{Style: []s.Attr{s.MinHeight(28), s.Height(28), s.Padding(0, 8), s.Radius(8)}},
-				}).OnClick(func() { popOpen.Set(true) })
-				kit.Popconfirm(btn, popOpen, kit.PopconfirmOptions{
-					Title:        "Remove " + row.Name + "?",
-					Description:  "They will immediately lose access to this workspace.",
-					ConfirmLabel: "Remove",
-					Destructive:  true,
-					OnConfirm:    func() { removeMember(row.ID, row.Name) },
-				})
-			}
-		}, kit.TableOptions{
-			Label:     "Team members",
-			RowHeight: 54,
-			Style:     []s.Attr{s.Width(s.Fill), s.Height(250)},
+			}, kit.TableOptions{
+				Label:     "Team members",
+				RowHeight: 54,
+				Style:     []s.Attr{s.Width(s.Fill), s.Height(250)},
+			})
 		})
 
 		kit.Dialog(inviteOpen, kit.ModalOptions{

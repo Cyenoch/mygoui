@@ -107,7 +107,7 @@ var (
 		style.RGB(0, 0, 0).Alpha(.42),
 		style.RGB(0, 0, 0).Alpha(.56),
 	))
-	dialogBackdrop = style.Of(scrim, style.Padding(16))
+	dialogBackdrop = style.Of(scrim, style.Padding(16), style.When(compactWindow, style.Padding(8)))
 	sheetBackdrop  = style.Of(scrim, style.Align(style.Center), style.Justify(style.End))
 
 	popupFace = style.Of(
@@ -241,7 +241,7 @@ func renderStructuredModalBody(open *ui.Signal[bool], options ModalOptions, isSh
 		if isSheet {
 			headPad = style.Padding(6, 20, 14, 20)
 		}
-		ui.Row().BaseStyle(style.Direction(style.Horizontal), style.Width(style.Fill), style.Align(style.Start), style.Justify(style.SpaceBetween), style.Gap(16), headPad, style.BorderWidth(0, 0, 1, 0), style.NoShrink(true)).
+		ui.Row().BaseStyle(style.Direction(style.Horizontal), style.Width(style.Fill), style.Align(style.Start), style.Justify(style.SpaceBetween), style.Gap(16), headPad, style.BorderWidth(0, 0, 1, 0), style.NoShrink(true)).Style(style.When(compactWindow, style.Padding(12))).
 			Style(style.BorderColor(func() style.Color { return tokens().BorderSubtle })).
 			Children(func() {
 				ui.Column().BaseStyle(style.Grow(1), style.MinWidth(0), style.Gap(4)).Children(func() {
@@ -260,8 +260,8 @@ func renderStructuredModalBody(open *ui.Signal[bool], options ModalOptions, isSh
 			})
 	}
 
-	ui.ScrollView().BaseStyle(style.Width(style.Fill), style.Grow(1), style.MinHeight(0)).Children(func() {
-		ui.Column().BaseStyle(style.Width(style.Fill), style.Padding(20), style.Gap(12)).Children(func() {
+	ui.ScrollView().BaseStyle(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), style.Overflow(style.Scroll)).Style(style.When(compactWindow, style.MarginBottom(16))).Children(func() {
+		ui.Column().BaseStyle(style.Width(style.Fill), style.Padding(20), style.Gap(12)).Style(style.When(compactWindow, style.Padding(10, 8, 16, 8))).Children(func() {
 			if content != nil {
 				content()
 			}
@@ -269,7 +269,7 @@ func renderStructuredModalBody(open *ui.Signal[bool], options ModalOptions, isSh
 	})
 
 	if options.Footer != nil {
-		ui.Row().BaseStyle(style.Direction(style.Horizontal), style.Width(style.Fill), style.Align(style.Center), style.Justify(style.End), style.Gap(8), style.Padding(14, 20), style.BorderWidth(1, 0, 0, 0), style.NoShrink(true)).
+		ui.Row().BaseStyle(style.Direction(style.Horizontal), style.Width(style.Fill), style.Align(style.Center), style.Justify(style.End), style.Gap(8), style.Padding(14, 20), style.BorderWidth(1, 0, 0, 0), style.NoShrink(true)).Style(style.When(compactWindow, style.Padding(12), style.Wrap(true))).
 			Style(style.BorderColor(func() style.Color { return tokens().BorderSubtle })).
 			Children(options.Footer)
 	}
@@ -288,6 +288,9 @@ func modal(open *ui.Signal[bool], options ModalOptions, backdropFace, panelFace 
 		panel.BaseStyle(panelFace).Style(style.Dynamic(func() style.Attr {
 			return overlaySurfaceColors(tokens())
 		}))
+		if !structured {
+			panel.Style(style.When(compactWindow, style.Padding(12, 12, 16, 12)))
+		}
 		if setupPanel != nil {
 			setupPanel(panel)
 		}
@@ -378,7 +381,7 @@ func AlertDialog[Title, Message ui.StringValue](open *ui.Signal[bool], title Tit
 	}
 	ui.DialogBase(open, func(backdrop, panel ui.Element) {
 		backdrop.Style(dialogBackdrop).OnPointer(func(ui.PointerEvent) {})
-		panel.BaseStyle(alertPanelFace).
+		panel.BaseStyle(alertPanelFace).Style(style.When(compactWindow, style.Padding(14))).
 			Style(style.Dynamic(func() style.Attr { return overlaySurfaceColors(tokens()) })).
 			Role(ui.RoleAlertDialog).Label(title).Description(message)
 

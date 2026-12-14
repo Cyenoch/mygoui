@@ -93,56 +93,6 @@ func DocumentTabs(tabs *ui.Signal[[]DocumentTab], selected *ui.Signal[int], opti
 	}
 
 	return bar.Children(func() {
-		parts := ui.TabsBase(selected)
-		if options.Label != "" {
-			parts.List.Label(options.Label)
-		}
-		parts.List.BaseStyle(docTabListFace)
-
-		if !options.NoReorder {
-			parts.Reorder(func(from, to int) {
-				cur := tabs.Peek()
-				clamped := clampPinnedMove(cur, from, to)
-				if clamped != from && clamped != from+1 {
-					tabs.Set(ui.MoveItems(cur, []int{from}, clamped))
-					if options.OnReorder != nil {
-						options.OnReorder(from, clamped)
-					}
-				}
-				if clamped != to {
-					// TabsBase computes selected from the unclamped drop target `to`; restore actual index.
-					actual := from
-					if clamped != from && clamped != from+1 {
-						actual = clamped
-						if clamped > from {
-							actual--
-						}
-					}
-					window.Post(func() { selected.Set(actual) })
-				}
-			})
-		}
-
-		if !options.NoClose {
-			parts.OnClose(func(i int) {
-				cur := tabs.Peek()
-				if i < 0 || i >= len(cur) {
-					return
-				}
-				if cur[i].Pinned {
-					prevSel := selected.Peek()
-					window.Post(func() { selected.Set(prevSel) })
-					return
-				}
-				closed := cur[i]
-				if options.OnClose != nil {
-					options.OnClose(i, closed)
-					return
-				}
-				tabs.Set(slices.Delete(slices.Clone(cur), i, i+1))
-			})
-		}
-
 		ScrollArea(ScrollAreaOptions{
 			Orientation:    ScrollHorizontal,
 			HideScrollbars: true,
@@ -150,6 +100,56 @@ func DocumentTabs(tabs *ui.Signal[[]DocumentTab], selected *ui.Signal[int], opti
 			FadeSize:       20,
 			Style:          []s.Attr{s.Grow(1), s.MinWidth(0)},
 		}, func() {
+			parts := ui.TabsBase(selected)
+			if options.Label != "" {
+				parts.List.Label(options.Label)
+			}
+			parts.List.BaseStyle(docTabListFace)
+
+			if !options.NoReorder {
+				parts.Reorder(func(from, to int) {
+					cur := tabs.Peek()
+					clamped := clampPinnedMove(cur, from, to)
+					if clamped != from && clamped != from+1 {
+						tabs.Set(ui.MoveItems(cur, []int{from}, clamped))
+						if options.OnReorder != nil {
+							options.OnReorder(from, clamped)
+						}
+					}
+					if clamped != to {
+						// TabsBase computes selected from the unclamped drop target `to`; restore actual index.
+						actual := from
+						if clamped != from && clamped != from+1 {
+							actual = clamped
+							if clamped > from {
+								actual--
+							}
+						}
+						window.Post(func() { selected.Set(actual) })
+					}
+				})
+			}
+
+			if !options.NoClose {
+				parts.OnClose(func(i int) {
+					cur := tabs.Peek()
+					if i < 0 || i >= len(cur) {
+						return
+					}
+					if cur[i].Pinned {
+						prevSel := selected.Peek()
+						window.Post(func() { selected.Set(prevSel) })
+						return
+					}
+					closed := cur[i]
+					if options.OnClose != nil {
+						options.OnClose(i, closed)
+						return
+					}
+					tabs.Set(slices.Delete(slices.Clone(cur), i, i+1))
+				})
+			}
+
 			parts.List.Children(func() {
 				ui.For(tabs, func(t DocumentTab) string { return t.Key }, func(initial DocumentTab) {
 					key := initial.Key

@@ -101,6 +101,8 @@ func (g *galleryState) selectScreen(id string) {
 
 func (g *galleryState) navigateTo(section, id string) {
 	switch section {
+	case "Icons":
+		g.activeSection.Set("Icons")
 	case "Blocks":
 		g.blockQuery.Set("")
 		g.activeSection.Set("Blocks")
@@ -196,13 +198,19 @@ func (g *galleryState) zoomPct() int {
 
 // View renders the default Gallery application starting in Neutral theme on Tree table.
 func View() {
-	ViewWith(Options{})
+	viewWith(Options{}, tabHistory())
 }
 
 // ViewWith renders the Gallery application with custom initial state options.
-func ViewWith(opts Options) {
+func ViewWith(opts Options) { viewWith(opts, nil) }
+
+func viewWith(opts Options, history *browserHistory) {
 	window := ui.Current()
 	catalog := buildCatalog()
+	if history != nil {
+		r := history.current(catalog)
+		opts.Section, opts.Page = r.section, r.id
+	}
 
 	initialDark := false
 	if theme := ui.Untrack(window.Theme); theme != nil && theme.Dark {
@@ -301,6 +309,19 @@ func ViewWith(opts Options) {
 		iconGroup:        ui.NewSignal("All"),
 	}
 
+	if history != nil {
+		history.bind(state)
+	}
+	ui.Watch(state.route, func(_, prev route) {
+		if prev.section != "" {
+			state.fullscreenOpen.Set(false)
+			state.palette.Open.Set(false)
+			state.compactDrawer.Set(false)
+			state.appearanceOpen.Set(false)
+			state.scrollState.ScrollTo(0, 0)
+			state.activeAnchor.Set("preview")
+		}
+	})
 	winSize := window.Size()
 	isCompact := func() bool { return winSize.Get().Width < 780 }
 	isDocWorkspace := func() bool { return state.activeSection.Get() != "Icons" }
@@ -348,23 +369,20 @@ func ViewWith(opts Options) {
 	watchCategoryFilter(catalog.Categories, state.sidebarQuery)
 	watchCategoryFilter(catalog.BlockCategories, state.blockQuery)
 	watchCategoryFilter(catalog.ScreenCategories, state.screenQuery)
+	ui.Watch(phone, func(small, _ bool) {
+		if small {
+			state.previewWidth.Set(0)
+		}
+	})
 	ui.Watch(isCompact, func(compact, _ bool) {
 		if !compact && state.compactDrawer.Peek() {
 			state.compactDrawer.Set(false)
 		}
 	})
 	watchSelection := func(sig *ui.Signal[string], cats []*categorySpec, find func(string) *docPage) {
-		ui.Watch(sig.Get, func(id, prev string) {
-			if id == prev {
-				return
-			}
+		ui.Watch(sig.Get, func(id, _ string) {
 			if p := find(id); p != nil {
 				state.openCategory(cats, p.Category)
-			}
-			state.activeAnchor.Set("preview")
-			state.scrollState.ScrollTo(0, 0)
-			if isCompact() && state.compactDrawer.Peek() {
-				state.compactDrawer.Set(false)
 			}
 		})
 	}
@@ -454,10 +472,9 @@ func ViewWith(opts Options) {
 				centerAndInspector := func() {
 					ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0)).Children(func() {
 						scroll := kit.ScrollArea(kit.ScrollAreaOptions{
-							Label:     "Documentation stage",
-							FadeEdges: true,
-							State:     state.scrollState,
-							Style:     []s.Attr{s.Grow(1), s.MinWidth(0), s.Height(s.Fill)},
+							Label: "Documentation stage",
+							State: state.scrollState,
+							Style: []s.Attr{s.Grow(1), s.MinWidth(0), s.Height(s.Fill)},
 						}, func() {
 							ui.Column().BaseStyle(s.Width(s.Fill), s.MinWidth(0), s.Align(s.Center)).Children(func() {
 								ui.For(activePageMemo, func(item pageInstance) string {
@@ -508,7 +525,7 @@ func ViewWith(opts Options) {
 					Collapsed: sidebarHidden,
 					Style:     []s.Attr{s.Grow(1), s.MinHeight(0)},
 				}, func() {
-					renderSidebar(state, false)
+					ui.Show(func() bool { return !isCompact() }, func() { renderSidebar(state, false) })
 				}, centerAndInspector)
 			})
 
@@ -526,6 +543,7 @@ func ViewWith(opts Options) {
 				Label: "Directory navigation",
 				Style: []s.Attr{s.Padding(0), s.Width(280)},
 			}, func() {
+				ui.Show(phone, func() { renderMobileTabs(state) })
 				renderSidebar(state, true)
 			})
 		})

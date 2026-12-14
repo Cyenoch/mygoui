@@ -305,6 +305,7 @@ func radios(selected *ui.Signal[int], choices Choices, groupBase []s.Attr, rowFa
 	return ui.RadioGroup(func() {
 		for index, choice := range choices.Items {
 			root := ui.RadioBase(selected, index).Group()
+			wrapChoiceLabel(&choice.Override)
 			isActive := func() bool { return active.Is(index) }
 			buildChoiceItem(choice, root, rowFace, rowDyn, func() {
 				choice.RadioIndicator.build(func() ui.Element {

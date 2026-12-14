@@ -27,11 +27,14 @@ type StatOptions struct {
 	Caption string
 }
 
+func compactWindow() bool { return ui.Current().Size().Get().Width < 600 }
+
 // StatCard renders a metric card with 14px TextSecondary title, Medium tabular-nums value,
 // optional trend Badge, and bottom caption slot.
 func StatCard[Value ui.StringValue](title string, value Value, options StatOptions) ui.Element {
 	tokens := CurrentTokens()
 	cardOpts := options.Card
+	cardOpts.Style = append([]style.Attr{style.When(compactWindow, style.Padding(12), style.Gap(10))}, cardOpts.Style...)
 	if cardOpts.Heading.Content.Render == nil && title != "" {
 		cardOpts.Heading.Content.Render = func() ui.Element {
 			return ui.Text(title).BaseStyle(style.FontSize(TypeScale.SM), style.FontWeight(TypeScale.BodyWeight)).
@@ -108,14 +111,14 @@ func PageHeaderWith[Title ui.StringValue](title Title, options PageHeaderOptions
 			return textBlock(style.Of(noticeText, style.MinWidth(0)), options.Description, func() style.Color {
 				return tokens().TextSecondary
 			}, func() {
-				ui.Text(title).BaseStyle(pageTitle).
+				ui.Text(title).BaseStyle(pageTitle).Style(style.When(compactWindow, style.FontSize(22))).
 					Style(style.TextColor(func() style.Color { return tokens().Foreground })).
 					Role(ui.RoleHeading).Level(1)
 			})
 		}
 	}
 	if len(options.Breadcrumb) == 0 {
-		return labelContent(ui.Row().BaseStyle(choiceRow, style.Gap(12)), title, override, nil)
+		return labelContent(ui.Row().BaseStyle(choiceRow, style.Gap(12)).Style(style.When(compactWindow, style.Gap(8), style.Wrap(true))), title, override, nil)
 	}
 	return ui.Column().BaseStyle(style.Gap(8), style.MinWidth(0)).Children(func() {
 		bcLabel := options.BreadcrumbFor
@@ -123,7 +126,7 @@ func PageHeaderWith[Title ui.StringValue](title Title, options PageHeaderOptions
 			bcLabel = "Breadcrumb"
 		}
 		Breadcrumb(options.Breadcrumb, bcLabel, options.OnBreadcrumb)
-		labelContent(ui.Row().BaseStyle(choiceRow, style.Gap(12)), title, override, nil)
+		labelContent(ui.Row().BaseStyle(choiceRow, style.Gap(12)).Style(style.When(compactWindow, style.Gap(8), style.Wrap(true))), title, override, nil)
 	})
 }
 
@@ -137,6 +140,7 @@ func SettingsSection(title string, options CardOptions, content func()) ui.Eleme
 				Role(ui.RoleHeading).Level(2)
 		}
 	}
+	options.Style = append([]style.Attr{style.When(compactWindow, style.Padding(12), style.Gap(12))}, options.Style...)
 	return Card(title, options, content)
 }
 

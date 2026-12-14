@@ -162,6 +162,7 @@ func renderKanbanBoardScreen() {
 			SidebarWidth:      ui.NewSignal[float32](174),
 			SidebarLimits:     ui.SplitLimits{FirstMin: 145, FirstMax: 220, SecondMin: 260},
 			SidebarCollapsed:  collapsed,
+			CompactWidth:      900,
 			StartBar: kit.TitleBarOptions{
 				Embedded:  true,
 				MinHeight: 46,
@@ -175,6 +176,7 @@ func renderKanbanBoardScreen() {
 				},
 			},
 			TitleBar: kit.TitleBarOptions{
+				Style:     []s.Attr{s.When(phone, s.Wrap(true), s.Padding(8), s.Gap(6))},
 				Embedded:  true,
 				MinHeight: 46,
 				Leading: func() {
@@ -249,9 +251,8 @@ func renderKanbanBoardScreen() {
 
 					// 4-column responsive board (4-up on desktop stage & fullscreen, wraps cleanly on narrow/phone)
 					kit.ScrollArea(kit.ScrollAreaOptions{
-						Label:     "Kanban columns",
-						FadeEdges: true,
-						Style:     []s.Attr{s.Width(s.Fill), s.Grow(1), s.MinHeight(0)},
+						Label: "Kanban columns",
+						Style: []s.Attr{s.Width(s.Fill), s.Grow(1), s.MinHeight(0)},
 					}, func() {
 						ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Wrap(true), s.Align(s.Stretch), s.Gap(8), s.Width(s.Fill), s.MinWidth(0)).Children(func() {
 							for colIdx, colTitle := range colNames {
@@ -452,6 +453,7 @@ func renderProjectOverviewScreen() {
 			SidebarWidth:      ui.NewSignal[float32](194),
 			SidebarLimits:     ui.SplitLimits{FirstMin: 160, FirstMax: 240, SecondMin: 260},
 			SidebarCollapsed:  collapsed,
+			CompactWidth:      900,
 			StartBar: kit.TitleBarOptions{
 				Embedded:  true,
 				MinHeight: 46,
@@ -465,6 +467,7 @@ func renderProjectOverviewScreen() {
 				},
 			},
 			TitleBar: kit.TitleBarOptions{
+				Style:     []s.Attr{s.When(phone, s.Wrap(true), s.Padding(8), s.Gap(6))},
 				Embedded:  true,
 				MinHeight: 46,
 				Leading: func() {
@@ -498,9 +501,8 @@ func renderProjectOverviewScreen() {
 			},
 			Content: func() {
 				kit.ScrollArea(kit.ScrollAreaOptions{
-					Label:     "Project overview workspace",
-					FadeEdges: true,
-					Style:     []s.Attr{s.Grow(1), s.Width(s.Fill), s.MinHeight(0)},
+					Label: "Project overview workspace",
+					Style: []s.Attr{s.Grow(1), s.Width(s.Fill), s.MinHeight(0)},
 				}, func() {
 					ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Wrap(true), s.Align(s.Start), s.Width(s.Fill), s.Padding(16), s.Gap(16), s.MinWidth(0)).Children(func() {
 						// Main column

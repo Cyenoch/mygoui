@@ -235,3 +235,40 @@ func TestButtonDynamicLabelMorphAndPressScale(t *testing.T) {
 		})
 	}
 }
+
+func TestNarrowChoiceLabelsWrap(t *testing.T) {
+	const label = "Enforce SAML single sign-on for all members"
+	for name, render := range map[string]func(){
+		"switch":   func() { kit.Switch(ui.NewSignal(false), label, kit.CheckOptions{}) },
+		"checkbox": func() { kit.Checkbox(ui.NewSignal(false), label, kit.CheckOptions{}) },
+		"radio":    func() { kit.RadioGroup(ui.NewSignal(0), kit.Choices{Items: []kit.Choice{{Label: label}}}) },
+		"card":     func() { kit.RadioCards(ui.NewSignal(0), kit.Choices{Items: []kit.Choice{{Label: label, Meta: "SSO"}}}) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			tt := ui.NewTester(func() { ui.Column().Style(s.Width(180)).Children(render) }, 400, 300)
+			defer tt.Close()
+			r, ok := tt.Find(label)
+			minHeight := float32(28)
+			if name == "card" {
+				minHeight += 28
+			}
+			if !ok || r.H <= minHeight || r.X+r.W > 180 {
+				t.Fatalf("label does not wrap within its control: %v", r)
+			}
+		})
+	}
+}
+
+func TestTagPlaceholderMovesToNextLine(t *testing.T) {
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(220)).Children(func() {
+			kit.TagInput(ui.NewSignalFunc([]string{"acme.io"}, nil), []string{}, kit.InputOptions{Label: "Domains", Placeholder: "Add verified domain..."})
+		})
+	}, 390, 300)
+	defer tt.Close()
+	chip, found := tt.Find("Remove acme.io")
+	editor, ok := tt.Find("Domains")
+	if !found || !ok || editor.Y < chip.Y+chip.H || editor.W < 160 {
+		t.Fatalf("chip %v, editor %v", chip, editor)
+	}
+}

@@ -166,65 +166,67 @@ kit.TreeTable(roots, func(n spendNode) string { return n.ID }, func(n spendNode)
 					},
 				}
 
-				kit.TreeTable(roots, func(n spendNode) string { return n.ID }, func(n spendNode) []spendNode {
-					return n.Children
-				}, cols, func(n spendNode, col int, cell kit.TreeTableCell) {
-					switch col {
-					case 0:
-						weight := kit.TypeScale.BodyWeight
-						if cell.Depth == 0 {
-							weight = kit.TypeScale.LabelWeight
-						}
-						ui.Text(n.Name).BaseStyle(s.FontSize(kit.TypeScale.SM), s.FontWeight(weight), s.SingleLine(true)).
-							Style(s.TextColor(func() s.Color { return tokens().Foreground }))
-						if n.Region != "" {
-							ui.Text(n.Region).BaseStyle(s.FontSize(kit.TypeScale.XS), s.SingleLine(true)).
-								Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
-						}
-					case 1:
-						ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.MinWidth(0)).Children(func() {
-							ui.Box().BaseStyle(s.Size(20), s.Radius(999), s.NoShrink(true), s.Background(n.OwnerTone))
-							ui.Text(n.Owner).BaseStyle(s.FontSize(kit.TypeScale.SM), s.SingleLine(true)).
-								Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
-						})
-					case 2:
-						ui.Textf("%d", n.Resources).BaseStyle(s.FontSize(kit.TypeScale.SM), s.FontFeatures("tnum")).
-							Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
-					case 3:
-						ui.Textf("$%s", formatIntComma(n.Monthly)).BaseStyle(s.FontSize(kit.TypeScale.SM), s.FontFeatures("tnum")).
-							Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
-					}
-				}, kit.TreeTableOptions[spendNode, string]{
-					Label:      "Service spend tree",
-					Selectable: true,
-					Expanded:   expanded,
-					Selected:   selected,
-					Sort:       sortOrder,
-					ShowFooter: true,
-					RowLabel:   func(n spendNode) string { return n.Name },
-					Style:      []s.Attr{s.Height(442)},
-					Summary: func(keys []string) string {
-						if len(keys) == 0 {
-							return "Select rows to total their spend"
-						}
-						total := 0
-						leafCount := 0
-						for _, k := range keys {
-							if v, ok := leafSpend[k]; ok {
-								total += v
-								leafCount++
+				tableViewport(628, func() {
+					kit.TreeTable(roots, func(n spendNode) string { return n.ID }, func(n spendNode) []spendNode {
+						return n.Children
+					}, cols, func(n spendNode, col int, cell kit.TreeTableCell) {
+						switch col {
+						case 0:
+							weight := kit.TypeScale.BodyWeight
+							if cell.Depth == 0 {
+								weight = kit.TypeScale.LabelWeight
 							}
+							ui.Text(n.Name).BaseStyle(s.FontSize(kit.TypeScale.SM), s.FontWeight(weight), s.SingleLine(true)).
+								Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+							if n.Region != "" {
+								ui.Text(n.Region).BaseStyle(s.FontSize(kit.TypeScale.XS), s.SingleLine(true)).
+									Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+							}
+						case 1:
+							ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.MinWidth(0)).Children(func() {
+								ui.Box().BaseStyle(s.Size(20), s.Radius(999), s.NoShrink(true), s.Background(n.OwnerTone))
+								ui.Text(n.Owner).BaseStyle(s.FontSize(kit.TypeScale.SM), s.SingleLine(true)).
+									Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
+							})
+						case 2:
+							ui.Textf("%d", n.Resources).BaseStyle(s.FontSize(kit.TypeScale.SM), s.FontFeatures("tnum")).
+								Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
+						case 3:
+							ui.Textf("$%s", formatIntComma(n.Monthly)).BaseStyle(s.FontSize(kit.TypeScale.SM), s.FontFeatures("tnum")).
+								Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
 						}
-						if leafCount == 0 {
-							return fmt.Sprintf("%d selected", len(keys))
-						}
-						return fmt.Sprintf("%d service(s) selected · $%s/mo", leafCount, formatIntComma(total))
-					},
-					OnReset: func() {
-						selected.Clear()
-						sortOrder.Set(ui.SortOrder{})
-						expanded.Replace("platform", "api-gw")
-					},
+					}, kit.TreeTableOptions[spendNode, string]{
+						Label:      "Service spend tree",
+						Selectable: true,
+						Expanded:   expanded,
+						Selected:   selected,
+						Sort:       sortOrder,
+						ShowFooter: true,
+						RowLabel:   func(n spendNode) string { return n.Name },
+						Style:      []s.Attr{s.Height(442)},
+						Summary: func(keys []string) string {
+							if len(keys) == 0 {
+								return "Select rows to total their spend"
+							}
+							total := 0
+							leafCount := 0
+							for _, k := range keys {
+								if v, ok := leafSpend[k]; ok {
+									total += v
+									leafCount++
+								}
+							}
+							if leafCount == 0 {
+								return fmt.Sprintf("%d selected", len(keys))
+							}
+							return fmt.Sprintf("%d service(s) selected · $%s/mo", leafCount, formatIntComma(total))
+						},
+						OnReset: func() {
+							selected.Clear()
+							sortOrder.Set(ui.SortOrder{})
+							expanded.Replace("platform", "api-gw")
+						},
+					})
 				})
 			},
 			Variants: func(_ int) {
@@ -331,20 +333,22 @@ table := kit.DataTable(rows, keyFn, columns, cellFn, kit.TableOptions{
 							table.Rows.ScrollToEnd()
 						})
 					})
-					table = kit.DataTable(rows, func(i int) int { return i }, cols, func(idx, col int) {
-						switch col {
-						case 0:
-							ui.EditableText(names[idx])
-						case 1:
-							ui.Text([]string{"Design", "Platform", "Security"}[idx%3])
-						case 2:
-							ui.Textf("%d", idx)
-						}
-					}, kit.TableOptions{
-						Label: "Records",
-						Style: []s.Attr{s.Height(340)},
-						Empty: func() { kit.EmptyState("No matching records", kit.NoticeOptions{}) },
-					}).Sort(order).Select(ui.NewSignal(1)).TypeToEdit()
+					tableViewport(382, func() {
+						table = kit.DataTable(rows, func(i int) int { return i }, cols, func(idx, col int) {
+							switch col {
+							case 0:
+								ui.EditableText(names[idx])
+							case 1:
+								ui.Text([]string{"Design", "Platform", "Security"}[idx%3])
+							case 2:
+								ui.Textf("%d", idx)
+							}
+						}, kit.TableOptions{
+							Label: "Records",
+							Style: []s.Attr{s.Height(340)},
+							Empty: func() { kit.EmptyState("No matching records", kit.NoticeOptions{}) },
+						}).Sort(order).Select(ui.NewSignal(1)).TypeToEdit()
+					})
 				})
 			},
 		},

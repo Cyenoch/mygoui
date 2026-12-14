@@ -1259,3 +1259,50 @@ func TestGalleryFullDocSectionsCopyMarkdownAndRelatedNavigation(t *testing.T) {
 		t.Fatalf("clicking Related card did not navigate to Action button, texts=%v", tester.Texts())
 	}
 }
+
+func TestGalleryPhoneNavigationAndMetricControls(t *testing.T) {
+	tt := ui.NewTesterWith(func() {
+		gallery.ViewWith(gallery.Options{Section: "Blocks", Page: "MetricExplorer", PhonePreview: true})
+	}, 390, 844, ui.TesterOptions{ReduceMotion: true})
+	defer tt.Close()
+	for _, w := range []float32{390, 320} {
+		tt.Resize(w, 844)
+		tt.Advance(time.Second)
+		for _, label := range []string{"Toggle sidebar", "mygoui Home", "Search", "Appearance", "Dark mode", "Components", "Blocks", "Screens", "Icons", "Fullscreen preview", "Reset", "Select metric", "Line", "Bar", "24h", "7d", "30d"} {
+			r, ok := tt.Find(label)
+			if !ok || r.X < 0 || r.X+r.W > w || r.Y+r.H > 844 {
+				t.Fatalf("%s outside %.0f viewport %v", label, w, r)
+			}
+		}
+		if _, visible := tt.Find("Phone viewport"); visible {
+			t.Fatal("phone simulation available on a phone")
+		}
+		first, _ := tt.Find("Components")
+		last, _ := tt.Find("Icons")
+		if first.Y < 52 || first.Y != last.Y || first.X >= last.X {
+			t.Fatalf("navigation not on one row: %v %v", first, last)
+		}
+	}
+}
+
+func TestGalleryPhoneTreeTableReachesLastColumn(t *testing.T) {
+	tt := ui.NewTesterWith(gallery.View, 390, 844, ui.TesterOptions{ReduceMotion: true})
+	defer tt.Close()
+	tt.Advance(time.Second)
+	tt.Scroll(ui.Point{X: 200, Y: 325}, 500, 0)
+	if r, ok := tt.Find("Monthly"); !ok || r.X+r.W > 390 {
+		t.Fatalf("last column inaccessible: %v", r)
+	}
+}
+
+func TestGalleryShortFullscreenSettingsScroll(t *testing.T) {
+	tt := ui.NewTesterWith(func() { gallery.ViewWith(gallery.Options{Section: "Blocks", Page: "WorkspaceSettings"}) }, 390, 640, ui.TesterOptions{ReduceMotion: true})
+	defer tt.Close()
+	if err := tt.Click("Fullscreen preview"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Scroll(ui.Point{X: 195, Y: 420}, 0, 500)
+	if save, ok := tt.AccessByRole(ui.RoleButton, "Save changes"); !ok || save.Offscreen || save.Bounds.H < 30 || save.Bounds.Y+save.Bounds.H > 624 {
+		t.Fatalf("save button clipped at end of dialog: %v", save.Bounds)
+	}
+}

@@ -20,7 +20,7 @@ func buildBlockCategories() []*categorySpec {
 }
 
 func blockFrame(content func()) ui.Element {
-	return kit.Surface(content, s.Width(s.Fill), s.Padding(20), s.Gap(16), s.Radius(16), s.MinWidth(0))
+	return kit.Surface(content, s.Width(s.Fill), s.Padding(20), s.Gap(16), s.When(compact, s.Padding(12), s.Gap(12)), s.Radius(16), s.MinWidth(0))
 }
 
 func renderFieldError(errSig *ui.Signal[string]) {
@@ -65,7 +65,7 @@ func blockHeaderBar(title, subtitle string, trailing func()) ui.Element {
 			}
 		})
 		if trailing != nil {
-			ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.Wrap(true), s.NoShrink(true)).Children(trailing)
+			ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.Wrap(true), s.MinWidth(0), s.MaxWidth(s.Fill)).Children(trailing)
 		}
 	})
 }
@@ -114,7 +114,7 @@ func renderBlocksOverview(state *galleryState) {
 			}),
 			s.Enter(s.Opacity(0), s.Y(6)),
 			s.Exit(s.Opacity(0)),
-		).
+		).Style(pageSpacing()).
 		Children(func() {
 			kit.PageHeaderWith("Blocks", kit.PageHeaderOptions{
 				Breadcrumb:    []string{"mygoui", "Blocks"},

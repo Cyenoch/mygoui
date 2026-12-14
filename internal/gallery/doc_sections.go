@@ -54,7 +54,7 @@ func renderExamplesSection(examples []exampleSpec, reset int, tokens func() kit.
 				}
 				if ex.Preview != nil {
 					ui.Column().
-						BaseStyle(s.Width(s.Fill), s.MinWidth(0), s.Radius(16), s.BorderWidth(1), s.Padding(20), s.Gap(12)).
+						BaseStyle(s.Width(s.Fill), s.MinWidth(0), s.Radius(16), s.BorderWidth(1), s.Padding(20), s.Gap(12)).Style(s.When(compact, s.Padding(12))).
 						Style(s.Dynamic(func() s.Attr {
 							t := tokens()
 							return s.Of(s.Background(t.Surface), s.BorderColor(t.Border))
@@ -114,7 +114,7 @@ func renderAPITableSection(page *docPage, tokens func() kit.Tokens) {
 		})).
 		Children(func() {
 			ui.Row().
-				BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Width(s.Fill), s.Padding(11, 16), s.Gap(12), s.BorderWidth(0, 0, 1, 0)).
+				BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Width(s.Fill), s.Padding(11, 16), s.Gap(12), s.BorderWidth(0, 0, 1, 0)).Hidden(compact).
 				Style(s.Dynamic(func() s.Attr {
 					t := tokens()
 					return s.Of(s.Background(t.SurfaceMuted), s.BorderColor(t.Border))
@@ -140,22 +140,24 @@ func renderAPITableSection(page *docPage, tokens func() kit.Tokens) {
 					defVal = inferGoDefault(r.Type)
 				}
 				ui.Row().
-					BaseStyle(s.Direction(s.Horizontal), s.Align(s.Start), s.Width(s.Fill), s.Padding(14, 16), s.Gap(12), s.BorderWidth(0, 0, borderW, 0)).
+					BaseStyle(s.Direction(s.Horizontal), s.Align(s.Start), s.Width(s.Fill), s.Padding(14, 16), s.Gap(12), s.BorderWidth(0, 0, borderW, 0)).Style(s.When(compact, s.Direction(s.Vertical), s.Gap(6), s.Padding(12))).
 					Style(s.Dynamic(func() s.Attr {
 						return s.BorderColor(tokens().BorderSubtle)
 					})).
 					Children(func() {
-						ui.Text(r.Name).BaseStyle(s.Width(148), s.NoShrink(true), s.Font("monospace"), s.FontSize(12.5), s.FontWeight(kit.TypeScale.LabelWeight), s.LineHeight(1.4)).
+						ui.Text(r.Name).BaseStyle(s.Width(148), s.NoShrink(true), s.Font("monospace"), s.FontSize(12.5), s.FontWeight(kit.TypeScale.LabelWeight), s.LineHeight(1.4)).Style(s.When(compact, s.Width(s.Fill))).
 							Style(s.TextColor(func() s.Color { return tokens().Foreground }))
-						ui.Column().BaseStyle(s.Width(186), s.NoShrink(true), s.Align(s.Start), s.MinWidth(0)).Children(func() {
+						ui.Column().BaseStyle(s.Width(186), s.NoShrink(true), s.Align(s.Start), s.MinWidth(0)).Style(s.When(compact, s.Width(s.Fill))).Children(func() {
 							renderMonoPill(r.Type, false, tokens)
 						})
-						ui.Column().BaseStyle(s.Width(112), s.NoShrink(true), s.Align(s.Start), s.MinWidth(0)).Children(func() {
+						ui.Column().BaseStyle(s.Width(112), s.NoShrink(true), s.Align(s.Start), s.MinWidth(0)).Style(s.When(compact, s.Width(s.Fill))).Children(func() {
 							if defVal == "" || defVal == "—" {
 								ui.Text("—").BaseStyle(s.FontSize(12.5)).
 									Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
 							} else {
-								renderMonoPill(defVal, true, tokens)
+								ui.Show(compact, func() {
+									ui.Text("Default: " + defVal).BaseStyle(s.FontSize(12)).Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+								}, func() { renderMonoPill(defVal, true, tokens) })
 							}
 						})
 						ui.Text(r.Description).BaseStyle(s.Grow(1), s.MinWidth(0), s.FontSize(kit.TypeScale.SM), s.LineHeight(1.48)).
@@ -168,7 +170,7 @@ func renderAPITableSection(page *docPage, tokens func() kit.Tokens) {
 func renderKeyboardSection(rows []keyRow, tokens func() kit.Tokens) {
 	sectionHeadingWithSubtitle("Keyboard interactions", "", tokens)
 	ui.Column().
-		BaseStyle(s.Width(s.Fill), s.Radius(16), s.BorderWidth(1), s.Padding(16, 20), s.Gap(12)).
+		BaseStyle(s.Width(s.Fill), s.Radius(16), s.BorderWidth(1), s.Padding(16, 20), s.Gap(12)).Style(s.When(compact, s.Padding(12))).
 		Style(s.Dynamic(func() s.Attr {
 			t := tokens()
 			return s.Of(s.Background(t.Surface), s.BorderColor(t.Border))
@@ -178,7 +180,7 @@ func renderKeyboardSection(rows []keyRow, tokens func() kit.Tokens) {
 				if i > 0 {
 					kit.Separator()
 				}
-				ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(16), s.Wrap(true)).Children(func() {
+				ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(16), s.Wrap(true)).Style(s.When(compact, s.Direction(s.Vertical), s.Align(s.Start), s.Gap(6))).Children(func() {
 					ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Width(220), s.Gap(6), s.Wrap(true), s.NoShrink(true)).Children(func() {
 						for _, part := range strings.Fields(kr.Keys) {
 							if part == "/" || strings.EqualFold(part, "or") {
@@ -338,7 +340,7 @@ func renderAINotesSection(rootSection string, page *docPage, tokens func() kit.T
 		BaseStyle(
 			s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween),
 			s.Width(s.Fill), s.Radius(14), s.BorderWidth(1), s.Padding(8, 10, 8, 16), s.Gap(12),
-		).
+		).Style(s.When(compact, s.Direction(s.Vertical), s.Align(s.Start), s.Padding(12))).
 		Style(s.Dynamic(func() s.Attr {
 			t := tokens()
 			return s.Of(s.Background(t.Surface), s.BorderColor(t.Border))
@@ -420,7 +422,7 @@ func renderRelatedSection(state *galleryState, relatedIDs []string, tokens func(
 						s.Width(s.Fill), s.MinHeight(124), s.Padding(16, 18), s.Gap(10),
 						s.Radius(16), s.BorderWidth(1), s.Cursor(s.CursorPointer),
 						ui.Animate(&ui.Transition{Animation: kit.MotionTokens().Spring.Snappy, Colors: true}),
-					).
+					).Style(s.When(compact, s.Padding(12))).
 					Style(s.Dynamic(func() s.Attr {
 						t := tokens()
 						return s.Of(

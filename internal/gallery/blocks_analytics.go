@@ -288,7 +288,7 @@ func renderKPIDrilldownBlock() {
 				})
 			})
 
-			ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.Wrap(true), s.NoShrink(true)).Children(func() {
+			ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.Wrap(true), s.MinWidth(0), s.MaxWidth(s.Fill)).Children(func() {
 				ui.ButtonBase().Role(ui.RoleToggleButton).Label("Compare").Checked(compare).
 					BaseStyle(
 						s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6),

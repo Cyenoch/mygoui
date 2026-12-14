@@ -2,6 +2,7 @@ package mygoui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/Cyenoch/mygoicons/lucide"
@@ -239,53 +240,55 @@ func resolveCodeLanguage(language, filename string) (*syntax.Language, string) {
 	return nil, strings.ToLower(strings.TrimPrefix(lang, "."))
 }
 
-func tokenizeCodeLines(source string, lang *syntax.Language, t Tokens) [][]ui.Span {
+type codeLineItem struct {
+	number int
+	text   string
+	tokens []syntax.Token
+}
+
+func tokenizeCodeLines(source string, lang *syntax.Language) []codeLineItem {
 	trimmed := strings.TrimRight(strings.TrimPrefix(strings.TrimPrefix(source, "\r\n"), "\n"), " \t\r\n")
-	rawLines := strings.Split(strings.ReplaceAll(trimmed, "\r\n", "\n"), "\n")
-	out := make([][]ui.Span, len(rawLines))
+	raw := strings.Split(strings.ReplaceAll(trimmed, "\r\n", "\n"), "\n")
+	lines := make([]codeLineItem, len(raw))
 	var state uint64
-	for i, line := range rawLines {
-		if line == "" {
-			out[i] = []ui.Span{{Text: ""}}
-			continue
+	for i, line := range raw {
+		lines[i] = codeLineItem{number: i + 1, text: line}
+		if lang != nil && lang.Tokenizer != nil {
+			lines[i].tokens, state = lang.Tokenizer.Tokenize(line, state, nil)
 		}
-		if lang == nil || lang.Tokenizer == nil {
-			out[i] = []ui.Span{{Text: line, Style: s.TextColor(t.Foreground)}}
-			continue
+	}
+	return lines
+}
+
+func codeSpans(lines []codeLineItem, t Tokens) []ui.Span {
+	var spans []ui.Span
+	styles := map[syntax.TokenKind]s.Attr{}
+	for i, line := range lines {
+		if i > 0 {
+			spans = append(spans, ui.Span{Text: "\n"})
 		}
-		var toks []syntax.Token
-		toks, state = lang.Tokenizer.Tokenize(line, state, nil)
-		spans := make([]ui.Span, 0, len(toks)+1)
 		start := 0
-		for _, tok := range toks {
-			end := min(tok.End, len(line))
-			if end > start {
+		for _, tok := range line.tokens {
+			st, ok := styles[tok.Kind]
+			if !ok {
 				col, italic, bold := syntaxTokenColor(tok.Kind, t)
-				st := s.TextColor(col)
+				st = s.TextColor(col)
 				if bold {
 					st = s.Of(st, s.FontWeight(s.Semibold))
 				}
 				if italic {
 					st = s.Of(st, s.Italic(true))
 				}
-				spans = append(spans, ui.Span{Text: line[start:end], Style: st})
+				styles[tok.Kind] = st
 			}
-			start = max(start, end)
+			spans = append(spans, ui.Span{Text: line.text[start:tok.End], Style: st})
+			start = tok.End
 		}
-		if start < len(line) {
-			spans = append(spans, ui.Span{Text: line[start:], Style: s.TextColor(t.Foreground)})
+		if start < len(line.text) {
+			spans = append(spans, ui.Span{Text: line.text[start:]})
 		}
-		if len(spans) == 0 {
-			spans = []ui.Span{{Text: line, Style: s.TextColor(t.Foreground)}}
-		}
-		out[i] = spans
 	}
-	return out
-}
-
-type codeLineItem struct {
-	number int
-	spans  []ui.Span
+	return spans
 }
 
 // CodeBlock renders a uiarc-aligned syntax-highlighted code block powered by mygo/ui/syntax,
@@ -315,23 +318,21 @@ func CodeBlock[Code ui.StringValue](code Code, options CodeBlockOptions) ui.Elem
 		highlightedSet[n] = struct{}{}
 	}
 
-	allLines := ui.NewMemoFunc(func() []codeLineItem {
-		t := tokens()
-		raw := readCode()
-		tokenized := tokenizeCodeLines(raw, langSpec, t)
-		items := make([]codeLineItem, len(tokenized))
-		for i, spans := range tokenized {
-			items[i] = codeLineItem{number: i + 1, spans: spans}
-		}
-		return items
-	}, nil)
+	// The language is fixed for this block. Only source edits invalidate the lexer.
+	allLines := ui.NewMemoFunc(func() []codeLineItem { return tokenizeCodeLines(readCode(), langSpec) }, nil)
 
-	visibleLines := ui.NewMemoFunc(func() []codeLineItem {
+	// Small batches allow mygo to reuse whole paragraphs while scrolling.
+	// Wrapped and highlighted lines need their own rows.
+	batch := 8
+	if options.Wrap || len(highlightedSet) > 0 {
+		batch = 1
+	}
+	groups := ui.NewMemoFunc(func() [][]codeLineItem {
 		all := allLines.Get()
 		if options.MaxLines > 0 && len(all) > options.MaxLines && !expanded.Get() {
-			return all[:options.MaxLines]
+			all = all[:options.MaxLines]
 		}
-		return all
+		return slices.Collect(slices.Chunk(all, batch))
 	}, nil)
 
 	gutterWidth := ui.NewMemo(func() float32 {
@@ -441,61 +442,43 @@ func CodeBlock[Code ui.StringValue](code Code, options CodeBlockOptions) ui.Elem
 				})
 		}
 
-		bodyBox := ui.Box().BaseStyle(s.Width(s.Fill), s.MinWidth(0)).Direction(ui.LeftToRight).Children(func() {
+		ui.Box().BaseStyle(s.Width(s.Fill), s.MinWidth(0)).Direction(ui.LeftToRight).Children(func() {
 			renderLines := func() {
-				linesCol := ui.Column().BaseStyle(s.Padding(14, 0), s.MinWidth(s.Fill)).Selectable()
-				if !options.Wrap {
-					linesCol.BaseStyle(s.Padding(14, 0), s.MinWidth(s.Fill), s.NoShrink(true))
-				}
-				linesCol.Children(func() {
-					ui.For(visibleLines, func(item codeLineItem) int { return item.number }, func(item codeLineItem) {
-						_, isHighlighted := highlightedSet[item.number]
-						row := ui.Row().BaseStyle(
-							s.Direction(s.Horizontal), s.Width(s.Fill), s.MinHeight(codeBlockMinRowH), s.Align(s.Start),
-							s.Padding(0, 16, 0, 16), s.Gap(12), s.NoShrink(true),
-						)
-						if isHighlighted {
-							row.Style(s.Dynamic(func() s.Attr {
+				ui.Column().BaseStyle(s.Padding(14, 0), s.MinWidth(s.Fill), s.NoShrink(true)).Selectable().Children(func() {
+					ui.For(groups, func(lines []codeLineItem) int { return lines[0].number }, func(lines []codeLineItem) {
+						el := ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Width(s.Fill), s.MinHeight(codeBlockMinRowH), s.Align(s.Start),
+							s.Padding(0, 16), s.Gap(12), s.NoShrink(true),
+							s.Font(monoFontFamily), s.FontSize(codeBlockFontSize), s.LineHeight(codeBlockLineHeight))
+						if _, highlight := highlightedSet[lines[0].number]; highlight {
+							el.Style(s.Dynamic(func() s.Attr {
 								t := tokens()
-								return s.Of(
-									s.Background(t.AccentSubtle),
-									s.BorderWidth(0, 0, 0, 2),
-									s.BorderColor(t.Accent),
-									s.Padding(0, 16, 0, 14),
-								)
+								return s.Of(s.Background(t.AccentSubtle), s.BorderWidth(0, 0, 0, 2), s.BorderColor(t.Accent), s.Padding(0, 16, 0, 14))
 							}))
 						}
-						row.Children(func() {
+						el.Children(func() {
 							ui.Show(showLineNums, func() {
-								ui.Text(fmt.Sprintf("%d", item.number)).BaseStyle(
-									s.NoShrink(true),
-									s.TextAlign(s.End), s.Font(monoFontFamily),
-									s.FontSize(TypeScale.XS), s.LineHeight(codeBlockLineHeight),
-									s.FontFeatures("tnum"), s.NoWrap(true),
-								).Style(s.Width(gutterWidth.Get), s.TextColor(func() s.Color { return tokens().TextMuted })).Unselectable()
+								var nums strings.Builder
+								for i, line := range lines {
+									if i > 0 {
+										nums.WriteByte('\n')
+									}
+									fmt.Fprint(&nums, line.number)
+								}
+								ui.Text(nums.String()).BaseStyle(s.NoShrink(true), s.TextAlign(s.End), s.FontFeatures("tnum"), s.NoWrap(true)).
+									Style(s.Width(gutterWidth.Get), s.TextColor(func() s.Color { return tokens().TextMuted })).Unselectable()
 							})
-							codeText := ui.Spans(item.spans).BaseStyle(
-								s.Font(monoFontFamily), s.FontSize(codeBlockFontSize),
-								s.LineHeight(codeBlockLineHeight), s.TabSize(4),
-								s.NoWrap(!options.Wrap), s.Grow(1), s.MinWidth(0),
-							)
+							text := ui.Spans(func() []ui.Span { return codeSpans(lines, tokens()) }).BaseStyle(s.TabSize(4), s.NoWrap(!options.Wrap), s.Grow(1), s.MinWidth(0))
 							if matchHighlight != nil {
-								codeText.HighlightText(matchHighlight)
+								text.HighlightText(matchHighlight)
 							}
 						})
 					})
 				})
 			}
-
 			if options.Wrap {
 				renderLines()
 			} else {
-				ScrollArea(ScrollAreaOptions{
-					Orientation: ScrollHorizontal,
-					FadeEdges:   true,
-					FadeSize:    20,
-					Style:       []s.Attr{s.Width(s.Fill)},
-				}, renderLines)
+				ScrollArea(ScrollAreaOptions{Orientation: ScrollHorizontal, Style: []s.Attr{s.Width(s.Fill)}}, renderLines)
 			}
 			if !showHeader && !options.NoCopy {
 				ui.Box().BaseStyle(s.Position(s.Absolute), s.Top(10), s.Right(10)).Children(func() {
@@ -503,7 +486,6 @@ func CodeBlock[Code ui.StringValue](code Code, options CodeBlockOptions) ui.Elem
 				})
 			}
 		})
-		_ = bodyBox
 
 		collapsible := func() bool {
 			return options.MaxLines > 0 && len(allLines.Get()) > options.MaxLines

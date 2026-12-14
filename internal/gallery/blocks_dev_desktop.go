@@ -537,7 +537,9 @@ func renderDesktopShellInspectorBlock() {
 				SidebarWidth:      ui.NewSignal[float32](164),
 				SidebarLimits:     ui.SplitLimits{FirstMin: 140, FirstMax: 220, SecondMin: 320},
 				SidebarCollapsed:  collapsed,
+				CompactWidth:      900,
 				TitleBar: kit.TitleBarOptions{
+					Style:     []s.Attr{s.When(phone, s.Wrap(true), s.Padding(8), s.Gap(6))},
 					Embedded:  true,
 					Title:     "Cluster Studio",
 					MinHeight: 44,
@@ -560,71 +562,78 @@ func renderDesktopShellInspectorBlock() {
 					})
 				},
 				Content: func() {
-					kit.SplitPane(splitWidth, kit.SplitOptions{
-						Second: true,
-						Limits: ui.SplitLimits{FirstMin: 240, SecondMin: 180},
-						Style:  []s.Attr{s.Grow(1), s.Height(s.Fill), s.MinHeight(0)},
-					}, func() {
-						cols := []ui.TableColumn{
-							{Title: "Node", MinWidth: 112},
-							{Title: "Region", Width: 116},
-							{Title: "Status", Width: 74, Align: s.End},
+					ui.Watch(compact, func(vertical, _ bool) {
+						minTable := float32(240)
+						if vertical {
+							minTable = 120
 						}
-						tbl := kit.DataTable(nodes, func(n clusterNodeRow) string { return n.ID }, cols, func(n clusterNodeRow, col int) {
-							switch col {
-							case 0:
-								ui.Text(n.Name).BaseStyle(s.FontSize(kit.TypeScale.SM), s.FontWeight(kit.TypeScale.LabelWeight), s.SingleLine(true)).
-									Style(s.TextColor(func() s.Color { return tokens().Foreground }))
-							case 1:
-								ui.Text(n.Region).BaseStyle(s.FontSize(kit.TypeScale.XS), s.SingleLine(true)).
-									Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
-							case 2:
-								tone := kit.BadgeSuccess
-								if n.Status == "Busy" {
-									tone = kit.BadgeWarning
-								}
-								kit.BadgeWith(n.Status, kit.BadgeOptions{Tone: tone, Size: kit.Small, Pill: true})
+						kit.SplitPane(splitWidth, kit.SplitOptions{
+							Vertical: vertical,
+							Second:   true,
+							Limits:   ui.SplitLimits{FirstMin: minTable, SecondMin: 180},
+							Style:    []s.Attr{s.Grow(1), s.Height(s.Fill), s.MinHeight(0)},
+						}, func() {
+							cols := []ui.TableColumn{
+								{Title: "Node", MinWidth: 112},
+								{Title: "Region", Width: 116},
+								{Title: "Status", Width: 74, Align: s.End},
 							}
-						}, kit.TableOptions{
-							Label:      "Cluster nodes",
-							RowHeight:  42,
-							Borderless: true,
-							Style:      []s.Attr{s.Width(s.Fill), s.Height(s.Fill)},
-						})
-						tbl.Select(selectedID)
-					}, func() {
-						ui.Column().BaseStyle(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16), s.Gap(12), s.MinWidth(0)).Children(func() {
-							ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Width(s.Fill)).Children(func() {
-								ui.Text("Inspector").BaseStyle(s.FontSize(kit.TypeScale.XS), s.FontWeight(kit.TypeScale.LabelWeight)).
-									Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
-								ui.Text(func() string { return nav.Get() }).BaseStyle(s.FontSize(11)).
-									Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+							tbl := kit.DataTable(nodes, func(n clusterNodeRow) string { return n.ID }, cols, func(n clusterNodeRow, col int) {
+								switch col {
+								case 0:
+									ui.Text(n.Name).BaseStyle(s.FontSize(kit.TypeScale.SM), s.FontWeight(kit.TypeScale.LabelWeight), s.SingleLine(true)).
+										Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+								case 1:
+									ui.Text(n.Region).BaseStyle(s.FontSize(kit.TypeScale.XS), s.SingleLine(true)).
+										Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+								case 2:
+									tone := kit.BadgeSuccess
+									if n.Status == "Busy" {
+										tone = kit.BadgeWarning
+									}
+									kit.BadgeWith(n.Status, kit.BadgeOptions{Tone: tone, Size: kit.Small, Pill: true})
+								}
+							}, kit.TableOptions{
+								Label:      "Cluster nodes",
+								RowHeight:  42,
+								Borderless: true,
+								Style:      []s.Attr{s.Width(s.Fill), s.Height(s.Fill)},
 							})
-							ui.Text(func() string { return selectedNode().Name }).
-								BaseStyle(s.FontSize(16), s.FontWeight(kit.TypeScale.HeadingWeight)).
-								Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+							tbl.Select(selectedID)
+						}, func() {
+							ui.Column().BaseStyle(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16), s.Gap(12), s.MinWidth(0), s.Overflow(s.Scroll)).Children(func() {
+								ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Width(s.Fill)).Children(func() {
+									ui.Text("Inspector").BaseStyle(s.FontSize(kit.TypeScale.XS), s.FontWeight(kit.TypeScale.LabelWeight)).
+										Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+									ui.Text(func() string { return nav.Get() }).BaseStyle(s.FontSize(11)).
+										Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+								})
+								ui.Text(func() string { return selectedNode().Name }).
+									BaseStyle(s.FontSize(16), s.FontWeight(kit.TypeScale.HeadingWeight)).
+									Style(s.TextColor(func() s.Color { return tokens().Foreground }))
 
-							kit.UsageMeter(func() float64 { return selectedNode().CPU }, kit.UsageMeterOptions{
-								Label:    "CPU utilization",
-								Max:      100,
-								WarnAt:   0.80,
-								DangerAt: 0.95,
-							})
+								kit.UsageMeter(func() float64 { return selectedNode().CPU }, kit.UsageMeterOptions{
+									Label:    "CPU utilization",
+									Max:      100,
+									WarnAt:   0.80,
+									DangerAt: 0.95,
+								})
 
-							kit.PropertyList(func() {
-								kit.KeyValue("Role", func() string { return selectedNode().Role }, kit.Override{})
-								kit.Separator()
-								kit.KeyValue("Region", func() string { return selectedNode().Region }, kit.Override{})
-								kit.Separator()
-								kit.KeyValue("Memory", func() string { return selectedNode().Mem }, kit.Override{})
-							})
+								kit.PropertyList(func() {
+									kit.KeyValue("Role", func() string { return selectedNode().Role }, kit.Override{})
+									kit.Separator()
+									kit.KeyValue("Region", func() string { return selectedNode().Region }, kit.Override{})
+									kit.Separator()
+									kit.KeyValue("Memory", func() string { return selectedNode().Mem }, kit.Override{})
+								})
 
-							kit.Button("Drain node", kit.ButtonOptions{
-								Variant:  kit.Secondary,
-								Size:     kit.Small,
-								Override: kit.Override{Style: []s.Attr{s.Width(s.Fill)}},
-							}).OnClick(func() {
-								ui.Current().AddToast(ui.Toast{Title: "Draining " + selectedNode().Name})
+								kit.Button("Drain node", kit.ButtonOptions{
+									Variant:  kit.Secondary,
+									Size:     kit.Small,
+									Override: kit.Override{Style: []s.Attr{s.Width(s.Fill)}},
+								}).OnClick(func() {
+									ui.Current().AddToast(ui.Toast{Title: "Draining " + selectedNode().Name})
+								})
 							})
 						})
 					})

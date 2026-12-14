@@ -253,7 +253,9 @@ shell.Style(s.FocusWithin(s.BorderColor(t.Foreground)))`,
 			SidebarWidth:      ui.NewSignal[float32](216),
 			SidebarLimits:     ui.SplitLimits{FirstMin: 170, FirstMax: 260, SecondMin: 260},
 			SidebarCollapsed:  collapsed,
+			CompactWidth:      900,
 			TitleBar: kit.TitleBarOptions{
+				Style:     []s.Attr{s.When(phone, s.Wrap(true), s.Padding(8), s.Gap(6))},
 				Embedded:  true,
 				MinHeight: 46,
 				Leading: func() {
@@ -307,9 +309,8 @@ shell.Style(s.FocusWithin(s.BorderColor(t.Foreground)))`,
 			},
 			Content: func() {
 				kit.ScrollArea(kit.ScrollAreaOptions{
-					Label:     "AI workbench body",
-					FadeEdges: true,
-					Style:     []s.Attr{s.Grow(1), s.Width(s.Fill), s.MinHeight(0)},
+					Label: "AI workbench body",
+					Style: []s.Attr{s.Grow(1), s.Width(s.Fill), s.MinHeight(0)},
 				}, func() {
 					ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Wrap(true), s.Align(s.Start), s.Width(s.Fill), s.Padding(14), s.Gap(14), s.MinWidth(0)).Children(func() {
 						// Center conversation + code artifact
@@ -642,7 +643,9 @@ func renderDesktopSettingsScreen() {
 			SidebarWidth:      ui.NewSignal[float32](184),
 			SidebarLimits:     ui.SplitLimits{FirstMin: 150, FirstMax: 220, SecondMin: 260},
 			SidebarCollapsed:  collapsed,
+			CompactWidth:      900,
 			TitleBar: kit.TitleBarOptions{
+				Style:     []s.Attr{s.When(phone, s.Wrap(true), s.Padding(8), s.Gap(6))},
 				Embedded:  true,
 				MinHeight: 46,
 				Leading: func() {
@@ -670,9 +673,8 @@ func renderDesktopSettingsScreen() {
 			Content: func() {
 				ui.Column().BaseStyle(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
 					kit.ScrollArea(kit.ScrollAreaOptions{
-						Label:     "Preferences form",
-						FadeEdges: true,
-						Style:     []s.Attr{s.Width(s.Fill), s.Grow(1), s.MinHeight(0)},
+						Label: "Preferences form",
+						Style: []s.Attr{s.Width(s.Fill), s.Grow(1), s.MinHeight(0)},
 					}, func() {
 						ui.Column().BaseStyle(s.Width(s.Fill), s.Padding(18), s.Gap(16), s.MinWidth(0)).Children(func() {
 							ui.Show(func() bool { return !hasAnyMatch.Get() }, func() {

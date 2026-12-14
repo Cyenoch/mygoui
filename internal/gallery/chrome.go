@@ -23,20 +23,16 @@ var (
 	revealNames = []string{"Crossfade", "Eclipse", "Split", "Rise"}
 )
 
-func renderTopBar(state *galleryState) {
+func renderTabs(state *galleryState) {
 	tokens := kit.CurrentTokens()
-	winSize := ui.Current().Size()
-	isCompact := func() bool { return winSize.Get().Width < 780 }
-	isNarrowBar := func() bool { return winSize.Get().Width < 900 }
-
-	navTab := func(section, label string) {
+	for _, section := range []string{"Components", "Blocks", "Screens", "Icons"} {
 		active := func() bool { return state.activeSection.Get() == section }
-		ui.ButtonBase().Role(ui.RoleTab).Label(label).Selected(active).
+		ui.ButtonBase().Role(ui.RoleTab).Label(section).Selected(active).
 			BaseStyle(
 				s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center),
 				s.Height(52), s.MinHeight(52), s.Padding(0, 6), s.NoShrink(true),
 				s.BorderWidth(0, 0, 2, 0), s.Cursor(s.CursorPointer),
-			).
+			).Style(s.When(phone, s.Height(36), s.MinHeight(36), s.Padding(0, 3))).
 			Style(s.Dynamic(func() s.Attr {
 				t := tokens()
 				if active() {
@@ -61,11 +57,26 @@ func renderTopBar(state *galleryState) {
 					state.activeScreen.Set("")
 				}
 				state.activeSection.Set(section)
+				state.compactDrawer.Set(false)
 			}).
 			Children(func() {
-				ui.Text(label).BaseStyle(s.FontSize(kit.TypeScale.SM), s.NoWrap(true))
+				ui.Text(section).BaseStyle(s.FontSize(kit.TypeScale.SM), s.NoWrap(true)).Style(s.When(phone, s.FontSize(12)))
 			})
 	}
+}
+
+func renderMobileTabs(state *galleryState) {
+	tokens := kit.CurrentTokens()
+	ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Width(s.Fill), s.Padding(0, 8), s.Justify(s.SpaceBetween), s.NoShrink(true), s.BorderWidth(0, 0, 1, 0)).
+		Style(s.BorderColor(func() s.Color { return tokens().Border })).
+		Children(func() { renderTabs(state) })
+}
+
+func renderTopBar(state *galleryState) {
+	tokens := kit.CurrentTokens()
+	winSize := ui.Current().Size()
+	isCompact := func() bool { return winSize.Get().Width < 780 }
+	isNarrowBar := func() bool { return winSize.Get().Width < 900 }
 
 	sidebarVisuallyClosed := func() bool {
 		if isCompact() {
@@ -76,10 +87,11 @@ func renderTopBar(state *galleryState) {
 
 	kit.TitleBar(kit.TitleBarOptions{
 		Label:     "Gallery navigation",
+		Style:     []s.Attr{s.When(phone, s.Padding(0, 10), s.Gap(4))},
 		MinHeight: 52,
 		Leading: func() {
 			ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.NoShrink(true)).
-				Hidden(func() bool { return state.activeSection.Get() == "Icons" }).
+				Hidden(func() bool { return !phone() && state.activeSection.Get() == "Icons" }).
 				Children(func() {
 					kit.Button("Toggle sidebar", kit.ButtonOptions{
 						Variant: kit.Ghost,
@@ -88,6 +100,9 @@ func renderTopBar(state *galleryState) {
 							Content: kit.Slot{
 								Render: func() ui.Element {
 									return ui.Icon(func() *ui.SVG {
+										if phone() {
+											return lucide.Menu()
+										}
 										if sidebarVisuallyClosed() {
 											return lucide.PanelLeftOpen()
 										}
@@ -141,11 +156,8 @@ func renderTopBar(state *galleryState) {
 					return s.Of(s.Gap(16), s.Margin(0, 0, 0, 10))
 				})).
 				Children(func() {
-					navTab("Components", "Components")
-					navTab("Blocks", "Blocks")
-					navTab("Screens", "Screens")
-					navTab("Icons", "Icons")
-				})
+					renderTabs(state)
+				}).Hidden(phone)
 		},
 		Trailing: func() {
 			// uiarc-style Search trigger: [🔍 Search    ⌘K]
@@ -161,6 +173,9 @@ func renderTopBar(state *galleryState) {
 					w := float32(200)
 					if isCompact() {
 						w = 84
+						if phone() {
+							w = 34
+						}
 					} else if isNarrowBar() {
 						w = 148
 					}
@@ -182,9 +197,9 @@ func renderTopBar(state *galleryState) {
 				Children(func() {
 					ui.Icon(lucide.Search()).BaseStyle(s.Size(14), s.NoShrink(true)).
 						Style(s.TextColor(func() s.Color { return tokens().TextMuted })).AccessHidden(true)
-					ui.Text("Search").BaseStyle(s.FontSize(13), s.NoWrap(true)).
+					ui.Text("Search").Hidden(phone).BaseStyle(s.FontSize(13), s.NoWrap(true)).
 						Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
-					ui.Spacer()
+					ui.Spacer().Hidden(phone)
 					ui.Row().BaseStyle(s.Align(s.Center), s.NoShrink(true)).
 						Hidden(isCompact).
 						Children(func() {
@@ -238,6 +253,7 @@ func renderTopBar(state *galleryState) {
 			})
 		},
 	})
+	ui.Show(phone, func() { renderMobileTabs(state) })
 }
 
 func renderAppearancePopover(anchor ui.Element, state *galleryState) {
@@ -430,12 +446,16 @@ func renderSidebar(state *galleryState, borderless bool) {
 	if !borderless {
 		clear(state.sidebarSectionEl)
 	}
-	renderCatalogSidebar(state, state.catalog.Categories, state.activePage, state.sidebarQuery, "Components directory", "Filter components", false, borderless).
-		Hidden(func() bool { return state.activeSection.Get() != "Components" })
-	renderCatalogSidebar(state, state.catalog.BlockCategories, state.activeBlock, state.blockQuery, "Blocks directory", "Filter blocks", true, borderless).
-		Hidden(func() bool { return state.activeSection.Get() != "Blocks" })
-	renderCatalogSidebar(state, state.catalog.ScreenCategories, state.activeScreen, state.screenQuery, "Screens directory", "Filter screens", true, borderless).
-		Hidden(func() bool { return state.activeSection.Get() != "Screens" })
+	ui.Show(func() bool { return state.activeSection.Get() == "Components" }, func() {
+		renderCatalogSidebar(state, state.catalog.Categories, state.activePage, state.sidebarQuery, "Components directory", "Filter components", false, borderless)
+	})
+	ui.Show(func() bool { return state.activeSection.Get() == "Blocks" }, func() {
+		renderCatalogSidebar(state, state.catalog.BlockCategories, state.activeBlock, state.blockQuery, "Blocks directory", "Filter blocks", true, borderless)
+	})
+	ui.Show(func() bool { return state.activeSection.Get() == "Screens" }, func() {
+		renderCatalogSidebar(state, state.catalog.ScreenCategories, state.activeScreen, state.screenQuery, "Screens directory", "Filter screens", true, borderless)
+	})
+
 }
 
 func renderCatalogSidebar(
@@ -451,8 +471,8 @@ func renderCatalogSidebar(
 	tokens := kit.CurrentTokens()
 	return kit.SidebarWith(selected, ariaLabel, kit.SidebarOptions{
 		Borderless: borderless,
-		FadeEdges:  true,
-		Style:      []s.Attr{s.Width(s.Fill), s.Grow(1), s.MinHeight(0)},
+
+		Style: []s.Attr{s.Width(s.Fill), s.Grow(1), s.MinHeight(0)},
 		Header: func() {
 			ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Width(s.Fill), s.Padding(12, 12, 8, 12), s.Gap(8)).Children(func() {
 				kit.SearchInput(query, kit.InputOptions{
@@ -473,7 +493,7 @@ func renderCatalogSidebar(
 		},
 		Footer: func() {
 			ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Padding(10, 14), s.Gap(8)).Children(func() {
-				ui.Text("v0.5.2 · MyGo beta.13").BaseStyle(s.FontSize(11), s.SingleLine(true), s.MinWidth(0)).
+				ui.Text("v0.5.3 · MyGo beta.13").BaseStyle(s.FontSize(11), s.SingleLine(true), s.MinWidth(0)).
 					Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
 				ui.Show(func() bool { return state.zoomPct() != 100 }, func() {
 					ui.ButtonBase().Label("Reset zoom").

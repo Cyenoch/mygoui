@@ -84,7 +84,7 @@ var (
 	)
 
 	tagEditorFace = s.Of(
-		s.Grow(1), s.MinWidth(80), s.MinHeight(28), s.Height(28), s.Padding(0, 4),
+		s.Grow(1), s.Basis(172), s.MinWidth(0), s.Shrink(1), s.MinHeight(28), s.Height(28), s.Padding(0, 4),
 		s.Overflow(s.Clip), s.Cursor(s.CursorText),
 		s.FontSize(TypeScale.SM), s.FontWeight(TypeScale.BodyWeight),
 	)

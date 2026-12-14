@@ -321,7 +321,7 @@ func TitleBar(options TitleBarOptions) ui.Element {
 			ui.Spacer()
 		}
 		if options.Trailing != nil || options.ShowWindowControls {
-			ui.Row().BaseStyle(titleBarGroupFace).Children(func() {
+			ui.Row().BaseStyle(titleBarGroupFace, s.MaxWidth(s.Fill), s.Wrap(true)).Children(func() {
 				if options.Trailing != nil {
 					options.Trailing()
 				}
@@ -446,7 +446,7 @@ func Scaffold(options ScaffoldOptions) ui.Element {
 		compactW = defaultScaffoldCompactW
 	}
 	isCompact := func() bool {
-		if options.Embedded {
+		if options.Embedded && options.CompactWidth <= 0 {
 			return false
 		}
 		return winSize.Get().Width < compactW
@@ -484,7 +484,7 @@ func Scaffold(options ScaffoldOptions) ui.Element {
 	if compactDrawer == nil {
 		compactDrawer = ui.NewSignal(false)
 	}
-	if options.Sidebar != nil && !options.Embedded {
+	if options.Sidebar != nil && (!options.Embedded || options.CompactWidth > 0) {
 		if options.SidebarCollapsed != nil {
 			ui.Watch(options.SidebarCollapsed.Get, func(cur, prev bool) {
 				if isCompact() && cur != prev {

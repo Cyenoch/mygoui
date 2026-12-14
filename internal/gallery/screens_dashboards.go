@@ -240,6 +240,7 @@ func renderMetricsDashboardScreen() {
 			SidebarWidth:      ui.NewSignal[float32](184),
 			SidebarLimits:     ui.SplitLimits{FirstMin: 150, FirstMax: 230, SecondMin: 260},
 			SidebarCollapsed:  collapsed,
+			CompactWidth:      900,
 			StartBar: kit.TitleBarOptions{
 				Embedded:  true,
 				MinHeight: 46,
@@ -259,6 +260,7 @@ func renderMetricsDashboardScreen() {
 				},
 			},
 			TitleBar: kit.TitleBarOptions{
+				Style:     []s.Attr{s.When(phone, s.Wrap(true), s.Padding(8), s.Gap(6))},
 				Embedded:  true,
 				MinHeight: 46,
 				Leading: func() {
@@ -326,9 +328,8 @@ func renderMetricsDashboardScreen() {
 			},
 			Content: func() {
 				kit.ScrollArea(kit.ScrollAreaOptions{
-					Label:     "Metrics workspace",
-					FadeEdges: true,
-					Style:     []s.Attr{s.Grow(1), s.Width(s.Fill), s.MinHeight(0)},
+					Label: "Metrics workspace",
+					Style: []s.Attr{s.Grow(1), s.Width(s.Fill), s.MinHeight(0)},
 				}, func() {
 					ui.Column().BaseStyle(s.Width(s.Fill), s.Padding(16), s.Gap(14), s.MinWidth(0)).Children(func() {
 						// 5 clickable KPI cards
@@ -651,6 +652,7 @@ func renderMarketTerminalScreen() {
 			SidebarWidth:      ui.NewSignal[float32](196),
 			SidebarLimits:     ui.SplitLimits{FirstMin: 160, FirstMax: 240, SecondMin: 260},
 			SidebarCollapsed:  collapsed,
+			CompactWidth:      900,
 			StartBar: kit.TitleBarOptions{
 				Embedded:  true,
 				MinHeight: 46,
@@ -664,6 +666,7 @@ func renderMarketTerminalScreen() {
 				},
 			},
 			TitleBar: kit.TitleBarOptions{
+				Style:     []s.Attr{s.When(phone, s.Wrap(true), s.Padding(8), s.Gap(6))},
 				Embedded:  true,
 				MinHeight: 46,
 				Leading: func() {
@@ -755,9 +758,8 @@ func renderMarketTerminalScreen() {
 			},
 			Content: func() {
 				kit.ScrollArea(kit.ScrollAreaOptions{
-					Label:     "Market workspace",
-					FadeEdges: true,
-					Style:     []s.Attr{s.Grow(1), s.Width(s.Fill), s.MinHeight(0)},
+					Label: "Market workspace",
+					Style: []s.Attr{s.Grow(1), s.Width(s.Fill), s.MinHeight(0)},
 				}, func() {
 					ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Wrap(true), s.Align(s.Start), s.Width(s.Fill), s.Padding(16), s.Gap(14), s.MinWidth(0)).Children(func() {
 						// Left/Main quote + chart column

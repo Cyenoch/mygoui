@@ -31,10 +31,10 @@ func screenWindowFrame(height float32, content func()) ui.Element {
 func screenEmbeddedSidebar(selected *ui.Signal[string], label string, header, footer, content func()) ui.Element {
 	return kit.SidebarWith(selected, label, kit.SidebarOptions{
 		Borderless: true,
-		FadeEdges:  true,
-		Header:     header,
-		Footer:     footer,
-		Style:      []s.Attr{s.Width(s.Fill), s.Grow(1), s.MinHeight(0)},
+
+		Header: header,
+		Footer: footer,
+		Style:  []s.Attr{s.Width(s.Fill), s.Grow(1), s.MinHeight(0)},
 	}, content)
 }
 
@@ -61,7 +61,7 @@ func renderScreensOverview(state *galleryState) {
 			}),
 			s.Enter(s.Opacity(0), s.Y(6)),
 			s.Exit(s.Opacity(0)),
-		).
+		).Style(pageSpacing()).
 		Children(func() {
 			// Header matching Screens reference layout (breadcrumb + "Screens 6" + subtitle)
 			ui.Column().BaseStyle(s.Width(s.Fill), s.Gap(10), s.MinWidth(0)).Children(func() {
@@ -78,7 +78,7 @@ func renderScreensOverview(state *galleryState) {
 				)
 				ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Baseline), s.Gap(10)).Children(func() {
 					ui.Text("Screens").
-						BaseStyle(s.FontSize(32), s.FontWeight(kit.TypeScale.HeadingWeight), s.LetterSpacing(-0.9), s.LineHeight(1.15)).
+						BaseStyle(s.FontSize(32), s.FontWeight(kit.TypeScale.HeadingWeight), s.LetterSpacing(-0.9), s.LineHeight(1.15)).Style(s.When(compact, s.FontSize(26))).
 						Style(s.TextColor(func() s.Color { return tokens().Foreground })).
 						Role(ui.RoleHeading).Level(1)
 					ui.Text(fmt.Sprintf("%d", len(state.catalog.AllScreens))).
@@ -135,7 +135,7 @@ func renderScreensOverview(state *galleryState) {
 												ui.Icon(lucide.ArrowRight()).BaseStyle(s.Size(14), s.NoShrink(true)).
 													Style(s.TextColor(func() s.Color { return tokens().TextMuted })).AccessHidden(true)
 											})
-											ui.Text(screen.Summary).BaseStyle(s.FontSize(13), s.LineHeight(1.45), s.MaxLines(2)).
+											ui.Text(screen.Summary).BaseStyle(s.FontSize(13), s.LineHeight(1.45), s.MaxLines(2)).Style(s.When(compact, s.MaxLines(0))).
 												Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
 										})
 								})
@@ -253,7 +253,7 @@ func renderThumbMetrics(tokens func() kit.Tokens) {
 		ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Width(s.Fill), s.Gap(5)).Children(func() {
 			kpis := []struct{ l, v string }{
 				{"Visitors", "55,333"},
-				{"Views", "160,860"},
+				{"Views", "161k"},
 				{"Signups", "1,926"},
 				{"Bounce", "41.9%"},
 			}

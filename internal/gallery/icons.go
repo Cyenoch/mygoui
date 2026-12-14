@@ -135,7 +135,7 @@ func renderIconsView(state *galleryState) {
 		BaseStyle(s.Width(s.Fill), s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Align(s.Center)).
 		Children(func() {
 			ui.Column().
-				BaseStyle(s.Width(s.Fill), s.MaxWidth(1040), s.Grow(1), s.MinHeight(0), s.Padding(28, 36, 20, 36), s.Gap(18)).
+				BaseStyle(s.Width(s.Fill), s.MaxWidth(1040), s.Grow(1), s.MinHeight(0), s.Padding(28, 36, 20, 36), s.Gap(18)).Style(pageSpacing()).
 				Children(func() {
 					// Header
 					ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.End), s.Justify(s.SpaceBetween), s.Gap(16), s.Wrap(true)).Children(func() {
