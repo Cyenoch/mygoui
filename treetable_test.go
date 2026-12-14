@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	kit "github.com/Cyenoch/mygoui"
@@ -219,62 +220,56 @@ func TestTreeTableDeepCascade(t *testing.T) {
 }
 
 func TestTreeTableLazyLoadAndRetry(t *testing.T) {
-	failFirst := true
-	roots := []*ttNode{{id: "remote", name: "Remote cluster", lazy: true}}
-	expanded := ui.NewSet[string]()
-	selected := ui.NewSet("external")
-	cols := []kit.TreeTableColumn[*ttNode]{{ID: "name", Title: "Name"}}
-	tester := ui.NewTesterWith(func() {
-		kit.TreeTable(roots, func(n *ttNode) string { return n.id }, nil, cols,
-			func(n *ttNode, col int, _ kit.TreeTableCell) { ui.Text(n.name) },
-			kit.TreeTableOptions[*ttNode, string]{
-				Style:       []s.Attr{s.Height(240)},
-				Selectable:  true,
-				Selected:    selected,
-				Expanded:    expanded,
-				HasChildren: func(n *ttNode) bool { return n.lazy },
-				LoadChildren: func(n *ttNode) ([]*ttNode, error) {
-					if failFirst {
-						failFirst = false
-						return nil, errors.New("network")
-					}
-					return []*ttNode{{id: "pod-1", name: "pod-1"}}, nil
+	synctest.Test(t, func(t *testing.T) {
+		failFirst := true
+		roots := []*ttNode{{id: "remote", name: "Remote cluster", lazy: true}}
+		expanded := ui.NewSet[string]()
+		selected := ui.NewSet("external")
+		cols := []kit.TreeTableColumn[*ttNode]{{ID: "name", Title: "Name"}}
+		tester := ui.NewTesterWith(func() {
+			kit.TreeTable(roots, func(n *ttNode) string { return n.id }, nil, cols,
+				func(n *ttNode, col int, _ kit.TreeTableCell) { ui.Text(n.name) },
+				kit.TreeTableOptions[*ttNode, string]{
+					Style:       []s.Attr{s.Height(240)},
+					Selectable:  true,
+					Selected:    selected,
+					Expanded:    expanded,
+					HasChildren: func(n *ttNode) bool { return n.lazy },
+					LoadChildren: func(n *ttNode) ([]*ttNode, error) {
+						if failFirst {
+							failFirst = false
+							return nil, errors.New("network")
+						}
+						return []*ttNode{{id: "pod-1", name: "pod-1"}}, nil
+					},
+					RowLabel: func(n *ttNode) string { return n.name },
 				},
-				RowLabel: func(n *ttNode) string { return n.name },
-			},
-		)
-	}, 420, 280, ui.TesterOptions{ReduceMotion: true})
-	checkRetained(t, tester)
+			)
+		}, 420, 280, ui.TesterOptions{ReduceMotion: true})
+		checkRetained(t, tester)
 
-	// Check parent before expanding; lazy child should inherit selection once loaded!
-	if err := tester.Click("Select Remote cluster"); err != nil {
-		t.Fatal(err)
-	}
-	if err := tester.Click("Remote cluster"); err != nil {
-		t.Fatal(err)
-	}
-	// Wait for background goroutine Post
-	for range 20 {
-		tester.Advance(10 * time.Millisecond)
-		if tester.HasExactText("Retry") {
-			break
+		// Check parent before expanding; lazy child should inherit selection once loaded!
+		if err := tester.Click("Select Remote cluster"); err != nil {
+			t.Fatal(err)
 		}
-	}
-	if !tester.HasExactText("Retry") {
-		t.Fatalf("expected error retry row, got %v", tester.Texts())
-	}
-	if err := tester.Click("Retry"); err != nil {
-		t.Fatal(err)
-	}
-	for range 20 {
-		tester.Advance(10 * time.Millisecond)
-		if tester.HasExactText("pod-1") {
-			break
+		if err := tester.Click("Remote cluster"); err != nil {
+			t.Fatal(err)
 		}
-	}
-	if !tester.HasExactText("pod-1") || !selected.PeekHas("pod-1") || !selected.PeekHas("external") {
-		t.Fatalf("retry did not load or auto-select child: texts=%v sel=%v", tester.Texts(), selected.PeekKeys())
-	}
+		// Wait for background goroutine Post
+		synctest.Wait()
+		tester.Frame()
+		if !tester.HasExactText("Retry") {
+			t.Fatalf("expected error retry row, got %v", tester.Texts())
+		}
+		if err := tester.Click("Retry"); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		tester.Frame()
+		if !tester.HasExactText("pod-1") || !selected.PeekHas("pod-1") || !selected.PeekHas("external") {
+			t.Fatalf("retry did not load or auto-select child: texts=%v sel=%v", tester.Texts(), selected.PeekKeys())
+		}
+	})
 }
 
 func TestTreeTableGuideLinesAndReduceMotion(t *testing.T) {
@@ -405,60 +400,58 @@ func TestTreeTableExpandPreservesRowAndPlaysChevronSpring(t *testing.T) {
 }
 
 func TestTreeTableInitialExpandedLazyAndStaleSelection(t *testing.T) {
-	roots := []*ttNode{{id: "remote", name: "Remote cluster", lazy: true}}
-	expanded := ui.NewSet("remote")
-	selected := ui.NewSet("stale-missing-key")
-	darkTokens := kit.Palette(false, kit.Blue)
-	cols := []kit.TreeTableColumn[*ttNode]{{ID: "name", Title: "Name"}}
-	tester := ui.NewTesterWith(func() {
-		kit.ThemeScope(darkTokens.Theme(), func() {
-			kit.TreeTable(roots, func(n *ttNode) string { return n.id }, nil, cols,
-				func(n *ttNode, _ int, _ kit.TreeTableCell) { ui.Text(n.name) },
-				kit.TreeTableOptions[*ttNode, string]{
-					Style:       []s.Attr{s.Height(240)},
-					Selectable:  true,
-					Selected:    selected,
-					Expanded:    expanded,
-					HasChildren: func(n *ttNode) bool { return n.lazy },
-					LoadChildren: func(n *ttNode) ([]*ttNode, error) {
-						return []*ttNode{{id: "pod-1", name: "pod-1"}}, nil
+	synctest.Test(t, func(t *testing.T) {
+		roots := []*ttNode{{id: "remote", name: "Remote cluster", lazy: true}}
+		expanded := ui.NewSet("remote")
+		selected := ui.NewSet("stale-missing-key")
+		darkTokens := kit.Palette(false, kit.Blue)
+		cols := []kit.TreeTableColumn[*ttNode]{{ID: "name", Title: "Name"}}
+		tester := ui.NewTesterWith(func() {
+			kit.ThemeScope(darkTokens.Theme(), func() {
+				kit.TreeTable(roots, func(n *ttNode) string { return n.id }, nil, cols,
+					func(n *ttNode, _ int, _ kit.TreeTableCell) { ui.Text(n.name) },
+					kit.TreeTableOptions[*ttNode, string]{
+						Style:       []s.Attr{s.Height(240)},
+						Selectable:  true,
+						Selected:    selected,
+						Expanded:    expanded,
+						HasChildren: func(n *ttNode) bool { return n.lazy },
+						LoadChildren: func(n *ttNode) ([]*ttNode, error) {
+							return []*ttNode{{id: "pod-1", name: "pod-1"}}, nil
+						},
 					},
-				},
-			)
-		})
-	}, 420, 280, ui.TesterOptions{ReduceMotion: true})
-	checkRetained(t, tester)
+				)
+			})
+		}, 420, 280, ui.TesterOptions{ReduceMotion: true})
+		checkRetained(t, tester)
 
-	// Stale key must NOT put Select all rows header checkbox into indeterminate state.
-	headCheck, ok := tester.AccessByRole(ui.RoleColumnHeader, "Select all rows")
-	if !ok {
-		t.Fatal("missing Select all rows header")
-	}
-	checkColor(t, tester, int(headCheck.Bounds.Center().X)+3, int(headCheck.Bounds.Center().Y), darkTokens.Surface)
-
-	// Initial Expanded("remote") must trigger LoadChildren automatically.
-	for range 20 {
-		tester.Advance(10 * time.Millisecond)
-		if tester.HasExactText("pod-1") {
-			break
+		// Stale key must NOT put Select all rows header checkbox into indeterminate state.
+		headCheck, ok := tester.AccessByRole(ui.RoleColumnHeader, "Select all rows")
+		if !ok {
+			t.Fatal("missing Select all rows header")
 		}
-	}
-	if !tester.HasExactText("pod-1") {
-		t.Fatalf("initially expanded lazy node never loaded: %v", tester.Texts())
-	}
-	// Equal-sized replacements move the header through mixed, on, then off.
-	x, y := int(headCheck.Bounds.Center().X)+3, int(headCheck.Bounds.Center().Y)
-	selected.Replace("pod-1")
-	tester.Advance(time.Second)
-	mixed := tester.Image().RGBAAt(x, y)
-	selected.Replace("remote")
-	tester.Advance(time.Second)
-	on := tester.Image().RGBAAt(x, y)
-	selected.Replace("external")
-	tester.Advance(time.Second)
-	off := tester.Image().RGBAAt(x, y)
-	if mixed == off || on == mixed || on == off {
-		t.Fatalf("header did not distinguish mixed, on, off: %v %v %v", mixed, on, off)
-	}
-	checkColor(t, tester, x, y, darkTokens.Surface)
+		checkColor(t, tester, int(headCheck.Bounds.Center().X)+3, int(headCheck.Bounds.Center().Y), darkTokens.Surface)
+
+		// Initial Expanded("remote") must trigger LoadChildren automatically.
+		synctest.Wait()
+		tester.Frame()
+		if !tester.HasExactText("pod-1") {
+			t.Fatalf("initially expanded lazy node never loaded: %v", tester.Texts())
+		}
+		// Equal-sized replacements move the header through mixed, on, then off.
+		x, y := int(headCheck.Bounds.Center().X)+3, int(headCheck.Bounds.Center().Y)
+		selected.Replace("pod-1")
+		tester.Advance(time.Second)
+		mixed := tester.Image().RGBAAt(x, y)
+		selected.Replace("remote")
+		tester.Advance(time.Second)
+		on := tester.Image().RGBAAt(x, y)
+		selected.Replace("external")
+		tester.Advance(time.Second)
+		off := tester.Image().RGBAAt(x, y)
+		if mixed == off || on == mixed || on == off {
+			t.Fatalf("header did not distinguish mixed, on, off: %v %v %v", mixed, on, off)
+		}
+		checkColor(t, tester, x, y, darkTokens.Surface)
+	})
 }

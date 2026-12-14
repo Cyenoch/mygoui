@@ -4,6 +4,7 @@ import (
 	"math"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Cyenoch/mygoui/internal/gallery"
@@ -744,35 +745,38 @@ func TestGalleryEmbeddedDesktopShellBlockIgnoresHostTrafficLights(t *testing.T) 
 func TestGalleryWorkspaceSettingsSaveTeamInviteValidationAndInteractiveBlocks(t *testing.T) {
 	// 1. Workspace settings: toggling auditStream -> Save clears dirty state and keeps saved state on Discard.
 	t.Run("WorkspaceSettingsSaveAuditStream", func(t *testing.T) {
-		tester := ui.NewTesterWith(func() {
-			gallery.ViewWith(gallery.Options{Section: "Blocks", Page: "WorkspaceSettings"})
-		}, 1440, 900, ui.TesterOptions{ReduceMotion: true})
-		checkRetained(t, tester)
-		tester.Frame()
+		synctest.Test(t, func(t *testing.T) {
+			tester := ui.NewTesterWith(func() {
+				gallery.ViewWith(gallery.Options{Section: "Blocks", Page: "WorkspaceSettings"})
+			}, 1440, 900, ui.TesterOptions{ReduceMotion: true})
+			checkRetained(t, tester)
+			tester.Frame()
 
-		clickInStage(t, tester, "Stream security audit events to webhook sink")
-		tester.Frame()
-		if !tester.HasExactText("Unsaved changes") {
-			t.Fatalf("expected Unsaved changes badge after toggling audit stream, texts=%v", tester.Texts())
-		}
-		clickInStage(t, tester, "Save changes")
-		tester.Frame()
-		if err := tester.Click("Save"); err != nil {
-			t.Fatal(err)
-		}
-		tester.Advance(50 * time.Millisecond)
-		if !tester.HasExactText("All changes saved") || tester.HasExactText("Unsaved changes") {
-			t.Fatalf("dirty state remained stuck after saving audit stream: texts=%v", tester.Texts())
-		}
-		if tester.Checked("Stream security audit events to webhook sink") {
-			t.Fatal("expected audit stream switch to remain unchecked after Save")
-		}
-		// Clicking Discard must be a no-op once changes are saved.
-		clickInStage(t, tester, "Discard")
-		tester.Frame()
-		if tester.Checked("Stream security audit events to webhook sink") {
-			t.Fatal("Discard rolled back already-saved audit stream state")
-		}
+			clickInStage(t, tester, "Stream security audit events to webhook sink")
+			tester.Frame()
+			if !tester.HasExactText("Unsaved changes") {
+				t.Fatalf("expected Unsaved changes badge after toggling audit stream, texts=%v", tester.Texts())
+			}
+			clickInStage(t, tester, "Save changes")
+			tester.Frame()
+			if err := tester.Click("Save"); err != nil {
+				t.Fatal(err)
+			}
+			synctest.Wait()
+			tester.Frame()
+			if !tester.HasExactText("All changes saved") || tester.HasExactText("Unsaved changes") {
+				t.Fatalf("dirty state remained stuck after saving audit stream: texts=%v", tester.Texts())
+			}
+			if tester.Checked("Stream security audit events to webhook sink") {
+				t.Fatal("expected audit stream switch to remain unchecked after Save")
+			}
+			// Clicking Discard must be a no-op once changes are saved.
+			clickInStage(t, tester, "Discard")
+			tester.Frame()
+			if tester.Checked("Stream security audit events to webhook sink") {
+				t.Fatal("Discard rolled back already-saved audit stream state")
+			}
+		})
 	})
 
 	// 2. Team & access: invalid emails ("@", "@acme.dev", "alex@") must show validation error and never panic.
