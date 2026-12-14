@@ -87,6 +87,123 @@ func TestFeedbackAnnouncements(test *testing.T) {
 	}
 }
 
+func TestBannerChineseNarrowAndLargeTextScale(test *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		width     float32
+		textScale float32
+		expectRow bool
+	}{
+		{"WideDesktop", 1200, 1.0, true},
+		{"MediumNarrowScaled", 900, 1.5, true},
+		{"NarrowScaled", 640, 1.5, false},
+		{"SplitPaneNarrowScaled", 416, 1.5, false},
+	} {
+		test.Run(tc.name, func(test *testing.T) {
+			appearance := kit.NewAppearance(false, kit.Blue)
+			titleText := "当前尚未登录协作空间，部分云端同步与实时协作功能已暂停"
+			descText := "完成账号登录后即可恢复工作区同步与成员状态更新。"
+			var primaryClicks, secondaryClicks int
+			tester := ui.NewTesterWith(func() {
+				kit.KitProvider(appearance, func() {
+					kit.Banner(titleText, kit.NoticeOptions{
+						Tone:        kit.WarningTone,
+						Description: descText,
+						Override: kit.Override{
+							Trailing: func() {
+								kit.Button("立即登录协作账号", kit.ButtonOptions{Size: kit.Small}).OnClick(func() { primaryClicks++ })
+								kit.Button("切换本地浏览模式", kit.ButtonOptions{Size: kit.Small, Variant: kit.Secondary}).OnClick(func() { secondaryClicks++ })
+							},
+						},
+					})
+				})
+			}, tc.width, 400, ui.TesterOptions{ReduceMotion: true})
+			checkRetained(test, tester)
+			tester.SetPreferences(ui.Preferences{TextScale: tc.textScale})
+
+			banner, hasBanner := tester.Find(titleText)
+			desc, hasDesc := tester.Find(descText)
+			btn1, hasBtn1 := tester.Find("立即登录协作账号")
+			btn2, hasBtn2 := tester.Find("切换本地浏览模式")
+			if !hasBanner || !hasDesc || !hasBtn1 || !hasBtn2 {
+				test.Fatalf("missing banner parts: banner=%v desc=%v btn1=%v btn2=%v", hasBanner, hasDesc, hasBtn1, hasBtn2)
+			}
+			// Must not overflow horizontally beyond the viewport or banner bounds.
+			for name, b := range map[string]ui.Rect{
+				"banner": banner, "desc": desc, "btn1": btn1, "btn2": btn2,
+			} {
+				if b.X < -0.5 || b.X+b.W > tc.width+0.5 || b.X+b.W > banner.X+banner.W+0.5 {
+					test.Fatalf("%s overflowed horizontally at width=%g scale=%g: %v (banner=%v)", name, tc.width, tc.textScale, b, banner)
+				}
+			}
+			// Description must keep readable horizontal room (not squeezed into 1-2 char vertical column).
+			minReadableW := float32(200)
+			if tc.width <= 420 {
+				minReadableW = 280
+			}
+			if desc.W < minReadableW {
+				test.Fatalf("Chinese description squeezed too narrow (%g < %g) at width=%g scale=%g: desc=%v btn1=%v btn2=%v",
+					desc.W, minReadableW, tc.width, tc.textScale, desc, btn1, btn2)
+			}
+			if tc.expectRow {
+				// On wide desktop, actions stay on the same row as the text block.
+				if btn1.Y >= desc.Y+desc.H {
+					test.Fatalf("expected single-row banner on wide layout, wrapped: desc=%v btn1=%v", desc, btn1)
+				}
+			} else {
+				// On narrow + 1.5x scaled layouts, actions wrap cleanly below the text block.
+				if btn1.Y < desc.Y+desc.H-0.5 {
+					test.Fatalf("expected actions to wrap below Chinese text at width=%g scale=%g: desc=%v btn1=%v", tc.width, tc.textScale, desc, btn1)
+				}
+			}
+			if err := tester.Click("立即登录协作账号"); err != nil {
+				test.Fatal(err)
+			}
+			if err := tester.Click("切换本地浏览模式"); err != nil {
+				test.Fatal(err)
+			}
+			if primaryClicks != 1 || secondaryClicks != 1 {
+				test.Fatalf("unexpected clicks: %d, %d", primaryClicks, secondaryClicks)
+			}
+		})
+	}
+
+	// Trailing wrapped in a Row by the caller behaves identically.
+	test.Run("TrailingRowNarrowScaled", func(test *testing.T) {
+		appearance := kit.NewAppearance(false, kit.Blue)
+		titleText := "接管提示：当前节点由远端协作会话接管中"
+		tester := ui.NewTesterWith(func() {
+			kit.KitProvider(appearance, func() {
+				kit.Banner(titleText, kit.NoticeOptions{
+					Tone: kit.InfoTone,
+					Override: kit.Override{
+						Trailing: func() {
+							ui.Row().Style(style.Gap(8)).Children(func() {
+								kit.Button("取消接管", kit.ButtonOptions{Size: kit.Small, Variant: kit.Secondary})
+								kit.Button("查看运行状态", kit.ButtonOptions{Size: kit.Small})
+							})
+						},
+					},
+				})
+			})
+		}, 640, 300, ui.TesterOptions{ReduceMotion: true})
+		checkRetained(test, tester)
+		tester.SetPreferences(ui.Preferences{TextScale: 1.5})
+		banner, ok := tester.Find(titleText)
+		btn1, hasBtn1 := tester.Find("取消接管")
+		btn2, hasBtn2 := tester.Find("查看运行状态")
+		if !ok || !hasBtn1 || !hasBtn2 {
+			test.Fatalf("missing banner or action buttons: %v %v %v", ok, hasBtn1, hasBtn2)
+		}
+		if banner.X+banner.W > 640.5 || btn2.X+btn2.W > 640.5 {
+			test.Fatalf("banner or trailing row overflowed 640 DIP: banner=%v btn2=%v", banner, btn2)
+		}
+		if btn1.Y < banner.Y+10 {
+			test.Fatalf("unexpected button placement: banner=%v btn1=%v", banner, btn1)
+		}
+	})
+}
+
 func TestFeedbackActionsAndSlots(test *testing.T) {
 	var created bool
 	tester := ui.NewTesterWith(func() {

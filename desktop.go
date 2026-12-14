@@ -22,9 +22,9 @@ var (
 		style.Background(style.Palette.Surface), style.Overflow(style.Scroll))
 	sidebarItemFace = style.Of(choiceRow, style.Gap(8), style.Padding(7, 10), style.Radius(8), style.NoWrap(true),
 		style.Hover(style.Background(style.Palette.SurfaceHover)))
-	barFace     = style.Of(choiceRow, style.MinWidth(0), style.Background(style.Palette.Surface), style.BorderColor(style.Palette.Border))
+	barFace     = style.Of(style.Direction(style.Horizontal), style.Align(style.Center), style.MinWidth(0), style.Background(style.Palette.Surface), style.BorderColor(style.Palette.Border))
 	toolbarFace = style.Of(barFace, style.Padding(6, 10), style.Gap(6), style.BorderWidth(0, 0, 1, 0))
-	statusFace  = style.Of(barFace, style.Padding(4, 10), style.Gap(10), style.BorderWidth(1, 0, 0, 0),
+	statusFace  = style.Of(barFace, style.NoShrink(true), style.Wrap(true), style.Padding(4, 10), style.Gap(10), style.BorderWidth(1, 0, 0, 0),
 		style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 )
 

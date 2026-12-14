@@ -115,6 +115,91 @@ func TestDesktopBars(test *testing.T) {
 	}
 }
 
+func TestDesktopChineseBarsNarrowAndLargeTextScale(test *testing.T) {
+	appearance := kit.NewAppearance(false, kit.Blue)
+	var opened, tookOver int
+	tester := ui.NewTesterWith(func() {
+		kit.KitProvider(appearance, func() {
+			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Padding(0, 8)).Children(func() {
+				ui.Text("协作工作区控制台").Style(style.NoWrap(true), style.NoShrink(true))
+				ui.Spacer()
+				kit.Toolbar("顶栏操作", func() {
+					kit.Button("新建会话", kit.ButtonOptions{Size: kit.Small, Variant: kit.Secondary}).OnClick(func() { opened++ })
+					kit.Button("模型路由配置", kit.ButtonOptions{Size: kit.Small, Variant: kit.Secondary})
+					kit.Button("导出运行日志", kit.ButtonOptions{Size: kit.Small, Variant: kit.Secondary})
+					kit.Button("云端节点状态", kit.ButtonOptions{Size: kit.Small, Variant: kit.Secondary})
+					kit.Button("接管当前会话", kit.ButtonOptions{Size: kit.Small, Variant: kit.Secondary}).OnClick(func() { tookOver++ })
+				})
+			})
+			ui.Spacer()
+			kit.StatusBar("连接状态", func() {
+				ui.Text("已连接主控节点")
+				ui.Text("延迟 18ms")
+				ui.Text("当前并发任务：3 个进行中")
+				ui.Text("同步队列：全部已持久化")
+				ui.Text("工作区版本：v0.4.2")
+			})
+		})
+	}, 640, 320, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(test, tester)
+	tester.SetPreferences(ui.Preferences{TextScale: 1.5})
+
+	heading, hasHeading := tester.Find("协作工作区控制台")
+	toolbar, hasToolbar := tester.AccessByRole(ui.RoleToolbar, "顶栏操作")
+	status, hasStatus := tester.AccessByRole(ui.RoleStatus, "连接状态")
+	if !hasHeading || !hasToolbar || !hasStatus {
+		test.Fatalf("missing bars: heading=%v toolbar=%v status=%v", hasHeading, hasToolbar, hasStatus)
+	}
+	if heading.H > 36 {
+		test.Fatalf("Chinese heading beside toolbar was squeezed into multiple lines: %v", heading)
+	}
+	if toolbar.Bounds.X+toolbar.Bounds.W > 640.5 {
+		test.Fatalf("toolbar overflowed 640 DIP viewport at 1.5x scale: %v", toolbar.Bounds)
+	}
+	if status.Bounds.X+status.Bounds.W > 640.5 {
+		test.Fatalf("status bar overflowed 640 DIP viewport at 1.5x scale: %v", status.Bounds)
+	}
+	for _, label := range []string{"已连接主控节点", "同步队列：全部已持久化", "工作区版本：v0.4.2"} {
+		item, ok := tester.Find(label)
+		if !ok || item.X+item.W > 640.5 {
+			test.Fatalf("status item %q overflowed viewport: %v", label, item)
+		}
+	}
+	if err := tester.Click("More"); err != nil {
+		test.Fatalf("expected toolbar overflow button in narrow 1.5x row: %v", err)
+	}
+	if err := tester.ChooseMenuItem("接管当前会话"); err != nil {
+		test.Fatalf("expected overflowed Chinese action in More menu: %v", err)
+	}
+	if err := tester.Click("新建会话"); err != nil {
+		test.Fatal(err)
+	}
+	if opened != 1 || tookOver != 1 {
+		test.Fatalf("expected toolbar clicks (opened=%d, tookOver=%d)", opened, tookOver)
+	}
+
+	// Standalone top-level Toolbar in a narrow Column at 1.5x scale keeps controls inside bounds.
+	topTester := ui.NewTesterWith(func() {
+		kit.KitProvider(kit.NewAppearance(false, kit.Blue), func() {
+			kit.Toolbar("主顶栏", func() {
+				ui.Text("协作空间")
+				ui.Spacer()
+				kit.Button("新建任务", kit.ButtonOptions{Size: kit.Small, Variant: kit.Secondary})
+				kit.Button("切换节点", kit.ButtonOptions{Size: kit.Small, Variant: kit.Secondary})
+				kit.Button("导出运行日志", kit.ButtonOptions{Size: kit.Small, Variant: kit.Secondary})
+				kit.Button("接管当前会话", kit.ButtonOptions{Size: kit.Small, Variant: kit.Secondary})
+			})
+		})
+	}, 640, 200, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(test, topTester)
+	topTester.SetPreferences(ui.Preferences{TextScale: 1.5})
+	topBar, ok := topTester.AccessByRole(ui.RoleToolbar, "主顶栏")
+	title, hasTitle := topTester.Find("协作空间")
+	if !ok || !hasTitle || topBar.Bounds.X+topBar.Bounds.W > 640.5 || title.H > 36 {
+		test.Fatalf("standalone narrow Chinese toolbar layout failed: bar=%v title=%v", topBar, title)
+	}
+}
+
 func TestBackDrag(test *testing.T) {
 	router := ui.NewRouter("/home")
 	tester := ui.NewTesterWith(func() {
