@@ -3,9 +3,14 @@
 package iconcatalog
 
 import (
+	_ "embed"
 	"github.com/Cyenoch/mygoicons/catalog"
 	"github.com/Cyenoch/mygoicons/catalog/lucidemeta"
+	"github.com/Cyenoch/mygoicons/catalog/lucidesvg"
 )
+
+//go:embed LUCIDE-LICENSE
+var License string
 
 // Static is shared by the desktop gallery and the web asset exporter.
 func Static() []Item {
@@ -22,11 +27,12 @@ func Static() []Item {
 			continue
 		}
 		meta, ok := lucidemeta.Lookup(icon.ID)
-		if !ok || meta.Name != icon.Name {
+		id, name, source, found := lucidesvg.At(len(items))
+		if !found || id != icon.ID || name != icon.Name || !ok || meta.Name != icon.Name {
 			panic("Lucide metadata mismatch: " + icon.ID)
 		}
 		items = append(items, Item{
-			Name: icon.Name, ID: icon.ID, SVG: icon.SVG,
+			Name: icon.Name, ID: icon.ID, SVG: icon.SVG, Source: source,
 			Categories: meta.Categories, Tags: meta.Tags, Legacy: meta.Legacy, Aliases: aliases[icon.Name],
 		})
 	}

@@ -14,6 +14,7 @@ func tabHistory() *browserHistory {
 		return nil
 	}
 	return &browserHistory{
+		back: func() { w.Get("history").Call("back") },
 		read: func() string { return w.Get("location").Get("hash").String() },
 		write: func(hash string, replace bool) {
 			method := "pushState"

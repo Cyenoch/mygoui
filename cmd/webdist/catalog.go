@@ -4,7 +4,7 @@ package main
 
 import (
 	"bytes"
-	_ "embed"
+
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -15,9 +15,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-//go:embed LUCIDE-LICENSE
-var license string
-
 func catalogJSON() ([]byte, error) {
 	items := iconcatalog.Static()
 	if len(items) != iconcatalog.Count || len(items) != lucidesvg.Count() || len(items) != lucidemeta.Count() {
@@ -26,10 +23,7 @@ func catalogJSON() ([]byte, error) {
 	categories := lucidemeta.Categories()
 	rows := make([][7]any, len(items))
 	for i, item := range items {
-		id, name, svg, ok := lucidesvg.At(i)
-		if !ok || id == "" || name == "" || id != item.ID || name != item.Name {
-			return nil, fmt.Errorf("inconsistent Lucide identity at %d: %s", i, id)
-		}
+		id, name, svg := item.ID, item.Name, item.Source
 		if _, err := ui.ParseSVG([]byte(svg)); err != nil {
 			return nil, fmt.Errorf("%s: %w", id, err)
 		}
@@ -46,6 +40,6 @@ func catalogJSON() ([]byte, error) {
 	var data bytes.Buffer
 	enc := json.NewEncoder(&data)
 	enc.SetEscapeHTML(false)
-	err := enc.Encode(map[string]any{"version": iconcatalog.Version, "lucide": lucidemeta.SnapshotInfo().IconifyVersion, "license": license, "categories": categories, "icons": rows})
+	err := enc.Encode(map[string]any{"version": iconcatalog.Version, "lucide": lucidemeta.SnapshotInfo().IconifyVersion, "license": iconcatalog.License, "categories": categories, "icons": rows})
 	return data.Bytes(), err
 }

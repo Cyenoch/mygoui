@@ -10,7 +10,7 @@ func TestGalleryRoutes(t *testing.T) {
 	catalog := buildCatalog()
 	for section, pages := range map[string][]*docPage{"Components": catalog.AllPages, "Blocks": catalog.AllBlocks, "Screens": catalog.AllScreens} {
 		for _, page := range pages {
-			want := route{section, page.ID}
+			want := route{section: section, id: page.ID}
 			if got := catalog.parseHash(want.hash()); got != want {
 				t.Errorf("%s resolved as %v", want.hash(), got)
 			}
@@ -22,7 +22,7 @@ func TestGalleryRoutes(t *testing.T) {
 		}
 	}
 	for _, hash := range []string{"", "#", "#/components", "#/screens/unknown", "#/blocks/", "#/icons/foo", "#/blocks/../icons", "#/components/not-real"} {
-		if got := catalog.parseHash(hash); got != (route{"Components", "TreeTable"}) {
+		if got := catalog.parseHash(hash); got != (route{section: "Components", id: "TreeTable"}) {
 			t.Errorf("%s resolved as %v", hash, got)
 		}
 	}
@@ -67,6 +67,15 @@ func TestGalleryHistory(t *testing.T) {
 		}
 		if tt.HasText("Fullscreen preview") != (at != 1) {
 			t.Fatalf("unexpected stage for %s", entries[at])
+		}
+	}
+}
+
+func TestIconRoutes(t *testing.T) {
+	c := buildCatalog()
+	for input, want := range map[string]string{"#/icons/home": "#/icons/house", "#/icons/search?q=arrow+up&cat=ui,arrows,ui": "#/icons/search?q=arrow+up&cat=arrows,ui", "#/icons?q=arrow&cat=arrows,ui": "#/icons?q=arrow&cat=arrows,ui"} {
+		if got := c.parseHash(input).hash(); got != want {
+			t.Errorf("%s -> %s", input, got)
 		}
 	}
 }

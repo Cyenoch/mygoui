@@ -9,7 +9,7 @@ const (
 )
 
 type Item struct {
-	Name, ID         string
+	Name, ID, Source string
 	SVG              func() *ui.SVG
 	Categories, Tags []string
 	Legacy           bool

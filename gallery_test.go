@@ -415,7 +415,10 @@ func TestGalleryBlocksTreeViewAndIconsBrowser(t *testing.T) {
 		}
 	}
 
-	// Switch to Icons tab, search, and copy an icon expression.
+	// Switch to Icons, inspect a search result, and copy its expression.
+	for _, key := range []string{"HOME", "XDG_CONFIG_HOME", "AppData"} {
+		t.Setenv(key, t.TempDir())
+	}
 	if err := tester.Click("Icons"); err != nil {
 		t.Fatal(err)
 	}
@@ -426,6 +429,10 @@ func TestGalleryBlocksTreeViewAndIconsBrowser(t *testing.T) {
 	tester.Type("arrow-right")
 	tester.Frame()
 	if err := tester.Click("ArrowRight"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	if err := tester.Click("lucide.ArrowRight()"); err != nil {
 		t.Fatal(err)
 	}
 	tester.Advance(50 * time.Millisecond)

@@ -61,6 +61,8 @@ type galleryState struct {
 	zoom             *ui.Signal[float32]
 	iconQuery        *ui.Signal[string]
 	iconGroup        *ui.Signal[string]
+	iconID           *ui.Signal[string]
+	history          *browserHistory
 }
 
 func (g *galleryState) selectCatalogEntry(target *ui.Signal[string], cats []*categorySpec, find func(string) *docPage, id string) {
@@ -207,10 +209,13 @@ func ViewWith(opts Options) { viewWith(opts, nil) }
 func viewWith(opts Options, history *browserHistory) {
 	window := ui.Current()
 	catalog := buildCatalog()
+	r := route{section: opts.Section, id: opts.Page}
 	if history != nil {
-		r := history.current(catalog)
-		opts.Section, opts.Page = r.section, r.id
+		r = history.current(catalog)
+	} else if r.section == "Icons" {
+		r = catalog.parseHash(r.hash())
 	}
+	opts.Section, opts.Page = r.section, r.id
 
 	initialDark := false
 	if theme := ui.Untrack(window.Theme); theme != nil && theme.Dark {
@@ -232,6 +237,7 @@ func viewWith(opts Options, history *browserHistory) {
 	blockID := ""
 	screenID := ""
 	switch section {
+	case "Icons":
 	case "Blocks":
 		if b := catalog.findBlock(opts.Page); b != nil {
 			blockID = b.ID
@@ -306,14 +312,19 @@ func viewWith(opts Options, history *browserHistory) {
 		sectionEls:       make(map[string]ui.Element, 6),
 		zoom:             ui.NewSignal(ui.Untrack(window.Zoom)),
 		iconQuery:        ui.NewSignal(""),
-		iconGroup:        ui.NewSignal("All"),
+		iconGroup:        ui.NewSignal(""),
+		iconID:           ui.NewSignal(""),
+		history:          history,
 	}
 
+	if history != nil || section == "Icons" {
+		state.applyRoute(r)
+	}
 	if history != nil {
 		history.bind(state)
 	}
-	ui.Watch(state.route, func(_, prev route) {
-		if prev.section != "" {
+	ui.Watch(state.route, func(r, prev route) {
+		if prev.section != "" && !(prev.section == "Icons" && r.section == "Icons") {
 			state.fullscreenOpen.Set(false)
 			state.palette.Open.Set(false)
 			state.compactDrawer.Set(false)

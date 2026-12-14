@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall/js"
 
 	kit "github.com/Cyenoch/mygoui"
@@ -16,7 +17,7 @@ import (
 )
 
 func renderIconsView(state *galleryState) {
-	kit.Resource(nil, loadIcons, kit.ResourceView[*webCatalog]{
+	kit.Resource(nil, loadIcons, kit.ResourceView[*iconIndex]{
 		Loading: func() { kit.EmptyState("Loading icons…", kit.NoticeOptions{}) },
 		Failed: func(err error, retry func()) {
 			kit.EmptyState("Couldn’t load icons", kit.NoticeOptions{
@@ -24,8 +25,25 @@ func renderIconsView(state *galleryState) {
 				Override:    kit.Override{Trailing: func() { kit.Button("Retry", kit.ButtonOptions{}).OnClick(retry) }},
 			})
 		},
-		Content: func(result *ui.Async[*webCatalog]) {
-			ui.DynamicOn(result.Get, func(items *webCatalog) { renderIconGrid(state, items[:]) })
+		Content: func(result *ui.Async[*iconIndex]) {
+			ui.DynamicOn(result.Get, func(items *iconIndex) {
+				// A cold deep link can only be resolved after the lazy catalog arrives.
+				resolved := func() bool { id := state.iconID.Get(); return items.canonical(id) == id }
+				if !ui.Untrack(resolved) {
+					ui.Current().Post(func() {
+						if state.activeSection.Peek() != "Icons" {
+							return
+						}
+						if state.history != nil {
+							state.applyRoute(state.history.current(state.catalog))
+						} else {
+							state.applyRoute(state.catalog.parseHash(state.route().hash()))
+						}
+					})
+				}
+				ui.Show(resolved, func() { renderIconGrid(state, items) })
+
+			})
 		},
 	})
 }
@@ -33,18 +51,18 @@ func renderIconsView(state *galleryState) {
 // A quick route change can remount the grid before the first fetch settles.
 // Share the immutable asset across mounts. Resource owns each view's lifetime.
 var iconsMu sync.Mutex
-var webIcons *webCatalog
+var webIcons atomic.Pointer[iconIndex]
 
-type webCatalog [iconcatalog.Count]iconcatalog.Item
+func availableIcons() *iconIndex { return webIcons.Load() }
 
-func loadIcons(ctx context.Context, _ struct{}) (*webCatalog, error) {
+func loadIcons(ctx context.Context, _ struct{}) (*iconIndex, error) {
 	iconsMu.Lock()
 	defer iconsMu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if webIcons != nil {
-		return webIcons, nil
+	if existing := availableIcons(); existing != nil {
+		return existing, nil
 	}
 	assets := js.Global().Get("__MYGOUI_ASSETS__")
 	if assets.Type() != js.TypeObject || !nonempty(assets.Get("iconsCatalog")) {
@@ -68,8 +86,8 @@ func loadIcons(ctx context.Context, _ struct{}) (*webCatalog, error) {
 	if err != nil {
 		return nil, err
 	}
-	webIcons = items
-	return webIcons, nil
+	webIcons.Store(items)
+	return items, nil
 }
 
 func await(promise js.Value) (js.Value, error) {
@@ -94,7 +112,7 @@ func nonempty(v js.Value) bool {
 	return v.Type() == js.TypeString && strings.TrimSpace(v.String()) != ""
 }
 
-func decodeIcons(data js.Value) (*webCatalog, error) {
+func decodeIcons(data js.Value) (*iconIndex, error) {
 	if data.Type() != js.TypeObject || !data.Get("version").Equal(js.ValueOf(iconcatalog.Version)) {
 		return nil, errors.New("Unsupported icon catalog version.")
 	}
@@ -118,7 +136,10 @@ func decodeIcons(data js.Value) (*webCatalog, error) {
 		return out
 	}
 	categories := stringsOf(data.Get("categories"))
-	items := new(webCatalog)
+	if !nonempty(data.Get("lucide")) || !nonempty(data.Get("license")) {
+		return nil, errors.New("Missing Lucide version or license.")
+	}
+	items := make([]iconcatalog.Item, iconcatalog.Count)
 	seen := make(map[string]bool, len(items))
 	for i := range items {
 		row := rows.Index(i)
@@ -144,7 +165,7 @@ func decodeIcons(data js.Value) (*webCatalog, error) {
 			cats[j] = categories[index.Int()]
 		}
 		items[i] = iconcatalog.Item{
-			Name: row.Index(0).String(), ID: id,
+			Name: row.Index(0).String(), ID: id, Source: src,
 			Categories: cats, Tags: tags, Legacy: row.Index(5).Bool(), Aliases: aliases,
 			SVG: sync.OnceValue(func() *ui.SVG {
 				svg, err := ui.ParseSVG([]byte(src))
@@ -159,5 +180,5 @@ func decodeIcons(data js.Value) (*webCatalog, error) {
 			}),
 		}
 	}
-	return items, nil
+	return indexIcons(items, data.Get("lucide").String(), data.Get("license").String()), nil
 }
