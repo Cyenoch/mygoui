@@ -143,6 +143,94 @@ func TestCalendarTodayButtonAndColorPickerSwatches(test *testing.T) {
 	}
 }
 
+func TestCalendarBrowseTodayMovesCursorWithoutCommit(test *testing.T) {
+	start := time.Date(2025, time.June, 10, 0, 0, 0, 0, time.UTC)
+	date := ui.NewSignal(start)
+	now := time.Date(2026, time.December, 14, 9, 0, 0, 0, time.UTC)
+	tester := ui.NewTesterWith(func() {
+		kit.Calendar(date, "Browse date").Browse()
+	}, 360, 420, ui.TesterOptions{ReduceMotion: true, Now: now})
+	checkRetained(test, tester)
+
+	if err := tester.Click("Today"); err != nil {
+		test.Fatal(err)
+	}
+	if date.Peek() != start {
+		test.Fatalf("Browse calendar committed on Today click: got %v, want %v", date.Peek(), start)
+	}
+	if !tester.HasText("December 2026") {
+		test.Fatalf("Today in Browse mode did not navigate month: %v", tester.Texts())
+	}
+	tester.Key(0, ui.KeyEnter)
+	if date.Peek().Year() != 2026 || date.Peek().Month() != time.December || date.Peek().Day() != 14 {
+		test.Fatalf("Enter after Today in Browse mode gave %v, want 2026-12-14", date.Peek())
+	}
+}
+
+func TestDatePickerSingleTodayAndTransparentBlackHex(test *testing.T) {
+	date := ui.NewSignal(time.Date(2026, time.December, 10, 0, 0, 0, 0, time.UTC))
+	tint := ui.NewSignal(style.Hex("#ef4444"))
+	tester := ui.NewTesterWith(func() {
+		ui.Column().Style(style.Gap(12), style.Padding(12)).Children(func() {
+			kit.DatePicker(date, "Due")
+			kit.ColorPicker(tint, "Color")
+		})
+	}, 420, 760, ui.TesterOptions{ReduceMotion: true, Now: time.Date(2026, time.December, 14, 9, 0, 0, 0, time.UTC)})
+	checkRetained(test, tester)
+
+	if err := tester.Click("Due"); err != nil {
+		test.Fatal(err)
+	}
+	todayCount := 0
+	for _, txt := range tester.Texts() {
+		if txt == "Today" {
+			todayCount++
+		}
+	}
+	if todayCount != 1 {
+		test.Fatalf("expected exactly 1 Today button in DatePicker, found %d (%v)", todayCount, tester.Texts())
+	}
+
+	tint.Set(style.RGBA(0, 0, 0, 0))
+	tester.Frame()
+	if !tester.HasExactText("#00000000") {
+		hexField, _ := tester.AccessByRole(ui.RoleTextField, "Hex")
+		if hexField.Value != "#00000000" {
+			test.Fatalf("transparent black did not sync HEX text: texts=%v field=%+v", tester.Texts(), hexField)
+		}
+	}
+}
+
+func TestDarkModeBlackSwatchHasVisibleRim(test *testing.T) {
+	dark := ui.NewSignal(kit.Palette(true, kit.Blue).Theme())
+	tint := ui.NewSignal(style.Hex("#ef4444"))
+	tester := ui.NewTesterWith(func() {
+		kit.ThemeScope(dark, func() {
+			kit.ColorPicker(tint, "Dark swatches")
+		})
+	}, 340, 440, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(test, tester)
+
+	rect, ok := tester.Find("Black")
+	if !ok {
+		test.Fatal("missing Black swatch")
+	}
+	img := tester.Image()
+	brightRim := false
+	for y := int(rect.Y); y < int(rect.Y+rect.H); y++ {
+		for x := int(rect.X); x < int(rect.X+rect.W); x++ {
+			c := img.RGBAAt(x, y)
+			if c.R >= 36 && c.G >= 36 && c.B >= 38 {
+				brightRim = true
+				break
+			}
+		}
+	}
+	if !brightRim {
+		test.Fatal("expected dark-mode Black swatch #18181b to render a visible light rim")
+	}
+}
+
 func BenchmarkRetainedColorWell(bench *testing.B) {
 	colors := [...]style.Color{style.Hex("#7747ff"), style.Hex("#0562ef")}
 	tint := ui.NewSignal(colors[0])

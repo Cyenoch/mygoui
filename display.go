@@ -152,10 +152,6 @@ const (
 )
 
 var (
-	surfaceFace = style.Of(
-		style.Background(style.Palette.Surface), style.BorderWidth(1),
-		style.BorderColor(style.Palette.Border), style.Radius(16), style.NoShrink(true),
-	)
 	cardFace = style.Of(
 		style.Radius(Radii.Panel), style.BorderWidth(1), style.Padding(20), style.Gap(16), style.NoShrink(true),
 		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: defaults.Duration.Fast, Ease: defaults.Ease.Standard}, Colors: true, Shadow: true}),
@@ -488,11 +484,19 @@ func Avatar(name string, image *ui.Bitmap, attrs ...style.Attr) ui.Element {
 
 // AvatarWith renders a uiarc avatar with size preset, image, and optional corner status indicator.
 func AvatarWith(name string, options AvatarOptions) ui.Element {
+	return avatarCore(name, options, true)
+}
+
+func avatarCore(name string, options AvatarOptions, bordered bool) ui.Element {
 	tokens := CurrentTokens()
 	dim, fontSize, dotSize, dotInset := avatarMetrics(options.Size)
 	ringWidth := float32(2)
 	if options.Size == AvatarSM {
 		ringWidth = 1.5
+	}
+	borderW := float32(0)
+	if bordered {
+		borderW = 1
 	}
 	root := ui.Box().Role(ui.RoleImage).Label(name).
 		BaseStyle(style.Size(dim), style.Radius(Radii.Pill), style.NoShrink(true)).
@@ -500,10 +504,13 @@ func AvatarWith(name string, options AvatarOptions) ui.Element {
 	return root.Children(func() {
 		inner := ui.Box().BaseStyle(
 			style.Width(style.Fill), style.Height(style.Fill),
-			style.Radius(Radii.Pill), style.BorderWidth(1), style.Overflow(style.Clip),
+			style.Radius(Radii.Pill), style.BorderWidth(borderW), style.Overflow(style.Clip),
 			style.Align(style.Center), style.Justify(style.Center),
 		).Style(style.Dynamic(func() style.Attr {
 			t := tokens()
+			if !bordered {
+				return style.Of(style.Background(t.SurfaceMuted), style.TextColor(t.Foreground))
+			}
 			return style.Of(style.Background(t.SurfaceMuted), style.BorderColor(t.Border), style.TextColor(t.Foreground))
 		}))
 		inner.Children(func() {
@@ -561,12 +568,11 @@ func AvatarGroup(items []AvatarItem, options AvatarGroupOptions) ui.Element {
 				ui.Box().BaseStyle(style.Margin(0, 0, 0, -6), style.Radius(Radii.Pill), style.NoShrink(true)).
 					Style(ringAttr).
 					Children(func() {
-						AvatarWith(item.Name, AvatarOptions{
+						avatarCore(item.Name, AvatarOptions{
 							Size:   options.Size,
 							Image:  item.Image,
 							Status: item.Status,
-							Style:  []style.Attr{style.BorderWidth(0)},
-						})
+						}, false)
 					})
 			}
 			if overflow > 0 {
@@ -747,12 +753,14 @@ func Link[Label ui.StringValue](label Label, url string, options LinkOptions) ui
 			style.Hover(style.Underline(true), style.TextColor(ink.Mix(t.Background, .15))),
 		)
 	}
-	el := ui.Link(label, url).Style(style.Dynamic(linkStyle))
+	makeLink := func() ui.Element {
+		return ui.Link(label, url).Style(style.Dynamic(linkStyle))
+	}
 	if !options.External {
-		return el.Style(options.Style...)
+		return makeLink().Style(options.Style...)
 	}
 	return ui.Row().BaseStyle(choiceRow, style.Gap(3)).Style(options.Style...).Children(func() {
-		el.Style(style.NoWrap(true))
+		makeLink().Style(style.NoWrap(true))
 		ui.Icon(lucide.ArrowUpRight()).BaseStyle(style.Size(13), style.NoShrink(true)).
 			Style(style.TextColor(func() style.Color {
 				t := tokens()

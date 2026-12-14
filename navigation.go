@@ -351,9 +351,7 @@ func pageStepButton(pages *PaginationState, step int, label string, override Ove
 		Style(style.Dynamic(func() style.Attr {
 			t := tokens()
 			return style.Of(
-				style.Background(style.Transparent), style.BorderColor(style.Transparent), style.TextColor(t.TextSecondary),
-				style.Hover(style.Background(t.SurfaceMuted), style.TextColor(t.Foreground)),
-				style.Pressed(style.Background(t.SurfaceMuted), style.TextColor(t.Foreground)),
+				buttonFaceFor(Ghost, t),
 				style.Disabled(style.Opacity(.4), style.Background(style.Transparent), style.TextColor(t.TextMuted)),
 			)
 		})).

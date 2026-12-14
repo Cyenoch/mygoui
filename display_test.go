@@ -189,8 +189,34 @@ func TestTagCloseAvatarGroupBadgeAnchorStatusDotAndLink(test *testing.T) {
 	if _, found := tester.AccessByRole(ui.RoleLink, "Documentation"); !found {
 		test.Fatal("missing RoleLink on Link")
 	}
+	if err := tester.Click("Documentation"); err != nil {
+		test.Fatal(err)
+	}
 	if lucide.Check() == nil {
 		test.Fatal("unexpected nil icon")
+	}
+}
+
+func TestExternalLinkStaysTogetherInSpaceBetween(test *testing.T) {
+	tester := ui.NewTesterWith(func() {
+		ui.Row().BaseStyle(style.Direction(style.Horizontal), style.Width(420), style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
+			ui.Text("Changelog")
+			kit.Link("Release notes", "https://example.com", kit.LinkOptions{External: true})
+		})
+	}, 440, 80, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(test, tester)
+
+	link, found := tester.AccessByRole(ui.RoleLink, "Release notes")
+	if !found {
+		test.Fatal("missing RoleLink for Release notes")
+	}
+	leftRect, ok := tester.Find("Changelog")
+	if !ok {
+		test.Fatal("missing Changelog text rect")
+	}
+	trailingSpace := 420 - (link.Bounds.X + link.Bounds.W)
+	if leftRect.X > 20 || link.Bounds.W > 180 || link.Bounds.X < 250 || trailingSpace < 10 || trailingSpace > 24 {
+		test.Fatalf("external link torn apart in SpaceBetween row: left=%+v link=%+v trailingSpace=%.2f", leftRect, link.Bounds, trailingSpace)
 	}
 }
 

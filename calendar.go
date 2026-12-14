@@ -15,13 +15,13 @@ import (
 // CalendarElement wraps the rebuilt Calendar and preserves Browse/OnChoose/Style chaining.
 type CalendarElement struct {
 	ui.Element
-	browse *bool
+	browse *ui.Signal[bool]
 	choose *func(time.Time)
 }
 
 // Browse lets keys and month navigation move the cursor without committing the date until Enter, Space, or click.
 func (c *CalendarElement) Browse() *CalendarElement {
-	*c.browse = true
+	c.browse.Set(true)
 	return c
 }
 
@@ -65,10 +65,10 @@ func (rc *RangeCalendarElement) Style(attrs ...style.Attr) *RangeCalendarElement
 const (
 	maxCalendarMonths       = 3
 	noCalendarDay     int64 = -1 << 62
-	calendarCellW           = float32(36)
-	calendarCellH           = float32(34)
-	calendarDiscSize        = float32(32)
-	calendarTodayDot        = float32(4)
+	calendarCellW           = float32(38)
+	calendarCellH           = float32(38)
+	calendarDiscSize        = float32(36)
+	calendarTodayDot        = float32(3.5)
 )
 
 var (
@@ -180,14 +180,7 @@ func calRangeEnd(old time.Time, n int64) time.Time {
 func calNavButton(label string, tokens func() Tokens, onClick func(), content func()) {
 	ui.ButtonBase().Label(label).
 		BaseStyle(calendarNavBtnFace).
-		Style(style.Dynamic(func() style.Attr {
-			t := tokens()
-			return style.Of(
-				style.Background(style.Transparent), style.BorderColor(style.Transparent), style.TextColor(t.TextSecondary),
-				style.Hover(style.Background(t.SurfaceMuted), style.TextColor(t.Foreground)),
-				style.Pressed(style.Background(t.SurfaceMuted), style.TextColor(t.Foreground)),
-			)
-		})).
+		Style(style.Dynamic(func() style.Attr { return buttonFaceFor(Ghost, tokens()) })).
 		OnClick(onClick).
 		Children(content)
 }
@@ -208,18 +201,13 @@ func calHeaderBar(title func() string, onPrev, onToday, onNext func(), tokens fu
 					return lucide.ChevronLeft()
 				}).BaseStyle(style.Size(15)).AccessHidden(true)
 			})
-			ui.ButtonBase().Label("Today").
-				BaseStyle(calendarTodayBtnFace).
-				Style(style.Dynamic(func() style.Attr {
-					t := tokens()
-					return style.Of(
-						style.Background(style.Transparent), style.BorderColor(style.Transparent), style.TextColor(t.TextSecondary),
-						style.Hover(style.Background(t.SurfaceMuted), style.TextColor(t.Foreground)),
-						style.Pressed(style.Background(t.SurfaceMuted), style.TextColor(t.Foreground)),
-					)
-				})).
-				OnClick(onToday).
-				Children(func() { ui.Text("Today").BaseStyle(style.NoWrap(true)) })
+			if onToday != nil {
+				ui.ButtonBase().Label("Today").
+					BaseStyle(calendarTodayBtnFace).
+					Style(style.Dynamic(func() style.Attr { return buttonFaceFor(Ghost, tokens()) })).
+					OnClick(onToday).
+					Children(func() { ui.Text("Today").BaseStyle(style.NoWrap(true)) })
+			}
 			calNavButton("Next month", tokens, onNext, func() {
 				ui.Icon(func() *ui.SVG {
 					if window.Direction() == ui.RightToLeft {
@@ -343,23 +331,32 @@ func renderMonthGrid(
 						stateFn := func() calCellState { return cellState(col, dayFn(), monthVal()) }
 						slot := ui.Box().BaseStyle(style.Width(calendarCellW), style.Height(calendarCellH), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true))
 						slot.Children(func() {
-							// Range band behind the circular disc.
+							// Range band behind the circular disc, inset at endpoints so it stays flush inside the disc rim.
 							ui.Show(func() bool { s := stateFn(); return s.inRange && (!s.hideOutside || s.inMonth) }, func() {
-								ui.Box().BaseStyle(style.Position(style.Absolute), style.Top(1), style.Bottom(1), style.Left(0), style.Right(0)).
+								ui.Box().BaseStyle(style.Position(style.Absolute), style.Top(1), style.Bottom(1)).
 									Style(style.Dynamic(func() style.Attr {
 										s := stateFn()
 										t := tokens()
 										var rL, rR float32
+										var inL, inR float32
+										endInset := (calendarCellW-calendarDiscSize)/2 + 1
 										if s.rangeLeft {
 											rL = Radii.Pill
+											if s.isEndpoint {
+												inL = endInset
+											}
 										}
 										if s.rangeRight {
 											rR = Radii.Pill
+											if s.isEndpoint {
+												inR = endInset
+											}
 										}
 										if window.Direction() == ui.RightToLeft {
 											rL, rR = rR, rL
+											inL, inR = inR, inL
 										}
-										return style.Of(style.Background(t.AccentSubtle), style.Radius(rL, rR, rR, rL))
+										return style.Of(style.Background(t.AccentSubtle), style.Left(inL), style.Right(inR), style.Radius(rL, rR, rR, rL))
 									})).PassThrough(true).AccessHidden(true)
 							})
 
@@ -425,7 +422,7 @@ func renderMonthGrid(
 								}
 								p.Fill(ui.Rect{
 									X: r.X + (r.W-calendarTodayDot)/2,
-									Y: r.Y + r.H - calendarTodayDot - 2.5,
+									Y: r.Y + r.H - calendarTodayDot - 2,
 									W: calendarTodayDot,
 									H: calendarTodayDot,
 								}, c, calendarTodayDot/2)
@@ -446,7 +443,7 @@ func renderMonthGrid(
 	})
 }
 
-func buildCalendarCore(date *ui.Signal[time.Time], label string, framed bool, attrs ...style.Attr) *CalendarElement {
+func buildCalendarCore(date *ui.Signal[time.Time], label string, framed, showHeaderToday bool, attrs ...style.Attr) *CalendarElement {
 	tokens := CurrentTokens()
 	window := ui.Current()
 	initial := date.Peek()
@@ -455,7 +452,9 @@ func buildCalendarCore(date *ui.Signal[time.Time], label string, framed bool, at
 	}
 	cursor := ui.NewSignal(initial)
 	shownMonth := ui.NewSignal(calMonthOf(initial))
-	var browse bool
+	cal := &CalendarElement{}
+	cal.browse = ui.NewSignal(false).OwnedWrite()
+	browse := cal.browse
 	var onChoose func(time.Time)
 
 	ui.Watch(date.Get, func(next, _ time.Time) {
@@ -477,7 +476,7 @@ func buildCalendarCore(date *ui.Signal[time.Time], label string, framed bool, at
 	move := func(next time.Time) {
 		cursor.Set(next)
 		shownMonth.Set(calMonthOf(next))
-		if !browse {
+		if !browse.Peek() {
 			setDate(next)
 		}
 	}
@@ -529,10 +528,21 @@ func buildCalendarCore(date *ui.Signal[time.Time], label string, framed bool, at
 	bindCalendarKeys(grid, cursor, move, choose, nil)
 
 	grid.Children(func() {
+		var onHeaderToday func()
+		if showHeaderToday {
+			onHeaderToday = func() {
+				now := window.Now()
+				if browse.Peek() {
+					move(now)
+				} else {
+					choose(now)
+				}
+			}
+		}
 		calHeaderBar(
 			title,
 			func() { move(calMonthsAway(cursor.Peek(), -1)) },
-			func() { choose(window.Now()) },
+			onHeaderToday,
 			func() { move(calMonthsAway(cursor.Peek(), 1)) },
 			tokens,
 		)
@@ -544,7 +554,7 @@ func buildCalendarCore(date *ui.Signal[time.Time], label string, framed bool, at
 					inMonth:    calMonthOf(calDayOf(day)) == curMonth,
 					isToday:    day == today,
 					isEndpoint: day == chosenDay.Get(),
-					atCursor:   browse && day == cursorDay.Get(),
+					atCursor:   browse.Get() && day == cursorDay.Get(),
 				}
 			},
 			func(day int64) { choose(calDayOf(day)) },
@@ -552,18 +562,22 @@ func buildCalendarCore(date *ui.Signal[time.Time], label string, framed bool, at
 		)
 	})
 
-	return &CalendarElement{Element: grid, browse: &browse, choose: &onChoose}
+	cal.Element = grid
+	cal.choose = &onChoose
+	return cal
 }
 
 // Calendar renders a uiarc circular-cell single-date calendar with left month title and aligned [< Today >] controls.
 func Calendar(date *ui.Signal[time.Time], label string, attrs ...style.Attr) *CalendarElement {
-	return buildCalendarCore(date, label, true, attrs...)
+	return buildCalendarCore(date, label, true, true, attrs...)
 }
 
 func buildRangeCalendarCore(period *ui.Signal[ui.DateRange], label string, initialMonths int, framed bool, onDismiss func(), attrs ...style.Attr) *RangeCalendarElement {
 	tokens := CurrentTokens()
 	window := ui.Current()
-	monthsSig := ui.NewSignal(min(max(initialMonths, 1), maxCalendarMonths))
+	rc := &RangeCalendarElement{}
+	rc.months = ui.NewSignal(min(max(initialMonths, 1), maxCalendarMonths)).OwnedWrite()
+	monthsSig := rc.months
 
 	at := period.Peek().Start
 	if at.IsZero() {
@@ -729,7 +743,9 @@ func buildRangeCalendarCore(period *ui.Signal[ui.DateRange], label string, initi
 		})
 	})
 
-	return &RangeCalendarElement{Element: grid, months: monthsSig, choose: &onChoose}
+	rc.Element = grid
+	rc.choose = &onChoose
+	return rc
 }
 
 // RangeCalendar renders a uiarc multi-month range calendar with circular endpoints and pill range bands.
@@ -823,7 +839,7 @@ func DatePicker(date *ui.Signal[time.Time], label string, attrs ...style.Attr) u
 	ui.PopoverBase(trigger, open, func(panel ui.Element) {
 		panel.BaseStyle(popoverPanelFace, style.Padding(16), style.Gap(8)).
 			Style(style.Dynamic(func() style.Attr { return pickerPanelColors(tokens()) }))
-		cal := buildCalendarCore(date, "", false).Browse().OnChoose(func(time.Time) {
+		cal := buildCalendarCore(date, "", false, false).Browse().OnChoose(func(time.Time) {
 			open.Set(false)
 			trigger.Focus()
 		})
@@ -891,13 +907,7 @@ func DateRangePicker(period *ui.Signal[ui.DateRange], label string, attrs ...sty
 								style.FontSize(TypeScale.XS), style.FontWeight(TypeScale.BodyWeight),
 								style.Cursor(style.CursorPointer), inputMotion,
 							).
-							Style(style.Dynamic(func() style.Attr {
-								t := tokens()
-								return style.Of(
-									style.Background(style.Transparent), style.TextColor(t.TextSecondary),
-									style.Hover(style.Background(t.SurfaceMuted), style.TextColor(t.Foreground)),
-								)
-							})).
+							Style(style.Dynamic(func() style.Attr { return buttonFaceFor(Ghost, tokens()) })).
 							OnClick(func() {
 								period.Set(preset.rng)
 								open.Set(false)
@@ -1070,6 +1080,28 @@ var colorSwatches = [...]struct {
 	{"Rose", "#ec4899"}, {"Brown", "#92400e"}, {"Slate", "#71717a"}, {"Black", "#18181b"},
 }
 
+func swatchRimColor(t Tokens) style.Color {
+	return t.Foreground.Alpha(.15)
+}
+
+func renderColorChip(color *ui.Signal[style.Color], size float32, tokens func() Tokens) ui.Element {
+	chip := ui.Box().BaseStyle(style.Size(size), style.Radius(Radii.Pill), style.Overflow(style.Clip), style.NoShrink(true)).
+		Draw(func(p *ui.Painter, r ui.Rect) {
+			t := TokensOf(p.Theme())
+			p.Clip(r, r.H/2, func() {
+				paintCheckerboard(p, r, 5, t.Dark)
+				p.Fill(r, color.Peek(), 0)
+			})
+			p.Border(r, swatchRimColor(t), 1, r.H/2)
+		})
+	ui.Effect(func() {
+		color.Get()
+		tokens()
+		chip.Repaint()
+	})
+	return chip
+}
+
 func renderChannelSlider(name string, maxVal float64, get func() float64, set func(float64), track func(*ui.Painter, ui.Rect, Tokens), tokens func() Tokens) {
 	const thumbDiam float32 = 20
 	var width float32
@@ -1104,7 +1136,7 @@ func renderChannelSlider(name string, maxVal float64, get func() float64, set fu
 		t := TokensOf(p.Theme())
 		bar := ui.Rect{X: r.X, Y: r.Y + (r.H-14)/2, W: r.W, H: 14}
 		p.Clip(bar, bar.H/2, func() { track(p, bar, t) })
-		p.Border(bar, style.RGB(0, 0, 0).Alpha(.08), 1, bar.H/2)
+		p.Border(bar, swatchRimColor(t), 1, bar.H/2)
 		v := ui.Untrack(get)
 		cx := r.X + thumbDiam/2 + (r.W-thumbDiam)*float32(v/maxVal)
 		paintCircularThumb(p, cx, r.Y+r.H/2, thumbDiam, style.RGB(255, 255, 255))
@@ -1118,7 +1150,9 @@ func renderChannelSlider(name string, maxVal float64, get func() float64, set fu
 
 func buildColorPickerPanel(color *ui.Signal[style.Color], label string, framed bool, tokens func() Tokens, attrs ...style.Attr) ui.Element {
 	hsv := ui.NewSignal(toColorHSVA(color.Peek()))
-	setColor, typedColor := color.Peek(), style.Color{}
+	setColor := color.Peek()
+	var typedColor style.Color
+	var hasTyped bool
 
 	ui.Watch(color.Get, func(next, _ style.Color) {
 		if next != setColor {
@@ -1183,11 +1217,12 @@ func buildColorPickerPanel(color *ui.Signal[style.Color], label string, framed b
 		})
 		sq.Draw(func(p *ui.Painter, r ui.Rect) {
 			sqW, sqH = r.W, r.H
+			t := TokensOf(p.Theme())
 			x := hsv.Peek()
 			pureHue := colorHSVA{x.h, 1, 1, 1}.color()
 			p.FillGradient(r, ui.LinearGradient{From: style.RGB(255, 255, 255), To: pureHue, Angle: 90}, 16)
 			p.FillGradient(r, ui.LinearGradient{From: style.RGBA(0, 0, 0, 0), To: style.RGB(0, 0, 0), Angle: 180}, 16)
-			p.Border(r, style.RGB(0, 0, 0).Alpha(.08), 1, 16)
+			p.Border(r, swatchRimColor(t), 1, 16)
 			cx, cy := r.X+r.W*float32(x.s), r.Y+r.H*float32(1-x.v)
 			opaque := colorHSVA{x.h, x.s, x.v, 1}.color()
 			paintCircularThumb(p, cx, cy, 18, opaque)
@@ -1240,20 +1275,7 @@ func buildColorPickerPanel(color *ui.Signal[style.Color], label string, framed b
 			)
 		}))
 		hexShell.Children(func() {
-			chip := ui.Box().BaseStyle(style.Size(24), style.Radius(Radii.Pill), style.Overflow(style.Clip), style.NoShrink(true)).
-				Draw(func(p *ui.Painter, r ui.Rect) {
-					t := TokensOf(p.Theme())
-					p.Clip(r, r.H/2, func() {
-						paintCheckerboard(p, r, 5, t.Dark)
-						p.Fill(r, color.Peek(), 0)
-					})
-					p.Border(r, style.RGB(0, 0, 0).Alpha(.12), 1, r.H/2)
-				})
-			ui.Effect(func() {
-				color.Get()
-				tokens()
-				chip.Repaint()
-			})
+			renderColorChip(color, 24, tokens)
 			ui.Text("HEX").BaseStyle(style.FontSize(11), style.FontWeight(TypeScale.LabelWeight), style.NoShrink(true)).
 				Style(style.TextColor(func() style.Color { return tokens().TextMuted }))
 			editor = ui.TextInputBase(hexText)
@@ -1272,16 +1294,19 @@ func buildColorPickerPanel(color *ui.Signal[style.Color], label string, framed b
 		ui.Watch(hexText.Get, func(raw, _ string) {
 			if v, err := style.ParseHex(raw); err == nil && v != color.Peek() {
 				typedColor = v
+				hasTyped = true
 				choose(toColorHSVA(v))
 			}
 		})
 		ui.Watch(color.Get, func(v, _ style.Color) {
-			if v != typedColor {
+			if !hasTyped || v != typedColor {
+				hasTyped = false
 				hexText.Set(formatColorHex(v))
 			}
 		})
 		editor.OnFocus(func(on bool) {
 			if !on {
+				hasTyped = false
 				typedColor = style.Color{}
 				hexText.Set(formatColorHex(color.Peek()))
 			}
@@ -1313,7 +1338,7 @@ func buildColorPickerPanel(color *ui.Signal[style.Color], label string, framed b
 						OnClick(func() { choose(toColorHSVA(v)) }).
 						Children(func() {
 							ui.Box().BaseStyle(style.Size(20), style.Radius(Radii.Pill), style.Background(v), style.BorderWidth(1)).
-								Style(style.BorderColor(style.RGB(0, 0, 0).Alpha(.12))).
+								Style(style.BorderColor(func() style.Color { return swatchRimColor(tokens()) })).
 								PassThrough(true).AccessHidden(true)
 						})
 				}
@@ -1356,20 +1381,7 @@ func ColorWell(color *ui.Signal[style.Color], label string, attrs ...style.Attr)
 	well.Style(attrs...)
 
 	well.Children(func() {
-		chip := ui.Box().BaseStyle(style.Size(30), style.Radius(Radii.Pill), style.Overflow(style.Clip), style.NoShrink(true)).
-			Draw(func(p *ui.Painter, r ui.Rect) {
-				t := TokensOf(p.Theme())
-				p.Clip(r, r.H/2, func() {
-					paintCheckerboard(p, r, 5, t.Dark)
-					p.Fill(r, color.Peek(), 0)
-				})
-				p.Border(r, style.RGB(0, 0, 0).Alpha(.12), 1, r.H/2)
-			})
-		ui.Effect(func() {
-			color.Get()
-			tokens()
-			chip.Repaint()
-		})
+		renderColorChip(color, 30, tokens)
 		ui.Column().BaseStyle(style.Gap(1), style.MinWidth(0)).Children(func() {
 			if label != "" {
 				ui.Text(label).BaseStyle(style.FontSize(11), style.NoWrap(true)).

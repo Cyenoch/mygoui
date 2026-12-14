@@ -29,11 +29,6 @@ var (
 		style.Cursor(style.CursorPointer), style.TextAlign(style.Center),
 		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: defaults.Duration.Fast, Ease: defaults.Ease.Standard}, Colors: true}),
 	)
-	dropIconBoxFace = style.Of(
-		style.Size(48), style.Radius(16), style.BorderWidth(1),
-		style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true),
-		inputMotion,
-	)
 	dropPreviewChipFace = style.Of(
 		choiceRow, style.Height(26), style.Padding(0, 9, 0, 8), style.Gap(5),
 		style.Radius(Radii.Pill), style.BorderWidth(1),
@@ -64,7 +59,7 @@ func FileDropzone(label string, receive func([]string, error), options FileDropO
 	if override.Content.Render == nil {
 		override.Content.Render = func() ui.Element {
 			return ui.Column().BaseStyle(style.Align(style.Center), style.Gap(10), style.MinWidth(0)).Children(func() {
-				ui.Box().BaseStyle(dropIconBoxFace).
+				ui.Box().BaseStyle(emptyIconBox, inputMotion).
 					Style(style.Dynamic(func() style.Attr {
 						t := tokens()
 						if over() {

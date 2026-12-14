@@ -65,7 +65,8 @@ func StatCard[Value ui.StringValue](title string, value Value, options StatOptio
 
 // PropertyList renders a padded group Surface for KeyValue rows.
 func PropertyList(content func(), attrs ...style.Attr) ui.Element {
-	return Surface(content, attrs...).BaseStyle(surfaceFace, style.Padding(16), style.Gap(12)).Role(ui.RoleGroup)
+	merged := append([]style.Attr{style.Padding(16), style.Gap(12)}, attrs...)
+	return Surface(content, merged...).Role(ui.RoleGroup)
 }
 
 // KeyValue renders a key-value row with muted label and Medium tabular-nums right value.

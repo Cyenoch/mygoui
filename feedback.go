@@ -508,20 +508,20 @@ func UsageMeter[Value ui.FloatValue](value Value, options UsageMeterOptions) ui.
 			Role(ui.RoleMeter).Label(options.Label).Range(0, maxVal, func() float64 {
 			return max(0, min(read(), maxVal))
 		})
+		var currentFrac float64
 		bar.Draw(func(p *ui.Painter, r ui.Rect) {
 			t := TokensOf(p.Theme())
-			frac := fraction()
 			fill := t.Control.Fill
-			if frac >= dangerAt {
+			if currentFrac >= dangerAt {
 				fill = t.Danger
-			} else if frac >= warnAt {
+			} else if currentFrac >= warnAt {
 				fill = t.Warning
 			}
 			paintProgressTrack(p, r, t, fill, float64(animated.Peek()), window.Direction() == ui.RightToLeft)
 		})
 		ui.Effect(func() {
 			animated.Get()
-			fraction()
+			currentFrac = fraction()
 			tokens()
 			bar.Repaint()
 		})
