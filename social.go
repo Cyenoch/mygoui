@@ -198,7 +198,7 @@ func ChatThread[Messages ui.ListValue[ChatMessage]](messages Messages, options C
 						if isUser {
 							colAlign = s.End
 						}
-						ui.Column().BaseStyle(s.Align(colAlign), s.Gap(4), s.MaxWidth(stylePercent(78)), s.MinWidth(0)).Children(func() {
+						ui.Column().BaseStyle(s.Align(colAlign), s.Gap(4), s.MaxWidth(s.Percent(78)), s.MinWidth(0)).Children(func() {
 							ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8)).Children(func() {
 								if initial.Author != "" && !isUser {
 									ui.Text(func() string { return live().Author }).BaseStyle(s.FontSize(TypeScale.XS), s.FontWeight(TypeScale.LabelWeight)).
@@ -267,8 +267,6 @@ func ChatThread[Messages ui.ListValue[ChatMessage]](messages Messages, options C
 		}
 	})
 }
-
-func stylePercent(p float32) s.Length { return s.Percent(p) }
 
 // CommentAuthor identifies the author of a CommentItem.
 type CommentAuthor struct {
@@ -379,7 +377,7 @@ func setCommentCollapsed(list []CommentItem, id string, collapsed bool) []Commen
 	return out
 }
 
-func renderInlineReplyBox(placeholder string, onSubmit func(string), onCancel func(), tokens func() Tokens) {
+func renderInlineReplyBox(placeholder string, onSubmit func(string), onCancel func()) {
 	draft := ui.NewSignal("")
 	submit := func() {
 		body := strings.TrimSpace(draft.Peek())
@@ -533,63 +531,65 @@ func renderCommentItem(
 						})
 				})
 
-				ui.ButtonBase().Role(ui.RoleButton).Label("Reply to "+initial.Author.Name).
-					BaseStyle(
-						s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4),
-						s.Height(24), s.Padding(0, 8), s.Radius(Radii.Pill),
-						s.Cursor(s.CursorPointer), inputMotion,
-					).
-					Style(s.Dynamic(func() s.Attr { return shellIconColors(tokens()) })).
-					OnClick(func() {
-						if replyTarget.Peek() == id {
-							replyTarget.Set("")
-						} else {
-							replyTarget.Set(id)
-						}
-					}).
-					Children(func() {
-						ui.Icon(lucide.CornerDownRight()).BaseStyle(s.Size(12)).AccessHidden(true)
-						ui.Text("Reply").BaseStyle(s.FontSize(11), s.FontWeight(TypeScale.LabelWeight))
-					})
-
-				ui.Show(hasReplies, func() {
-					toggleText := func() string {
-						if expanded() {
-							return "Hide replies"
-						}
-						n := len(live().Replies)
-						if n == 1 {
-							return "Show 1 reply"
-						}
-						return fmt.Sprintf("Show %d replies", n)
-					}
-					ui.ButtonBase().Role(ui.RoleButton).Label(toggleText).Expanded(expanded).
+				if depth < 3 {
+					ui.ButtonBase().Role(ui.RoleButton).Label("Reply to "+initial.Author.Name).
 						BaseStyle(
 							s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4),
 							s.Height(24), s.Padding(0, 8), s.Radius(Radii.Pill),
 							s.Cursor(s.CursorPointer), inputMotion,
 						).
 						Style(s.Dynamic(func() s.Attr { return shellIconColors(tokens()) })).
-						OnClick(func() { onToggleCollapse(id, !live().Collapsed) }).
+						OnClick(func() {
+							if replyTarget.Peek() == id {
+								replyTarget.Set("")
+							} else {
+								replyTarget.Set(id)
+							}
+						}).
 						Children(func() {
-							rotatingIcon(lucide.ChevronDown, 12, expanded, 180, tokens)
-							ui.Text(toggleText).BaseStyle(s.FontSize(11), s.FontWeight(TypeScale.LabelWeight))
+							ui.Icon(lucide.CornerDownRight()).BaseStyle(s.Size(12)).AccessHidden(true)
+							ui.Text("Reply").BaseStyle(s.FontSize(11), s.FontWeight(TypeScale.LabelWeight))
 						})
-				})
+
+					ui.Show(hasReplies, func() {
+						toggleText := func() string {
+							if expanded() {
+								return "Hide replies"
+							}
+							n := len(live().Replies)
+							if n == 1 {
+								return "Show 1 reply"
+							}
+							return fmt.Sprintf("Show %d replies", n)
+						}
+						ui.ButtonBase().Role(ui.RoleButton).Label(toggleText).Expanded(expanded).
+							BaseStyle(
+								s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4),
+								s.Height(24), s.Padding(0, 8), s.Radius(Radii.Pill),
+								s.Cursor(s.CursorPointer), inputMotion,
+							).
+							Style(s.Dynamic(func() s.Attr { return shellIconColors(tokens()) })).
+							OnClick(func() { onToggleCollapse(id, !live().Collapsed) }).
+							Children(func() {
+								rotatingIcon(lucide.ChevronDown, 12, expanded, 180, tokens)
+								ui.Text(toggleText).BaseStyle(s.FontSize(11), s.FontWeight(TypeScale.LabelWeight))
+							})
+					})
+				}
 			})
 
-			// Inline reply composer
-			ui.Show(func() bool { return replyTarget.Get() == id }, func() {
-				renderInlineReplyBox("Reply to "+initial.Author.Name+"...", func(text string) {
-					replyTarget.Set("")
-					onReply(id, text)
-				}, func() {
-					replyTarget.Set("")
-				}, tokens)
-			})
-
-			// Nested replies
 			if depth < 3 {
+				// Inline reply composer
+				ui.Show(func() bool { return replyTarget.Get() == id }, func() {
+					renderInlineReplyBox("Reply to "+initial.Author.Name+"...", func(text string) {
+						replyTarget.Set("")
+						onReply(id, text)
+					}, func() {
+						replyTarget.Set("")
+					})
+				})
+
+				// Nested replies
 				ui.Show(func() bool { return hasReplies() && expanded() }, func() {
 					ui.Column().BaseStyle(
 						s.Width(s.Fill), s.MinWidth(0), s.Padding(6, 0, 0, 0), s.Gap(4),
@@ -639,14 +639,23 @@ func CommentThread[Comments ui.ListValue[CommentItem]](comments Comments, option
 		}
 	}
 	onReply := func(parentID, text string) {
+		cur := listSig.Peek()
 		nextSeq++
+		replyID := fmt.Sprintf("reply-%d", nextSeq)
+		for {
+			if _, exists := findCommentInTree(cur, replyID); !exists {
+				break
+			}
+			nextSeq++
+			replyID = fmt.Sprintf("reply-%d", nextSeq)
+		}
 		newComment := CommentItem{
-			ID:     fmt.Sprintf("reply-%d", nextSeq),
+			ID:     replyID,
 			Author: CommentAuthor{ID: "me", Name: "You"},
 			Time:   "Just now",
 			Body:   text,
 		}
-		listSig.Set(appendCommentReply(listSig.Peek(), parentID, newComment))
+		listSig.Set(appendCommentReply(cur, parentID, newComment))
 		if options.OnReply != nil {
 			options.OnReply(parentID, text)
 		}
@@ -693,7 +702,7 @@ func CommentThread[Comments ui.ListValue[CommentItem]](comments Comments, option
 					}
 					renderInlineReplyBox(placeholder, func(text string) {
 						onReply("", text)
-					}, nil, tokens)
+					}, nil)
 				})
 		}
 	}, append([]s.Attr{s.Width(s.Fill), s.Padding(18), s.Gap(8), s.Radius(Radii.Panel)}, options.Style...)...).
@@ -837,7 +846,7 @@ func NotificationCenter(items *ui.Signal[[]NotificationItem], options Notificati
 	Popover(triggerBtn, open, PopoverOptions{
 		Placement: placement,
 		Style: append([]s.Attr{
-			s.Width(380), s.MaxWidth(stylePercent(92)), s.Padding(0), s.Gap(0), s.Radius(Radii.Panel), s.Overflow(s.Clip),
+			s.Width(380), s.MaxWidth(s.Percent(92)), s.Padding(0), s.Gap(0), s.Radius(Radii.Panel), s.Overflow(s.Clip),
 		}, options.Style...),
 	}, func() {
 		// Header
@@ -1014,9 +1023,12 @@ func NotificationCenter(items *ui.Signal[[]NotificationItem], options Notificati
 		})
 
 		// Footer when there are read notifications
-		hasRead := func() bool {
+		readCount := func() int {
 			all := items.Get()
-			return len(all)-unreadSig.Get() > 0
+			return len(all) - countUnreadNotifications(all)
+		}
+		hasRead := func() bool {
+			return readCount() > 0
 		}
 		ui.Show(hasRead, func() {
 			ui.Row().BaseStyle(
@@ -1027,8 +1039,7 @@ func NotificationCenter(items *ui.Signal[[]NotificationItem], options Notificati
 				return s.Of(s.Background(t.SurfaceMuted.Alpha(.5)), s.BorderColor(t.BorderSubtle))
 			})).Children(func() {
 				ui.Text(func() string {
-					all := items.Get()
-					return fmt.Sprintf("%d read", len(all)-unreadSig.Get())
+					return fmt.Sprintf("%d read", readCount())
 				}).BaseStyle(s.FontSize(TypeScale.XS), s.FontFeatures("tnum")).
 					Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
 				Button("Clear read", ButtonOptions{

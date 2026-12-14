@@ -1,6 +1,7 @@
 package mygoui_test
 
 import (
+	"math"
 	"slices"
 	"testing"
 	"time"
@@ -243,5 +244,89 @@ func TestActivityHeatmapSelectionAndLegendLevels(t *testing.T) {
 	tester.Frame()
 	if selected.Peek() == "" {
 		t.Fatal("expected Enter on ActivityHeatmap grid to select a date")
+	}
+}
+
+func TestChartsBoundaryAndNaNInfResilience(t *testing.T) {
+	// Test dynamic NaN/±Inf recovery on Gauge without panicking or emitting IntMin%.
+	gaugeSig := ui.NewSignal(math.NaN())
+	tester := ui.NewTesterWith(func() {
+		ui.Column().BaseStyle(s.Padding(12), s.Width(520), s.Gap(12)).Children(func() {
+			kit.Gauge(gaugeSig, kit.GaugeOptions{Label: "NaN Gauge"})
+			kit.Gauge(math.NaN(), kit.GaugeOptions{Label: "Static NaN Gauge"})
+			kit.Gauge(50.0, kit.GaugeOptions{Label: "Tiny Zero", Size: 6, Stroke: 12})
+
+			// Empty datasets
+			kit.LineChart(nil, nil, kit.LineChartOptions{Title: "Empty Line"})
+			kit.BarChart(nil, kit.BarChartOptions{Title: "Empty Bar"})
+			kit.DonutChart(nil, kit.DonutChartOptions{Title: "Empty Donut"})
+			kit.Sparkline(nil, kit.SparklineOptions{Label: "Empty Spark"})
+
+			// Single-point, zero, all-negative, ±Inf, NaN, and extreme float datasets
+			kit.LineChart([]kit.LinePoint{
+				{Label: "Only", Values: map[string]float64{"a": 42}},
+			}, []kit.LineSeries{{Key: "a", Label: "Single"}}, kit.LineChartOptions{Height: 80})
+
+			kit.LineChart([]kit.LinePoint{
+				{Label: "A", Values: map[string]float64{"v": math.Inf(1)}},
+				{Label: "B", Values: map[string]float64{"v": math.NaN()}},
+				{Label: "C", Values: map[string]float64{"v": -1e308}},
+				{Label: "D", Values: map[string]float64{"v": 1e308}},
+			}, []kit.LineSeries{{Key: "v", Label: "Extreme"}}, kit.LineChartOptions{Height: 80})
+
+			kit.BarChart([]kit.BarDatum{
+				{Label: "N1", Values: map[string]float64{"v": -80}},
+				{Label: "N2", Values: map[string]float64{"v": -30}},
+				{Label: "Bad", Values: map[string]float64{"v": math.Inf(-1)}},
+			}, kit.BarChartOptions{
+				Series:      []kit.BarSeries{{Key: "v", Label: "Loss"}},
+				ShowAverage: true,
+				Height:      80,
+			})
+
+			kit.DonutChart([]kit.DonutSlice{
+				{Key: "inf", Label: "Infinite", Value: math.Inf(1)},
+				{Key: "ok", Label: "Finite", Value: 25},
+			}, kit.DonutChartOptions{Size: 20, Thickness: 24})
+
+			kit.Sparkline([]float64{math.Inf(-1), 0, math.NaN(), 0}, kit.SparklineOptions{Area: true, Interactive: true})
+
+			// Zero-size container Draw guard
+			ui.Box().BaseStyle(s.Width(0), s.Height(0), s.Overflow(s.Clip)).Children(func() {
+				kit.Sparkline([]float64{1, 2, 3}, kit.SparklineOptions{})
+				kit.Gauge(50.0, kit.GaugeOptions{})
+			})
+		})
+	}, 580, 1850, ui.TesterOptions{ReduceMotion: false})
+	checkRetained(t, tester)
+	tester.Advance(100 * time.Millisecond)
+
+	if tester.HasText("-9223372036854775808") {
+		t.Fatalf("Gauge rendered Int64 min on NaN: %v", tester.Texts())
+	}
+
+	gaugeSig.Set(75)
+	tester.Advance(600 * time.Millisecond)
+	if !tester.HasExactText("75") {
+		t.Fatalf("expected reactive Gauge to recover from NaN to 75, got %v", tester.Texts())
+	}
+
+	// Low-count ActivityHeatmap must not print degenerate "2–2 commits" tiers.
+	heatTester := ui.NewTesterWith(func() {
+		ui.Box().BaseStyle(s.Padding(12), s.Width(520)).Children(func() {
+			kit.ActivityHeatmap([]kit.ActivityDay{
+				{Date: "2025-05-01", Count: 1},
+				{Date: "2025-05-02", Count: 2},
+			}, kit.ActivityHeatmapOptions{Unit: "commit"})
+		})
+	}, 560, 320, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, heatTester)
+	heatTester.Frame()
+	if err := heatTester.Click("Activity level 2"); err != nil {
+		t.Fatal(err)
+	}
+	heatTester.Frame()
+	if heatTester.HasText("2–2") || heatTester.HasText("3–3") {
+		t.Fatalf("unexpected equal-bound range in ActivityHeatmap legend: %v", heatTester.Texts())
 	}
 }

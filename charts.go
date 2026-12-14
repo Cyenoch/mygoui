@@ -35,8 +35,57 @@ func chartSeriesColor(custom s.Color, index int, t Tokens) s.Color {
 	return pal[index%len(pal)]
 }
 
+func isFinite(v float64) bool {
+	return !math.IsNaN(v) && !math.IsInf(v, 0)
+}
+
+func finiteOr(v, fallback float64) float64 {
+	if isFinite(v) {
+		return v
+	}
+	return fallback
+}
+
+// safeLinearScale computes a finite linear axis domain, guarding NaN/±Inf and
+// float64 span overflow (such as [-1e308, 1e308]) before calling Nice(4).
+func safeLinearScale(vals []float64, includeZero bool) chart.Linear {
+	clean := make([]float64, 0, len(vals))
+	for _, v := range vals {
+		if isFinite(v) {
+			clean = append(clean, v)
+		}
+	}
+	lo, hi := 0.0, 1.0
+	if len(clean) > 0 {
+		lo, hi = chart.Extent(clean...)
+	}
+	if includeZero {
+		lo = min(lo, 0)
+		hi = max(hi, 0)
+	}
+	if !isFinite(lo) || !isFinite(hi) {
+		lo, hi = 0, 1
+	} else if hi <= lo {
+		hi = lo + 1
+	}
+	if !isFinite(hi - lo) {
+		const halfMax = 1e150
+		lo = max(lo, -halfMax)
+		hi = min(hi, halfMax)
+		if hi <= lo {
+			hi = lo + 1
+		}
+	}
+	sc := chart.NewLinear(lo, hi).Nice(4)
+	if !isFinite(sc.Lo) || !isFinite(sc.Hi) || !isFinite(sc.Hi-sc.Lo) || sc.Hi <= sc.Lo {
+		sc = chart.NewLinear(lo, hi)
+	}
+	sc.Format = formatCompactNumber
+	return sc
+}
+
 func formatChartNumber(v float64, unit string) string {
-	if math.IsNaN(v) || math.IsInf(v, 0) {
+	if !isFinite(v) {
 		return "0"
 	}
 	absV := math.Abs(v)
@@ -52,6 +101,12 @@ func formatChartNumber(v float64, unit string) string {
 }
 
 func formatCompactNumber(v float64) string {
+	if !isFinite(v) {
+		return "0"
+	}
+	if v == 0 {
+		v = 0
+	}
 	absV := math.Abs(v)
 	switch {
 	case absV >= 1_000_000:
@@ -61,7 +116,11 @@ func formatCompactNumber(v float64) string {
 	case absV > 0 && absV < 10 && math.Abs(v-math.Round(v)) > 1e-6:
 		return strconv.FormatFloat(v, 'f', 1, 64)
 	default:
-		return strconv.FormatFloat(math.Round(v), 'f', 0, 64)
+		r := math.Round(v)
+		if r == 0 {
+			r = 0
+		}
+		return strconv.FormatFloat(r, 'f', 0, 64)
 	}
 }
 
@@ -317,17 +376,12 @@ func LineChart(data []LinePoint, series []LineSeries, options LineChartOptions) 
 		vals := make([]float64, 0, len(data)*max(1, len(vis)))
 		for _, sr := range vis {
 			for _, pt := range data {
-				vals = append(vals, pt.Values[sr.Key])
+				if v := pt.Values[sr.Key]; isFinite(v) {
+					vals = append(vals, v)
+				}
 			}
 		}
-		lo, hi := chart.Extent(vals...)
-		lo = min(lo, 0)
-		if hi <= lo {
-			hi = lo + 1
-		}
-		sc := chart.NewLinear(lo, hi).Nice(4)
-		sc.Format = formatCompactNumber
-		return sc
+		return safeLinearScale(vals, true)
 	}
 
 	n := len(data)
@@ -349,6 +403,12 @@ func LineChart(data []LinePoint, series []LineSeries, options LineChartOptions) 
 	}
 	bottomTicks := thinBottomTicks(allBottomTicks, 6)
 
+	fmtDatum := func(v float64) string {
+		if !isFinite(v) {
+			return "—"
+		}
+		return fmtVal(v)
+	}
 	describeAt := func(i int) string {
 		if i < 0 || i >= n {
 			return ""
@@ -357,7 +417,7 @@ func LineChart(data []LinePoint, series []LineSeries, options LineChartOptions) 
 		vis := ui.Untrack(visibleSeries)
 		parts := make([]string, 0, len(vis))
 		for _, sr := range vis {
-			parts = append(parts, fmt.Sprintf("%s %s", sr.Label, fmtVal(pt.Values[sr.Key])))
+			parts = append(parts, fmt.Sprintf("%s %s", sr.Label, fmtDatum(pt.Values[sr.Key])))
 		}
 		return pt.Label + ": " + strings.Join(parts, " · ")
 	}
@@ -370,7 +430,7 @@ func LineChart(data []LinePoint, series []LineSeries, options LineChartOptions) 
 		vis := visibleSeries()
 		parts := make([]string, 0, len(vis))
 		for _, sr := range vis {
-			parts = append(parts, fmt.Sprintf("%s %s", sr.Label, fmtVal(pt.Values[sr.Key])))
+			parts = append(parts, fmt.Sprintf("%s %s", sr.Label, fmtDatum(pt.Values[sr.Key])))
 		}
 		return pt.Label + " · " + strings.Join(parts, " · ")
 	}
@@ -405,89 +465,125 @@ func LineChart(data []LinePoint, series []LineSeries, options LineChartOptions) 
 			}, tokens)
 		}
 
-		chart.Plot(chart.Axes{
-			Gap: 8,
-			Ticks: func(side chart.Side) []chart.Tick {
-				switch side {
-				case chart.Left:
-					return yScaleFor(visibleSeries()).Ticks(4)
-				case chart.Bottom:
-					return bottomTicks
-				default:
-					return nil
-				}
-			},
-			Label: func(side chart.Side, tick chart.Tick) {
-				chartAxisLabel(side, tick, tokens)
-			},
-		}, func(area ui.Element) {
-			chart.Select(area, chart.Selection{
-				Index:    hoverIdx,
-				Xs:       func() []float32 { return xs },
-				Label:    label,
-				Describe: describeAt,
-			})
-			TooltipWith(area, hoverSummary, TooltipOptions{
-				FollowsPointer: true,
-				FollowAxes:     []s.Axis{s.Horizontal},
-			})
+		// Reserve right padding so centered final X-axis tick stays clear of card edge.
+		ui.Box().BaseStyle(s.Width(s.Fill), s.Padding(0, 22, 0, 0)).Children(func() {
+			chart.Plot(chart.Axes{
+				Gap: 8,
+				Ticks: func(side chart.Side) []chart.Tick {
+					switch side {
+					case chart.Left:
+						return yScaleFor(visibleSeries()).Ticks(4)
+					case chart.Bottom:
+						return bottomTicks
+					default:
+						return nil
+					}
+				},
+				Label: func(side chart.Side, tick chart.Tick) {
+					chartAxisLabel(side, tick, tokens)
+				},
+			}, func(area ui.Element) {
+				chart.Select(area, chart.Selection{
+					Index:    hoverIdx,
+					Xs:       func() []float32 { return xs },
+					Label:    label,
+					Describe: describeAt,
+				})
+				TooltipWith(area, hoverSummary, TooltipOptions{
+					FollowsPointer: true,
+					FollowAxes:     []s.Axis{s.Horizontal},
+				})
 
-			area.Draw(func(p *ui.Painter, r ui.Rect) {
-				t := TokensOf(p.Theme())
-				vis := ui.Untrack(visibleSeries)
-				yScale := yScaleFor(vis)
-				chartDrawHorizontalGrid(p, r, yScale.Ticks(4), t)
+				area.Draw(func(p *ui.Painter, r ui.Rect) {
+					if r.W <= 0 || r.H <= 0 {
+						return
+					}
+					t := TokensOf(p.Theme())
+					vis := ui.Untrack(visibleSeries)
+					yScale := yScaleFor(vis)
+					chartDrawHorizontalGrid(p, r, yScale.Ticks(4), t)
 
-				for _, sr := range vis {
-					idx := seriesColorIdx[sr.Key]
-					col := chartSeriesColor(sr.Color, idx, t)
-					ys := make([]float32, n)
-					for i, pt := range data {
-						ys[i] = yScale.At(pt.Values[sr.Key])
-					}
-					showArea := idx == 0 && len(vis) <= 2
-					if sr.Area != nil {
-						showArea = *sr.Area
-					}
-					if showArea && n > 1 {
-						areaPath := chart.Area(r, xs, nil, ys, curve)
-						p.FillPathGradient(areaPath, ui.LinearGradient{
-							From:  col.Alpha(.20),
-							To:    col.Alpha(0),
-							Angle: 180,
-						})
-					}
-					linePath := chart.Line(r, xs, ys, curve)
-					linePath.Cap(ui.RoundCap).Join(ui.RoundJoin)
-					if sr.Dashed {
-						linePath.Dash(0, 5, 4)
-					}
-					p.StrokePath(linePath, 2.2, col)
-				}
-
-				if hi := hoverIdx.Peek(); hi >= 0 && hi < n {
-					xPos := chart.X(r, xs[hi])
-					p.Line(xPos, r.Y, xPos, r.Y+r.H, 1, t.BorderStrong)
 					for _, sr := range vis {
 						idx := seriesColorIdx[sr.Key]
 						col := chartSeriesColor(sr.Color, idx, t)
-						yPos := chart.Y(r, yScale.At(data[hi].Values[sr.Key]))
-						var outer, inner ui.Path
-						outer.Circle(xPos, yPos, 5.5)
-						inner.Circle(xPos, yPos, 3.5)
-						p.FillPath(&outer, t.Surface)
-						p.FillPath(&inner, col)
+						lineXs := make([]float32, 0, n)
+						lineYs := make([]float32, 0, n)
+						for i, pt := range data {
+							v := pt.Values[sr.Key]
+							if !isFinite(v) {
+								continue
+							}
+							fy := yScale.At(v)
+							if !isFinite(float64(fy)) {
+								continue
+							}
+							lineXs = append(lineXs, xs[i])
+							lineYs = append(lineYs, fy)
+						}
+						if len(lineXs) == 0 {
+							continue
+						}
+						if len(lineXs) == 1 {
+							var outer, inner ui.Path
+							px, py := chart.X(r, lineXs[0]), chart.Y(r, lineYs[0])
+							outer.Circle(px, py, 5.5)
+							inner.Circle(px, py, 3.5)
+							p.FillPath(&outer, t.Surface)
+							p.FillPath(&inner, col)
+							continue
+						}
+						showArea := idx == 0 && len(vis) <= 2
+						if sr.Area != nil {
+							showArea = *sr.Area
+						}
+						if showArea {
+							areaPath := chart.Area(r, lineXs, nil, lineYs, curve)
+							p.FillPathGradient(areaPath, ui.LinearGradient{
+								From:  col.Alpha(.20),
+								To:    col.Alpha(0),
+								Angle: 180,
+							})
+						}
+						linePath := chart.Line(r, lineXs, lineYs, curve)
+						linePath.Cap(ui.RoundCap).Join(ui.RoundJoin)
+						if sr.Dashed {
+							linePath.Dash(0, 5, 4)
+						}
+						p.StrokePath(linePath, 2.2, col)
 					}
-				}
-			})
 
-			ui.Effect(func() {
-				tokens()
-				hidden.Get()
-				hoverIdx.Get()
-				area.Repaint()
-			})
-		}).Style(s.Width(s.Fill), s.Height(height))
+					if hi := hoverIdx.Peek(); hi >= 0 && hi < n {
+						xPos := chart.X(r, xs[hi])
+						p.Line(xPos, r.Y, xPos, r.Y+r.H, 1, t.BorderStrong)
+						for _, sr := range vis {
+							v := data[hi].Values[sr.Key]
+							if !isFinite(v) {
+								continue
+							}
+							fy := yScale.At(v)
+							if !isFinite(float64(fy)) {
+								continue
+							}
+							idx := seriesColorIdx[sr.Key]
+							col := chartSeriesColor(sr.Color, idx, t)
+							yPos := chart.Y(r, fy)
+							var outer, inner ui.Path
+							outer.Circle(xPos, yPos, 5.5)
+							inner.Circle(xPos, yPos, 3.5)
+							p.FillPath(&outer, t.Surface)
+							p.FillPath(&inner, col)
+						}
+					}
+				})
+
+				ui.Effect(func() {
+					tokens()
+					hidden.Get()
+					hoverIdx.Get()
+					area.Repaint()
+				})
+			}).Style(s.Width(s.Fill), s.Height(height))
+		})
 	})
 }
 
@@ -582,13 +678,12 @@ func BarChart(data []BarDatum, options BarChartOptions) ui.Element {
 	xTicks := thinBottomTicks(xBand.Ticks(), 8)
 
 	yScaleFor := func(vis []BarSeries) chart.Linear {
-		lo, hi := 0.0, 1.0
 		if options.Stacked && len(vis) > 1 {
 			mat := make([][]float64, len(vis))
 			for sIdx, sr := range vis {
 				row := make([]float64, len(data))
 				for i, d := range data {
-					row[i] = valueAt(d, sr.Key)
+					row[i] = finiteOr(valueAt(d, sr.Key), 0)
 				}
 				mat[sIdx] = row
 			}
@@ -599,25 +694,25 @@ func BarChart(data []BarDatum, options BarChartOptions) ui.Element {
 					vals = append(vals, seg.Lo, seg.Hi)
 				}
 			}
-			lo, hi = chart.Extent(vals...)
-		} else {
-			vals := make([]float64, 0, len(vis)*len(data))
-			for _, sr := range vis {
-				for _, d := range data {
-					vals = append(vals, valueAt(d, sr.Key))
+			return safeLinearScale(vals, true)
+		}
+		vals := make([]float64, 0, len(vis)*len(data))
+		for _, sr := range vis {
+			for _, d := range data {
+				if v := valueAt(d, sr.Key); isFinite(v) {
+					vals = append(vals, v)
 				}
 			}
-			lo, hi = chart.Extent(vals...)
 		}
-		lo = min(lo, 0)
-		if hi <= lo {
-			hi = lo + 1
-		}
-		sc := chart.NewLinear(lo, hi).Nice(4)
-		sc.Format = formatCompactNumber
-		return sc
+		return safeLinearScale(vals, true)
 	}
 
+	fmtBarVal := func(v float64) string {
+		if !isFinite(v) {
+			return "—"
+		}
+		return fmtVal(v)
+	}
 	describeAt := func(i int) string {
 		if i < 0 || i >= len(data) {
 			return ""
@@ -625,11 +720,11 @@ func BarChart(data []BarDatum, options BarChartOptions) ui.Element {
 		d := data[i]
 		vis := ui.Untrack(visibleSeries)
 		if len(vis) == 1 {
-			return fmt.Sprintf("%s: %s", d.Label, fmtVal(valueAt(d, vis[0].Key)))
+			return fmt.Sprintf("%s: %s", d.Label, fmtBarVal(valueAt(d, vis[0].Key)))
 		}
 		parts := make([]string, 0, len(vis))
 		for _, sr := range vis {
-			parts = append(parts, fmt.Sprintf("%s %s", sr.Label, fmtVal(valueAt(d, sr.Key))))
+			parts = append(parts, fmt.Sprintf("%s %s", sr.Label, fmtBarVal(valueAt(d, sr.Key))))
 		}
 		return d.Label + ": " + strings.Join(parts, " · ")
 	}
@@ -641,11 +736,11 @@ func BarChart(data []BarDatum, options BarChartOptions) ui.Element {
 		d := data[i]
 		vis := visibleSeries()
 		if len(vis) == 1 {
-			return fmt.Sprintf("%s · %s", d.Label, fmtVal(valueAt(d, vis[0].Key)))
+			return fmt.Sprintf("%s · %s", d.Label, fmtBarVal(valueAt(d, vis[0].Key)))
 		}
 		parts := make([]string, 0, len(vis))
 		for _, sr := range vis {
-			parts = append(parts, fmt.Sprintf("%s %s", sr.Label, fmtVal(valueAt(d, sr.Key))))
+			parts = append(parts, fmt.Sprintf("%s %s", sr.Label, fmtBarVal(valueAt(d, sr.Key))))
 		}
 		return d.Label + " · " + strings.Join(parts, " · ")
 	}
@@ -707,6 +802,9 @@ func BarChart(data []BarDatum, options BarChartOptions) ui.Element {
 			})
 
 			area.Draw(func(p *ui.Painter, r ui.Rect) {
+				if r.W <= 0 || r.H <= 0 {
+					return
+				}
 				t := TokensOf(p.Theme())
 				vis := ui.Untrack(visibleSeries)
 				yScale := yScaleFor(vis)
@@ -718,7 +816,7 @@ func BarChart(data []BarDatum, options BarChartOptions) ui.Element {
 					for sIdx, sr := range vis {
 						row := make([]float64, len(data))
 						for i, d := range data {
-							row[i] = valueAt(d, sr.Key)
+							row[i] = finiteOr(valueAt(d, sr.Key), 0)
 						}
 						mat[sIdx] = row
 					}
@@ -733,7 +831,7 @@ func BarChart(data []BarDatum, options BarChartOptions) ui.Element {
 						}
 						for sIdx, sr := range vis {
 							seg := stacked[sIdx][i]
-							if seg.Hi == seg.Lo {
+							if !isFinite(seg.Hi) || !isFinite(seg.Lo) || seg.Hi == seg.Lo {
 								continue
 							}
 							yTop := chart.Y(r, yScale.At(seg.Hi))
@@ -761,7 +859,13 @@ func BarChart(data []BarDatum, options BarChartOptions) ui.Element {
 						}
 						for sIdx, sr := range vis {
 							v := valueAt(d, sr.Key)
+							if !isFinite(v) || v == 0 {
+								continue
+							}
 							sp := yScale.Span(0, v)
+							if !isFinite(float64(sp.Lo)) || !isFinite(float64(sp.Hi)) {
+								continue
+							}
 							yTop := chart.Y(r, max(sp.Lo, sp.Hi))
 							yBot := chart.Y(r, min(sp.Lo, sp.Hi))
 							sx := bx + float32(sIdx)*(subW+subGap)
@@ -778,14 +882,24 @@ func BarChart(data []BarDatum, options BarChartOptions) ui.Element {
 
 				if options.ShowAverage && len(vis) == 1 && len(data) > 0 {
 					sum := 0.0
+					cnt := 0
 					for _, d := range data {
-						sum += valueAt(d, vis[0].Key)
+						if v := valueAt(d, vis[0].Key); isFinite(v) {
+							sum += v
+							cnt++
+						}
 					}
-					avg := sum / float64(len(data))
-					avgY := chart.Y(r, yScale.At(avg))
-					var avgPath ui.Path
-					avgPath.MoveTo(r.X, avgY).LineTo(r.X+r.W, avgY).Dash(0, 4, 4)
-					p.StrokePath(&avgPath, 1.2, t.TextMuted)
+					if cnt > 0 {
+						avg := sum / float64(cnt)
+						if isFinite(avg) {
+							if fy := yScale.At(avg); isFinite(float64(fy)) {
+								avgY := chart.Y(r, fy)
+								var avgPath ui.Path
+								avgPath.MoveTo(r.X, avgY).LineTo(r.X+r.W, avgY).Dash(0, 4, 4)
+								p.StrokePath(&avgPath, 1.2, t.TextMuted)
+							}
+						}
+					}
 				}
 			})
 
@@ -868,10 +982,19 @@ func DonutChart(data []DonutSlice, options DonutChartOptions) ui.Element {
 		h := hidden.Get()
 		var res donutVisible
 		for i, sl := range data {
-			if sl.Value > 0 && !h[sl.Key] {
+			if isFinite(sl.Value) && sl.Value > 0 && !h[sl.Key] {
 				res.vis = append(res.vis, sl)
 				res.origIdx = append(res.origIdx, i)
 				res.total += sl.Value
+			}
+		}
+		if !isFinite(res.total) {
+			res.total = 0
+			for _, sl := range res.vis {
+				// Fallback safe sum if slices individually overflow float64.
+				if isFinite(res.total + sl.Value) {
+					res.total += sl.Value
+				}
 			}
 		}
 		return res
@@ -914,8 +1037,8 @@ func DonutChart(data []DonutSlice, options DonutChartOptions) ui.Element {
 				s.Size(size), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center),
 			).Role(ui.RoleImage).Label(label)
 
-			outerR := size/2 - 6
-			innerR := max(12, outerR-thickness)
+			outerR := max(float32(0), size/2-6)
+			innerR := min(outerR, max(min(outerR*0.45, 12), outerR-thickness))
 
 			computeSectors := func() donutComputed {
 				vd := visibleData()
@@ -962,6 +1085,9 @@ func DonutChart(data []DonutSlice, options DonutChartOptions) ui.Element {
 			})
 
 			ring.Draw(func(p *ui.Painter, r ui.Rect) {
+				if r.W <= 0 || r.H <= 0 || outerR <= 0 {
+					return
+				}
 				t := TokensOf(p.Theme())
 				comp := ui.Untrack(computeSectors)
 				cx, cy := r.X+r.W/2, r.Y+r.H/2
@@ -978,10 +1104,12 @@ func DonutChart(data []DonutSlice, options DonutChartOptions) ui.Element {
 				}
 
 				// Subtle background track
-				var trackPath ui.Path
-				trackR := (innerR + outerR) / 2
-				trackPath.Circle(cx, cy, trackR)
-				p.StrokePath(&trackPath, outerR-innerR, t.SurfaceMuted)
+				if ringW := outerR - innerR; ringW > 0 {
+					var trackPath ui.Path
+					trackR := (innerR + outerR) / 2
+					trackPath.Circle(cx, cy, trackR)
+					p.StrokePath(&trackPath, ringW, t.SurfaceMuted)
+				}
 
 				for i, sl := range comp.sectors {
 					col := chartSeriesColor(comp.vis[i].Color, comp.origIdx[i], t)
@@ -1039,7 +1167,7 @@ func DonutChart(data []DonutSlice, options DonutChartOptions) ui.Element {
 			if !options.HideLegend {
 				totAll := 0.0
 				for _, sl := range data {
-					if sl.Value > 0 {
+					if isFinite(sl.Value) && sl.Value > 0 && isFinite(totAll+sl.Value) {
 						totAll += sl.Value
 					}
 				}
@@ -1051,7 +1179,7 @@ func DonutChart(data []DonutSlice, options DonutChartOptions) ui.Element {
 							sliceItem := sl
 							isHidden := func() bool { return hidden.Get()[sliceItem.Key] }
 							sharePct := 0
-							if totAll > 0 {
+							if totAll > 0 && isFinite(sliceItem.Value) && sliceItem.Value > 0 {
 								sharePct = int(math.Round((sliceItem.Value / totAll) * 100))
 							}
 							ui.ButtonBase().Role(ui.RoleButton).Label(sliceItem.Label).
@@ -1134,30 +1262,56 @@ func Sparkline(data []float64, options SparklineOptions) ui.Element {
 	n := len(data)
 	xs := make([]float32, n)
 	ys := make([]float32, n)
+	validMask := make([]bool, n)
+	lastValid := -1
+	validCount := 0
 	if n > 0 {
-		lo, hi := chart.Extent(data...)
-		if hi == lo {
-			lo -= 1
-			hi += 1
-		}
-		sc := chart.NewLinear(lo, hi)
+		validVals := make([]float64, 0, n)
 		for i, v := range data {
 			if n == 1 {
 				xs[i] = 0.5
 			} else {
 				xs[i] = float32(i) / float32(n-1)
 			}
+			if isFinite(v) {
+				validMask[i] = true
+				validVals = append(validVals, v)
+				lastValid = i
+				validCount++
+			}
+		}
+		sc := safeLinearScale(validVals, false)
+		// For flat or narrow series, safeLinearScale widens hi == lo by 1; center flat curves cleanly.
+		if len(validVals) > 0 {
+			lo, hi := chart.Extent(validVals...)
+			if lo == hi && isFinite(lo) {
+				sc = chart.NewLinear(lo-1, hi+1)
+			} else if isFinite(lo) && isFinite(hi) && isFinite(hi-lo) {
+				sc = chart.NewLinear(lo, hi)
+			}
+		}
+		for i, v := range data {
+			if !validMask[i] {
+				ys[i] = 0.5
+				continue
+			}
 			// Keep vertical breathing room so end dot never clips.
 			ys[i] = 0.12 + sc.At(v)*0.76
 		}
 	}
 
+	fmtSparkVal := func(v float64) string {
+		if !isFinite(v) {
+			return "—"
+		}
+		return fmtVal(v)
+	}
 	hoverText := func() string {
 		i := hoverIdx.Get()
 		if i < 0 || i >= n {
 			return ""
 		}
-		val := fmtVal(data[i])
+		val := fmtSparkVal(data[i])
 		if i < len(options.Labels) && options.Labels[i] != "" {
 			return options.Labels[i] + ": " + val
 		}
@@ -1174,7 +1328,7 @@ func Sparkline(data []float64, options SparklineOptions) ui.Element {
 				if i < 0 || i >= n {
 					return ""
 				}
-				return fmtVal(data[i])
+				return fmtSparkVal(data[i])
 			},
 		})
 		TooltipWith(canvas, hoverText, TooltipOptions{
@@ -1186,7 +1340,7 @@ func Sparkline(data []float64, options SparklineOptions) ui.Element {
 	}
 
 	canvas.Draw(func(p *ui.Painter, r ui.Rect) {
-		if n == 0 {
+		if r.W <= 0 || r.H <= 0 || validCount == 0 {
 			return
 		}
 		t := TokensOf(p.Theme())
@@ -1198,34 +1352,47 @@ func Sparkline(data []float64, options SparklineOptions) ui.Element {
 				col = t.Tones.Sky
 			}
 		}
-		if options.Area && n > 1 {
-			areaPath := chart.Area(r, xs, nil, ys, chart.CurveMonotone)
+		fXs := make([]float32, 0, validCount)
+		fYs := make([]float32, 0, validCount)
+		for i := range data {
+			if validMask[i] && isFinite(float64(ys[i])) {
+				fXs = append(fXs, xs[i])
+				fYs = append(fYs, ys[i])
+			}
+		}
+		if len(fXs) == 0 {
+			return
+		}
+		if options.Area && len(fXs) > 1 {
+			areaPath := chart.Area(r, fXs, nil, fYs, chart.CurveMonotone)
 			p.FillPathGradient(areaPath, ui.LinearGradient{
 				From:  col.Alpha(.20),
 				To:    col.Alpha(0),
 				Angle: 180,
 			})
 		}
-		if n > 1 {
-			linePath := chart.Line(r, xs, ys, chart.CurveMonotone)
+		if len(fXs) > 1 {
+			linePath := chart.Line(r, fXs, fYs, chart.CurveMonotone)
 			linePath.Cap(ui.RoundCap).Join(ui.RoundJoin)
 			p.StrokePath(linePath, 2, col)
 		}
 
 		active := hoverIdx.Peek()
-		dotIdx := n - 1
-		if active >= 0 && active < n {
+		dotIdx := lastValid
+		if active >= 0 && active < n && validMask[active] {
 			dotIdx = active
 			xPos := chart.X(r, xs[dotIdx])
 			p.Line(xPos, r.Y, xPos, r.Y+r.H, 1, t.BorderStrong)
 		}
-		dx := chart.X(r, xs[dotIdx])
-		dy := chart.Y(r, ys[dotIdx])
-		var ring, dot ui.Path
-		ring.Circle(dx, dy, 4.5)
-		dot.Circle(dx, dy, 2.8)
-		p.FillPath(&ring, t.Surface)
-		p.FillPath(&dot, col)
+		if dotIdx >= 0 && validMask[dotIdx] && isFinite(float64(ys[dotIdx])) {
+			dx := chart.X(r, xs[dotIdx])
+			dy := chart.Y(r, ys[dotIdx])
+			var ring, dot ui.Path
+			ring.Circle(dx, dy, 4.5)
+			dot.Circle(dx, dy, 2.8)
+			p.FillPath(&ring, t.Surface)
+			p.FillPath(&dot, col)
+		}
 	})
 
 	ui.Effect(func() {
@@ -1289,9 +1456,15 @@ func Gauge[Value ui.FloatValue](value Value, options GaugeOptions) ui.Element {
 	tokens := CurrentTokens()
 	read := readFloatValue(value)
 	minV := options.Min
+	if !isFinite(minV) {
+		minV = 0
+	}
 	maxV := options.Max
-	if maxV <= minV {
+	if !isFinite(maxV) || maxV <= minV {
 		maxV = minV + 100
+	}
+	if !isFinite(maxV - minV) {
+		minV, maxV = 0, 100
 	}
 	size := options.Size
 	if size <= 0 {
@@ -1330,6 +1503,9 @@ func Gauge[Value ui.FloatValue](value Value, options GaugeOptions) ui.Element {
 	}
 
 	fracFor := func(v float64) float32 {
+		if !isFinite(v) || !isFinite(maxV-minV) || maxV <= minV {
+			return 0
+		}
 		return float32(clampFloat64((v-minV)/(maxV-minV), 0, 1))
 	}
 	var animSweep *ui.Animated
@@ -1364,12 +1540,16 @@ func Gauge[Value ui.FloatValue](value Value, options GaugeOptions) ui.Element {
 	}
 
 	return ui.Column().BaseStyle(s.Align(s.Center), s.Gap(8), s.NoShrink(true)).Style(options.Style...).Children(func() {
+		safeRead := func() float64 { return clampFloat64(finiteOr(read(), minV), minV, maxV) }
 		ring := ui.Box().BaseStyle(s.Width(size), s.Height(visH), s.NoShrink(true)).
-			Role(ui.RoleProgress).Range(minV, maxV, read)
+			Role(ui.RoleProgress).Range(minV, maxV, safeRead)
 
 		ring.Draw(func(p *ui.Painter, r ui.Rect) {
+			if r.W <= 0 || r.H <= 0 {
+				return
+			}
 			t := TokensOf(p.Theme())
-			sweep := clampFloat64(float64(sweepPeek()), 0, 1)
+			sweep := clampFloat64(finiteOr(float64(sweepPeek()), 0), 0, 1)
 			curVal := minV + sweep*(maxV-minV)
 			tone, _ := thresholdFor(curVal)
 			arcCol := noticeToneColor(t, tone)
@@ -1377,13 +1557,17 @@ func Gauge[Value ui.FloatValue](value Value, options GaugeOptions) ui.Element {
 
 			cx := r.X + r.W/2
 			cy := r.Y + r.W/2
-			arcR := size/2 - stroke/2 - 4
+			arcR := min(r.W, size)/2 - stroke/2 - 4
 			startDeg := -135.0
 			spanDeg := 270.0
 			if options.Semicircle {
 				cy = r.Y + r.H - stroke/2 - 4
+				arcR = min(arcR, r.H-stroke-8)
 				startDeg = -90.0
 				spanDeg = 180.0
+			}
+			if arcR <= 0 {
+				return
 			}
 
 			var track ui.Path
@@ -1412,8 +1596,8 @@ func Gauge[Value ui.FloatValue](value Value, options GaugeOptions) ui.Element {
 			).PassThrough(true).Children(func() {
 				ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Baseline), s.Gap(2)).Children(func() {
 					ui.Text(func() string {
-						cur := minV + float64(sweepGet())*(maxV-minV)
-						return fmt.Sprintf("%d", int(math.Round(cur)))
+						cur := minV + clampFloat64(finiteOr(float64(sweepGet()), 0), 0, 1)*(maxV-minV)
+						return formatGroupedFloat(cur, 0, true)
 					}).BaseStyle(
 						s.FontSize(TypeScale.XL2), s.FontWeight(TypeScale.HeadingWeight),
 						s.FontFeatures("tnum"), s.LetterSpacing(-0.6), s.NoWrap(true),
@@ -1809,6 +1993,9 @@ func ActivityHeatmap(days []ActivityDay, options ActivityHeatmapOptions) ui.Elem
 					})
 
 					grid.Draw(func(p *ui.Painter, r ui.Rect) {
+						if r.W <= 0 || r.H <= 0 {
+							return
+						}
 						t := TokensOf(p.Theme())
 						hl := ui.Untrack(activeHighlight)
 						hi := hoveredIdx.Peek()
@@ -1855,20 +2042,22 @@ func ActivityHeatmap(days []ActivityDay, options ActivityHeatmapOptions) ui.Elem
 			if daysN == 1 {
 				dayWord = "day"
 			}
+			rangeDesc := func(lo, hi int) string {
+				if lo >= hi {
+					return fmt.Sprintf("%d %s", lo, heatmapNoun(lo, unit))
+				}
+				return fmt.Sprintf("%d–%d %s", lo, hi, heatmapNoun(hi, unit))
+			}
 			var desc string
 			switch lvl {
 			case 0:
 				desc = "no " + heatmapNoun(0, unit)
 			case 1:
-				if a == 1 {
-					desc = "1 " + unit
-				} else {
-					desc = fmt.Sprintf("1–%d %s", a, heatmapNoun(a, unit))
-				}
+				desc = rangeDesc(1, a)
 			case 2:
-				desc = fmt.Sprintf("%d–%d %s", a+1, b, heatmapNoun(b, unit))
+				desc = rangeDesc(a+1, b)
 			case 3:
-				desc = fmt.Sprintf("%d–%d %s", b+1, c, heatmapNoun(c, unit))
+				desc = rangeDesc(b+1, c)
 			default:
 				desc = fmt.Sprintf("%d+ %s", c+1, heatmapNoun(c+1, unit))
 			}

@@ -2,6 +2,7 @@ package mygoui_test
 
 import (
 	"fmt"
+	"math"
 	"testing"
 	"time"
 
@@ -258,16 +259,56 @@ func TestCarouselSnapPagedButtonsDotsAndKeyboard(t *testing.T) {
 			t.Fatalf("reduceMotion=%v: expected dot click -> index 2, got %d", reduceMotion, idx.Peek())
 		}
 
-		if err := tester.Click("Showcase"); err != nil {
-			// Focus region via Prev/tab if needed.
+		if err := tester.Focus("Showcase"); err != nil {
+			t.Fatal(err)
 		}
 		tester.Key(0, ui.KeyHome)
 		tester.Advance(500 * time.Millisecond)
 		if idx.Peek() != 0 {
-			// Ensure dot click can also move back if region wasn't focused directly.
-			if err := tester.Click("Previous slide"); err == nil {
-				tester.Advance(500 * time.Millisecond)
-			}
+			t.Fatalf("reduceMotion=%v: expected KeyHome -> index 0, got %d", reduceMotion, idx.Peek())
+		}
+		tester.Key(0, ui.KeyEnd)
+		tester.Advance(500 * time.Millisecond)
+		if idx.Peek() != 2 {
+			t.Fatalf("reduceMotion=%v: expected KeyEnd -> index 2, got %d", reduceMotion, idx.Peek())
+		}
+	}
+
+	// Wide-viewport regression: maxX < (count-1)*step must still allow reaching and keeping final slides.
+	for _, reduceMotion := range []bool{false, true} {
+		idx := ui.NewSignal(0)
+		slides := []func(){
+			func() { kit.Card("Card 1", kit.CardOptions{}, nil) },
+			func() { kit.Card("Card 2", kit.CardOptions{}, nil) },
+			func() { kit.Card("Card 3", kit.CardOptions{}, nil) },
+			func() { kit.Card("Card 4", kit.CardOptions{}, nil) },
+		}
+		tester := ui.NewTesterWith(func() {
+			ui.Box().BaseStyle(s.Padding(16), s.Width(740)).Children(func() {
+				kit.Carousel(slides, kit.CarouselOptions{
+					Label:      "WideShowcase",
+					Index:      idx,
+					SlideWidth: 260,
+				})
+			})
+		}, 780, 260, ui.TesterOptions{ReduceMotion: reduceMotion})
+		checkRetained(t, tester)
+		tester.Frame()
+
+		if err := tester.Click("Slide 4 of 4"); err != nil {
+			t.Fatal(err)
+		}
+		tester.Advance(600 * time.Millisecond)
+		if idx.Peek() != 3 {
+			t.Fatalf("wide reduceMotion=%v: expected final slide 3 reachable without snapback, got %d", reduceMotion, idx.Peek())
+		}
+
+		if err := tester.Click("Slide 3 of 4"); err != nil {
+			t.Fatal(err)
+		}
+		tester.Advance(600 * time.Millisecond)
+		if idx.Peek() != 2 {
+			t.Fatalf("wide reduceMotion=%v: expected slide 2 reachable without locking, got %d", reduceMotion, idx.Peek())
 		}
 	}
 }
@@ -307,6 +348,36 @@ func TestImageCompareDragKeyboardAndDoubleClickReset(t *testing.T) {
 	if pos.Peek() != 100 {
 		t.Fatalf("expected End -> 100, got %.1f", pos.Peek())
 	}
+
+	// Pointer drag directly on the focusable center handle updates position accurately.
+	pos.Set(50)
+	tester.Frame()
+	frameRect, ok := tester.Find("Before and after comparison")
+	if !ok {
+		t.Fatal("expected ImageCompare slider handle element in access tree")
+	}
+	handleCenter := ui.Point{X: frameRect.X + frameRect.W/2, Y: frameRect.Y + frameRect.H/2}
+	dragTarget := ui.Point{X: handleCenter.X - 110, Y: handleCenter.Y}
+	tester.Drag(handleCenter, dragTarget)
+	tester.Frame()
+	if pos.Peek() >= 45 || pos.Peek() <= 5 {
+		t.Fatalf("expected dragging center handle left to lower position around ~24%%, got %.1f", pos.Peek())
+	}
+
+	// Double-clicking the handle resets position back to 50%.
+	handleRect2, ok := tester.Find("Before and after comparison")
+	if !ok {
+		t.Fatal("expected ImageCompare handle after drag")
+	}
+	tester.ClickCount(ui.Point{X: handleRect2.X + handleRect2.W/2, Y: handleRect2.Y + handleRect2.H/2}, 2)
+	tester.Frame()
+	if pos.Peek() != 50 {
+		t.Fatalf("expected double-clicking handle to reset to 50%%, got %.1f", pos.Peek())
+	}
+
+	// Non-finite Position safety check (no panic/NaN leakage).
+	pos.Set(math.NaN())
+	tester.Frame()
 
 	// Verify left side renders light pixel and right side renders dark pixel at 50%.
 	pos.Set(50)
@@ -380,11 +451,90 @@ func TestExpandableCardAnimatedCounterAndTextShimmerReduceMotion(t *testing.T) {
 			}
 		}
 
-		// TextShimmer settles cleanly when Active toggles false.
+		// TextShimmer settles cleanly and stops its FrameLoop when Active toggles false.
 		shimmerActive.Set(false)
 		tester.Advance(100 * time.Millisecond)
 		if !tester.HasExactText("Thinking deeply...") {
 			t.Fatalf("expected settled TextShimmer text, got %v", tester.Texts())
 		}
+		if !reduceMotion && tester.Animating() {
+			t.Fatal("expected TextShimmer to stop underlying FrameLoop when Active becomes false")
+		}
+	}
+
+	// Inactive TextShimmer must not start a running FrameLoop on mount, and AnimatedCounter recovers cleanly from NaN/-0.
+	counterVal := ui.NewSignal(math.NaN())
+	tester := ui.NewTesterWith(func() {
+		ui.Column().BaseStyle(s.Padding(16), s.Gap(8)).Children(func() {
+			kit.AnimatedCounter(counterVal, kit.AnimatedCounterOptions{Decimals: 0})
+			kit.AnimatedCounter(-0.0001, kit.AnimatedCounterOptions{Decimals: 0, Label: "Tiny"})
+			kit.TextShimmer("Idle shimmer", kit.TextShimmerOptions{Active: func() bool { return false }})
+		})
+	}, 400, 220, ui.TesterOptions{ReduceMotion: false})
+	checkRetained(t, tester)
+	tester.Frame()
+
+	if tester.Animating() {
+		t.Fatal("expected initially inactive TextShimmer not to keep FrameLoop running")
+	}
+	if tester.HasExactText("-0") {
+		t.Fatalf("expected tiny negative value to format as 0 rather than -0, got %v", tester.Texts())
+	}
+	counterVal.Set(200)
+	tester.Advance(40 * time.Millisecond)
+	if tester.HasExactText("NaN") {
+		t.Fatalf("expected finite recovery interpolation after NaN, got %v", tester.Texts())
+	}
+	tester.Advance(800 * time.Millisecond)
+	if !tester.HasExactText("200") {
+		t.Fatalf("expected AnimatedCounter to recover and settle at 200, got %v", tester.Texts())
+	}
+}
+
+func TestCommentThreadDepthCapHidesReplyButton(t *testing.T) {
+	items := ui.NewSignalFunc([]kit.CommentItem{
+		{
+			ID:     "d0",
+			Author: kit.CommentAuthor{ID: "u0", Name: "L0"},
+			Body:   "Root",
+			Replies: []kit.CommentItem{
+				{
+					ID:     "d1",
+					Author: kit.CommentAuthor{ID: "u1", Name: "L1"},
+					Body:   "Depth 1",
+					Replies: []kit.CommentItem{
+						{
+							ID:     "d2",
+							Author: kit.CommentAuthor{ID: "u2", Name: "L2"},
+							Body:   "Depth 2",
+							Replies: []kit.CommentItem{
+								{
+									ID:     "d3",
+									Author: kit.CommentAuthor{ID: "u3", Name: "L3"},
+									Body:   "Depth 3 leaf",
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+	}, nil)
+
+	tester := ui.NewTesterWith(func() {
+		ui.Box().BaseStyle(s.Padding(16), s.Width(600)).Children(func() {
+			kit.CommentThread(items, kit.CommentThreadOptions{HideComposer: true})
+		})
+	}, 640, 560, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+	tester.Frame()
+
+	for _, name := range []string{"Reply to L0", "Reply to L1", "Reply to L2"} {
+		if _, ok := tester.Find(name); !ok {
+			t.Fatalf("expected %q button above depth cap", name)
+		}
+	}
+	if _, ok := tester.Find("Reply to L3"); ok {
+		t.Fatal("expected Reply button to be omitted at max depth 3 where replies would not render")
 	}
 }

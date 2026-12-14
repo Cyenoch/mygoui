@@ -64,6 +64,28 @@ func Carousel(slides []func(), options CarouselOptions) ui.Element {
 	hovered := ui.NewSignal(false)
 	focused := ui.NewSignal(false)
 
+	step := slideW + gap
+	progTarget := -1
+	sawScrolling := false
+	settledActive := false
+	settledX := float32(0)
+
+	syncIndexFromX := func(x float32) int {
+		if count <= 1 || step <= 0 {
+			return 0
+		}
+		maxX := ui.Untrack(scrollState.MaxX)
+		denom := float32(count-1) * step
+		if maxX > 0 && maxX < denom {
+			// Wide viewports saturate maxX before (count-1)*step; map [0, maxX] across all slides.
+			denom = maxX
+		}
+		if denom <= 0 {
+			return 0
+		}
+		return clampInt(int(math.Round(float64(x/denom)*float64(count-1))), 0, count-1)
+	}
+
 	goTo := func(idx int, animated bool) {
 		if count == 0 {
 			return
@@ -74,6 +96,18 @@ func Carousel(slides []func(), options CarouselOptions) ui.Element {
 			idx = clampInt(idx, 0, count-1)
 		}
 		active.Set(idx)
+		prevX := ui.Untrack(scrollState.X)
+		maxX := ui.Untrack(scrollState.MaxX)
+		wantX := float32(idx) * step
+		if maxX > 0 && wantX > maxX {
+			wantX = maxX
+		}
+		if maxX == 0 || math.Abs(float64(prevX-wantX)) > 2 {
+			progTarget = idx
+			sawScrolling = false
+		}
+		settledX = wantX
+		settledActive = true
 		if el := slideEls[idx]; el.Valid() {
 			var anim *ui.Animation
 			if animated && !window.Preferences().ReduceMotion {
@@ -89,12 +123,39 @@ func Carousel(slides []func(), options CarouselOptions) ui.Element {
 	}
 
 	// Keep active index synced when the user scrolls manually via trackpad/wheel/touch.
-	step := slideW + gap
+	ui.Watch(scrollState.Scrolling, func(scrolling, _ bool) {
+		if progTarget < 0 {
+			return
+		}
+		if scrolling {
+			sawScrolling = true
+			return
+		}
+		if sawScrolling {
+			progTarget = -1
+			settledX = ui.Untrack(scrollState.X)
+			settledActive = true
+		}
+	})
 	ui.Watch(scrollState.X, func(x, _ float32) {
 		if count == 0 || step <= 0 {
 			return
 		}
-		idx := clampInt(int(math.Round(float64(x/step))), 0, count-1)
+		if progTarget >= 0 {
+			if !ui.Untrack(scrollState.Scrolling) && !sawScrolling {
+				progTarget = -1
+				settledX = x
+				settledActive = true
+			}
+			return
+		}
+		if settledActive {
+			if math.Abs(float64(x-settledX)) <= 1 {
+				return
+			}
+			settledActive = false
+		}
+		idx := syncIndexFromX(x)
 		if idx != active.Peek() {
 			active.Set(idx)
 		}
@@ -150,25 +211,27 @@ func Carousel(slides []func(), options CarouselOptions) ui.Element {
 		})
 
 	return root.Children(func() {
-		// Horizontal snap-paged viewport
-		ui.ScrollView().
-			TrackScroll(scrollState).
-			ScrollSnap(s.SnapPaged).
-			Scrollbars(false).
-			BaseStyle(s.Width(s.Fill), s.MinWidth(0), s.Overflow(s.ScrollX)).
-			Children(func() {
-				ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(gap), s.Padding(4, 2)).Children(func() {
-					for i, slideFn := range slides {
-						box := ui.Box().BaseStyle(
-							s.Width(slideW), s.NoShrink(true), s.SnapAlign(s.Start),
-						)
-						if slideFn != nil {
-							box.Children(slideFn)
-						}
-						slideEls[i] = box
+		// Horizontal snap-paged viewport with ScrollFade edge masks
+		ScrollArea(ScrollAreaOptions{
+			Orientation:    ScrollHorizontal,
+			FadeEdges:      true,
+			FadeSize:       36,
+			HideScrollbars: true,
+			State:          scrollState,
+			Style:          []s.Attr{s.Width(s.Fill), s.MinWidth(0)},
+		}, func() {
+			ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(gap), s.Padding(4, 2)).Children(func() {
+				for i, slideFn := range slides {
+					box := ui.Box().BaseStyle(
+						s.Width(slideW), s.NoShrink(true), s.SnapAlign(s.Start),
+					)
+					if slideFn != nil {
+						box.Children(slideFn)
 					}
-				})
+					slideEls[i] = box
+				}
 			})
+		}).ScrollSnap(s.SnapPaged)
 
 		if count > 1 && (!options.HideDots || !options.HideArrows) {
 			ui.Row().BaseStyle(
@@ -255,6 +318,9 @@ type ImageCompareOptions struct {
 }
 
 func clampFloat64(v, lo, hi float64) float64 {
+	if math.IsNaN(v) {
+		return lo
+	}
 	if v < lo {
 		return lo
 	}
@@ -296,16 +362,35 @@ func ImageCompare(before, after func(), options ImageCompareOptions) ui.Element 
 
 	var frame ui.Element
 	dragging := false
-	setFromPoint := func(x, y float32) {
+	setFromPoint := func(win ui.Point) {
 		b := frame.Bounds()
 		if options.Vertical {
 			if b.H > 0 {
-				pos.Set(clampFloat64(float64(y/b.H)*100, 0, 100))
+				pos.Set(clampFloat64(float64((win.Y-b.Y)/b.H)*100, 0, 100))
 			}
 			return
 		}
 		if b.W > 0 {
-			pos.Set(clampFloat64(float64(x/b.W)*100, 0, 100))
+			pos.Set(clampFloat64(float64((win.X-b.X)/b.W)*100, 0, 100))
+		}
+	}
+	onDragPointer := func(ev ui.PointerEvent) {
+		switch ev.Kind {
+		case ui.PointerPress:
+			if ev.Button != 0 {
+				return
+			}
+			dragging = true
+			setFromPoint(ev.Window)
+			if ev.Clicks == 2 {
+				pos.Set(50)
+			}
+		case ui.PointerMove:
+			if dragging {
+				setFromPoint(ev.Window)
+			}
+		case ui.PointerRelease, ui.PointerCancel:
+			dragging = false
 		}
 	}
 
@@ -320,25 +405,7 @@ func ImageCompare(before, after func(), options ImageCompareOptions) ui.Element 
 		})).
 		Style(options.Style...)
 
-	frame.OnPointer(func(ev ui.PointerEvent) {
-		switch ev.Kind {
-		case ui.PointerPress:
-			if ev.Button != 0 {
-				return
-			}
-			dragging = true
-			setFromPoint(ev.X, ev.Y)
-			if ev.Clicks == 2 {
-				pos.Set(50)
-			}
-		case ui.PointerMove:
-			if dragging {
-				setFromPoint(ev.X, ev.Y)
-			}
-		case ui.PointerRelease, ui.PointerCancel:
-			dragging = false
-		}
-	})
+	frame.OnPointer(onDragPointer)
 
 	return frame.Children(func() {
 		// Base After layer
@@ -377,7 +444,7 @@ func ImageCompare(before, after func(), options ImageCompareOptions) ui.Element 
 				Style(s.Dynamic(func() s.Attr {
 					t := tokens()
 					op := float32(1)
-					if pos.Get() < 18 {
+					if clampFloat64(pos.Get(), 0, 100) < 18 {
 						op = 0.25
 					}
 					return s.Of(s.Background(t.SurfaceRaised.Alpha(.9)), s.BorderColor(t.Border), s.TextColor(t.Foreground), s.Opacity(op))
@@ -393,7 +460,7 @@ func ImageCompare(before, after func(), options ImageCompareOptions) ui.Element 
 				Style(s.Dynamic(func() s.Attr {
 					t := tokens()
 					op := float32(1)
-					if pos.Get() > 82 {
+					if clampFloat64(pos.Get(), 0, 100) > 82 {
 						op = 0.25
 					}
 					return s.Of(s.Background(t.SurfaceRaised.Alpha(.9)), s.BorderColor(t.Border), s.TextColor(t.Foreground), s.Opacity(op))
@@ -403,19 +470,20 @@ func ImageCompare(before, after func(), options ImageCompareOptions) ui.Element 
 		}
 
 		// Divider line
+		dividerShadow := s.Shadow(s.BoxShadow{Spread: 0.75, Blur: 3, Color: neutrals[11].Alpha(.26)})
 		if options.Vertical {
-			ui.Box().BaseStyle(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Height(2), s.Margin(-1, 0, 0, 0)).
+			ui.Box().BaseStyle(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Height(2), s.Margin(-1, 0, 0, 0), dividerShadow).
 				Style(s.Dynamic(func() s.Attr {
 					return s.Of(s.Top(s.Percent(float32(clampFloat64(pos.Get(), 0, 100)))), s.Background(neutrals[0].Alpha(.92)))
 				})).PassThrough(true).AccessHidden(true)
 		} else {
-			ui.Box().BaseStyle(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Width(2), s.Margin(0, 0, 0, -1)).
+			ui.Box().BaseStyle(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Width(2), s.Margin(0, 0, 0, -1), dividerShadow).
 				Style(s.Dynamic(func() s.Attr {
 					return s.Of(s.Left(s.Percent(float32(clampFloat64(pos.Get(), 0, 100)))), s.Background(neutrals[0].Alpha(.92)))
 				})).PassThrough(true).AccessHidden(true)
 		}
 
-		// Centered circular handle (keyboard focusable slider)
+		// Centered circular handle (keyboard focusable slider, shares pointer drag/double-click with frame)
 		handle := ui.ButtonBase().Role(ui.RoleSlider).Label(label).
 			Range(0, 100, pos.Get).
 			BaseStyle(
@@ -432,6 +500,7 @@ func ImageCompare(before, after func(), options ImageCompareOptions) ui.Element 
 				}
 				return s.Of(posAttr, s.Background(t.SurfaceRaised), s.BorderColor(t.BorderStrong), s.TextColor(t.Foreground), t.Shadows.RaisedAttr())
 			})).
+			OnPointer(onDragPointer).
 			OnKey(func(k ui.KeyEvent) bool {
 				step := 1.0
 				if k.Mods&ui.Shift != 0 {
@@ -576,6 +645,9 @@ func formatGroupedFloat(v float64, decimals int, commas bool) string {
 		v = -v
 	}
 	raw := strconv.FormatFloat(v, 'f', decimals, 64)
+	if neg && strings.Trim(raw, "0.") == "" {
+		neg = false
+	}
 	intPart, fracPart, hasDot := strings.Cut(raw, ".")
 	if commas && len(intPart) > 3 {
 		var b strings.Builder
@@ -607,7 +679,13 @@ func formatGroupedFloat(v float64, decimals int, commas bool) string {
 func AnimatedCounter[Value ui.FloatValue](value Value, options AnimatedCounterOptions) ui.Element {
 	tokens := CurrentTokens()
 	read := readFloatValue(value)
-	initial := ui.Untrack(read)
+	sanitize := func(v float64) float64 {
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			return 0
+		}
+		return v
+	}
+	initial := sanitize(ui.Untrack(read))
 	fromVal := initial
 	toVal := initial
 	var progress *ui.Animated
@@ -617,10 +695,11 @@ func AnimatedCounter[Value ui.FloatValue](value Value, options AnimatedCounterOp
 	default:
 		progress = ui.NewAnimated(1, defaults.Spring.Smooth)
 		ui.Watch(read, func(next, _ float64) {
+			next = sanitize(next)
 			if next == toVal {
 				return
 			}
-			cur := fromVal + (toVal-fromVal)*float64(progress.Peek())
+			cur := sanitize(fromVal + (toVal-fromVal)*float64(progress.Peek()))
 			fromVal = cur
 			toVal = next
 			progress.Jump(0)
@@ -692,7 +771,6 @@ func TextShimmer[Text ui.StringValue](text Text, options TextShimmerOptions) ui.
 	if dur <= 0 {
 		dur = 1800 * time.Millisecond
 	}
-	loop := ui.Loop(dur, ui.Linear)
 	readText := readStringValue(text)
 
 	isActive := func() bool {
@@ -701,6 +779,31 @@ func TextShimmer[Text ui.StringValue](text Text, options TextShimmerOptions) ui.
 		}
 		return options.Active()
 	}
+
+	loop := ui.NewAnimated(0, ui.Animation{})
+	frames := []ui.Keyframe{
+		{Value: 0},
+		{At: max(dur, time.Millisecond), Value: 1, Ease: ui.Linear},
+	}
+	playing := false
+	syncLoop := func(run bool) {
+		if run == playing {
+			return
+		}
+		playing = run
+		if run {
+			loop.Jump(0)
+			loop.Play(frames, ui.KeyframeOptions{Repeat: ui.RepeatForever})
+		} else {
+			loop.Stop()
+		}
+	}
+	ui.Effect(func() {
+		// Depend on tokens() so static Active callbacks never register a StaticEffect.
+		_ = tokens()
+		syncLoop(isActive() && !window.Preferences().ReduceMotion)
+	})
+	ui.OnCleanup(func() { loop.Stop() })
 
 	el := ui.Text(readText).
 		BaseStyle(s.FontSize(TypeScale.SM), s.FontWeight(TypeScale.LabelWeight), s.NoWrap(true)).
