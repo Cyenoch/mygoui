@@ -161,6 +161,38 @@ func TestCopyButtonRevertsAndCancelsPreviousTimerWithoutToast(test *testing.T) {
 	}
 }
 
+func TestCopyButtonCancelsTimerOnUnmountAndKeepsSmallHeightWithOverride(test *testing.T) {
+	show := ui.NewSignal(true)
+	tester := ui.NewTesterWith(func() {
+		ui.Show(show.Get, func() {
+			kit.CopyButton("Copy", func() string { return "payload" }, kit.CopyOptions{
+				Button: kit.ButtonOptions{
+					Override: kit.Override{Style: []style.Attr{style.MinWidth(96)}},
+				},
+			})
+		})
+	}, 320, 140, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(test, tester)
+
+	btn, found := tester.Find("Copy")
+	if !found || btn.H != kit.ControlHeights.Small {
+		test.Fatalf("CopyButton with Override.Style height = %v, want %v", btn.H, kit.ControlHeights.Small)
+	}
+	if err := tester.Click("Copy"); err != nil {
+		test.Fatal(err)
+	}
+	tester.Frame()
+	if !tester.HasExactText("Copied") {
+		test.Fatal("expected Copied state before unmount")
+	}
+	show.Set(false)
+	tester.Frame()
+	tester.Advance(3 * time.Second)
+	if tester.HasExactText("Copy") || tester.HasExactText("Copied") {
+		test.Fatal("unmounted CopyButton should stay hidden after timer expiry")
+	}
+}
+
 func BenchmarkToastReplacement(bench *testing.B) {
 	var window *ui.Context
 	tester := ui.NewTesterWith(func() {

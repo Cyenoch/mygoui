@@ -390,3 +390,66 @@ func TestChipGroupCheckIconAndRadioCardsMeta(t *testing.T) {
 	proCard, _ := tester.Find("Pro")
 	checkColor(t, tester, int(proCard.Center().X), int(math.Round(float64(proCard.Y)))+1, tokens.Control.On)
 }
+
+func TestToggleGroupAdjacentSelectionJoinsCorners(t *testing.T) {
+	tokens := kit.Palette(false, kit.Violet)
+	boldOn := ui.NewSignal(true)
+	italicOn := ui.NewSignal(true)
+	codeOn := ui.NewSignal(false)
+	tester := ui.NewTesterWith(func() {
+		kit.ThemeScope(tokens.Theme(), func() {
+			ui.Box().Style(s.Padding(12), s.Background(tokens.Background)).Children(func() {
+				kit.ToggleGroup("Style", []kit.ToggleItem{
+					{Choice: kit.Choice{Label: "Bold"}, On: boldOn},
+					{Choice: kit.Choice{Label: "Italic"}, On: italicOn},
+					{Choice: kit.Choice{Label: "Code"}, On: codeOn},
+				})
+			})
+		})
+	}, 360, 120, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+
+	wantFill := tokens.Surface.MixOklab(tokens.Control.On, .11)
+	bold, ok1 := tester.Find("Bold")
+	italic, ok2 := tester.Find("Italic")
+	if !ok1 || !ok2 {
+		t.Fatalf("missing toggle items: bold=%v italic=%v", ok1, ok2)
+	}
+	// Outer corners stay rounded (15px), so pixels at (+2,+2) outside the arc show tray Surface.
+	checkColor(t, tester, int(bold.X)+2, int(bold.Y)+2, tokens.Surface)
+	checkColor(t, tester, int(italic.X+italic.W)-3, int(italic.Y)+2, tokens.Surface)
+	// Facing corners merge to 0px, so corner pixels are filled with the active Oklab wash.
+	checkColor(t, tester, int(bold.X+bold.W)-2, int(bold.Y)+2, wantFill)
+	checkColor(t, tester, int(italic.X)+1, int(italic.Y)+2, wantFill)
+
+	// Deselecting Italic restores Bold's right corner radius (15px -> corner shows tray Surface).
+	italicOn.Set(false)
+	tester.Advance(time.Second)
+	checkColor(t, tester, int(bold.X+bold.W)-2, int(bold.Y)+2, tokens.Surface)
+}
+
+func TestBorderedRadioGroupHasGapAndCenterAlignment(t *testing.T) {
+	tokens := kit.Palette(false, kit.Neutral)
+	selected := ui.NewSignal(0)
+	tester := ui.NewTesterWith(func() {
+		kit.ThemeScope(tokens.Theme(), func() {
+			kit.RadioGroup(selected, kit.Choices{
+				Label:    "Shipping",
+				Bordered: true,
+				Items: []kit.Choice{
+					{Label: "Standard", Description: "3-5 business days"},
+					{Label: "Express", Description: "Next morning delivery"},
+				},
+			})
+		})
+	}, 320, 180, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+	first, ok1 := tester.Find("Standard")
+	second, ok2 := tester.Find("Express")
+	if !ok1 || !ok2 {
+		t.Fatal("missing bordered radio rows")
+	}
+	if gap := second.Y - (first.Y + first.H); math.Abs(float64(gap-8)) > 0.5 {
+		t.Fatalf("bordered RadioGroup gap = %v, want 8", gap)
+	}
+}

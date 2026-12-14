@@ -64,12 +64,12 @@ func trayStyle(t Tokens, bg, border s.Color) s.Attr {
 	return s.Of(s.Background(bg), s.BorderColor(border))
 }
 
-func raisedTabStyle(t Tokens, inactive s.Color) s.Attr {
+func raisedTabStyle(t Tokens, active s.Color) s.Attr {
 	return s.Of(
-		s.Background(s.Transparent), s.BorderColor(s.Transparent), s.TextColor(inactive),
+		s.Background(s.Transparent), s.BorderColor(s.Transparent), s.TextColor(t.TextMuted),
 		s.Hover(s.TextColor(t.Foreground)),
 		s.Pressed(s.TextColor(t.Foreground)),
-		s.Checked(s.Background(t.Surface), s.BorderColor(t.Border), s.TextColor(t.Foreground), t.Shadows.RestingAttr()),
+		s.Checked(s.Background(t.Surface), s.BorderColor(t.Border), s.TextColor(active), t.Shadows.RestingAttr()),
 		s.Disabled(s.Opacity(.5)),
 	)
 }
@@ -140,7 +140,7 @@ func Tabs(selected *ui.Signal[int], choices Choices) ui.Element {
 	parts := ui.TabsBase(selected)
 	return choices.row(parts.List, tabTray, tabFace, parts.Tab,
 		func(t Tokens) s.Attr { return trayStyle(t, t.SurfaceMuted, t.Border) },
-		func(t Tokens) s.Attr { return raisedTabStyle(t, t.TextSecondary) })
+		func(t Tokens) s.Attr { return raisedTabStyle(t, t.AccentStrong) })
 }
 
 // TabsUnderline renders an explicit underline-style tab bar with a neutral Foreground indicator.
@@ -163,23 +163,20 @@ func SegmentedControl(selected *ui.Signal[int], choices Choices) ui.Element {
 	parts := ui.SegmentedBase(selected)
 	return choices.row(parts.Group, segmentTray, segmentFace, parts.Segment,
 		func(t Tokens) s.Attr { return trayStyle(t, t.SurfaceMuted, t.Border) },
-		func(t Tokens) s.Attr { return raisedTabStyle(t, t.TextMuted) })
+		func(t Tokens) s.Attr { return raisedTabStyle(t, t.Foreground) })
 }
 
-func radioIndicator(active func() bool, size, dotSize, borderWidth float32, opticalTop bool) ui.Element {
+func radioIndicator(active func() bool, size, dotSize, borderWidth float32) ui.Element {
 	tokens := CurrentTokens()
 	face := s.Of(s.NoShrink(true), s.Size(size), s.Radius(size/2), s.BorderWidth(borderWidth),
 		s.Align(s.Center), s.Justify(s.Center), s.GroupPressed(s.Scale(.90)), checkMotion)
-	if opticalTop {
-		face = s.Of(face, s.MarginTop(1))
-	}
 	return ui.Box().BaseStyle(face).
 		Style(s.Dynamic(func() s.Attr {
 			t := tokens()
 			return s.Of(
-				s.Background(t.Surface), s.BorderColor(t.BorderStrong),
+				s.Background(s.Transparent), s.BorderColor(t.BorderStrong),
 				s.GroupHover(s.BorderColor(t.TextMuted)),
-				s.Disabled(s.Opacity(.55), s.BorderColor(t.Border)),
+				s.Disabled(s.BorderColor(t.Border)),
 				s.Checked(s.Background(t.Control.On), s.BorderColor(t.Control.On)),
 			)
 		})).Checked(active).Children(func() {
@@ -191,10 +188,12 @@ func radioIndicator(active func() bool, size, dotSize, borderWidth float32, opti
 
 func RadioGroup(selected *ui.Signal[int], choices Choices) ui.Element {
 	rowFace := checkRow
+	var groupBase []s.Attr
 	if choices.Bordered {
 		rowFace = radioBorderedRow
+		groupBase = []s.Attr{s.Gap(8)}
 	}
-	return radios(selected, choices, nil, rowFace, 18, 7, 1, func(t Tokens) s.Attr {
+	return radios(selected, choices, groupBase, rowFace, 18, 7, 1, func(t Tokens) s.Attr {
 		if !choices.Bordered {
 			return s.Of(s.TextColor(t.TextSecondary), s.Hover(s.TextColor(t.Foreground)), s.Checked(s.TextColor(t.Foreground)))
 		}
@@ -222,15 +221,11 @@ func radios(selected *ui.Signal[int], choices Choices, groupBase []s.Attr, rowFa
 	active := ui.NewSelector(selected)
 	return ui.RadioGroup(func() {
 		for index, choice := range choices.Items {
-			row := rowFace
-			if choice.Description != "" {
-				row = s.Of(rowFace, s.Align(s.Start))
-			}
 			root := ui.RadioBase(selected, index).Group()
 			isActive := func() bool { return active.Is(index) }
-			buildChoiceItem(choice, root, row, rowDyn, func() {
+			buildChoiceItem(choice, root, rowFace, rowDyn, func() {
 				choice.RadioIndicator.build(func() ui.Element {
-					return radioIndicator(isActive, ringSize, dotSize, ringBorder, choice.Description != "")
+					return radioIndicator(isActive, ringSize, dotSize, ringBorder)
 				})
 			}, true)
 		}
@@ -239,23 +234,33 @@ func radios(selected *ui.Signal[int], choices Choices, groupBase []s.Attr, rowFa
 
 func ToggleGroup(label string, items []ToggleItem, attrs ...s.Attr) ui.Element {
 	tokens := CurrentTokens()
+	outerRadius := Radii.Inner(Radii.Control, 3)
+	isOn := func(i int) bool {
+		return i >= 0 && i < len(items) && items[i].On != nil && items[i].On.Get()
+	}
 	group := ui.ToggleGroup(func() {
 		for index, item := range items {
-			if index > 0 {
-				ui.Box().BaseStyle(s.Width(1), s.Height(18), s.NoShrink(true)).
-					Style(s.Background(func() s.Color { return tokens().BorderSubtle }))
-			}
 			buildChoiceItem(item.Choice, ui.ToggleBase(item.On), toggleFace, func(t Tokens) s.Attr {
 				alpha := float32(.11)
 				if t.Dark {
 					alpha = .14
 				}
-				fill := t.Control.On.Alpha(alpha)
+				fill := t.Surface.MixOklab(t.Control.On, alpha)
+				tl, tr, br, bl := outerRadius, outerRadius, outerRadius, outerRadius
+				if isOn(index) {
+					if isOn(index - 1) {
+						tl, bl = 0, 0
+					}
+					if isOn(index + 1) {
+						tr, br = 0, 0
+					}
+				}
 				return s.Of(
+					s.Radius(outerRadius),
 					s.Background(s.Transparent), s.TextColor(t.TextSecondary),
 					s.Hover(s.Background(t.SurfaceMuted), s.TextColor(t.Foreground)),
 					s.Pressed(s.TextColor(t.Foreground)),
-					s.Checked(s.Background(fill), s.TextColor(t.Foreground)),
+					s.Checked(s.Radius(tl, tr, br, bl), s.Background(fill), s.TextColor(t.Foreground)),
 					s.Disabled(s.Opacity(.45)),
 				)
 			}, nil, false)

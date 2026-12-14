@@ -59,7 +59,6 @@ func checkMark(active, mixed func() bool, opticalTop bool) ui.Element {
 			return s.Of(
 				s.Background(t.Surface), s.BorderColor(t.BorderStrong),
 				s.GroupHover(s.BorderColor(t.TextMuted)),
-				s.Disabled(s.Opacity(.55), s.BorderColor(t.BorderStrong)),
 				s.Checked(s.Background(t.Control.On), s.BorderColor(t.Control.On)),
 			)
 		})).Checked(active)

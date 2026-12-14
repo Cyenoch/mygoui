@@ -64,7 +64,7 @@ const (
 
 type CopyOptions struct {
 	// Button styles the copy trigger. Zero Variant defaults to Secondary;
-	// zero ButtonOptions defaults to Secondary, Small.
+	// zero Size defaults to Small (override height via Button.Override.Style if needed).
 	Button           ButtonOptions
 	Success, Failure string
 	OnError          func(error)
@@ -87,10 +87,7 @@ func CopyButton(label string, text func() string, options CopyOptions) ui.Elemen
 	}
 
 	btnOpts := options.Button
-	if btnOpts.Variant == Primary && btnOpts.Size == Medium &&
-		len(btnOpts.Override.Style) == 0 && btnOpts.Override.Leading == nil &&
-		btnOpts.Override.Trailing == nil && btnOpts.Override.Content.Render == nil &&
-		len(btnOpts.Override.Content.Style) == 0 {
+	if btnOpts.Size == Medium {
 		btnOpts.Size = Small
 	}
 	if btnOpts.Variant == Primary {
@@ -180,6 +177,7 @@ func CopyButton(label string, text func() string, options CopyOptions) ui.Elemen
 				toastID = window.AddToast(message)
 			}
 			cancelTimer = window.After(resetAfter, func() {
+				cancelTimer = nil
 				if button.Valid() && attempt == generation {
 					state.Set(copyIdle)
 				}

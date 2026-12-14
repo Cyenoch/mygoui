@@ -108,8 +108,9 @@ var buttonFaces = [...]s.Attr{
 		s.Hover(s.Background(s.Palette.SurfaceHover), s.BorderColor(s.Palette.BorderStrong)),
 		s.Pressed(s.Background(s.Palette.SurfacePressed)),
 		s.Disabled(s.Opacity(1), s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.TextMuted))),
-	Ghost: s.Of(s.Background(s.Transparent), s.TextColor(s.Palette.Text), s.BorderWidth(1), s.BorderColor(s.Transparent),
-		s.Hover(s.Background(s.Palette.SurfaceHover)), s.Pressed(s.Background(s.Palette.SurfacePressed)),
+	Ghost: s.Of(s.Background(s.Transparent), s.TextColor(s.LightDark(light.TextSecondary, dark.TextSecondary)), s.BorderWidth(1), s.BorderColor(s.Transparent),
+		s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)),
+		s.Pressed(s.Background(s.Palette.SurfacePressed), s.TextColor(s.Palette.Text)),
 		s.Disabled(s.Opacity(1), s.TextColor(s.Palette.TextMuted))),
 	Danger: s.Of(s.TextColor(s.Palette.Danger), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 		s.Hover(s.Background(s.Palette.SurfaceHover), s.BorderColor(s.Palette.Danger)),
@@ -129,14 +130,14 @@ func buttonFaceFor(variant ButtonVariant, t Tokens) s.Attr {
 	switch variant {
 	case Secondary:
 		return s.Of(
-			s.Background(t.Surface), s.TextColor(t.Foreground), s.BorderColor(t.Border), t.Shadows.RestingAttr(),
+			s.Background(t.Surface), s.TextColor(t.Foreground), s.BorderColor(t.Border),
 			s.Hover(s.Background(t.SurfaceMuted), s.BorderColor(t.BorderStrong), t.Shadows.RestingAttr()),
 			s.Pressed(s.Background(t.SurfaceMuted), s.BorderColor(t.BorderStrong)),
 			s.Disabled(s.Opacity(1), s.Background(t.SurfaceMuted), s.TextColor(t.TextMuted), s.BorderColor(t.Border), s.Shadow(s.BoxShadow{})),
 		)
 	case Ghost:
 		return s.Of(
-			s.Background(s.Transparent), s.TextColor(t.Foreground), s.BorderColor(s.Transparent),
+			s.Background(s.Transparent), s.TextColor(t.TextSecondary), s.BorderColor(s.Transparent),
 			s.Hover(s.Background(t.SurfaceMuted), s.TextColor(t.Foreground)),
 			s.Pressed(s.Background(t.SurfaceMuted), s.TextColor(t.Foreground)),
 			s.Disabled(s.Opacity(1), s.TextColor(t.TextMuted)),
