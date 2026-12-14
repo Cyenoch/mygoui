@@ -2,6 +2,7 @@ package mygoui_test
 
 import (
 	"image/color"
+	"math"
 	"runtime"
 	"strings"
 	"testing"
@@ -37,8 +38,15 @@ func TestWindowOptionsAndConfigureWindow(t *testing.T) {
 			t.Fatalf("unexpected TrafficLightPosition: %+v", opts.TrafficLightPosition)
 		}
 	}
-	if !strings.HasPrefix(opts.BackgroundColor, "light-dark(#ffffff, #") {
-		t.Fatalf("unexpected BackgroundColor %q", opts.BackgroundColor)
+	if opts.BackgroundColor != "" {
+		t.Fatalf("expected vibrant BackgroundColor to stay empty so vibrancy shows through, got %q", opts.BackgroundColor)
+	}
+	opaqueOpts := kit.WindowOptions(kit.WindowChrome{
+		Title:      "mygoui · Opaque",
+		Appearance: appearance,
+	})
+	if !strings.HasPrefix(opaqueOpts.BackgroundColor, "light-dark(#ffffff, #") {
+		t.Fatalf("unexpected opaque BackgroundColor %q", opaqueOpts.BackgroundColor)
 	}
 	if opts.Vibrancy != mygo.VibrancySidebar || opts.StateKey != "gallery.main" {
 		t.Fatalf("lost vibrancy or stateKey: %+v", opts)
@@ -55,6 +63,21 @@ func TestWindowOptionsAndConfigureWindow(t *testing.T) {
 	// Nil-window ApplyWindowTheme should safely update source without panicking.
 	kit.ApplyWindowTheme(nil, appearance)
 	kit.ApplyWindowTheme(nil, nil)
+
+	// ConfigureWindow with Vibrancy keeps BackgroundColor empty unless explicitly set.
+	vibOpts := kit.WindowOptions(kit.WindowChrome{
+		Title:    "Glass",
+		Vibrancy: mygo.VibrancySidebar,
+	})
+	if vibOpts.BackgroundColor != "" {
+		t.Fatalf("expected empty BackgroundColor for Vibrancy window, got %q", vibOpts.BackgroundColor)
+	}
+	explicitVib := kit.ConfigureWindow(mygo.WindowOptions{BackgroundColor: "#00000080"}, kit.WindowChrome{
+		Vibrancy: mygo.VibrancySidebar,
+	})
+	if explicitVib.BackgroundColor != "#00000080" {
+		t.Fatalf("expected explicit BackgroundColor preserved, got %q", explicitVib.BackgroundColor)
+	}
 }
 
 func TestTitleBarInsetsDragDoubleClickAndInactiveSoftening(t *testing.T) {
@@ -241,6 +264,87 @@ func TestScaffoldFullHeightSidebarAndTrafficLightClearance(t *testing.T) {
 	toggleCompact, ok := tester.Find("Toggle sidebar")
 	if !ok || toggleCompact.X < 78 {
 		t.Fatalf("expected compact TitleBar to clear 78px traffic lights, got %v", toggleCompact)
+	}
+	// Clicking SidebarToggle in compact mode opens the navigation Drawer so sidebar items are reachable.
+	tester.Click("Toggle sidebar")
+	tester.Frame()
+	if !tester.HasExactText("Overview") {
+		t.Fatalf("expected compact Drawer to show sidebar Overview item, texts=%v", tester.Texts())
+	}
+}
+
+func TestTitleBarVerticalCenteringZoomAndDynamicRTL(t *testing.T) {
+	appearance := kit.NewAppearance(false, kit.Neutral)
+	collapsed := ui.NewSignal(false)
+	tester := ui.NewTesterWith(func() {
+		kit.KitProvider(appearance, func() {
+			kit.TitleBar(kit.TitleBarOptions{
+				Title: "Centered",
+				Label: "Main bar",
+				Leading: func() {
+					kit.SidebarToggle(collapsed, "Toggle sidebar", kit.Override{})
+				},
+				Trailing: func() {
+					kit.Button("Find", kit.ButtonOptions{Size: kit.Small, Variant: kit.Secondary})
+					kit.Button("Copy page", kit.ButtonOptions{Size: kit.Small, Variant: kit.Secondary})
+					kit.ThemeSwitch(appearance, kit.Override{})
+				},
+			})
+		})
+	}, 760, 120, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+
+	tester.SetTitleBar(ui.TitleBar{Height: 38, Left: 78, Right: 20, Bottom: 56, ControlsLeft: 16, ControlsRight: 14})
+	banner, ok := tester.AccessByRole(ui.RoleBanner, "Main bar")
+	if !ok || banner.Bounds.H < 56 {
+		t.Fatalf("expected TitleBar to respect Bottom=56, got %+v", banner.Bounds)
+	}
+	// ControlsLeft=16 + Left=78 -> leading sits >= 94; ControlsRight=14 + Right=20 -> trailing clears >= 34.
+	toggle, ok := tester.Find("Toggle sidebar")
+	if !ok || toggle.X < 94 {
+		t.Fatalf("expected Toggle sidebar to clear Left+ControlsLeft (94), got %v", toggle)
+	}
+	for _, name := range []string{"Toggle sidebar", "Find", "Copy page", "Dark mode"} {
+		btn, found := tester.Find(name)
+		if !found {
+			t.Fatalf("missing button %q", name)
+		}
+		if diff := math.Abs(float64(btn.Center().Y - banner.Bounds.Center().Y)); diff > 1.0 {
+			t.Fatalf("button %q vertically off-center: btn.Center.Y=%.2f banner.Center.Y=%.2f (diff=%.2f)",
+				name, btn.Center().Y, banner.Bounds.Center().Y, diff)
+		}
+	}
+
+	// At 2.0x zoom, MinHeight ensures 36 DIP button is never crushed below 36 DIP.
+	tester.SetZoom(2.0)
+	findBtn, _ := tester.Find("Find")
+	if findBtn.H < 35.5 {
+		t.Fatalf("expected Find button not crushed at 2x zoom, got H=%.2f", findBtn.H)
+	}
+	tester.SetZoom(1.0)
+
+	// Dynamic RTL -> LTR switch must cleanly restore LTR padding.
+	tester.SetTitleBar(ui.TitleBar{Height: 38, Left: 78, Right: 0, Bottom: 30, ControlsLeft: 16})
+	tester.SetDirection(ui.RightToLeft)
+	toggleRTL, _ := tester.Find("Toggle sidebar")
+	tester.SetDirection(ui.LeftToRight)
+	toggleLTR, _ := tester.Find("Toggle sidebar")
+	if toggleRTL.X <= toggleLTR.X || toggleLTR.X < 78 {
+		t.Fatalf("expected dynamic RTL->LTR switch to move leading back to left inset: rtl=%v ltr=%v", toggleRTL, toggleLTR)
+	}
+}
+
+func TestKitProviderVibrancyTransparentRoot(t *testing.T) {
+	appearance := kit.NewAppearance(false, kit.Neutral)
+	tester := ui.NewTesterWith(func() {
+		kit.KitProvider(appearance, func() {
+			ui.Text("Vibrant").Style(s.Padding(20))
+		})
+	}, 200, 100, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+	tester.SetVibrancy(true)
+	if !tester.HasExactText("Vibrant") {
+		t.Fatal("missing text under Vibrancy")
 	}
 }
 

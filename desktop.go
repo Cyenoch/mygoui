@@ -99,7 +99,10 @@ const (
 	splitHitSlop    float64 = 7
 )
 
-func splitDividerCenter(split, firstProbe, secondProbe ui.Element, vertical bool) (center float32, ok bool) {
+func splitDividerCenter(split, firstProbe, secondProbe ui.Element, vertical bool, collapsed func() bool) (center float32, ok bool) {
+	if collapsed != nil && ui.Untrack(collapsed) {
+		return 0, false
+	}
 	if !split.Valid() || !firstProbe.Valid() || !secondProbe.Valid() {
 		return 0, false
 	}
@@ -110,17 +113,21 @@ func splitDividerCenter(split, firstProbe, secondProbe ui.Element, vertical bool
 		return 0, false
 	}
 	if vertical {
-		start, end := fb.Y+fb.H, sb.Y
-		if sb.Y+sb.H <= fb.Y+0.5 {
-			start, end = sb.Y+sb.H, fb.Y
+		if sb.Y >= fb.Y+fb.H-0.5 {
+			return (fb.Y+fb.H+sb.Y)/2 - rb.Y, true
 		}
-		return (start+end)/2 - rb.Y, true
+		if fb.Y >= sb.Y+sb.H-0.5 {
+			return (sb.Y+sb.H+fb.Y)/2 - rb.Y, true
+		}
+		return 0, false
 	}
-	start, end := fb.X+fb.W, sb.X
-	if sb.X+sb.W <= fb.X+0.5 {
-		start, end = sb.X+sb.W, fb.X
+	if sb.X >= fb.X+fb.W-0.5 {
+		return (fb.X+fb.W+sb.X)/2 - rb.X, true
 	}
-	return (start+end)/2 - rb.X, true
+	if fb.X >= sb.X+sb.W-0.5 {
+		return (sb.X+sb.W+fb.X)/2 - rb.X, true
+	}
+	return 0, false
 }
 
 // SplitPane builds a resizable split container aligned with uiarc/resizable-panels:
@@ -195,7 +202,7 @@ func SplitPane(size *ui.Signal[float32], options SplitOptions, first, second fun
 	})
 
 	isNearDivider := func(coord float32) bool {
-		center, ok := splitDividerCenter(split.Element, firstProbe, secondProbe, options.Vertical)
+		center, ok := splitDividerCenter(split.Element, firstProbe, secondProbe, options.Vertical, options.Collapsed)
 		if !ok {
 			return false
 		}
@@ -230,7 +237,7 @@ func SplitPane(size *ui.Signal[float32], options SplitOptions, first, second fun
 	})
 
 	split.DrawOver(func(p *ui.Painter, r ui.Rect) {
-		center, ok := splitDividerCenter(split.Element, firstProbe, secondProbe, options.Vertical)
+		center, ok := splitDividerCenter(split.Element, firstProbe, secondProbe, options.Vertical, options.Collapsed)
 		if !ok {
 			return
 		}
@@ -244,14 +251,16 @@ func SplitPane(size *ui.Signal[float32], options SplitOptions, first, second fun
 				prog = 0
 			}
 		}
-		lineColor := t.Border
-		if prog > 0.01 {
-			lineColor = t.Border.MixOklab(t.BorderStrong, prog)
-		}
-		if options.Vertical {
-			p.Fill(ui.Rect{X: r.X, Y: r.Y + center - 0.5, W: r.W, H: 1}, lineColor, 0)
-		} else {
-			p.Fill(ui.Rect{X: r.X + center - 0.5, Y: r.Y, W: 1, H: r.H}, lineColor, 0)
+		if options.Gap <= 0 || prog > 0.01 {
+			lineColor := t.Border
+			if prog > 0.01 {
+				lineColor = t.Border.MixOklab(t.BorderStrong, prog)
+			}
+			if options.Vertical {
+				p.Fill(ui.Rect{X: r.X, Y: r.Y + center - 0.5, W: r.W, H: 1}, lineColor, 0)
+			} else {
+				p.Fill(ui.Rect{X: r.X + center - 0.5, Y: r.Y, W: 1, H: r.H}, lineColor, 0)
+			}
 		}
 
 		alpha := prog
@@ -293,6 +302,8 @@ func SplitPane(size *ui.Signal[float32], options SplitOptions, first, second fun
 type sidebarItemEntry struct {
 	id       string
 	label    string
+	el       ui.Element
+	seq      uint64
 	disabled func() bool
 }
 
@@ -302,14 +313,16 @@ type sidebarState struct {
 	sel      *ui.Selector[string]
 	focused  *ui.Signal[bool]
 	mu       sync.Mutex
+	nextSeq  uint64
 	items    []*sidebarItemEntry
 	typed    string
 	typedAt  time.Time
 }
 
 var sidebarScopes struct {
-	mu    sync.RWMutex
-	stack []*sidebarState
+	mu       sync.RWMutex
+	stack    []*sidebarState
+	byWindow map[*ui.Context][]*sidebarState
 }
 
 func pushSidebarScope(state *sidebarState) func() {
@@ -326,17 +339,55 @@ func pushSidebarScope(state *sidebarState) func() {
 	}
 }
 
+func registerWindowSidebar(w *ui.Context, state *sidebarState) func() {
+	sidebarScopes.mu.Lock()
+	if sidebarScopes.byWindow == nil {
+		sidebarScopes.byWindow = map[*ui.Context][]*sidebarState{}
+	}
+	sidebarScopes.byWindow[w] = append(sidebarScopes.byWindow[w], state)
+	sidebarScopes.mu.Unlock()
+	return func() {
+		sidebarScopes.mu.Lock()
+		list := sidebarScopes.byWindow[w]
+		if idx := slices.Index(list, state); idx >= 0 {
+			list = slices.Delete(list, idx, idx+1)
+		}
+		if len(list) == 0 {
+			delete(sidebarScopes.byWindow, w)
+		} else {
+			sidebarScopes.byWindow[w] = list
+		}
+		sidebarScopes.mu.Unlock()
+	}
+}
+
 func peekSidebarScope() *sidebarState {
 	sidebarScopes.mu.RLock()
 	defer sidebarScopes.mu.RUnlock()
-	if len(sidebarScopes.stack) == 0 {
-		return nil
+	if len(sidebarScopes.stack) > 0 {
+		return sidebarScopes.stack[len(sidebarScopes.stack)-1]
 	}
-	return sidebarScopes.stack[len(sidebarScopes.stack)-1]
+	return nil
+}
+
+func resolveSidebarScope(w *ui.Context) *sidebarState {
+	sidebarScopes.mu.RLock()
+	defer sidebarScopes.mu.RUnlock()
+	if len(sidebarScopes.stack) > 0 {
+		return sidebarScopes.stack[len(sidebarScopes.stack)-1]
+	}
+	if w != nil {
+		if list := sidebarScopes.byWindow[w]; len(list) == 1 {
+			return list[0]
+		}
+	}
+	return nil
 }
 
 func (s *sidebarState) registerItem(entry *sidebarItemEntry) func() {
 	s.mu.Lock()
+	s.nextSeq++
+	entry.seq = s.nextSeq
 	s.items = append(s.items, entry)
 	s.mu.Unlock()
 	return func() {
@@ -350,14 +401,39 @@ func (s *sidebarState) registerItem(entry *sidebarItemEntry) func() {
 
 func (s *sidebarState) enabledItems() []*sidebarItemEntry {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	out := make([]*sidebarItemEntry, 0, len(s.items))
-	for _, item := range s.items {
+	snapshot := slices.Clone(s.items)
+	s.mu.Unlock()
+	out := make([]*sidebarItemEntry, 0, len(snapshot))
+	for _, item := range snapshot {
 		if item.disabled != nil && item.disabled() {
+			continue
+		}
+		if !item.el.Valid() {
+			continue
+		}
+		b := item.el.Bounds()
+		if b.W <= 0 || b.H <= 0 {
 			continue
 		}
 		out = append(out, item)
 	}
+	slices.SortStableFunc(out, func(a, b *sidebarItemEntry) int {
+		_, ay := a.el.LocalToWindow(0, 0)
+		_, by := b.el.LocalToWindow(0, 0)
+		if ay < by-0.5 {
+			return -1
+		}
+		if ay > by+0.5 {
+			return 1
+		}
+		if a.seq < b.seq {
+			return -1
+		}
+		if a.seq > b.seq {
+			return 1
+		}
+		return 0
+	})
 	return out
 }
 
@@ -442,7 +518,7 @@ func SidebarWith(selected *ui.Signal[string], label string, options SidebarOptio
 	window := ui.Current()
 	tokens := CurrentTokens()
 	vibrant := window.Vibrancy()
-	localRTL := ui.Untrack(window.Direction) == ui.RightToLeft
+	rtlState := newRTLTracker(window)
 
 	if selected == nil {
 		selected = ui.NewSignal("")
@@ -452,6 +528,7 @@ func SidebarWith(selected *ui.Signal[string], label string, options SidebarOptio
 		sel:      ui.NewSelector[string](selected),
 		focused:  ui.NewSignal(false),
 	}
+	ui.OnCleanup(registerWindowSidebar(window, state))
 
 	root := ui.Column().BaseStyle(sidebarFace).Role(ui.RoleTree).Focusable()
 	if label != "" {
@@ -470,7 +547,7 @@ func SidebarWith(selected *ui.Signal[string], label string, options SidebarOptio
 		var border style.Attr
 		if options.Borderless {
 			border = style.BorderWidth(0)
-		} else if localRTL || window.Direction() == ui.RightToLeft {
+		} else if rtlState.isRTL(window) {
 			border = style.Of(style.BorderWidth(0, 0, 0, 1), style.BorderColor(t.Border))
 		} else {
 			border = style.Of(style.BorderWidth(0, 1, 0, 0), style.BorderColor(t.Border))
@@ -512,6 +589,7 @@ func SidebarSection(title string, open *ui.Signal[bool], action *ui.SidebarActio
 // (left rotating chevron, 12px Medium TextMuted label, right tabular-nums Count, and optional Action).
 func SidebarSectionWith(title string, options SidebarSectionOptions, content func()) ui.Element {
 	tokens := CurrentTokens()
+	sb := peekSidebarScope()
 	open := options.Open
 	countText := func() string {
 		if options.CountFunc != nil {
@@ -583,6 +661,7 @@ func SidebarSectionWith(title string, options SidebarSectionOptions, content fun
 			return
 		}
 
+		head.Focusable().Expanded(open)
 		head.OnClick(func() { open.Set(!open.Peek()) })
 		head.OnKey(func(k ui.KeyEvent) bool {
 			if k.Mods == 0 && (k.Key == ui.KeyEnter || k.Key == ui.KeySpace) {
@@ -592,7 +671,14 @@ func SidebarSectionWith(title string, options SidebarSectionOptions, content fun
 			return false
 		})
 		ui.Show(open, func() {
-			ui.Column().BaseStyle(sidebarSectionPanelFace).Children(content)
+			ui.Column().BaseStyle(sidebarSectionPanelFace).Children(func() {
+				if sb != nil {
+					defer pushSidebarScope(sb)()
+				}
+				if content != nil {
+					content()
+				}
+			})
 		})
 	})
 }
@@ -601,12 +687,7 @@ func SidebarSectionWith(title string, options SidebarSectionOptions, content fun
 // SurfaceMuted hover, and clean SurfaceMuted + Foreground Medium capsule when selected.
 func SidebarItem(id, label string, options SidebarItemOptions) ui.Element {
 	tokens := CurrentTokens()
-	sb := peekSidebarScope()
-
-	if sb != nil {
-		entry := &sidebarItemEntry{id: id, label: label, disabled: options.Disabled}
-		ui.OnCleanup(sb.registerItem(entry))
-	}
+	sb := resolveSidebarScope(ui.Current())
 
 	chosen := func() bool {
 		return sb != nil && sb.sel.Is(id)
@@ -617,6 +698,11 @@ func SidebarItem(id, label string, options SidebarItemOptions) ui.Element {
 
 	el := ui.Row().BaseStyle(sidebarItemFace, style.Of(options.Style...)).
 		Role(ui.RoleTreeItem).Checked(chosen)
+
+	if sb != nil {
+		entry := &sidebarItemEntry{id: id, label: label, el: el, disabled: options.Disabled}
+		ui.OnCleanup(sb.registerItem(entry))
+	}
 
 	if options.Disabled != nil {
 		el.Disabled(options.Disabled)
@@ -678,7 +764,12 @@ func SidebarItem(id, label string, options SidebarItemOptions) ui.Element {
 func Toolbar(label string, content func(), attrs ...style.Attr) ui.Element {
 	tokens := CurrentTokens()
 	vibrant := ui.Current().Vibrancy()
-	el := ui.Toolbar(content).BaseStyle(toolbarFace).
+	el := ui.Toolbar(func() {
+		defer pushButtonAlignScope(style.Center)()
+		if content != nil {
+			content()
+		}
+	}).BaseStyle(toolbarFace).
 		Style(style.Dynamic(func() style.Attr {
 			t := tokens()
 			bg := t.Background

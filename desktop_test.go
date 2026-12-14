@@ -1,6 +1,7 @@
 package mygoui_test
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -307,6 +308,13 @@ func TestToolbarPreservesSecondaryButtonBorders(test *testing.T) {
 	if !ok {
 		test.Fatal("missing Find button in Toolbar")
 	}
+	bar, hasBar := tester.AccessByRole(ui.RoleToolbar, "Top actions")
+	if !hasBar {
+		test.Fatal("missing Top actions toolbar")
+	}
+	if diff := math.Abs(float64(btn.Center().Y - bar.Bounds.Center().Y)); diff > 1.0 {
+		test.Fatalf("toolbar Secondary button off-center: btn.Center.Y=%.2f bar.Center.Y=%.2f", btn.Center().Y, bar.Bounds.Center().Y)
+	}
 	lightTokens := kit.Palette(false, kit.Violet)
 	// Top border pixel of Secondary button must draw Border (not stripped to transparent Background).
 	checkColor(test, tester, int(btn.Center().X), int(btn.Y), lightTokens.Border)
@@ -372,7 +380,7 @@ func TestSplitPaneHoverGripAndCollapsed(test *testing.T) {
 	tester.Frame()
 	checkColor(test, tester, 160, 120, tokens.BorderStrong)
 
-	// Collapsing first pane hides LeftPane cleanly while RightPane fills viewport.
+	// Collapsing first pane hides LeftPane cleanly while RightPane fills viewport without ghost divider.
 	collapsed.Set(true)
 	tester.Frame()
 	if _, found := tester.Find("LeftPane"); found {
@@ -382,6 +390,117 @@ func TestSplitPaneHoverGripAndCollapsed(test *testing.T) {
 	if !ok || right.W < 499 {
 		t := right
 		test.Fatalf("expected RightPane to fill viewport when LeftPane collapsed, got %v", t)
+	}
+	// Neither x=80 (half of 160) nor x=160 may show a ghost divider or hover grip.
+	checkColor(test, tester, 80, 120, sBG())
+	checkColor(test, tester, 160, 120, sBG())
+	tester.MoveTo(ui.Point{X: 80, Y: 120})
+	tester.Frame()
+	checkColor(test, tester, 80, 120, sBG())
+}
+
+func TestSplitPaneGapAndMotionComparison(test *testing.T) {
+	// With Gap > 0, resting state draws no 1px divider line.
+	gapWidth := ui.NewSignal[float32](160)
+	gapTester := ui.NewTesterWith(func() {
+		kit.KitProvider(kit.NewAppearance(false, kit.Neutral), func() {
+			kit.SplitPane(gapWidth, kit.SplitOptions{Gap: 8}, func() {
+				ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(sBG()))
+			}, func() {
+				ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(sBG()))
+			})
+		})
+	}, 400, 200, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(test, gapTester)
+	checkColor(test, gapTester, 164, 100, sBG())
+
+	// ReduceMotion: false animates grip gradually instead of jumping immediately on first frame.
+	tokens := kit.Palette(false, kit.Neutral)
+	animWidth := ui.NewSignal[float32](160)
+	animTester := ui.NewTesterWith(func() {
+		kit.KitProvider(kit.NewAppearance(false, kit.Neutral), func() {
+			kit.SplitPane(animWidth, kit.SplitOptions{}, func() {
+				ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(sBG()))
+			}, func() {
+				ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(sBG()))
+			})
+		})
+	}, 400, 200, ui.TesterOptions{ReduceMotion: false})
+	checkRetained(test, animTester)
+	animTester.MoveTo(ui.Point{X: 160, Y: 100})
+	firstFrame := animTester.Image().RGBAAt(160, 100)
+	animTester.Advance(time.Second)
+	settled := animTester.Image().RGBAAt(160, 100)
+	checkColor(test, animTester, 160, 100, tokens.BorderStrong)
+	if firstFrame.R <= settled.R {
+		test.Fatalf("expected ReduceMotion=false grip to fade in over time: frame1=%v settled=%v", firstFrame, settled)
+	}
+}
+
+func TestSidebarSectionKeyboardCollapseOrderAndHiddenSkip(test *testing.T) {
+	openTop := ui.NewSignal(true)
+	openBot := ui.NewSignal(true)
+	selected := ui.NewSignal("item-a")
+	hideB := ui.NewSignal(true)
+
+	tester := ui.NewTesterWith(func() {
+		kit.KitProvider(kit.NewAppearance(false, kit.Neutral), func() {
+			kit.Sidebar(selected, "Nav", func() {
+				kit.SidebarSectionWith("First", kit.SidebarSectionOptions{Open: openTop}, func() {
+					kit.SidebarItem("item-a", "Alpha", kit.SidebarItemOptions{})
+					kit.SidebarItem("item-b", "Beta", kit.SidebarItemOptions{}).Hidden(hideB)
+				})
+				kit.SidebarSectionWith("Second", kit.SidebarSectionOptions{Open: openBot}, func() {
+					kit.SidebarItem("item-c", "Gamma", kit.SidebarItemOptions{})
+				})
+			})
+		})
+	}, 260, 320, ui.TesterOptions{ReduceMotion: false})
+	checkRetained(test, tester)
+
+	// Section header is focusable, exposes Expanded state, and toggles via Enter.
+	headNode, ok := tester.AccessByRole(ui.RoleTreeItem, "First")
+	if !ok {
+		test.Fatal("missing First section header")
+	}
+	if err := tester.Focus(headNode.Name); err != nil {
+		test.Fatal(err)
+	}
+	secBefore, ok := tester.Find("Second")
+	if !ok {
+		test.Fatal("missing Second header before collapse")
+	}
+	tester.Key(0, ui.KeyEnter)
+	if openTop.Peek() {
+		test.Fatalf("expected Enter on section header to toggle open=false, got %v", openTop.Peek())
+	}
+	// With ReduceMotion: false, Second header animates upward smoothly instead of jumping immediately.
+	tester.Advance(40 * time.Millisecond)
+	secMid, _ := tester.Find("Second")
+	tester.Advance(time.Second)
+	secAfter, _ := tester.Find("Second")
+	if !(secBefore.Y > secAfter.Y && secMid.Y > secAfter.Y && secMid.Y <= secBefore.Y) {
+		test.Fatalf("expected spring collapse under ReduceMotion=false (before=%.1f mid=%.1f after=%.1f)", secBefore.Y, secMid.Y, secAfter.Y)
+	}
+	if tester.HasExactText("Alpha") {
+		test.Fatal("expected Alpha hidden after section collapse settled")
+	}
+
+	// Re-expand First section: Alpha must remain BEFORE Gamma in keyboard order, and Hidden Beta is skipped!
+	tester.Key(0, ui.KeyEnter)
+	tester.Advance(time.Second)
+	selected.Set("item-a")
+	tester.Frame()
+	if err := tester.Focus("Nav"); err != nil {
+		test.Fatal(err)
+	}
+	tester.Key(0, ui.KeyDown)
+	if got := selected.Peek(); got != "item-c" {
+		test.Fatalf("expected KeyDown after re-expand to skip hidden Beta and land on item-c, got %q", got)
+	}
+	tester.Key(0, ui.KeyUp)
+	if got := selected.Peek(); got != "item-a" {
+		test.Fatalf("expected KeyUp to return to item-a (visual order preserved after re-expand), got %q", got)
 	}
 }
 

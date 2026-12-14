@@ -2,6 +2,7 @@ package mygoui_test
 
 import (
 	"image/color"
+	"math"
 	"strings"
 	"testing"
 
@@ -26,6 +27,14 @@ func TestSnippetCopiesWithoutPrefix(t *testing.T) {
 
 	if !tester.HasExactText("$") || !tester.HasExactText("go get github.com/Cyenoch/mygoui") {
 		t.Fatalf("missing snippet text: %v", tester.Texts())
+	}
+	row, ok := tester.AccessByRole(ui.RoleGroup, "install command")
+	copyBtn, hasBtn := tester.Find("Copy install command")
+	if !ok || !hasBtn {
+		t.Fatalf("missing snippet row or copy button: row=%v btn=%v", ok, hasBtn)
+	}
+	if diff := math.Abs(float64(copyBtn.Center().Y - row.Bounds.Center().Y)); diff > 1.0 {
+		t.Fatalf("Snippet copy button off-center: btn.Center.Y=%.2f row.Center.Y=%.2f", copyBtn.Center().Y, row.Bounds.Center().Y)
 	}
 	if err := tester.Click("Copy install command"); err != nil {
 		t.Fatal(err)
@@ -69,6 +78,14 @@ func TestCodeBlockSyntaxLineNumbersHighlightSearchAndCollapse(t *testing.T) {
 
 	if !tester.HasExactText("main.go") || !tester.HasExactText("go") {
 		t.Fatalf("missing CodeBlock header labels: %v", tester.Texts())
+	}
+	toggleBtn, hasToggle := tester.Find("Toggle line numbers")
+	copyBtn, hasCopy := tester.Find("Copy code")
+	if !hasToggle || !hasCopy {
+		t.Fatalf("missing CodeBlock header buttons: toggle=%v copy=%v", hasToggle, hasCopy)
+	}
+	if diff := math.Abs(float64(toggleBtn.Center().Y - copyBtn.Center().Y)); diff > 1.0 {
+		t.Fatalf("CodeBlock header buttons vertically misaligned: toggle=%.2f copy=%.2f", toggleBtn.Center().Y, copyBtn.Center().Y)
 	}
 	// Collapsed at MaxLines=5 -> line 6 ("func greet") is hidden until expanded.
 	if tester.HasExactText("8") {

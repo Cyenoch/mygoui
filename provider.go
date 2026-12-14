@@ -112,7 +112,18 @@ func KitProvider(appearance *Appearance, content func()) ui.Element {
 		}
 		window.SetMotion(mode)
 	})
-	root := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Background))
+	vibrant := window.Vibrancy()
+	isFlyout := false
+	if hostWin := mygo.CurrentWindow(); hostWin != nil {
+		isFlyout = hostWin.IsFlyout()
+	}
+	root := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).
+		Style(s.Dynamic(func() s.Attr {
+			if vibrant.Get() || isFlyout {
+				return s.Background(s.Transparent)
+			}
+			return s.Background(s.Palette.Background)
+		}))
 	progress := ui.NewAnimated(1, ui.Animation{Duration: defaults.Duration.Considered, Ease: defaults.Ease.Standard})
 	var reveal Reveal
 	var previous s.Color
@@ -143,7 +154,12 @@ func KitProvider(appearance *Appearance, content func()) ui.Element {
 		theme.Spacing = key.spacing
 		window.SetTheme(theme.WithPreferences(ui.Preferences{HighContrast: key.highContrast, TextScale: key.textScale}))
 		if hostWin := mygo.CurrentWindow(); hostWin != nil {
-			ApplyWindowTheme(hostWin, appearance)
+			applyWindowTheme(hostWin, appearance, ui.Untrack(vibrant.Get))
+		}
+	})
+	ui.Watch(vibrant.Get, func(on, _ bool) {
+		if hostWin := mygo.CurrentWindow(); hostWin != nil {
+			applyWindowTheme(hostWin, appearance, on)
 		}
 	})
 	ui.Effect(func() {
@@ -271,7 +287,9 @@ func ThemeScope[Theme ui.ThemeValue](theme Theme, content func()) ui.Element {
 
 func ThemeSwitch(appearance *Appearance, override Override) ui.Element {
 	if override.Content.Render == nil {
-		override.Style = append([]s.Attr{s.Size(38), s.MinHeight(38), s.Padding(0), s.Radius(12)}, override.Style...)
+		override.Style = append([]s.Attr{s.Size(38), s.MinHeight(38), s.Padding(0), s.Radius(12), s.AlignSelf(s.Center)}, override.Style...)
+	} else {
+		override.Style = append([]s.Attr{s.AlignSelf(s.Center)}, override.Style...)
 	}
 	toggleIcon(&override, appearance.Dark, lucide.Moon, lucide.Sun)
 	return Button("Dark mode", ButtonOptions{Variant: Secondary, Size: Small, Override: override}).

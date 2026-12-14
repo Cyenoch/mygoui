@@ -50,6 +50,7 @@ type FlyoutOptions struct {
 type FlyoutHost struct {
 	window        *mygo.Window
 	anchorFunc    func() mygo.Rectangle
+	lastAnchor    mygo.Rectangle
 	trayAnchored  bool
 	dismissOnBlur atomic.Bool
 	explicitClose atomic.Bool
@@ -114,6 +115,7 @@ func NewFlyout(options FlyoutOptions) (*FlyoutHost, error) {
 
 	host := &FlyoutHost{
 		anchorFunc:   options.AnchorFunc,
+		lastAnchor:   anchor,
 		trayAnchored: options.Tray != nil,
 	}
 	host.dismissOnBlur.Store(options.DismissOnBlur)
@@ -134,6 +136,11 @@ func NewFlyout(options FlyoutOptions) (*FlyoutHost, error) {
 			DisableMaximize:   true,
 			DisableFullScreen: true,
 			Content:           content,
+		})
+		win.OnBlur(func() {
+			if host.dismissOnBlur.Load() && !host.explicitClose.Load() {
+				host.Hide()
+			}
 		})
 		host.window = win
 		return host, nil
@@ -161,9 +168,18 @@ func NewFlyout(options FlyoutOptions) (*FlyoutHost, error) {
 	})
 	host.window = win
 	if focusable {
+		if options.Parent != nil {
+			options.Parent.OnClose(func(*mygo.CloseEvent) {
+				host.explicitClose.Store(true)
+			})
+		}
 		win.OnClose(func(e *mygo.CloseEvent) {
-			if !host.explicitClose.Load() && !host.dismissOnBlur.Load() {
-				e.PreventDefault()
+			if host.explicitClose.Load() {
+				return
+			}
+			e.PreventDefault()
+			if host.dismissOnBlur.Load() {
+				win.Hide()
 			}
 		})
 	}
@@ -204,9 +220,18 @@ func (h *FlyoutHost) Reposition() {
 		return
 	}
 	if h.anchorFunc != nil {
-		h.window.SetAnchor(h.anchorFunc())
-	} else if h.trayAnchored {
+		if latest := h.anchorFunc(); latest != (mygo.Rectangle{}) {
+			h.lastAnchor = latest
+			h.window.SetAnchor(latest)
+			return
+		}
+	}
+	if h.trayAnchored {
 		h.window.SetAnchor(mygo.Rectangle{})
+		return
+	}
+	if h.lastAnchor != (mygo.Rectangle{}) {
+		h.window.SetAnchor(h.lastAnchor)
 	}
 }
 

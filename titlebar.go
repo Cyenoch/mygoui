@@ -34,12 +34,8 @@ type WindowChrome struct {
 	Content              mygo.Content
 }
 
-func colorHex(c s.Color) string {
-	return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B)
-}
-
 func defaultWindowBackground() string {
-	return fmt.Sprintf("light-dark(%s, %s)", colorHex(light.Background), colorHex(dark.Background))
+	return fmt.Sprintf("light-dark(%s, %s)", formatColorHex(light.Background), formatColorHex(dark.Background))
 }
 
 func themeSourceFor(appearance *Appearance) mygo.ThemeSource {
@@ -52,9 +48,7 @@ func themeSourceFor(appearance *Appearance) mygo.ThemeSource {
 	return mygo.ThemeLight
 }
 
-// ApplyWindowTheme synchronizes the OS app appearance, window button theme, and window
-// backing color with appearance so the native chrome never clashes with the canvas theme.
-func ApplyWindowTheme(w *mygo.Window, appearance *Appearance) {
+func applyWindowTheme(w *mygo.Window, appearance *Appearance, vibrant bool) {
 	if !mygo.App.IsReady() {
 		return
 	}
@@ -64,11 +58,20 @@ func ApplyWindowTheme(w *mygo.Window, appearance *Appearance) {
 		return
 	}
 	w.SetWindowButtonsTheme(source)
+	if vibrant || w.IsFlyout() {
+		return
+	}
 	if appearance != nil && appearance.Dark != nil {
-		_ = w.SetBackgroundColor(colorHex(Palette(appearance.Dark.Peek(), Neutral).Background))
+		_ = w.SetBackgroundColor(formatColorHex(Palette(appearance.Dark.Peek(), Neutral).Background))
 		return
 	}
 	_ = w.SetBackgroundColor(defaultWindowBackground())
+}
+
+// ApplyWindowTheme synchronizes the OS app appearance, window button theme, and window
+// backing color with appearance so the native chrome never clashes with the canvas theme.
+func ApplyWindowTheme(w *mygo.Window, appearance *Appearance) {
+	applyWindowTheme(w, appearance, false)
 }
 
 // ConfigureWindow applies integrated titlebar, traffic-light alignment, light-dark backing,
@@ -112,11 +115,11 @@ func ConfigureWindow(base mygo.WindowOptions, chrome WindowChrome) mygo.WindowOp
 	if chrome.HideWindowButtons {
 		base.HideWindowButtons = true
 	}
-	if base.BackgroundColor == "" {
-		base.BackgroundColor = defaultWindowBackground()
-	}
 	if chrome.Vibrancy != "" {
 		base.Vibrancy = chrome.Vibrancy
+	}
+	if base.BackgroundColor == "" && base.Vibrancy == "" {
+		base.BackgroundColor = defaultWindowBackground()
 	}
 	if chrome.VibrancyTint != "" {
 		base.VibrancyTint = chrome.VibrancyTint
@@ -185,6 +188,22 @@ var (
 	)
 )
 
+type rtlTracker struct {
+	sig *ui.Signal[ui.Direction]
+}
+
+func newRTLTracker(window *ui.Context) rtlTracker {
+	sig := ui.NewSignal(ui.Untrack(window.Direction))
+	ui.Watch(window.Direction, func(dir, _ ui.Direction) {
+		sig.Set(dir)
+	})
+	return rtlTracker{sig: sig}
+}
+
+func (r rtlTracker) isRTL(_ *ui.Context) bool {
+	return r.sig.Get() == ui.RightToLeft
+}
+
 // TitleBar builds a native-integrated draggable titlebar that clears macOS traffic lights
 // and Windows/Linux window buttons via Context.TitleBar, dims gracefully when the window
 // loses focus, and optionally renders custom window controls with MaximizeButton support.
@@ -194,7 +213,7 @@ func TitleBar(options TitleBarOptions) ui.Element {
 	bar := window.TitleBar()
 	active := window.WindowActive()
 	vibrant := window.Vibrancy()
-	localRTL := ui.Untrack(window.Direction) == ui.RightToLeft
+	rtlState := newRTLTracker(window)
 
 	minHeight := options.MinHeight
 	if minHeight <= 0 {
@@ -221,29 +240,31 @@ func TitleBar(options TitleBarOptions) ui.Element {
 		t := tokens()
 		b := bar.Get()
 		zoom := max(window.Zoom(), 0.25)
-		height := max(minHeight/zoom, b.Height)
+		height := max(minHeight/zoom, b.Height, b.Bottom)
 
-		rtl := localRTL || window.Direction() == ui.RightToLeft
+		rtl := rtlState.isRTL(window)
 		startInset, endInset := b.Left, b.Right
+		controlsStart, controlsEnd := b.ControlsLeft, b.ControlsRight
 		if rtl {
 			startInset, endInset = b.Right, b.Left
+			controlsStart, controlsEnd = b.ControlsRight, b.ControlsLeft
 		}
 		switch options.Span {
 		case SpanStart:
-			endInset = 0
+			endInset, controlsEnd = 0, 0
 		case SpanEnd:
-			startInset = 0
+			startInset, controlsStart = 0, 0
 		}
 		if options.LeadingInset != nil {
 			startInset = max(0, startInset-max(0, options.LeadingInset()))
 		}
 		padStart := float32(16)
 		if startInset > 0 {
-			padStart = startInset + 12
+			padStart = startInset + max(12, controlsStart)
 		}
 		padEnd := float32(16)
 		if endInset > 0 {
-			padEnd = endInset + 12
+			padEnd = endInset + max(12, controlsEnd)
 		}
 		padLeft, padRight := padStart, padEnd
 		if rtl {
@@ -259,7 +280,7 @@ func TitleBar(options TitleBarOptions) ui.Element {
 			borderW = 0
 		}
 		return s.Of(
-			s.Height(height),
+			s.MinHeight(height),
 			s.Padding(0, padRight, 0, padLeft),
 			s.Background(bg),
 			s.BorderWidth(0, 0, borderW, 0),
@@ -269,6 +290,7 @@ func TitleBar(options TitleBarOptions) ui.Element {
 	})).Style(options.Style...)
 
 	return root.Children(func() {
+		defer pushButtonAlignScope(s.Center)()
 		if options.Leading != nil {
 			ui.Row().BaseStyle(titleBarGroupFace).Children(options.Leading)
 		}
@@ -364,9 +386,12 @@ func SidebarToggle(collapsed *ui.Signal[bool], label string, override Override) 
 	if label == "" {
 		label = "Toggle sidebar"
 	}
+	override.Style = append([]s.Attr{
+		s.Size(ControlHeights.Small), s.MinHeight(ControlHeights.Small),
+		s.Padding(0), s.Radius(10), s.AlignSelf(s.Center),
+	}, override.Style...)
 	toggleIcon(&override, collapsed, lucide.PanelLeftOpen, lucide.PanelLeftClose)
 	return Button(label, ButtonOptions{Variant: Ghost, Size: Small, Override: override}).
-		BaseStyle(s.Size(ControlHeights.Small), s.MinHeight(ControlHeights.Small), s.Padding(0), s.Radius(10)).
 		OnClick(func() { collapsed.Set(!collapsed.Peek()) })
 }
 
@@ -380,6 +405,7 @@ type ScaffoldOptions struct {
 	Sidebar            func()
 	SidebarWidth       *ui.Signal[float32]
 	SidebarCollapsed   *ui.Signal[bool]
+	CompactDrawer      *ui.Signal[bool]
 	SidebarLimits      ui.SplitLimits
 	Inspector          func()
 	InspectorWidth     *ui.Signal[float32]
@@ -436,6 +462,25 @@ func Scaffold(options ScaffoldOptions) ui.Element {
 			return true
 		}
 		return options.SidebarCollapsed != nil && options.SidebarCollapsed.Get()
+	}
+
+	compactDrawer := options.CompactDrawer
+	if compactDrawer == nil {
+		compactDrawer = ui.NewSignal(false)
+	}
+	if options.Sidebar != nil {
+		if options.SidebarCollapsed != nil {
+			ui.Watch(options.SidebarCollapsed.Get, func(cur, prev bool) {
+				if isCompact() && cur != prev {
+					compactDrawer.Set(!compactDrawer.Peek())
+				}
+			})
+		}
+		ui.Watch(isCompact, func(compact, _ bool) {
+			if !compact && compactDrawer.Peek() {
+				compactDrawer.Set(false)
+			}
+		})
 	}
 
 	root := ui.Column().BaseStyle(scaffoldShellFace).
@@ -543,6 +588,17 @@ func Scaffold(options ScaffoldOptions) ui.Element {
 		}
 		if options.StatusBar != nil {
 			options.StatusBar()
+		}
+		if options.Sidebar != nil {
+			ui.Show(isCompact, func() {
+				Drawer(compactDrawer, ModalOptions{
+					Side:  DrawerLeft,
+					Label: "Navigation",
+					Style: []s.Attr{s.Padding(0), s.Width(280)},
+				}, func() {
+					ui.Column().BaseStyle(scaffoldShellFace).Children(options.Sidebar)
+				})
+			})
 		}
 	})
 }

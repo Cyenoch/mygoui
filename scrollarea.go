@@ -1,6 +1,8 @@
 package mygoui
 
 import (
+	"math"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -128,8 +130,14 @@ func ScrollArea(options ScrollAreaOptions, content func()) ui.Element {
 	}
 
 	if state != nil && (fadeDepth > 0 || options.OnEdgeChange != nil) {
+		type maskCacheKey struct {
+			top, bot, left, right, w, h int
+		}
 		var lastEdges ScrollAreaEdges
-		hasLast := false
+		var lastMask maskCacheKey
+		hasLast, hasMask := false, false
+		quant := func(v float32) int { return int(math.Round(float64(v) * 2)) }
+
 		ui.Effect(func() {
 			x, y, maxX, maxY := state.X(), state.Y(), state.MaxX(), state.MaxY()
 			edges := ScrollAreaEdges{
@@ -147,17 +155,36 @@ func ScrollArea(options ScrollAreaOptions, content func()) ui.Element {
 			}
 			if fadeDepth > 0 {
 				b := el.Bounds()
+				var topFade, botFade, leftFade, rightFade float32
+				if vertical {
+					topFade = min(fadeDepth, max(0, y))
+					botFade = min(fadeDepth, max(0, maxY-y))
+				}
+				if horizontal {
+					leftFade = min(fadeDepth, max(0, x))
+					rightFade = min(fadeDepth, max(0, maxX-x))
+				}
+				key := maskCacheKey{
+					top:   quant(topFade),
+					bot:   quant(botFade),
+					left:  quant(leftFade),
+					right: quant(rightFade),
+					w:     quant(b.W),
+					h:     quant(b.H),
+				}
+				if hasMask && key == lastMask {
+					return
+				}
+				lastMask = key
+				hasMask = true
+
 				var layers []ui.Mask
 				if vertical {
-					topFade := min(fadeDepth, max(0, y))
-					botFade := min(fadeDepth, max(0, maxY-y))
 					if m, ok := edgeMaskLayer(180, topFade, botFade, b.H); ok {
 						layers = append(layers, m)
 					}
 				}
 				if horizontal {
-					leftFade := min(fadeDepth, max(0, x))
-					rightFade := min(fadeDepth, max(0, maxX-x))
 					if m, ok := edgeMaskLayer(90, leftFade, rightFade, b.W); ok {
 						layers = append(layers, m)
 					}

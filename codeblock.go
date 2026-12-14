@@ -125,7 +125,7 @@ func Snippet[Code ui.StringValue](command Code, options SnippetOptions) ui.Eleme
 					Variant: Ghost,
 					Size:    Small,
 					Override: Override{
-						Style: []s.Attr{s.Size(30), s.MinHeight(30), s.Radius(Radii.Inner(Radii.Control, 7))},
+						Style: []s.Attr{s.Size(30), s.MinHeight(30), s.Radius(Radii.Inner(Radii.Control, 7)), s.AlignSelf(s.Center)},
 					},
 				},
 			}).Label(copyLabel)
@@ -326,14 +326,18 @@ func CodeBlock[Code ui.StringValue](code Code, options CodeBlockOptions) ui.Elem
 	renderCopy := func(compact bool) {
 		copyLabel := "Copy code"
 		btnLabel := "Copy code"
-		btnOpts := ButtonOptions{Variant: Secondary, Size: Small}
+		btnOpts := ButtonOptions{
+			Variant:  Secondary,
+			Size:     Small,
+			Override: Override{Style: []s.Attr{s.AlignSelf(s.Center)}},
+		}
 		if compact {
 			btnLabel = ""
 			btnOpts = ButtonOptions{
 				Variant: Secondary,
 				Size:    Small,
 				Override: Override{
-					Style: []s.Attr{s.Size(30), s.MinHeight(30), s.Radius(Radii.Inner(Radii.Control, 6))},
+					Style: []s.Attr{s.Size(30), s.MinHeight(30), s.Radius(Radii.Inner(Radii.Control, 6)), s.AlignSelf(s.Center)},
 				},
 			}
 		}
@@ -376,7 +380,7 @@ func CodeBlock[Code ui.StringValue](code Code, options CodeBlockOptions) ui.Elem
 								Variant: Ghost,
 								Size:    Small,
 								Override: Override{
-									Style: []s.Attr{s.Size(32), s.MinHeight(32), s.Padding(0), s.Radius(10)},
+									Style: []s.Attr{s.Size(32), s.MinHeight(32), s.Padding(0), s.Radius(10), s.AlignSelf(s.Center)},
 									Leading: func() {
 										ui.Icon(lucide.Hash()).BaseStyle(s.Size(15), s.NoShrink(true)).
 											Style(s.TextColor(func() s.Color {

@@ -1,6 +1,8 @@
 package mygoui
 
 import (
+	"sync"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -159,13 +161,41 @@ func buttonFaceFor(variant ButtonVariant, t Tokens) s.Attr {
 	}
 }
 
+var buttonAlignScopes struct {
+	mu    sync.RWMutex
+	stack []s.Alignment
+}
+
+func pushButtonAlignScope(align s.Alignment) func() {
+	buttonAlignScopes.mu.Lock()
+	buttonAlignScopes.stack = append(buttonAlignScopes.stack, align)
+	buttonAlignScopes.mu.Unlock()
+	return func() {
+		buttonAlignScopes.mu.Lock()
+		if n := len(buttonAlignScopes.stack); n > 0 {
+			buttonAlignScopes.stack = buttonAlignScopes.stack[:n-1]
+		}
+		buttonAlignScopes.mu.Unlock()
+	}
+}
+
+func peekButtonAlignScope() s.Alignment {
+	buttonAlignScopes.mu.RLock()
+	defer buttonAlignScopes.mu.RUnlock()
+	if len(buttonAlignScopes.stack) == 0 {
+		return s.Start
+	}
+	return buttonAlignScopes.stack[len(buttonAlignScopes.stack)-1]
+}
+
 func buildButton[Label ui.StringValue](label Label, options ButtonOptions, pressScale bool) ui.Element {
 	tokens := CurrentTokens()
 	press := s.Attr{}
 	if pressScale {
 		press = buttonPress
 	}
-	root := ui.ButtonBase().BaseStyle(buttonStyle, buttonSizes[options.Size], s.AlignSelf(s.Start), s.BorderWidth(1), press).
+	alignSelf := peekButtonAlignScope()
+	root := ui.ButtonBase().BaseStyle(buttonStyle, buttonSizes[options.Size], s.AlignSelf(alignSelf), s.BorderWidth(1), press).
 		Style(s.Dynamic(func() s.Attr { return buttonFaceFor(options.Variant, tokens()) }))
 	return labeled(root, label, options.Override, nil)
 }
