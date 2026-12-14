@@ -144,6 +144,14 @@ type ConfirmOptions struct {
 
 func ConfirmFlow(label string, options ConfirmOptions, run func()) ui.Element {
 	open := ui.NewSignal(false)
+	cancelLabel := options.Cancel
+	if cancelLabel == "" {
+		cancelLabel = "Cancel"
+	}
+	confirmLabel := options.Confirm
+	if confirmLabel == "" {
+		confirmLabel = "Confirm"
+	}
 	trigger := Button(label, options.Trigger).OnClick(func() { open.Set(true) })
 	if options.Disabled != nil {
 		trigger.Disabled(options.Disabled)
@@ -153,8 +161,8 @@ func ConfirmFlow(label string, options ConfirmOptions, run func()) ui.Element {
 			}
 		})
 	}
-	AlertDialog(open, options.Title, options.Message, ui.AlertButton{Label: options.Cancel}, ui.AlertButton{
-		Label: options.Confirm, Destructive: options.Destructive, OnClick: func() {
+	AlertDialog(open, options.Title, options.Message, ui.AlertButton{Label: cancelLabel}, ui.AlertButton{
+		Label: confirmLabel, Destructive: options.Destructive, OnClick: func() {
 			if options.Disabled == nil || !options.Disabled() {
 				run()
 			}

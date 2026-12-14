@@ -206,3 +206,87 @@ func BenchmarkToastReplacement(bench *testing.B) {
 		tester.Frame()
 	}
 }
+
+func TestToastDeckStackingHoverExpandF6AndNoErrorBorder(test *testing.T) {
+	var window *ui.Context
+	tokens := kit.Palette(false, kit.Neutral)
+	tester := ui.NewTesterWith(func() {
+		kit.ThemeScope(tokens.Theme(), func() {
+			window = ui.Current()
+			ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(tokens.Background))
+			kit.ToastStack(kit.ToastOptions{Position: kit.ToastBottomRight})
+		})
+	}, 640, 480, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(test, tester)
+
+	window.AddToast(ui.Toast{ID: "t1", Title: "Oldest note", Description: "Hidden when collapsed", Type: "info", Timeout: -1})
+	window.AddToast(ui.Toast{ID: "t2", Title: "Middle note", Description: "Also tucked", Type: "warning", Timeout: -1})
+	window.AddToast(ui.Toast{ID: "t3", Title: "Critical error", Description: "Front card", Type: "error", Timeout: -1, Action: "Retry"})
+	tester.Frame()
+
+	// Collapsed: front card is below older tucked cards, and error card uses neutral Border (no red border).
+	frontRect, okFront := tester.Find("Critical error")
+	if !okFront {
+		test.Fatal("missing front toast")
+	}
+	panel, okPanel := tester.AccessByRole(ui.RoleStatus, "Critical error")
+	if !okPanel {
+		test.Fatal("missing front toast access node")
+	}
+	// Error card outer border must be neutral gray (R == G == B), never a red danger border.
+	frontCard := panel.Bounds
+	borderPixel := tester.Image().RGBAAt(int(frontCard.X+frontCard.W/2), int(frontCard.Y))
+	if borderPixel.R != borderPixel.G || borderPixel.G != borderPixel.B {
+		test.Fatalf("error toast border is tinted instead of neutral gray: %+v", borderPixel)
+	}
+
+	// Hovering front card expands the stack, separating tucked cards vertically.
+	if err := tester.Hover("Critical error"); err != nil {
+		test.Fatal(err)
+	}
+	tester.Frame()
+	midExpanded, okMid := tester.Find("Middle note")
+	if !okMid || midExpanded.Y >= frontRect.Y-20 {
+		test.Fatalf("expected expanded Middle note above front card: mid=%v front=%v", midExpanded, frontRect)
+	}
+
+	// Move pointer away to collapse, then F6 focuses the newest toast's action button.
+	tester.MoveTo(ui.Point{X: 10, Y: 10})
+	tester.Frame()
+	tester.Key(0, ui.KeyF6)
+	if !tester.Focused("Retry") {
+		test.Fatal("F6 did not focus newest toast action")
+	}
+	// Closing newest toast via Escape hands focus to Middle note's Dismiss button.
+	tester.Key(0, ui.KeyEscape)
+	if tester.HasExactText("Critical error") {
+		test.Fatal("Escape did not close front toast")
+	}
+	if !tester.Focused("Dismiss") {
+		test.Fatal("closing focused toast did not hand focus to next toast")
+	}
+}
+
+func TestToastSwipeToDismissAndTopPosition(test *testing.T) {
+	var window *ui.Context
+	closed := false
+	tester := ui.NewTesterWith(func() {
+		window = ui.Current()
+		kit.ToastStack(kit.ToastOptions{Position: kit.ToastTopCenter})
+	}, 600, 400, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(test, tester)
+
+	window.AddToast(ui.Toast{ID: "top1", Title: "Top notice", Timeout: -1, OnClose: func() { closed = true }})
+	tester.Frame()
+	r, ok := tester.Find("Top notice")
+	if !ok || r.Y > 80 || r.Center().X < 200 || r.Center().X > 400 {
+		test.Fatalf("TopCenter toast placed unexpectedly: %v", r)
+	}
+	// Drag horizontally past threshold to dismiss.
+	start := ui.Point{X: r.Center().X, Y: r.Center().Y}
+	tester.Drag(start, ui.Point{X: start.X + 180, Y: start.Y})
+	tester.Advance(400 * time.Millisecond)
+	if !closed || tester.HasExactText("Top notice") {
+		test.Fatalf("horizontal swipe did not dismiss toast: closed=%v texts=%v", closed, tester.Texts())
+	}
+}

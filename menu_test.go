@@ -3,6 +3,7 @@ package mygoui_test
 import (
 	"slices"
 	"testing"
+	"time"
 
 	kit "github.com/Cyenoch/mygoui"
 	style "github.com/egoist/mygo/style"
@@ -125,4 +126,59 @@ func BenchmarkDropdownCycle(bench *testing.B) {
 		open.Set(false)
 		tester.Frame()
 	}
+}
+
+func TestMenusAndSplitButtonMatchUiarcUnderVioletAccent(test *testing.T) {
+	tokens := kit.Palette(false, kit.Violet)
+	dropOpen := ui.NewSignal(false)
+	tester := ui.NewTesterWith(func() {
+		kit.ThemeScope(tokens.Theme(), func() {
+			ui.Column().Style(style.Width(400), style.Padding(20), style.Gap(12)).Children(func() {
+				kit.DropdownMenu("Options", func(menu *ui.Menu) {
+					menu.Item("Duplicate")
+					menu.Separator()
+					menu.Item("Delete").Danger()
+				}, kit.DropdownOptions{
+					Trigger: kit.ButtonOptions{Variant: kit.Secondary},
+					Menu:    ui.PopoverMenuButtonOptions{Open: dropOpen},
+				})
+				kit.SplitButton("Deploy", func() {}, func(menu *ui.Menu) {
+					menu.Item("Staging")
+				}, kit.SplitButtonOptions{Primary: true, Size: kit.Medium})
+				kit.SplitButton("Draft", func() {}, func(menu *ui.Menu) {
+					menu.Item("Schedule")
+				}, kit.SplitButtonOptions{Primary: false, Size: kit.Small})
+			})
+		})
+	}, 520, 420, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(test, tester)
+
+	// DropdownMenu trigger stays compact (AlignSelf Start, not 400px-40px=360px wide).
+	optRect, okOpt := tester.Find("Options")
+	if !okOpt || optRect.W >= 240 {
+		test.Fatalf("DropdownMenu trigger stretched in Column: %v", optRect)
+	}
+	// Primary SplitButton matches ControlHeights.Medium (44px) and uses monochrome Foreground (not Violet!).
+	deployRect, okDeploy := tester.Find("Deploy")
+	if !okDeploy || deployRect.H < 42 || deployRect.H > 45 {
+		test.Fatalf("Primary SplitButton height = %v, want ~44", deployRect.H)
+	}
+	checkColor(test, tester, int(deployRect.X+10), int(deployRect.Y+4), tokens.Foreground)
+	// Secondary SplitButton Small matches ControlHeights.Small (36px).
+	draftRect, okDraft := tester.Find("Draft")
+	if !okDraft || draftRect.H < 34 || draftRect.H > 37 {
+		test.Fatalf("Secondary SplitButton Small height = %v, want ~36", draftRect.H)
+	}
+
+	// Open DropdownMenu via keyboard so first item ("Duplicate") is highlighted: must use SurfaceMuted, NOT Violet!
+	if err := tester.Focus("Options"); err != nil {
+		test.Fatal(err)
+	}
+	tester.Key(0, ui.KeyDown)
+	tester.Advance(time.Second)
+	dupRect, okDup := tester.Find("Duplicate")
+	if !okDup {
+		test.Fatal("DropdownMenu did not open")
+	}
+	checkColor(test, tester, int(dupRect.X+8), int(dupRect.Center().Y), tokens.SurfaceMuted)
 }

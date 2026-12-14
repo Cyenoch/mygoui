@@ -384,3 +384,115 @@ func BenchmarkDialogCycle(bench *testing.B) {
 		tester.Frame()
 	}
 }
+
+func TestStructuredDialogDrawerSidesAndAlertButtonColors(test *testing.T) {
+	tokens := kit.Palette(false, kit.Violet)
+	dialogOpen := ui.NewSignal(false)
+	drawerOpen := ui.NewSignal(false)
+	alertOpen := ui.NewSignal(false)
+
+	tester := ui.NewTesterWith(func() {
+		kit.ThemeScope(tokens.Theme(), func() {
+			ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(tokens.Background))
+			kit.Dialog(dialogOpen, kit.ModalOptions{
+				Label:       "Workspace settings",
+				Title:       "Workspace settings",
+				Description: "Configure workspace defaults.",
+				Footer:      func() { kit.Button("Save", kit.ButtonOptions{Variant: kit.Primary, Size: kit.Small}) },
+			}, func() {
+				ui.Text("Body copy")
+			})
+			kit.Drawer(drawerOpen, kit.ModalOptions{
+				Label: "Side panel",
+				Title: "Navigation",
+				Side:  kit.DrawerLeft,
+			}, func() {
+				ui.Text("Drawer items")
+			})
+			kit.AlertDialog(alertOpen, "Delete project?", "All items will be removed.",
+				ui.AlertButton{Label: "Cancel"},
+				ui.AlertButton{Label: "Delete", Destructive: true})
+		})
+	}, 640, 480, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(test, tester)
+
+	// Structured Dialog closes via its Close button.
+	dialogOpen.Set(true)
+	tester.Frame()
+	if !tester.HasExactText("Workspace settings") || !tester.HasExactText("Configure workspace defaults.") || !tester.HasExactText("Body copy") {
+		test.Fatalf("structured dialog missing parts: %v", tester.Texts())
+	}
+	if err := tester.Click("Close"); err != nil {
+		test.Fatal(err)
+	}
+	if dialogOpen.Peek() || tester.HasExactText("Body copy") {
+		test.Fatal("dialog close button did not dismiss dialog")
+	}
+
+	// Left Drawer docks at X == 0 and fills height.
+	drawerOpen.Set(true)
+	tester.Frame()
+	panel, ok := tester.AccessByRole(ui.RoleDialog, "Side panel")
+	if !ok || panel.Bounds.X != 0 || panel.Bounds.H != 480 {
+		test.Fatalf("left drawer bounds unexpected: %+v", panel.Bounds)
+	}
+	drawerOpen.Set(false)
+	tester.Frame()
+
+	// AlertDialog under Violet accent: Cancel must be Secondary (Surface fill, NOT Violet!), Delete must be high-contrast Danger.
+	alertOpen.Set(true)
+	tester.Frame()
+	tester.Advance(time.Second)
+	cancelBox, okCancel := tester.Find("Cancel")
+	deleteBox, okDelete := tester.Find("Delete")
+	if !okCancel || !okDelete {
+		test.Fatal("missing AlertDialog buttons")
+	}
+	checkColor(test, tester, int(cancelBox.X+18), int(cancelBox.Y+6), tokens.Surface)
+	checkColor(test, tester, int(deleteBox.X+18), int(deleteBox.Y+6), tokens.Danger)
+}
+
+func TestPopconfirmAndTooltipWith(test *testing.T) {
+	open := ui.NewSignal(false)
+	confirmed := false
+	placement := ui.Placement{Side: ui.SideBottom, Offset: 8}
+	tester := ui.NewTesterWith(func() {
+		ui.Row().Style(style.Padding(40), style.Gap(16)).Children(func() {
+			anchor := kit.Button("Archive", kit.ButtonOptions{Variant: kit.Secondary}).OnClick(func() { open.Set(true) })
+			kit.Popconfirm(anchor, open, kit.PopconfirmOptions{
+				Title:        "Archive project?",
+				Description:  "You can restore it later.",
+				ConfirmLabel: "Archive item",
+				Destructive:  true,
+				OnConfirm:    func() { confirmed = true },
+			})
+			tipTarget := kit.Button("Info", kit.ButtonOptions{Variant: kit.Secondary})
+			kit.TooltipWith(tipTarget, "Follows pointer", kit.TooltipOptions{
+				Placement:      &placement,
+				FollowsPointer: true,
+			})
+		})
+	}, 560, 360, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(test, tester)
+
+	if err := tester.Click("Archive"); err != nil {
+		test.Fatal(err)
+	}
+	if !open.Peek() || !tester.HasExactText("Archive project?") || !tester.Focused("Cancel") {
+		test.Fatalf("destructive popconfirm did not open with Cancel focused: open=%v texts=%v", open.Peek(), tester.Texts())
+	}
+	if err := tester.Click("Archive item"); err != nil {
+		test.Fatal(err)
+	}
+	if open.Peek() || !confirmed {
+		test.Fatal("popconfirm confirm button did not run callback and close")
+	}
+
+	if err := tester.Hover("Info"); err != nil {
+		test.Fatal(err)
+	}
+	tester.Advance(time.Second)
+	if !tester.HasExactText("Follows pointer") {
+		test.Fatal("TooltipWith did not show on hover")
+	}
+}

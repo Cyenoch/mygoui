@@ -3,6 +3,7 @@ package mygoui_test
 import (
 	"strconv"
 	"testing"
+	"time"
 
 	kit "github.com/Cyenoch/mygoui"
 	"github.com/egoist/mygo/ui"
@@ -29,7 +30,7 @@ func TestCommandPaletteGroupSearch(test *testing.T) {
 	}
 	tester.Key(ui.Cmd, ui.KeyK)
 	tester.Type("fls brw")
-	if !tester.HasExactText("Files · From disk") || !tester.HasExactText(shortcut.String()) || tester.HasExactText("Open recent") {
+	if !tester.HasExactText("Files") || !tester.HasExactText("From disk") || tester.HasExactText("Files · From disk") || !tester.HasExactText(shortcut.String()) || tester.HasExactText("Open recent") {
 		test.Fatalf("unexpected filtered results: %v", tester.Texts())
 	}
 	tester.Key(0, ui.KeyEnter)
@@ -85,5 +86,44 @@ func BenchmarkCommandNavigation(bench *testing.B) {
 	for bench.Loop() {
 		tester.Key(0, ui.KeyDown)
 		tester.Key(0, ui.KeyUp)
+	}
+}
+
+func TestCommandPaletteNeutralHighlightEscAndEmptyState(test *testing.T) {
+	tokens := kit.Palette(false, kit.Violet)
+	state := command.NewState()
+	items := kit.GroupCommands(
+		kit.CommandGroup{Label: "Navigation", Items: []command.Item{
+			{ID: "home", Title: "Go to overview", Detail: "Dashboard"},
+		}},
+	)
+	tester := ui.NewTesterWith(func() {
+		kit.ThemeScope(tokens.Theme(), func() {
+			kit.CommandPalette(state, items, func(string) {})
+		})
+	}, 640, 440, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(test, tester)
+
+	tester.Key(ui.Cmd, ui.KeyK)
+	tester.Advance(time.Second)
+	if !state.Open.Peek() || !tester.HasExactText("Navigation") || !tester.HasExactText("ESC") {
+		test.Fatalf("palette did not render group header and ESC keycap: %v", tester.Texts())
+	}
+	rowRect, okRow := tester.Find("Go to overview")
+	if !okRow {
+		test.Fatal("missing command row")
+	}
+	// Selected command row must use neutral SurfaceMuted, never Violet accent.
+	checkColor(test, tester, int(rowRect.X+rowRect.W-20), int(rowRect.Center().Y), tokens.SurfaceMuted)
+
+	tester.Type("zzzzz")
+	if !tester.HasExactText("No results") {
+		test.Fatalf("missing empty state: %v", tester.Texts())
+	}
+	if err := tester.Click("ESC"); err != nil {
+		test.Fatal(err)
+	}
+	if state.Open.Peek() {
+		test.Fatal("ESC button did not close palette")
 	}
 }
