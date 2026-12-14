@@ -33,6 +33,124 @@ func TestIconFilter(t *testing.T) {
 	}
 }
 
+func TestIconSearch(t *testing.T) {
+	c := desktopIcons
+	for q, want := range map[string]string{
+		"垃圾桶": "trash", "删除": "trash", "设置": "settings", "支付": "credit-card",
+		"智能": "sparkles", "人工智能": "sparkles", "安全": "lock", "图表": "chart-bar",
+		"home": "house", "bin": "trash", "ai": "sparkles", "arrow up": "arrow-up",
+		"^lucide:mail$": "mail", "'home": "house", "删除垃圾桶": "trash", "ArrowRight": "arrow-right",
+	} {
+		ids := c.filter(q, "", nil).ids
+		if len(ids) == 0 || ids[0] != want {
+			t.Errorf("%q: %v", q, ids[:min(len(ids), 5)])
+		}
+	}
+	if !slices.Contains(c.filter("pref", "", nil).ids, "settings") {
+		t.Error("missing tag prefix")
+	}
+	scope := []string{"mail", "mail-open", "arrow-up", "arrow-down", "chevron-up", "wifi-off", "wifi", "house"}
+	for q, want := range map[string][]string{
+		"^mail$": {"mail"}, "^arrow": {"arrow-up", "arrow-down"}, "up$": {"arrow-up", "chevron-up"},
+		"arrow | chevron up$": {"arrow-up", "chevron-up"}, "wifi !off": {"wifi"}, "!mail !arrow !chevron !off": {"wifi", "house"},
+		"arrow | chevron": {"arrow-up", "arrow-down", "chevron-up"}, "!设置": scope,
+		`arrow\ up`: {"arrow-up"}, `\!mail`: nil, "中文未收录": nil, "^other:mail": nil,
+	} {
+		if got := c.filter(q, "", scope).ids; !slices.Equal(got, want) {
+			t.Errorf("%q: %v, want %v", q, got, want)
+		}
+	}
+}
+
+func TestConceptTargets(t *testing.T) {
+	for line := range strings.SplitSeq(iconConcepts, "\n") {
+		_, targets, _ := strings.Cut(line, ":")
+		for id := range strings.FieldsSeq(targets) {
+			if desktopIcons.canonical(id) != id {
+				t.Errorf("%s is not a canonical ID", id)
+			}
+		}
+	}
+}
+
+func TestLongIconQuery(t *testing.T) {
+	q := strings.Repeat("图", 10000)
+	r := buildCatalog().parseHash("#/icons?q=" + q)
+	if r.query != strings.Repeat("图", maxQueryRunes) {
+		t.Fatal("URL did not preserve complete characters")
+	}
+	ids := desktopIcons.filter(strings.Repeat("mail ", maxTerms)+"!mail", "", nil).ids
+	if len(ids) == 0 || ids[0] != "mail" {
+		t.Fatal("long search lost highest ranked match")
+	}
+}
+
+func TestDrawToMatch(t *testing.T) {
+	tt := inspectIcon(t, "mail", 1440, true)
+	if err := tt.Click("Edit in Draw"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	if _, ok := tt.Find("Match mail"); !ok {
+		t.Fatal("imported drawing not matched")
+	}
+	if err := tt.Click("Undo stroke"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if _, ok := tt.Find("Match mail"); ok {
+		t.Fatal("results survived undo")
+	}
+	pad, ok := tt.Find("Drawing canvas")
+	if !ok {
+		t.Fatal("no canvas")
+	}
+	tt.Press(ui.Point{X: pad.X + pad.W*.15, Y: pad.Y + pad.H*.5}, 0)
+	tt.MoveTo(ui.Point{X: pad.X + pad.W*.4, Y: pad.Y + pad.H*.75})
+	tt.Release(ui.Point{X: pad.X + pad.W*.9, Y: pad.Y + pad.H*.23})
+	tt.Frame()
+	if err := tt.Click("Match check"); err != nil {
+		t.Fatal(err)
+	}
+	if !tt.HasText("lucide.Check()") || !tt.HasText("Visually similar") {
+		t.Fatal("match did not open inspector")
+	}
+}
+
+func TestSimilarKeepsGridPosition(t *testing.T) {
+	tt := inspectIcon(t, "mail", 1440, true)
+	grid, ok := tt.Find("Lucide icon grid")
+	if !ok {
+		t.Fatal("missing grid")
+	}
+	tt.Scroll(grid.Center(), 0, 430)
+	tt.Advance(time.Second)
+	var similar, anchor string
+	var before ui.Rect
+	for _, item := range tt.AccessAll() {
+		if strings.HasPrefix(item.Name, "Similar ") {
+			similar = item.Name
+		}
+		if item.Selectable && item.Bounds.Y > grid.Y && item.Bounds.Y+item.Bounds.H < grid.Y+grid.H && item.Bounds.X > grid.X && item.Bounds.X < grid.X+grid.W {
+			anchor = item.Name
+			before, _ = tt.Find(anchor)
+		}
+	}
+	if anchor == "" || similar == "" {
+		t.Fatalf("missing anchor %q or similar icon %q", anchor, similar)
+	}
+	if err := tt.Click(similar); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	if after, found := tt.Find(anchor); !found || before != after {
+		t.Fatalf("%s moved from %v to %v", anchor, before, after)
+	}
+	if !tt.HasText(expression(desktopIcons.item(strings.TrimPrefix(similar, "Similar ")))) {
+		t.Fatal("inspector did not switch")
+	}
+}
+
 func TestIconExports(t *testing.T) {
 	c := desktopIcons
 	style := iconStyle{size: 32, stroke: "1.5", color: "#2563eb", angle: 90, x: -1, y: 1}

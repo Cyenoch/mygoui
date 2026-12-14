@@ -17,6 +17,9 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/Cyenoch/mygoicons/catalog/lucidemeta"
+	"github.com/Cyenoch/mygoui/internal/gallery/iconmatch"
 )
 
 //go:embed loader.html
@@ -67,16 +70,29 @@ func build(dir, version string) error {
 	if err != nil {
 		return err
 	}
-	digest := sha256.Sum256(catalog)
-	name := fmt.Sprintf("icons-catalog.%x.json", digest[:6])
-	if err := os.WriteFile(filepath.Join(dir, name), catalog, 0644); err != nil {
+	if _, err := iconmatch.Open(iconmatch.Embedded, lucidemeta.Count(), lucidemeta.CanonicalDigest()); err != nil {
+		return err
+	}
+	writeAsset := func(pattern string, data []byte) (string, string, error) {
+		digest := sha256.Sum256(data)
+		name := fmt.Sprintf(pattern, digest[:6])
+		return name, "sha256-" + base64.StdEncoding.EncodeToString(digest[:]), os.WriteFile(filepath.Join(dir, name), data, 0644)
+	}
+	name, integrity, err := writeAsset("icons-catalog.%x.json", catalog)
+	if err != nil {
+		return err
+	}
+	shapes, shapesIntegrity, err := writeAsset("icons-shapes.%x.bin", iconmatch.Embedded)
+	if err != nil {
 		return err
 	}
 	render := strings.NewReplacer(
 		"{{wasm}}", wasm,
 		"{{bytes}}", strconv.FormatInt(info.Size(), 10),
 		"{{catalog}}", name,
-		"{{integrity}}", "sha256-"+base64.StdEncoding.EncodeToString(digest[:]),
+		"{{integrity}}", integrity,
+		"{{shapes}}", shapes,
+		"{{shapesIntegrity}}", shapesIntegrity,
 		"{{version}}", html.EscapeString(version),
 	)
 	return os.WriteFile(index, []byte(head+render.Replace(loader)), 0644)

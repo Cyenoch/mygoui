@@ -12,6 +12,7 @@ import (
 	"syscall/js"
 
 	kit "github.com/Cyenoch/mygoui"
+	"github.com/Cyenoch/mygoui/internal/gallery/iconmatch"
 	"github.com/Cyenoch/mygoui/internal/iconcatalog"
 	"github.com/egoist/mygo/ui"
 )
@@ -64,23 +65,9 @@ func loadIcons(ctx context.Context, _ struct{}) (*iconIndex, error) {
 	if existing := availableIcons(); existing != nil {
 		return existing, nil
 	}
-	assets := js.Global().Get("__MYGOUI_ASSETS__")
-	if assets.Type() != js.TypeObject || !nonempty(assets.Get("iconsCatalog")) {
-		return nil, errors.New("Serve dist/web after running go run ./cmd/webdist.")
-	}
-	response, err := await(js.Global().Call("fetch", assets.Get("iconsCatalog"), map[string]any{
-		"mode":      "same-origin",
-		"integrity": assets.Get("integrity"),
-	}))
+	data, err := fetchAsset("iconsCatalog", "integrity", "json")
 	if err != nil {
 		return nil, err
-	}
-	if !response.Get("ok").Bool() {
-		return nil, fmt.Errorf("Icon catalog: HTTP %d", response.Get("status").Int())
-	}
-	data, err := await(response.Call("json"))
-	if err != nil {
-		return nil, fmt.Errorf("Icon catalog JSON: %w", err)
 	}
 	items, err := decodeIcons(data)
 	if err != nil {
@@ -88,6 +75,57 @@ func loadIcons(ctx context.Context, _ struct{}) (*iconIndex, error) {
 	}
 	webIcons.Store(items)
 	return items, nil
+}
+
+func fetchAsset(name, integrity, method string) (js.Value, error) {
+	assets := js.Global().Get("__MYGOUI_ASSETS__")
+	if assets.Type() != js.TypeObject || !nonempty(assets.Get(name)) || !nonempty(assets.Get(integrity)) {
+		return js.Undefined(), errors.New("Serve dist/web after running go run ./cmd/webdist.")
+	}
+	response, err := await(js.Global().Call("fetch", assets.Get(name), map[string]any{
+		"mode": "same-origin", "integrity": assets.Get(integrity),
+	}))
+	if err != nil {
+		return js.Undefined(), fmt.Errorf("%s: %w", name, err)
+	}
+	if !response.Get("ok").Bool() {
+		return js.Undefined(), fmt.Errorf("%s: HTTP %d", name, response.Get("status").Int())
+	}
+	data, err := await(response.Call(method))
+	if err != nil {
+		return js.Undefined(), fmt.Errorf("%s %s: %w", name, method, err)
+	}
+	return data, nil
+}
+
+var shapesMu sync.Mutex
+var webShapes []byte
+
+func (c *iconIndex) fetchShapes() (*iconmatch.Index, error) {
+	shapesMu.Lock()
+	defer shapesMu.Unlock()
+	data := webShapes
+	if data == nil {
+		buffer, err := fetchAsset("iconsShapes", "shapesIntegrity", "arrayBuffer")
+		if err != nil {
+			return nil, err
+		}
+		bytes := js.Global().Get("Uint8Array").New(buffer)
+		data = make([]byte, bytes.Length())
+		js.CopyBytesToGo(data, bytes)
+	}
+	index, err := iconmatch.Open(data, len(c.ids), c.digest)
+	if err == nil {
+		webShapes = data
+	}
+	return index, err
+}
+
+func (v *iconStudio) loadShapes(done func(*iconmatch.Index, error)) {
+	go func() {
+		idx, err := v.fetchShapes()
+		v.window.Post(func() { done(idx, err) })
+	}()
 }
 
 func await(promise js.Value) (js.Value, error) {

@@ -1,0 +1,145 @@
+删除 垃圾 垃圾桶 回收站 移除 清除 remove bin delete discard trash:trash trash-off delete minus circle-minus
+设置 配置 选项 参数 偏好 偏好设置 gear prefs preferences config configure options settings:settings cog sliders-horizontal sliders-vertical settings-2
+钱 支付 账单 钱包 付款 收款 交易 pay payment billing money cash finance:credit-card wallet banknote coins receipt dollar-sign
+人工智能 智能 魔法 生成 大模型 ai magic sparkle assistant llm:sparkles bot brain cpu wand-sparkles brain-circuit
+安全 锁 权限 认证 加密 授权 auth security permission authentication:lock shield key shield-check fingerprint-pattern
+图表 数据 统计 趋势 报表 分析 analytics chart statistics data metrics:chart-bar trending-up activity chart-line chart-pie chart-column
+邮件 信封 消息 邮箱 邮件箱 mail inbox email message:mail inbox send mail-open mails message-circle
+搜索 查找 放大镜 搜寻 find query lookup search:search search-check search-code search-x scan-search
+下载 导出 保存到本地 download export:download file-down cloud-download arrow-down-to-line
+上传 导入 upload import:upload file-up cloud-upload arrow-up-from-line
+复制 拷贝 副本 duplicate copy:copy files clipboard-copy copy-check
+粘贴 剪贴板 paste clipboard:clipboard-paste clipboard clipboard-check
+剪切 裁剪 cut:scissors crop scissors-line-dashed
+编辑 修改 撰写 edit modify write:pencil square-pen pen-line file-pen pen
+保存 存储 存档 save store:save save-all archive hard-drive
+主页 首页 房子 家 首页按钮 home homepage:house house-heart house-plus building
+用户 人员 账号 帐号 账户 个人 头像 会员 account profile person user avatar:user circle-user user-round contact users
+团队 成员 群组 多人 组织 team people group:users users-round contact book-user
+通知 提醒 铃铛 告警 提示 notification notifications alert reminder:bell bell-ring bell-dot bell-off alarm-clock
+日历 日期 日程 排期 calendar date schedule:calendar calendar-days calendar-check calendar-range calendar-clock
+时间 时钟 钟表 钟 time clock:clock watch rotate-ccw-clock alarm-clock
+倒计时 计时器 秒表 倒数 countdown timer:timer hourglass alarm-clock timer-reset
+暗色 深色 夜间 夜晚 月亮 dark moon night:moon moon-star eclipse
+亮色 浅色 白天 太阳 光亮 light sun daylight:sun sun-medium sun-dim sunrise
+主题 外观 配色 颜色 theme appearance color colour:palette paintbrush sun-moon swatch-book pipette
+文件夹 目录 文件管理 folder directory:folder folder-open folders folder-plus folder-search
+文档 文件 文本 资料 document docs file:file-text file files notebook-text book-open
+代码 编程 开发 源码 开发者 code programming developer:code code-xml file-code braces binary terminal
+终端 命令 命令行 terminal cli shell console:terminal square-terminal command
+数据库 数据库管理 database sql db:database database-zap database-backup table
+云 云端 云服务 cloud:cloud cloud-upload cloud-download cloud-cog
+服务器 主机 后端 server backend host:server server-cog hard-drive database
+网络 联网 互联网 连接 网络连接 network internet connectivity:network globe wifi ethernet-port cable
+链接 网址 超链接 链接地址 url hyperlink link:link link-2 external-link unlink
+分享 转发 共享 share forward:share share-2 send forward
+收藏 喜欢 心形 爱心 心 点赞 like love favorite favourite:heart star bookmark thumbs-up
+星标 星星 评分 star rating:star star-half sparkles bookmark
+书签 标记 bookmark:bookmark bookmark-check flag
+警告 注意 风险 危险 warning danger caution:triangle-exclamation-point circle-exclamation-point octagon-exclamation-point shield-exclamation-point
+错误 失败 异常 error failure fail:circle-x octagon-x badge-x triangle-exclamation-point bug
+成功 完成 确认 正确 对勾 勾选 success done confirm ok check:check circle-check check-check badge-check square-check
+关闭 取消 叉号 退出 close cancel dismiss:x circle-x square-x log-out
+刷新 更新 重载 同步 refresh reload sync update:refresh-cw rotate-cw refresh-ccw repeat
+播放 视频播放 开始 play start:play circle-play square-play
+暂停 停止 pause stop:pause circle-pause square-pause square
+音量 声音 扬声器 喇叭 volume sound audio:volume-2 volume-1 volume speaker headphones
+静音 无声 mute silent:volume-x volume-off bell-off mic-off
+相机 摄像头 拍照 照相机 camera photo:camera camera-off aperture webcam
+图片 照片 图像 相册 图片库 image picture gallery:image images image-plus gallery-horizontal
+地图 地理 map geography:map map-pin map-pinned globe
+定位 位置 地点 地址 坐标 location pin gps:map-pin locate locate-fixed navigation map-pinned
+购物车 购物 购买 下单 订单 cart shopping purchase checkout:shopping-cart shopping-bag shopping-basket package receipt
+火焰 火 热门 热度 fire hot trending:flame flame-kindling trending-up
+闪电 电 快速 能量 lightning energy flash fast:zap bolt battery-charging
+火箭 发布 发射 上线 部署 rocket launch deploy:rocket send upload cloud-upload
+新增 增加 添加 新建 加号 新 add create new plus:plus circle-plus square-plus file-plus folder-plus
+减少 减号 缩小 minus subtract decrease:minus circle-minus zoom-out
+放大 放大镜加 增大 zoom magnify:zoom-in maximize expand
+返回 后退 上一步 back previous:arrow-left chevron-left undo corner-up-left
+前进 下一步 更多 next continue:arrow-right chevron-right move-right
+上 向上 上移 顶部 up top:arrow-up chevron-up move-up arrow-up-to-line
+下 向下 下移 底部 down bottom:arrow-down chevron-down move-down arrow-down-to-line
+左 向左 左移 left:arrow-left chevron-left move-left
+右 向右 右移 right:arrow-right chevron-right move-right
+箭头 方向 arrow direction:arrow-right arrow-up arrow-left arrow-down arrows-up-from-line
+展开 折叠 收起 expand collapse:chevron-down chevron-up chevrons-up-down fold-vertical
+菜单 汉堡菜单 导航 menu navigation:menu panel-left align-justify navigation
+更多操作 省略号 其他 more overflow:ellipsis ellipsis-vertical grip
+列表 清单 待办 任务 list todo task:list list-checks list-todo clipboard-list
+网格 布局 视图 排版 grid layout view:layout-grid grid-3x3 panels-top-left columns-2
+筛选 过滤 漏斗 filter refine:funnel list-filter sliders-horizontal
+排序 升序 降序 sort order:arrow-up-down arrow-down-wide-narrow arrow-up-narrow-wide
+登录 登入 进入 login signin:log-in key user-check
+登出 退出登录 注销 logout signout:log-out door-open
+注册 邀请 添加用户 register signup invite:user-plus user-round-plus mail-plus
+密码 密钥 钥匙 密码锁 password secret key:key key-round lock asterisk
+解锁 开锁 unlock:lock-open key-round
+显示 可见 查看 预览 眼睛 show visible preview eye:eye scan-eye glasses
+隐藏 不可见 隐私 hide hidden privacy:eye-off shield lock
+帮助 问号 疑问 问题 help question faq:circle-question-mark message-circle-question-mark life-buoy
+信息 详情 关于 提示信息 info details about:info badge-info circle-exclamation-point
+聊天 对话 评论 反馈 chat comment discussion feedback:message-circle message-square messages-square send
+电话 手机号 联系 呼叫 phone call contact:phone phone-call contact headset
+手机 移动 手机端 mobile smartphone:smartphone tablet phone
+电脑 计算机 显示器 桌面 desktop computer pc:monitor laptop mouse keyboard
+无线 无线网络 wifi wireless:wifi wifi-high wifi-off router
+蓝牙 bluetooth:bluetooth bluetooth-connected bluetooth-off
+电量 电池 充电 battery charging:battery battery-full battery-charging battery-low
+开关 电源 启用 禁用 toggle switch power:toggle-left toggle-right power power-off
+历史 历史记录 最近 记录 history recent:rotate-ccw-clock clock rotate-ccw
+撤销 撤回 回退 undo revert:undo undo-2 rotate-ccw
+重做 恢复 redo restore:redo redo-2 rotate-cw
+回收 归档 压缩 archive zip:archive file-archive folder-archive package
+附件 回形针 attach attachment:paperclip link file-plus
+打印 打印机 print printer:printer printer-check
+扫描 扫码 二维码 条码 scan qr barcode:scan qr-code barcode scan-line
+标签 标价 分类 tag label category:tag tags bookmark shapes
+表格 表单 表单填写 table spreadsheet form:table table-2 sheet clipboard-list
+仪表盘 仪表板 控制台 看板 dashboard overview:layout-dashboard gauge chart-pie panels-top-left
+项目 工程 工作空间 project workspace:folder-kanban briefcase-business panels-top-left
+工具 扳手 维护 修复 tools repair maintenance:wrench hammer settings
+故障 调试 缺陷 bug debug issue:bug bug-off wrench
+分支 版本控制 提交 代码库 git branch commit repo:git-branch git-commit-horizontal git-merge github
+语言 翻译 国际化 地球 全球 language translate global world:languages globe earth
+教育 学习 学校 毕业 education study school:graduation-cap school book-open library
+书 图书 阅读 书本 book read library:book book-open library notebook
+笔记 备忘录 便签 note memo:sticky-note notebook notebook-pen file-text
+画笔 绘制 绘画 手绘 设计 draw design paint:brush pencil paintbrush palette pen-tool
+橡皮 擦除 橡皮擦 eraser erase:eraser delete
+音乐 歌曲 音符 music song:music music-2 headphones disc
+视频 录像 电影 video movie film:video film clapperboard camera
+录音 麦克风 语音 mic voice record:mic mic-vocal audio-lines
+游戏 手柄 gaming game:gamepad-2 gamepad joystick
+奖杯 奖励 奖牌 成就 trophy award achievement:trophy award medal crown
+礼物 礼品 优惠 gift present:gift package badge-percent
+快递 物流 运输 包裹 shipping delivery package:truck package package-check boxes
+商店 店铺 商城 shop market:store shopping-bag shopping-cart
+公司 商业 办公 大楼 business company office:building building-complex briefcase-business landmark
+银行卡 信用卡 卡片 card credit:credit-card wallet-cards id-card
+发票 收据 收银 invoice receipt:receipt receipt-text file-text
+折扣 优惠券 百分比 discount coupon percent:percent badge-percent ticket-percent
+银行 金融 投资 bank investment:landmark coins chart-candlestick wallet
+汽车 车辆 驾驶 car vehicle:car car-front truck
+交通 公交 出行 transport travel:bus train-front plane car
+飞机 航班 飞行 plane flight:plane plane-takeoff plane-landing
+天气 气温 温度 weather temperature:cloud-sun thermometer sun cloud-rain
+雨 下雨 雨伞 rain umbrella:cloud-rain umbrella cloud-drizzle
+雪 冰 冬天 snow winter:snowflake cloud-snow
+水 水滴 液体 water drop:droplet droplets waves
+自然 树 叶子 环保 nature tree green:leaf tree-pine trees sprout
+健康 医疗 医院 医生 health medical hospital:heart-pulse stethoscope hospital pill
+运动 健身 锻炼 sport fitness:dumbbell activity bike
+咖啡 饮料 coffee drink:coffee cup-soda glass-water
+食物 餐饮 吃饭 food restaurant:utensils cooking-pot pizza
+笑脸 开心 表情 smile happy emoji:smile laugh smile-plus
+难过 伤心 哭 sad cry:frown angry meh
+机器人 聊天机器人 robot chatbot:bot bot-message-square cpu
+芯片 处理器 硬件 cpu chip:cpu memory-stick circuit-board
+加载 等待 进度 loading wait progress:loader loader-circle hourglass
+全屏 最大化 最小化 fullscreen maximize:maximize maximize-2 minimize expand
+拖动 移动 拖拽 drag move:move grip-vertical grip hand
+图层 层级 layers stack:layers layers-2 panels-left-bottom
+圆形 圆 circle round:circle circle-dot disc
+方形 正方形 矩形 square rectangle:square rectangle-horizontal rectangle-vertical
+三角形 三角 triangle:triangle triangle-right triangle-exclamation-point

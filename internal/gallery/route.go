@@ -69,7 +69,7 @@ func (c *galleryCatalog) parseHash(hash string) route {
 		cats := strings.Split(args.Get("cat"), ",")
 		cats = slices.DeleteFunc(cats, func(cat string) bool { return !iconSlug(cat) })
 		slices.Sort(cats)
-		return route{section: "Icons", id: slug, query: args.Get("q"), cats: strings.Join(slices.Compact(cats), ",")}
+		return route{section: "Icons", id: slug, query: limitQuery(args.Get("q")), cats: strings.Join(slices.Compact(cats), ",")}
 	default:
 		return fallback
 	}

@@ -98,6 +98,18 @@ func TestWebDist(t *testing.T) {
 			t.Fatal("second build changed index.html")
 		}
 		first = html
+		shapes, err := filepath.Glob(filepath.Join(dir, "icons-shapes.*.bin"))
+		if err != nil || len(shapes) != 1 {
+			t.Fatalf("shape assets: %v, %v", shapes, err)
+		}
+		shapeData, err := os.ReadFile(shapes[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		shapeHash := sha256.Sum256(shapeData)
+		if !strings.Contains(string(html), fmt.Sprintf("iconsShapes: './icons-shapes.%x.bin'", shapeHash[:6])) || !strings.Contains(string(html), "sha256-"+base64.StdEncoding.EncodeToString(shapeHash[:])) {
+			t.Fatal("shape manifest missing URL or SRI")
+		}
 		_, failure, _ := strings.Cut(string(html), "function fail(error) {")
 		if !strings.Contains(failure, "if (!loader.isConnected) document.body.append(loader)") ||
 			!strings.Contains(failure, "error?.message || String(error)") {

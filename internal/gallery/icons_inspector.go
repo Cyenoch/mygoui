@@ -120,6 +120,7 @@ func (v *iconStudio) inspector(id string, docked bool) {
 					ui.Text("Legacy").Style(s.FontWeight(600), s.FontSize(13))
 				}
 				v.preview(ic)
+				v.similar(ic)
 				kit.Button(expression(ic), kit.ButtonOptions{Override: kit.Override{
 					Leading: func() { ui.Icon(lucide.Copy()).Style(s.Size(16), s.NoShrink(true)) },
 					Content: kit.Slot{Style: []s.Attr{s.NoWrap(false), s.SingleLine(true), s.MinWidth(0), s.Shrink(1)}},

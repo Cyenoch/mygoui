@@ -18,7 +18,7 @@ func (v *iconStudio) browser() {
 	identity := func(id string) string { return id }
 	label := func(id string) string { return v.item(id).Name }
 
-	ui.DynamicOn(func() mode { return mode{v.view.Get(), v.many.Get()} }, func(m mode) {
+	ui.DynamicOn(func() mode { return mode{v.view.Get(), v.selecting()} }, func(m mode) {
 		mounted := map[string]ui.Element{}
 		var scroll func(int, s.Alignment, ...ui.Animation)
 		open := func(id string) {
@@ -168,7 +168,7 @@ func (v *iconStudio) cell(ic iconcatalog.Item, row ui.ListRow, view string) {
 		ui.Text("Legacy").Style(s.Position(s.Absolute), s.Top(1), s.Left(4), s.FontSize(10), s.TextColor(s.Palette.TextMuted))
 	}
 	ui.Show(func() bool {
-		return v.window.Size().Get().Width >= 600 && !v.many.Get() && (hover.Get() || row.Selected() && v.grid.Focused())
+		return v.window.Size().Get().Width >= 600 && !v.selecting() && (hover.Get() || row.Selected() && v.grid.Focused())
 	}, func() {
 		ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Position(s.Absolute), s.Top(0), s.Right(0), s.Radius(8), s.Background(s.Palette.Surface)).Children(actions)
 	})
