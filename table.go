@@ -12,11 +12,14 @@ type TableOptions struct {
 	Style, RowStyle, HeaderStyle []style.Attr
 	RowHeight                    float32
 	Empty                        func()
+	Borderless                   bool
 }
 
+const defaultTableRowHeight float32 = 48
+
 var (
-	tableFace = style.Of(listFace, style.Overflow(style.Clip))
-	tableRow  = style.Of(style.BorderWidth(0, 0, 1, 0), rowHover)
+	tableFace = style.Of(style.Overflow(style.Clip), style.MinHeight(0), style.Radius(Radii.Control))
+	tableRow  = style.Of(collectionMotion, accentRowColors)
 )
 
 // TableRows filters before sorting without mutating items. With no predicate
@@ -44,11 +47,11 @@ func TableRows[Item any](items []Item, match func(Item) bool, order ui.SortOrder
 	return rows
 }
 
-// DataTable returns MyGo's table for Sort, Select, CellSelect and TypeToEdit.
-// The cell callback owns content, not the native cell chrome or editor.
-// Opt into VirtualColumns only on read-only tables: in beta.12 it prevents
-// TypeToEdit from activating the selected cell's text input.
+// DataTable returns MyGo's table for Sort, Select, CellSelect and TypeToEdit,
+// styled to match uiarc's bordered container, subtle row dividers, gentle
+// hover wash, and restrained selection tint without vertical column rules.
 func DataTable[Item any, Key comparable, Items ui.ListValue[Item]](items Items, key func(Item) Key, columns []ui.TableColumn, cell func(Item, int), options TableOptions) *ui.TableElement[Item, Key] {
+	tokens := CurrentTokens()
 	var table *ui.TableElement[Item, Key]
 	if source, ok := any(items).(func() []Item); ok && options.Empty != nil {
 		rows := ui.NewMemoFunc(source, nil)
@@ -68,13 +71,42 @@ func DataTable[Item any, Key comparable, Items ui.ListValue[Item]](items Items, 
 			}
 		}
 	}
-	namedControl(table.Element.BaseStyle(tableFace), options.Label, options.Style)
-	table.Rows.RowStyle(style.Of(tableRow, style.Of(options.RowStyle...)))
-	if options.RowHeight > 0 {
-		table.RowHeight(options.RowHeight)
+	table.Element.Style(tableFace, collectionContainerStyle(tokens, options.Borderless))
+	namedControl(table.Element, options.Label, options.Style)
+
+	table.Rows.SelectionColor(style.Palette.Accent.Alpha(.08)).
+		SelectionTextColor(style.Palette.Text).
+		RowStyle(style.Of(tableRow, style.Of(options.RowStyle...))).
+		Dividers(style.Rule{Width: 1, Color: style.LightDark(light.BorderSubtle, dark.BorderSubtle)})
+
+	rowHeight := options.RowHeight
+	if rowHeight <= 0 {
+		rowHeight = defaultTableRowHeight
 	}
-	if len(options.HeaderStyle) != 0 {
-		table.HeaderCell(func(header ui.Element, column int) { header.Style(options.HeaderStyle...) })
-	}
+	table.RowHeight(rowHeight)
+
+	table.HeaderCell(func(header ui.Element, column int) {
+		interactive := column >= 0 && column < len(columns) && (columns[column].Sortable || columns[column].RowHeader)
+		header.Style(collectionMotion, style.Dynamic(func() style.Attr {
+			t := tokens()
+			base := style.Of(style.Background(t.Surface), style.TextColor(t.TextMuted))
+			if interactive {
+				base = style.Of(base, style.Hover(style.Background(t.SurfaceHover), style.TextColor(t.Foreground)))
+			}
+			return base
+		})).Style(options.HeaderStyle...)
+		if len(options.HeaderStyle) == 0 {
+			// Mask MyGo's native vertical column resize tick "|" while keeping the drag hitbox intact.
+			header.DrawOver(func(p *ui.Painter, r ui.Rect) {
+				t := TokensOf(p.Theme())
+				fill := t.Surface
+				if interactive && p.Hovered() {
+					fill = t.SurfaceHover
+				}
+				x := r.X + r.W - 2
+				p.Fill(ui.Rect{X: x, Y: r.Y + 1, W: 2, H: max(r.H-2, 0)}, fill, 0)
+			})
+		}
+	})
 	return table
 }

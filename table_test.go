@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	kit "github.com/Cyenoch/mygoui"
 	style "github.com/egoist/mygo/style"
@@ -151,12 +152,55 @@ func TestDataTableRestOverrides(test *testing.T) {
 	center := int(header.Bounds.Center().X)
 	checkColor(test, tester, center, int(header.Bounds.Center().Y), rest)
 	tester.MoveTo(header.Bounds.Center())
+	tester.Advance(time.Second)
 	checkColor(test, tester, center, int(header.Bounds.Center().Y), theme.SurfaceHover)
 	checkColor(test, tester, center, int(row.Bounds.Center().Y), rest)
 	tester.MoveTo(row.Bounds.Center())
-	checkColor(test, tester, center, int(row.Bounds.Y+row.Bounds.H)-1, theme.BorderStrong)
+	tester.Advance(time.Second)
+	tokens := kit.Palette(false, kit.Blue)
+	checkColor(test, tester, center, int(row.Bounds.Center().Y), tokens.Surface.MixOklab(tokens.Foreground, .03))
 	tester.ClickAt(row.Bounds.Center())
-	checkColor(test, tester, center, int(row.Bounds.Center().Y), theme.Accent)
+	tester.Advance(time.Second)
+	gotSel := tester.Image().RGBAAt(center, int(row.Bounds.Center().Y))
+	if gotSel.R == theme.Accent.R && gotSel.G == theme.Accent.G && gotSel.B == theme.Accent.B {
+		test.Fatalf("selected row leaked solid Accent color %v", gotSel)
+	}
+}
+
+func TestDataTableHasCleanHeadersDefaultRowHeightAndSubtleDividers(test *testing.T) {
+	tokens := kit.Palette(false, kit.Violet)
+	tester := ui.NewTesterWith(func() {
+		kit.ThemeScope(tokens.Theme(), func() {
+			kit.DataTable([]int{1, 2}, rowKey,
+				[]ui.TableColumn{{Title: "Name", Width: 140}, {Title: "Role", Width: 140}},
+				func(item, col int) {
+					if col == 0 {
+						ui.Text("Row " + strconv.Itoa(item))
+					} else {
+						ui.Text("Member")
+					}
+				},
+				kit.TableOptions{Label: "Team"},
+			).RowLabel(strconv.Itoa)
+		})
+	}, 360, 240, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(test, tester)
+
+	header, ok := tester.AccessByRole(ui.RoleColumnHeader, "Name")
+	row1, ok1 := tester.AccessByRole(ui.RoleRow, "1")
+	row2, ok2 := tester.AccessByRole(ui.RoleRow, "2")
+	if !ok || !ok1 || !ok2 {
+		test.Fatalf("missing header or rows")
+	}
+	if row1.Bounds.H != 48 || row2.Bounds.H != 48 {
+		test.Fatalf("default row height=%v/%v, want 48", row1.Bounds.H, row2.Bounds.H)
+	}
+	// Right edge of first column header must be Surface (no vertical "|" separator line).
+	checkColor(test, tester, int(header.Bounds.X+header.Bounds.W)-1, int(header.Bounds.Center().Y), tokens.Surface)
+	// Subtle divider between row 1 and row 2; row 2's bottom pixel is clean Surface (no redundant last divider) above the 1px outer Border.
+	checkColor(test, tester, int(row1.Bounds.Center().X), int(row1.Bounds.Y+row1.Bounds.H), tokens.BorderSubtle)
+	checkColor(test, tester, int(row2.Bounds.Center().X), int(row2.Bounds.Y+row2.Bounds.H)-1, tokens.Surface)
+	checkColor(test, tester, int(row2.Bounds.Center().X), int(row2.Bounds.Y+row2.Bounds.H), tokens.Border)
 }
 
 func TestDataTableVirtualCells(test *testing.T) {

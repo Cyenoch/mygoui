@@ -3,6 +3,7 @@ package mygoui_test
 import (
 	"strconv"
 	"testing"
+	"time"
 
 	kit "github.com/Cyenoch/mygoui"
 	style "github.com/egoist/mygo/style"
@@ -79,10 +80,14 @@ func TestVirtualListRowOverridesAndRangeSelection(test *testing.T) {
 	}
 	left, middle := int(row.Bounds.X), int(row.Bounds.Center().Y)
 	checkColor(test, tester, left+1, middle, rest)
+	tokens := kit.Palette(false, kit.Blue)
 	tester.MoveTo(row.Bounds.Center())
-	checkColor(test, tester, left+1, middle, theme.BorderStrong)
+	tester.Advance(time.Second)
+	checkColor(test, tester, left+1, middle, rest)
+	checkColor(test, tester, left+6, middle, tokens.SurfaceMuted)
 	tester.ClickAt(row.Bounds.Center())
-	checkColor(test, tester, left+6, middle, theme.Accent)
+	tester.Advance(time.Second)
+	checkColor(test, tester, left+6, middle, tokens.SurfaceMuted)
 	tester.Key(ui.Shift, ui.KeyDown)
 	if !chosen.PeekHas(1) || !chosen.PeekHas(2) || chosen.PeekHas(0) {
 		test.Fatalf("incorrect range: %v", chosen.PeekKeys())

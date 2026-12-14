@@ -135,6 +135,42 @@ func TestConfirmFlowGuardsAction(test *testing.T) {
 	}
 }
 
+func TestFilterableCollectionHighlightsQueryMatches(test *testing.T) {
+	query := ui.NewSignal("gate")
+	items := []string{"Platform", "API gateway", "Build runners"}
+	tokens := kit.Palette(false, kit.Neutral)
+	tester := ui.NewTesterWith(func() {
+		kit.ThemeScope(tokens.Theme(), func() {
+			kit.FilterableCollection(kit.Collection[string, string]{
+				Items: func() []string { return items },
+				Key:   func(s string) string { return s },
+				Name:  func(s string) string { return s },
+				Query: query,
+				List:  kit.ListOptions{Label: "Services", Style: []style.Attr{style.Height(160)}},
+			})
+		})
+	}, 360, 260, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(test, tester)
+
+	match, ok := tester.Find("API gateway")
+	if !ok {
+		test.Fatal("missing filtered item API gateway")
+	}
+	// Highlight mark paints a warm translucent tint behind "gate" (distinct from Surface/SurfaceMuted).
+	hasHighlight := false
+	img := tester.Image()
+	for x := int(match.X); x < int(match.X+match.W); x++ {
+		c := img.RGBAAt(x, int(match.Center().Y))
+		if c.R > c.B+12 {
+			hasHighlight = true
+			break
+		}
+	}
+	if !hasHighlight {
+		test.Fatalf("expected warm TextHighlight tint in %q row", "API gateway")
+	}
+}
+
 func BenchmarkFilteredCollectionSelection(bench *testing.B) {
 	rows := numberedRows(10_000)
 	selected := ui.NewSignal(100)

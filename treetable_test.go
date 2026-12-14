@@ -1,0 +1,274 @@
+package mygoui_test
+
+import (
+	"cmp"
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	kit "github.com/Cyenoch/mygoui"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+type ttNode struct {
+	id       string
+	name     string
+	region   string
+	owner    string
+	res      int
+	monthly  int
+	children []*ttNode
+	lazy     bool
+}
+
+func sampleTreeData() []*ttNode {
+	return []*ttNode{
+		{
+			id: "platform", name: "Platform", owner: "Nathan", res: 48, monthly: 4450,
+			children: []*ttNode{
+				{
+					id: "gateway", name: "API gateway", owner: "Daniel", res: 16, monthly: 2150,
+					children: []*ttNode{
+						{id: "api-prod", name: "api-prod", region: "us-east-1", owner: "Daniel", res: 12, monthly: 1840},
+						{id: "api-staging", name: "api-staging", region: "us-east-1", owner: "Daniel", res: 4, monthly: 310},
+					},
+				},
+				{
+					id: "auth", name: "Auth service", owner: "Olivia", res: 8, monthly: 1180,
+					children: []*ttNode{
+						{id: "oauth", name: "oauth-core", owner: "Olivia", res: 8, monthly: 1180},
+					},
+				},
+				{id: "runners", name: "Build runners", owner: "Marcus", res: 24, monthly: 1120},
+			},
+		},
+		{
+			id: "data", name: "Data", owner: "Chloe", res: 21, monthly: 4150,
+			children: []*ttNode{
+				{id: "warehouse", name: "warehouse", owner: "Chloe", res: 21, monthly: 4150},
+			},
+		},
+	}
+}
+
+func TestTreeTableTriStateCascadeSortAndKeyboard(t *testing.T) {
+	roots := sampleTreeData()
+	expanded := ui.NewSet("platform", "gateway")
+	selected := ui.NewSet[string]()
+	sort := ui.NewSignal(ui.SortOrder{})
+	cols := []kit.TreeTableColumn[*ttNode]{
+		{
+			ID: "name", Title: "Name", Sortable: true,
+			Compare: func(l, r *ttNode) int { return strings.Compare(l.name, r.name) },
+		},
+		{ID: "owner", Title: "Owner", Width: 110},
+		{
+			ID: "monthly", Title: "Monthly", Width: 90, Align: s.End, Sortable: true,
+			Compare: func(l, r *ttNode) int { return cmp.Compare(l.monthly, r.monthly) },
+		},
+	}
+	tester := ui.NewTesterWith(func() {
+		kit.TreeTable(roots, func(n *ttNode) string { return n.id }, func(n *ttNode) []*ttNode { return n.children }, cols,
+			func(n *ttNode, col int, _ kit.TreeTableCell) {
+				switch col {
+				case 0:
+					ui.Text(n.name)
+				case 1:
+					ui.Text(n.owner)
+				case 2:
+					ui.Textf("$%d", n.monthly)
+				}
+			},
+			kit.TreeTableOptions[*ttNode, string]{
+				Label:      "Services",
+				Style:      []s.Attr{s.Height(360)},
+				Selectable: true,
+				Selected:   selected,
+				Expanded:   expanded,
+				Sort:       sort,
+				RowLabel:   func(n *ttNode) string { return n.name },
+				ShowFooter: true,
+			},
+		)
+	}, 620, 460, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+
+	// Check initial expanded visibility
+	if !tester.HasExactText("api-prod") || !tester.HasExactText("Build runners") || tester.HasExactText("oauth-core") {
+		t.Fatalf("unexpected initial tree visibility: %v", tester.Texts())
+	}
+
+	// Tri-state: select api-prod -> gateway becomes mixed (not selected), platform becomes mixed (not selected).
+	if err := tester.Click("Select api-prod"); err != nil {
+		t.Fatal(err)
+	}
+	if !selected.PeekHas("api-prod") || selected.PeekHas("gateway") || selected.PeekHas("platform") {
+		t.Fatalf("single child check leaked to parents: %v", selected.PeekKeys())
+	}
+	// Select api-staging -> gateway now has ALL children selected so gateway becomes selected!
+	if err := tester.Click("Select api-staging"); err != nil {
+		t.Fatal(err)
+	}
+	if !selected.PeekHas("gateway") || selected.PeekHas("platform") {
+		t.Fatalf("gateway did not auto-promote when all children checked: %v", selected.PeekKeys())
+	}
+	// Uncheck gateway -> unchecks gateway and both children!
+	if err := tester.Click("Select API gateway"); err != nil {
+		t.Fatal(err)
+	}
+	if selected.PeekHas("gateway") || selected.PeekHas("api-prod") || selected.PeekHas("api-staging") {
+		t.Fatalf("parent uncheck did not cascade to descendants: %v", selected.PeekKeys())
+	}
+
+	// Hierarchy-preserving sort by Monthly ascending: Data ($4,150) comes before Platform ($4,450),
+	// and inside Platform: Build runners ($1,120) < Auth service ($1,180) < API gateway ($2,150).
+	if err := tester.Click("Monthly"); err != nil {
+		t.Fatal(err)
+	}
+	assertVisibleOrder := func(names ...string) {
+		t.Helper()
+		known := []string{"Platform", "API gateway", "api-prod", "api-staging", "Auth service", "Build runners", "Data"}
+		var got []string
+		for _, node := range tester.AccessAll() {
+			if node.Role == ui.RoleRow && slices.Contains(known, node.Name) {
+				got = append(got, node.Name)
+			}
+		}
+		if !slices.Equal(got, names) {
+			t.Fatalf("order %v, want %v", got, names)
+		}
+	}
+	assertVisibleOrder("Data", "Platform", "Build runners", "Auth service", "API gateway", "api-staging", "api-prod")
+
+	// Clear button in footer clears selection
+	tester.Click("Select Data")
+	if selected.PeekLen() == 0 {
+		t.Fatal("Data selection failed")
+	}
+	tester.Click("Clear")
+	if selected.PeekLen() != 0 {
+		t.Fatalf("Clear did not reset selection: %v", selected.PeekKeys())
+	}
+
+	// Keyboard navigation: focus treegrid, Down -> Data, Right -> expand Data, Down -> warehouse, Space -> select
+	grid, ok := tester.AccessByRole(ui.RoleTreeGrid, "")
+	if !ok {
+		t.Fatal("missing treegrid")
+	}
+	tester.ClickAt(ui.Point{X: float32(grid.Bounds.X + 80), Y: float32(grid.Bounds.Y + 20)})
+	tester.Key(0, ui.KeyHome)
+	tester.Key(0, ui.KeyRight) // if Data was collapsed, expand it
+	if !expanded.PeekHas("data") {
+		t.Fatalf("KeyRight did not expand focused root: %v", expanded.PeekKeys())
+	}
+	tester.Key(0, ui.KeyRight) // move to first child (warehouse)
+	tester.Key(0, ui.KeySpace) // select warehouse (only child -> promotes Data too!)
+	if !selected.PeekHas("warehouse") || !selected.PeekHas("data") {
+		t.Fatalf("keyboard Space did not cascade selection: %v", selected.PeekKeys())
+	}
+	tester.Key(0, ui.KeyLeft) // jump back to parent Data
+	tester.Key(0, ui.KeyLeft) // collapse Data
+	if expanded.PeekHas("data") {
+		t.Fatal("KeyLeft did not collapse parent")
+	}
+}
+
+func TestTreeTableLazyLoadAndRetry(t *testing.T) {
+	failFirst := true
+	roots := []*ttNode{{id: "remote", name: "Remote cluster", lazy: true}}
+	expanded := ui.NewSet[string]()
+	selected := ui.NewSet[string]()
+	cols := []kit.TreeTableColumn[*ttNode]{{ID: "name", Title: "Name"}}
+	tester := ui.NewTesterWith(func() {
+		kit.TreeTable(roots, func(n *ttNode) string { return n.id }, nil, cols,
+			func(n *ttNode, col int, _ kit.TreeTableCell) { ui.Text(n.name) },
+			kit.TreeTableOptions[*ttNode, string]{
+				Style:       []s.Attr{s.Height(240)},
+				Selectable:  true,
+				Selected:    selected,
+				Expanded:    expanded,
+				HasChildren: func(n *ttNode) bool { return n.lazy },
+				LoadChildren: func(n *ttNode) ([]*ttNode, error) {
+					if failFirst {
+						failFirst = false
+						return nil, errors.New("network")
+					}
+					return []*ttNode{{id: "pod-1", name: "pod-1"}}, nil
+				},
+				RowLabel: func(n *ttNode) string { return n.name },
+			},
+		)
+	}, 420, 280, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+
+	// Check parent before expanding; lazy child should inherit selection once loaded!
+	if err := tester.Click("Select Remote cluster"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tester.Click("Remote cluster"); err != nil {
+		t.Fatal(err)
+	}
+	// Wait for background goroutine Post
+	for range 20 {
+		tester.Advance(10 * time.Millisecond)
+		if tester.HasExactText("Retry") {
+			break
+		}
+	}
+	if !tester.HasExactText("Retry") {
+		t.Fatalf("expected error retry row, got %v", tester.Texts())
+	}
+	if err := tester.Click("Retry"); err != nil {
+		t.Fatal(err)
+	}
+	for range 20 {
+		tester.Advance(10 * time.Millisecond)
+		if tester.HasExactText("pod-1") {
+			break
+		}
+	}
+	if !tester.HasExactText("pod-1") || !selected.PeekHas("pod-1") {
+		t.Fatalf("retry did not load or auto-select child: texts=%v sel=%v", tester.Texts(), selected.PeekKeys())
+	}
+}
+
+func TestTreeTableGuideLinesAndReduceMotion(t *testing.T) {
+	roots := sampleTreeData()
+	expanded := ui.NewSet("platform", "gateway")
+	darkTokens := kit.Palette(true, kit.Neutral)
+	tester := ui.NewTesterWith(func() {
+		kit.ThemeScope(darkTokens.Theme(), func() {
+			kit.TreeTable(roots, func(n *ttNode) string { return n.id }, func(n *ttNode) []*ttNode { return n.children },
+				[]kit.TreeTableColumn[*ttNode]{{ID: "name", Title: "Name"}},
+				func(n *ttNode, _ int, _ kit.TreeTableCell) { ui.Text(n.name) },
+				kit.TreeTableOptions[*ttNode, string]{
+					Style: []s.Attr{s.Height(260)}, Expanded: expanded,
+				},
+			)
+		})
+	}, 420, 300, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+
+	row, ok := tester.Find("api-prod")
+	if !ok {
+		t.Fatal("missing nested row api-prod")
+	}
+	grid, _ := tester.AccessByRole(ui.RoleTreeGrid, "")
+	guideX0 := int(grid.Bounds.X) + 10 + 12
+	guideX1 := guideX0 + 20
+	guideY := int(row.Y + row.H/2)
+	bg := tester.Image().RGBAAt(guideX0-6, guideY)
+	g0 := tester.Image().RGBAAt(guideX0, guideY)
+	g1 := tester.Image().RGBAAt(guideX1, guideY)
+	if g0 == bg || g1 == bg {
+		t.Fatalf("missing vertical tree guide lines at (%d,%d)=%v and (%d,%d)=%v against bg=%v", guideX0, guideY, g0, guideX1, guideY, g1, bg)
+	}
+	// ReduceMotion: collapsing Platform removes children immediately without waiting for spring
+	tester.Click("Platform")
+	if tester.HasExactText("api-prod") {
+		t.Fatalf("ReduceMotion collapse did not hide child immediately: %v", tester.Texts())
+	}
+}

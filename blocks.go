@@ -93,14 +93,27 @@ func FilterableCollection[Item any, Key comparable](collection Collection[Item, 
 			return strings.Contains(strings.ToLower(collection.Name(item)), query)
 		}, ui.SortOrder{}, nil)
 	}, nil)
-	if collection.Row == nil {
-		collection.Row = func(item Item, row ui.ListRow) { ui.Text(collection.Name(item)).BaseStyle(style.SingleLine(true)) }
+	rowFn := collection.Row
+	if rowFn == nil {
+		rowFn = func(item Item, row ui.ListRow) { ui.Text(collection.Name(item)).BaseStyle(style.SingleLine(true)) }
+	}
+	highlight := &ui.TextHighlight{
+		Terms: func() []string {
+			q := strings.TrimSpace(collection.Query.Get())
+			if q == "" {
+				return nil
+			}
+			return []string{q}
+		},
 	}
 	var list *ui.ListElement[Item, Key]
 	pane := ui.Column().BaseStyle(filterPane).Style(collection.Style...)
 	pane.Children(func() {
 		SearchInput(collection.Query, collection.Search)
-		list = VirtualList(rows, collection.Key, collection.Row, collection.List).RowLabel(collection.Name)
+		list = VirtualList(rows, collection.Key, func(item Item, row ui.ListRow) {
+			row.Element().HighlightText(highlight)
+			rowFn(item, row)
+		}, collection.List).RowLabel(collection.Name)
 		if collection.Selected != nil {
 			list.Select(collection.Selected)
 		}

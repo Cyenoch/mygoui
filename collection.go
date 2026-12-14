@@ -1,31 +1,103 @@
 package mygoui
 
 import (
-	style "github.com/egoist/mygo/style"
+	"github.com/Cyenoch/mygoicons/lucide"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // ListOptions styles a virtual viewport and its rows. RowStyle takes constant
-// attributes, including state selectors. Zero RowHeight measures row content.
+// attributes, including state selectors. Zero RowHeight uses each component's
+// default row height.
 type ListOptions struct {
 	Label           string
-	Style, RowStyle []style.Attr
+	Style, RowStyle []s.Attr
 	RowHeight       float32
+	Borderless      bool
 }
 
-var (
-	listFace = style.Of(style.Overflow(style.Scroll), style.MinHeight(0), style.Radius(10),
-		style.Background(style.Palette.Surface))
-	rowHover = style.Of(style.BorderColor(style.Transparent),
-		style.Hover(style.BorderColor(style.Palette.BorderStrong)))
-	listRow = style.Of(choiceRow, style.Gap(8), style.Padding(6, 10), style.Radius(8), style.BorderWidth(1), rowHover)
+const (
+	collectionContainerRadius float32 = 16
+	collectionRowRadius       float32 = 10
+	defaultListRowHeight      float32 = 40
+	defaultTreeRowHeight      float32 = 36
+	defaultTreeIndent         float32 = 18
+	treeArrowWidth            float32 = 14
+	collectionRowPadX         float32 = 10
 )
 
-func styleList[Item any, Key comparable](list *ui.ListElement[Item, Key], options ListOptions) {
-	namedControl(list.Element.BaseStyle(listFace), options.Label, options.Style)
-	list.RowStyle(style.Of(listRow, style.Of(options.RowStyle...)))
-	if options.RowHeight > 0 {
-		list.RowHeight(options.RowHeight)
+var (
+	collectionMotion = ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: defaults.Duration.Fast, Ease: defaults.Ease.Standard}, Colors: true})
+
+	listContainerFace = s.Of(s.Overflow(s.Scroll), s.MinHeight(0), s.Radius(collectionContainerRadius), s.Padding(6))
+
+	neutralRowHoverBg = s.LightDark(light.SurfaceMuted, dark.SurfaceMuted)
+	tableRowHoverBg   = s.LightDark(light.Surface.MixOklab(light.Foreground, .03), dark.Surface.MixOklab(dark.Foreground, .03))
+
+	neutralRowColors = s.Of(
+		s.Background(s.Transparent),
+		s.TextColor(s.Palette.Text),
+		s.Hover(s.Background(neutralRowHoverBg)),
+	)
+
+	accentRowColors = s.Of(
+		s.Background(s.Transparent),
+		s.TextColor(s.Palette.Text),
+		s.Hover(s.Background(tableRowHoverBg)),
+	)
+
+	listRow = s.Of(choiceRow, s.Gap(8), s.Padding(0, collectionRowPadX), s.Radius(collectionRowRadius), collectionMotion, neutralRowColors)
+	treeRow = s.Of(listRow, s.Gap(6))
+)
+
+func collectionContainerStyle(tokens func() Tokens, borderless bool) s.Attr {
+	return s.Dynamic(func() s.Attr {
+		t := tokens()
+		base := s.Of(s.Background(t.Surface), s.TextColor(t.Foreground))
+		if borderless {
+			return s.Of(base, s.BorderWidth(0))
+		}
+		return s.Of(base, s.BorderWidth(1), s.BorderColor(t.Border))
+	})
+}
+
+func drawTreeGuides(p *ui.Painter, r ui.Rect, depth int, indent, leadingOffset float32, activeLevel int, border, activeBorder s.Color) {
+	for level := range depth {
+		x := r.X + leadingOffset + float32(level)*indent
+		color := border
+		if level == activeLevel {
+			color = activeBorder
+		}
+		p.Fill(ui.Rect{X: x, Y: r.Y, W: 1, H: r.H}, color, 0)
+	}
+}
+
+func treeDisclosureChevron(expanded func() bool, size float32, tokens func() Tokens) ui.Element {
+	return ui.Icon(lucide.ChevronRight()).
+		BaseStyle(s.Size(size), s.NoShrink(true), chevronMotion).
+		Style(
+			s.TextColor(func() s.Color { return tokens().TextMuted }),
+			s.Rotate(func() float32 {
+				if expanded() {
+					return 90
+				}
+				return 0
+			}),
+		).
+		AccessHidden(true)
+}
+
+func styleList[Item any, Key comparable](list *ui.ListElement[Item, Key], rowBase s.Attr, defaultHeight float32, options ListOptions, tokens func() Tokens) {
+	list.Element.Style(listContainerFace, collectionContainerStyle(tokens, options.Borderless))
+	namedControl(list.Element, options.Label, options.Style)
+	list.SelectionColor(neutralRowHoverBg).SelectionTextColor(s.Palette.Text)
+	list.RowStyle(s.Of(rowBase, s.Of(options.RowStyle...)))
+	height := options.RowHeight
+	if height <= 0 {
+		height = defaultHeight
+	}
+	if height > 0 {
+		list.RowHeight(height)
 	}
 }
 
@@ -38,15 +110,34 @@ func collectionEmpty[Item any, Key comparable](parent ui.Element, list *ui.ListE
 // VirtualList needs a bounded viewport and stable, unique keys. The native
 // list exposes selection, activation, scrolling and FollowEnd directly.
 func VirtualList[Item any, Key comparable, Items ui.ListValue[Item]](items Items, key func(Item) Key, row func(Item, ui.ListRow), options ListOptions) *ui.ListElement[Item, Key] {
+	tokens := CurrentTokens()
 	list := ui.List(items, key, row)
-	styleList(list, options)
+	styleList(list, listRow, defaultListRowHeight, options, tokens)
 	return list
 }
 
-// TreeView retains MyGo's disclosure arrow and indentation before the row
-// content. Return nil children for a leaf and an empty slice for a folder.
+// TreeView renders a bordered virtual tree with subtle branch guide lines,
+// spring-rotated chevrons, and restrained selection styling.
 func TreeView[Item any, Key comparable, Items ui.ListValue[Item]](roots Items, key func(Item) Key, children func(Item) []Item, row func(Item, ui.TreeRow), options ListOptions) *ui.TreeElement[Item, Key] {
-	tree := ui.Tree(roots, key, children, row)
-	styleList(tree.ListElement, options)
+	tokens := CurrentTokens()
+	tree := ui.Tree(roots, key, children, func(item Item, tr ui.TreeRow) {
+		depth := tr.Depth()
+		if depth > 0 {
+			tr.Element().Draw(func(p *ui.Painter, r ui.Rect) {
+				t := TokensOf(p.Theme())
+				drawTreeGuides(p, r, depth, defaultTreeIndent, collectionRowPadX+treeArrowWidth/2, -1, t.Border, t.BorderStrong)
+			})
+		}
+		row(item, tr)
+	}).Indent(defaultTreeIndent).Prefix(func(tr ui.TreeRow) {
+		if d := tr.Depth(); d > 0 {
+			ui.Box().BaseStyle(s.Width(float32(d)*defaultTreeIndent), s.NoShrink(true))
+		}
+		arrow := tr.Arrow().BaseStyle(s.Width(treeArrowWidth), s.Height(16), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center))
+		if tr.HasChildren() {
+			arrow.Children(func() { treeDisclosureChevron(tr.Expanded, 14, tokens) })
+		}
+	})
+	styleList(tree.ListElement, treeRow, defaultTreeRowHeight, options, tokens)
 	return tree
 }
