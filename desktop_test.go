@@ -1,7 +1,6 @@
 package mygoui_test
 
 import (
-	"image/color"
 	"math"
 	"testing"
 	"time"
@@ -322,75 +321,72 @@ func TestToolbarPreservesSecondaryButtonBorders(test *testing.T) {
 }
 
 func TestSidebarZeroPurpleAndCountSections(test *testing.T) {
-	appearance := kit.NewAppearance(false, kit.Violet)
-	selected := ui.NewSignal("tree-table")
-	openTables := ui.NewSignal(true)
-	tester := ui.NewTesterWith(func() {
-		kit.KitProvider(appearance, func() {
-			kit.SidebarWith(selected, "Components", kit.SidebarOptions{
-				Header: func() { ui.Text("Filter").Style(style.Padding(10)) },
-				Footer: func() { ui.Text("4 new").Style(style.Padding(10)) },
-			}, func() {
-				kit.SidebarSectionWith("Tables", kit.SidebarSectionOptions{
-					Open:  openTables,
-					Count: "7",
+	renderSidebar := func(dark bool, accent kit.Accent) *ui.Tester {
+		appearance := kit.NewAppearance(dark, accent)
+		selected := ui.NewSignal("tree-table")
+		openTables := ui.NewSignal(true)
+		tester := ui.NewTesterWith(func() {
+			kit.KitProvider(appearance, func() {
+				kit.SidebarWith(selected, "Components", kit.SidebarOptions{
+					Header: func() { ui.Text("Filter").Style(style.Padding(10)) },
+					Footer: func() { ui.Text("4 new").Style(style.Padding(10)) },
 				}, func() {
-					kit.SidebarItem("tree-table", "Tree table", kit.SidebarItemOptions{Icon: lucide.TableProperties()})
-					kit.SidebarItem("code-block", "Code block", kit.SidebarItemOptions{Icon: lucide.FileCode2(), Badge: "New"})
+					kit.SidebarSectionWith("Tables", kit.SidebarSectionOptions{
+						Open:  openTables,
+						Count: "7",
+					}, func() {
+						kit.SidebarItem("tree-table", "Tree table", kit.SidebarItemOptions{Icon: lucide.TableProperties()})
+						kit.SidebarItem("code-block", "Code block", kit.SidebarItemOptions{Icon: lucide.FileCode2(), Badge: "New"})
+					})
 				})
 			})
-		})
-	}, 260, 340, ui.TesterOptions{ReduceMotion: true})
-	checkRetained(test, tester)
-
-	if !tester.HasExactText("7") || !tester.HasExactText("Filter") || !tester.HasExactText("4 new") {
-		t := tester.Texts()
-		test.Fatalf("missing Sidebar header/footer/count texts: %v", t)
+		}, 260, 340, ui.TesterOptions{ReduceMotion: true})
+		checkRetained(test, tester)
+		if !tester.HasExactText("7") || !tester.HasExactText("Filter") || !tester.HasExactText("4 new") {
+			test.Fatalf("missing Sidebar header/footer/count texts: %v", tester.Texts())
+		}
+		if err := tester.Hover("Code block"); err != nil {
+			test.Fatal(err)
+		}
+		if tree, ok := tester.AccessByRole(ui.RoleTree, "Components"); ok {
+			tester.ClickAt(tree.Bounds.Center())
+			tester.Key(0, ui.KeyDown)
+		}
+		tester.Frame()
+		return tester
 	}
-	// Ensure zero Violet purple pixels appear anywhere in the sidebar (even under kit.Violet!).
-	img := tester.Image()
-	b := img.Bounds()
-	for y := b.Min.Y; y < b.Max.Y; y++ {
-		for x := b.Min.X; x < b.Max.X; x++ {
-			c := img.RGBAAt(x, y)
-			if isVioletPurplePixel(c) {
-				test.Fatalf("found unexpected purple pixel %v at (%d,%d) inside Sidebar", c, x, y)
+
+	for _, dark := range []bool{false, true} {
+		mode := "light"
+		if dark {
+			mode = "dark"
+		}
+		test.Run(mode, func(test *testing.T) {
+			nTok, vTok := kit.Palette(dark, kit.Neutral), kit.Palette(dark, kit.Violet)
+			if nTok.Background != vTok.Background || nTok.Surface != vTok.Surface ||
+				nTok.SurfaceRaised != vTok.SurfaceRaised || nTok.SurfaceMuted != vTok.SurfaceMuted ||
+				nTok.SurfaceHover != vTok.SurfaceHover || nTok.BorderSubtle != vTok.BorderSubtle ||
+				nTok.Border != vTok.Border || nTok.BorderStrong != vTok.BorderStrong ||
+				nTok.Foreground != vTok.Foreground || nTok.TextSecondary != vTok.TextSecondary ||
+				nTok.TextMuted != vTok.TextMuted || nTok.Focus != vTok.Focus {
+				test.Fatalf("Neutral and Violet differ in non-Accent tokens: neutral=%+v violet=%+v", nTok, vTok)
 			}
-		}
-	}
-}
 
-// isVioletPurplePixel matches true Violet hue dominance (B > R > G with substantial blue-red lead,
-// catching solid and >=20% translucent Violet washes) while excluding Windows ClearType symmetric
-// magenta (R≈B, e.g. {66,11,66}), cyan-blue (R<=G), and red-orange (R>=B) glyph fringes.
-func isVioletPurplePixel(c color.RGBA) bool {
-	return int(c.R) > int(c.G)+4 && int(c.B) > int(c.R)+14 && int(c.B) > int(c.G)+20
-}
+			neutralTester := renderSidebar(dark, kit.Neutral)
+			violetTester := renderSidebar(dark, kit.Violet)
 
-func TestVioletPurplePixelDetector(test *testing.T) {
-	lightViolet := kit.Palette(false, kit.Violet)
-	darkViolet := kit.Palette(true, kit.Violet)
-	toRGBA := func(c style.Color) color.RGBA {
-		return color.RGBA{R: c.R, G: c.G, B: c.B, A: 255}
-	}
-	for _, tc := range []struct {
-		name string
-		c    color.RGBA
-		want bool
-	}{
-		{"light-violet-accent", toRGBA(lightViolet.Accent), true},
-		{"dark-violet-accent", toRGBA(darkViolet.Accent), true},
-		{"dark-violet-control", toRGBA(darkViolet.Control.On), true},
-		{"light-violet-25pct-wash", toRGBA(lightViolet.Surface.Mix(lightViolet.Accent, .25)), true},
-		{"dark-violet-25pct-wash", toRGBA(darkViolet.Surface.Mix(darkViolet.Accent, .25)), true},
-		{"windows-cleartype-magenta", color.RGBA{R: 66, G: 11, B: 66, A: 255}, false},
-		{"windows-cleartype-cyan", color.RGBA{R: 12, G: 34, B: 68, A: 255}, false},
-		{"windows-cleartype-orange", color.RGBA{R: 72, G: 30, B: 12, A: 255}, false},
-		{"neutral-gray", color.RGBA{R: 128, G: 128, B: 128, A: 255}, false},
-	} {
-		if got := isVioletPurplePixel(tc.c); got != tc.want {
-			test.Fatalf("%s (%+v): got %v, want %v", tc.name, tc.c, got, tc.want)
-		}
+			// Sidebar must stay strictly accent-free: identical Neutral vs Violet pixels (0-pixel diff)
+			// guarantee zero Violet leakage while remaining 100% immune to platform ClearType subpixel fringes.
+			imgN, imgV := neutralTester.Image(), violetTester.Image()
+			b := imgN.Bounds()
+			for y := b.Min.Y; y < b.Max.Y; y++ {
+				for x := b.Min.X; x < b.Max.X; x++ {
+					if cn, cv := imgN.RGBAAt(x, y), imgV.RGBAAt(x, y); cn != cv {
+						test.Fatalf("Sidebar leaked non-neutral Accent tint at (%d,%d): neutral=%v violet=%v", x, y, cn, cv)
+					}
+				}
+			}
+		})
 	}
 }
 
