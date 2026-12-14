@@ -1,0 +1,738 @@
+package mygoui
+
+import (
+	"fmt"
+	"math"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/Cyenoch/mygoicons/lucide"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/shader"
+)
+
+// CarouselOptions configures Carousel.
+type CarouselOptions struct {
+	Label      string
+	Index      *ui.Signal[int]
+	SlideWidth float32
+	Gap        float32
+	Loop       bool
+	AutoPlay   time.Duration
+	HideDots   bool
+	HideArrows bool
+	Style      []s.Attr
+}
+
+func clampInt(v, lo, hi int) int {
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
+}
+
+// Carousel renders a horizontal paged card carousel powered by beta.13 style.SnapPaged,
+// circular prev/next buttons, capsule dot indicators, keyboard navigation, and optional AutoPlay.
+func Carousel(slides []func(), options CarouselOptions) ui.Element {
+	tokens := CurrentTokens()
+	window := ui.Current()
+	count := len(slides)
+	active := options.Index
+	if active == nil {
+		active = ui.NewSignal(0)
+	}
+	slideW := options.SlideWidth
+	if slideW <= 0 {
+		slideW = 300
+	}
+	gap := options.Gap
+	if gap <= 0 {
+		gap = 14
+	}
+	label := options.Label
+	if label == "" {
+		label = "Carousel"
+	}
+
+	scrollState := ui.NewScrollState()
+	slideEls := make([]ui.Element, count)
+	hovered := ui.NewSignal(false)
+	focused := ui.NewSignal(false)
+
+	goTo := func(idx int, animated bool) {
+		if count == 0 {
+			return
+		}
+		if options.Loop {
+			idx = ((idx % count) + count) % count
+		} else {
+			idx = clampInt(idx, 0, count-1)
+		}
+		active.Set(idx)
+		if el := slideEls[idx]; el.Valid() {
+			var anim *ui.Animation
+			if animated && !window.Preferences().ReduceMotion {
+				a := defaults.Spring.Smooth
+				anim = &a
+			}
+			el.ScrollIntoView(ui.ScrollIntoViewOptions{
+				Align:            s.Start,
+				NearestContainer: true,
+				Animation:        anim,
+			})
+		}
+	}
+
+	// Keep active index synced when the user scrolls manually via trackpad/wheel/touch.
+	step := slideW + gap
+	ui.Watch(scrollState.X, func(x, _ float32) {
+		if count == 0 || step <= 0 {
+			return
+		}
+		idx := clampInt(int(math.Round(float64(x/step))), 0, count-1)
+		if idx != active.Peek() {
+			active.Set(idx)
+		}
+	})
+
+	// Optional AutoPlay timer, paused on hover, focus, or ReduceMotion.
+	if options.AutoPlay > 0 && count > 1 {
+		var cancelTimer func()
+		var scheduleNext func()
+		scheduleNext = func() {
+			startManagedTimer(window, &cancelTimer, options.AutoPlay, func() {
+				if !window.Preferences().ReduceMotion && !hovered.Peek() && !focused.Peek() {
+					next := (active.Peek() + 1) % count
+					goTo(next, true)
+				}
+				scheduleNext()
+			})
+		}
+		ui.OnCleanup(func() { stopManagedTimer(&cancelTimer) })
+		scheduleNext()
+	}
+
+	root := ui.Column().Role(ui.RoleRegion).Label(label).
+		BaseStyle(s.Width(s.Fill), s.MinWidth(0), s.Gap(12)).
+		Style(options.Style...).
+		Focusable().
+		OnHover(func(in bool) { hovered.Set(in) }).
+		OnFocus(func(in bool) { focused.Set(in) }).
+		OnKey(func(k ui.KeyEvent) bool {
+			if k.Mods != 0 || count < 2 {
+				return false
+			}
+			cur := active.Peek()
+			switch k.Key {
+			case ui.KeyLeft:
+				if options.Loop || cur > 0 {
+					goTo(cur-1, true)
+					return true
+				}
+			case ui.KeyRight:
+				if options.Loop || cur < count-1 {
+					goTo(cur+1, true)
+					return true
+				}
+			case ui.KeyHome:
+				goTo(0, true)
+				return true
+			case ui.KeyEnd:
+				goTo(count-1, true)
+				return true
+			}
+			return false
+		})
+
+	return root.Children(func() {
+		// Horizontal snap-paged viewport
+		ui.ScrollView().
+			TrackScroll(scrollState).
+			ScrollSnap(s.SnapPaged).
+			Scrollbars(false).
+			BaseStyle(s.Width(s.Fill), s.MinWidth(0), s.Overflow(s.ScrollX)).
+			Children(func() {
+				ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(gap), s.Padding(4, 2)).Children(func() {
+					for i, slideFn := range slides {
+						box := ui.Box().BaseStyle(
+							s.Width(slideW), s.NoShrink(true), s.SnapAlign(s.Start),
+						)
+						if slideFn != nil {
+							box.Children(slideFn)
+						}
+						slideEls[i] = box
+					}
+				})
+			})
+
+		if count > 1 && (!options.HideDots || !options.HideArrows) {
+			ui.Row().BaseStyle(
+				s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween),
+				s.Width(s.Fill), s.Gap(12),
+			).Children(func() {
+				if !options.HideDots {
+					ui.Row().Role(ui.RoleTabList).Label(label+" slides").
+						BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6)).
+						Children(func() {
+							for i := range count {
+								idx := i
+								isCur := func() bool { return active.Get() == idx }
+								ui.ButtonBase().Role(ui.RoleTab).Label(fmt.Sprintf("Slide %d of %d", idx+1, count)).
+									Selected(isCur).
+									BaseStyle(
+										s.Height(6), s.Radius(Radii.Pill), s.Cursor(s.CursorPointer),
+										ui.Animate(&ui.Transition{Animation: defaults.Spring.Snappy, Width: true, Colors: true}),
+									).
+									Style(s.Dynamic(func() s.Attr {
+										t := tokens()
+										if isCur() {
+											return s.Of(s.Width(22), s.Background(t.Foreground))
+										}
+										return s.Of(s.Width(6), s.Background(t.BorderStrong), s.Hover(s.Background(t.TextMuted)))
+									})).
+									OnClick(func() { goTo(idx, true) })
+							}
+						})
+				} else {
+					ui.Spacer()
+				}
+
+				if !options.HideArrows {
+					ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6)).Children(func() {
+						prevBtn := Button("", ButtonOptions{
+							Variant: Secondary,
+							Size:    Small,
+							Override: Override{
+								Style: []s.Attr{s.Size(32), s.MinHeight(32), s.Padding(0), s.Radius(Radii.Pill)},
+								Content: Slot{
+									Render: func() ui.Element {
+										return ui.Icon(lucide.ChevronLeft()).BaseStyle(s.Size(16)).AccessHidden(true)
+									},
+								},
+							},
+						}).Label("Previous slide").OnClick(func() { goTo(active.Peek()-1, true) })
+						if !options.Loop {
+							prevBtn.Disabled(func() bool { return active.Get() <= 0 })
+						}
+
+						nextBtn := Button("", ButtonOptions{
+							Variant: Secondary,
+							Size:    Small,
+							Override: Override{
+								Style: []s.Attr{s.Size(32), s.MinHeight(32), s.Padding(0), s.Radius(Radii.Pill)},
+								Content: Slot{
+									Render: func() ui.Element {
+										return ui.Icon(lucide.ChevronRight()).BaseStyle(s.Size(16)).AccessHidden(true)
+									},
+								},
+							},
+						}).Label("Next slide").OnClick(func() { goTo(active.Peek()+1, true) })
+						if !options.Loop {
+							nextBtn.Disabled(func() bool { return active.Get() >= count-1 })
+						}
+					})
+				}
+			})
+		}
+	})
+}
+
+// ImageCompareOptions configures ImageCompare.
+type ImageCompareOptions struct {
+	Label       string
+	Position    *ui.Signal[float64] // 0..100, default 50
+	BeforeLabel string
+	AfterLabel  string
+	HideLabels  bool
+	Height      float32
+	Vertical    bool
+	Style       []s.Attr
+}
+
+func clampFloat64(v, lo, hi float64) float64 {
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
+}
+
+// ImageCompare renders two layered elements clipped along an interactive split divider,
+// supporting pointer dragging, click-to-seek, double-click center reset, and arrow keys.
+func ImageCompare(before, after func(), options ImageCompareOptions) ui.Element {
+	tokens := CurrentTokens()
+	pos := options.Position
+	if pos == nil {
+		pos = ui.NewSignal(50.0)
+	}
+	height := options.Height
+	if height <= 0 {
+		height = 240
+	}
+	beforeLabel := options.BeforeLabel
+	if beforeLabel == "" {
+		beforeLabel = "Before"
+	}
+	afterLabel := options.AfterLabel
+	if afterLabel == "" {
+		afterLabel = "After"
+	}
+	label := options.Label
+	if label == "" {
+		label = "Before and after comparison"
+	}
+
+	cursor := s.CursorResizeEW
+	if options.Vertical {
+		cursor = s.CursorResizeNS
+	}
+
+	var frame ui.Element
+	dragging := false
+	setFromPoint := func(x, y float32) {
+		b := frame.Bounds()
+		if options.Vertical {
+			if b.H > 0 {
+				pos.Set(clampFloat64(float64(y/b.H)*100, 0, 100))
+			}
+			return
+		}
+		if b.W > 0 {
+			pos.Set(clampFloat64(float64(x/b.W)*100, 0, 100))
+		}
+	}
+
+	frame = ui.Box().
+		BaseStyle(
+			s.Width(s.Fill), s.Height(height), s.Radius(Radii.Panel), s.BorderWidth(1),
+			s.Overflow(s.Clip), s.Cursor(cursor), s.NoShrink(true),
+		).
+		Style(s.Dynamic(func() s.Attr {
+			t := tokens()
+			return s.Of(s.Background(t.SurfaceMuted), s.BorderColor(t.Border), t.Shadows.RestingAttr())
+		})).
+		Style(options.Style...)
+
+	frame.OnPointer(func(ev ui.PointerEvent) {
+		switch ev.Kind {
+		case ui.PointerPress:
+			if ev.Button != 0 {
+				return
+			}
+			dragging = true
+			setFromPoint(ev.X, ev.Y)
+			if ev.Clicks == 2 {
+				pos.Set(50)
+			}
+		case ui.PointerMove:
+			if dragging {
+				setFromPoint(ev.X, ev.Y)
+			}
+		case ui.PointerRelease, ui.PointerCancel:
+			dragging = false
+		}
+	})
+
+	return frame.Children(func() {
+		// Base After layer
+		ui.Box().BaseStyle(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			if after != nil {
+				after()
+			}
+		})
+
+		// Clipped Before layer using beta.13 style.ClipInset
+		ui.Box().BaseStyle(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Width(s.Fill), s.Height(s.Fill)).
+			Hidden(func() bool { return clampFloat64(pos.Get(), 0, 100) <= 0 }).
+			Style(s.ClipInset(func() s.Inset {
+				p := clampFloat64(pos.Get(), 0, 100)
+				if p <= 0 {
+					p = 0.01
+				}
+				if options.Vertical {
+					return s.Inset{Bottom: float32(100 - p), Percent: true}
+				}
+				return s.Inset{Right: float32(100 - p), Percent: true}
+			})).
+			Children(func() {
+				if before != nil {
+					before()
+				}
+			})
+
+		// Optional corner labels
+		if !options.HideLabels {
+			chipFace := s.Of(
+				s.Position(s.Absolute), s.Padding(4, 10), s.Radius(Radii.Pill), s.BorderWidth(1),
+				s.FontSize(11), s.FontWeight(TypeScale.LabelWeight),
+			)
+			ui.Box().BaseStyle(chipFace, s.Top(12), s.Left(12)).
+				Style(s.Dynamic(func() s.Attr {
+					t := tokens()
+					op := float32(1)
+					if pos.Get() < 18 {
+						op = 0.25
+					}
+					return s.Of(s.Background(t.SurfaceRaised.Alpha(.9)), s.BorderColor(t.Border), s.TextColor(t.Foreground), s.Opacity(op))
+				})).PassThrough(true).Children(func() {
+				ui.Text(beforeLabel).BaseStyle(s.NoWrap(true))
+			})
+
+			afterPos := s.Of(s.Top(12), s.Right(12))
+			if options.Vertical {
+				afterPos = s.Of(s.Bottom(12), s.Right(12))
+			}
+			ui.Box().BaseStyle(chipFace, afterPos).
+				Style(s.Dynamic(func() s.Attr {
+					t := tokens()
+					op := float32(1)
+					if pos.Get() > 82 {
+						op = 0.25
+					}
+					return s.Of(s.Background(t.SurfaceRaised.Alpha(.9)), s.BorderColor(t.Border), s.TextColor(t.Foreground), s.Opacity(op))
+				})).PassThrough(true).Children(func() {
+				ui.Text(afterLabel).BaseStyle(s.NoWrap(true))
+			})
+		}
+
+		// Divider line
+		if options.Vertical {
+			ui.Box().BaseStyle(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Height(2), s.Margin(-1, 0, 0, 0)).
+				Style(s.Dynamic(func() s.Attr {
+					return s.Of(s.Top(s.Percent(float32(clampFloat64(pos.Get(), 0, 100)))), s.Background(neutrals[0].Alpha(.92)))
+				})).PassThrough(true).AccessHidden(true)
+		} else {
+			ui.Box().BaseStyle(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Width(2), s.Margin(0, 0, 0, -1)).
+				Style(s.Dynamic(func() s.Attr {
+					return s.Of(s.Left(s.Percent(float32(clampFloat64(pos.Get(), 0, 100)))), s.Background(neutrals[0].Alpha(.92)))
+				})).PassThrough(true).AccessHidden(true)
+		}
+
+		// Centered circular handle (keyboard focusable slider)
+		handle := ui.ButtonBase().Role(ui.RoleSlider).Label(label).
+			Range(0, 100, pos.Get).
+			BaseStyle(
+				s.Position(s.Absolute), s.Size(36), s.Margin(-18, 0, 0, -18),
+				s.Radius(Radii.Pill), s.BorderWidth(1),
+				s.Align(s.Center), s.Justify(s.Center), s.Cursor(cursor),
+			).
+			Style(s.Dynamic(func() s.Attr {
+				t := tokens()
+				p := float32(clampFloat64(pos.Get(), 0, 100))
+				posAttr := s.Of(s.Left(s.Percent(p)), s.Top(s.Percent(50)))
+				if options.Vertical {
+					posAttr = s.Of(s.Top(s.Percent(p)), s.Left(s.Percent(50)))
+				}
+				return s.Of(posAttr, s.Background(t.SurfaceRaised), s.BorderColor(t.BorderStrong), s.TextColor(t.Foreground), t.Shadows.RaisedAttr())
+			})).
+			OnKey(func(k ui.KeyEvent) bool {
+				step := 1.0
+				if k.Mods&ui.Shift != 0 {
+					step = 10.0
+				}
+				cur := pos.Peek()
+				switch k.Key {
+				case ui.KeyLeft, ui.KeyUp:
+					pos.Set(clampFloat64(cur-step, 0, 100))
+					return true
+				case ui.KeyRight, ui.KeyDown:
+					pos.Set(clampFloat64(cur+step, 0, 100))
+					return true
+				case ui.KeyHome:
+					pos.Set(0)
+					return true
+				case ui.KeyEnd:
+					pos.Set(100)
+					return true
+				}
+				return false
+			})
+
+		handle.Children(func() {
+			icon := lucide.ChevronsLeftRight()
+			if options.Vertical {
+				icon = lucide.ChevronsUpDown()
+			}
+			ui.Icon(icon).BaseStyle(s.Size(16)).AccessHidden(true)
+		})
+	})
+}
+
+// ExpandableCardOptions configures ExpandableCard.
+type ExpandableCardOptions struct {
+	Description string
+	Open        *ui.Signal[bool]
+	DefaultOpen bool
+	Leading     func()
+	Footer      func()
+	Style       []s.Attr
+}
+
+// ExpandableCard renders a surface card whose details expand smoothly in place
+// with rotatingChevron and a spring Collapse/Opacity transition respecting ReduceMotion.
+func ExpandableCard(title string, options ExpandableCardOptions, content func()) ui.Element {
+	tokens := CurrentTokens()
+	open := options.Open
+	if open == nil {
+		open = ui.NewSignal(options.DefaultOpen)
+	}
+
+	var trigger ui.Element
+	card := ui.Column().BaseStyle(
+		s.Width(s.Fill), s.Radius(Radii.Panel), s.BorderWidth(1), s.Overflow(s.Clip), s.NoShrink(true),
+		ui.Animate(&ui.Transition{Animation: defaults.Spring.Smooth, Colors: true, Shadow: true}),
+	).Style(s.Dynamic(func() s.Attr {
+		t := tokens()
+		if open.Get() {
+			return s.Of(s.Background(t.Surface), s.BorderColor(t.BorderStrong), s.TextColor(t.Foreground), t.Shadows.RaisedAttr())
+		}
+		return s.Of(s.Background(t.Surface), s.BorderColor(t.Border), s.TextColor(t.Foreground), t.Shadows.RestingAttr())
+	})).Style(options.Style...).OnKey(func(k ui.KeyEvent) bool {
+		if k.Key == ui.KeyEscape && k.Mods == 0 && open.Peek() {
+			open.Set(false)
+			if trigger.Valid() {
+				trigger.Focus()
+			}
+			return true
+		}
+		return false
+	})
+
+	return card.Children(func() {
+		trigger = ui.ButtonBase().Role(ui.RoleButton).Label(title).Expanded(open.Get).
+			BaseStyle(
+				s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween),
+				s.Width(s.Fill), s.Padding(16, 18), s.Gap(12), s.Cursor(s.CursorPointer), inputMotion,
+			).
+			Style(s.Dynamic(func() s.Attr {
+				t := tokens()
+				return s.Of(s.Background(s.Transparent), s.Hover(s.Background(t.SurfaceMuted.Alpha(.6))))
+			})).
+			OnClick(func() { open.Set(!open.Peek()) }).
+			Children(func() {
+				ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(12), s.Grow(1), s.MinWidth(0)).Children(func() {
+					if options.Leading != nil {
+						options.Leading()
+					}
+					ui.Column().BaseStyle(s.Gap(3), s.Grow(1), s.MinWidth(0)).Children(func() {
+						ui.Text(title).BaseStyle(s.FontSize(TypeScale.Base), s.FontWeight(TypeScale.HeadingWeight)).
+							Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+						if options.Description != "" {
+							ui.Text(options.Description).BaseStyle(s.FontSize(TypeScale.XS)).
+								Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
+						}
+					})
+				})
+				rotatingChevron(open.Get, tokens)
+			})
+
+		ui.Show(open, func() {
+			ui.Column().BaseStyle(
+				s.Width(s.Fill), s.MinWidth(0), s.Padding(0, 18, 18, 18), s.Gap(12),
+				ui.Animate(&ui.Transition{Animation: defaults.Spring.Smooth, Opacity: true, Height: true}),
+				s.Enter(s.Collapse(true), s.Opacity(0)),
+				s.Exit(s.Collapse(true), s.Opacity(0)),
+			).Children(func() {
+				Separator()
+				if content != nil {
+					content()
+				}
+				if options.Footer != nil {
+					ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.End), s.Gap(8), s.Width(s.Fill)).
+						Children(options.Footer)
+				}
+			})
+		})
+	})
+}
+
+// AnimatedCounterOptions configures AnimatedCounter.
+type AnimatedCounterOptions struct {
+	Label     string
+	Prefix    string
+	Suffix    string
+	Decimals  int
+	NoComma   bool
+	Style     []s.Attr
+	TextStyle []s.Attr
+}
+
+func formatGroupedFloat(v float64, decimals int, commas bool) string {
+	if math.IsNaN(v) || math.IsInf(v, 0) {
+		return "0"
+	}
+	if decimals < 0 {
+		decimals = 0
+	}
+	neg := v < 0
+	if neg {
+		v = -v
+	}
+	raw := strconv.FormatFloat(v, 'f', decimals, 64)
+	intPart, fracPart, hasDot := strings.Cut(raw, ".")
+	if commas && len(intPart) > 3 {
+		var b strings.Builder
+		lead := len(intPart) % 3
+		if lead == 0 {
+			lead = 3
+		}
+		b.WriteString(intPart[:lead])
+		for i := lead; i < len(intPart); i += 3 {
+			b.WriteByte(',')
+			b.WriteString(intPart[i : i+3])
+		}
+		intPart = b.String()
+	}
+	var out strings.Builder
+	if neg {
+		out.WriteByte('-')
+	}
+	out.WriteString(intPart)
+	if hasDot {
+		out.WriteByte('.')
+		out.WriteString(fracPart)
+	}
+	return out.String()
+}
+
+// AnimatedCounter displays a reactive tabular-nums numeric readout that smoothly
+// interpolates to each new target value (or snaps immediately under ReduceMotion).
+func AnimatedCounter[Value ui.FloatValue](value Value, options AnimatedCounterOptions) ui.Element {
+	tokens := CurrentTokens()
+	read := readFloatValue(value)
+	initial := ui.Untrack(read)
+	fromVal := initial
+	toVal := initial
+	var progress *ui.Animated
+	switch any(value).(type) {
+	case float64, float32, int:
+		// Static constant value: no Watch needed.
+	default:
+		progress = ui.NewAnimated(1, defaults.Spring.Smooth)
+		ui.Watch(read, func(next, _ float64) {
+			if next == toVal {
+				return
+			}
+			cur := fromVal + (toVal-fromVal)*float64(progress.Peek())
+			fromVal = cur
+			toVal = next
+			progress.Jump(0)
+			progress.Animate(1, defaults.Spring.Smooth)
+		})
+	}
+
+	formatted := func() string {
+		current := toVal
+		if progress != nil {
+			t := float64(progress.Get())
+			current = fromVal + (toVal-fromVal)*t
+			if t >= 1 {
+				current = toVal
+			}
+		}
+		return options.Prefix + formatGroupedFloat(current, options.Decimals, !options.NoComma) + options.Suffix
+	}
+
+	return ui.Column().BaseStyle(s.Gap(2), s.NoShrink(true)).Style(options.Style...).Children(func() {
+		if options.Label != "" {
+			ui.Text(options.Label).BaseStyle(s.FontSize(TypeScale.XS)).
+				Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
+		}
+		ui.Text(formatted).
+			BaseStyle(
+				s.FontSize(TypeScale.XL2), s.FontWeight(TypeScale.HeadingWeight),
+				s.FontFeatures("tnum"), s.LetterSpacing(-0.5), s.NoWrap(true),
+			).
+			Style(s.TextColor(func() s.Color { return tokens().Foreground })).
+			Style(options.TextStyle...)
+	})
+}
+
+var textShimmerShader = shader.MustCompile(`package main
+
+var Phase float
+var BaseColor vec4
+var HighlightColor vec4
+
+func ColorEffect(pos vec2, color vec4) vec4 {
+	if color.a <= 0.0 {
+		return color
+	}
+	w := max(rectSize().x, 1.0)
+	u := pos.x / w
+	center := Phase*1.6 - 0.3
+	dist := abs(u - center)
+	band := 1.0 - smoothstep(0.0, 0.24, dist)
+	rgb := mix(BaseColor.rgb, HighlightColor.rgb, band)
+	return vec4(rgb * color.a, color.a)
+}
+`)
+
+// TextShimmerOptions configures TextShimmer.
+type TextShimmerOptions struct {
+	Active   func() bool
+	Duration time.Duration
+	Style    []s.Attr
+}
+
+// TextShimmer renders an AI thinking/loading status line with a smooth GPU/CPU
+// ColorEffect light sweep across the glyphs, gracefully falling back to static
+// TextSecondary under ReduceMotion.
+func TextShimmer[Text ui.StringValue](text Text, options TextShimmerOptions) ui.Element {
+	tokens := CurrentTokens()
+	window := ui.Current()
+	dur := options.Duration
+	if dur <= 0 {
+		dur = 1800 * time.Millisecond
+	}
+	loop := ui.Loop(dur, ui.Linear)
+	readText := readStringValue(text)
+
+	isActive := func() bool {
+		if options.Active == nil {
+			return true
+		}
+		return options.Active()
+	}
+
+	el := ui.Text(readText).
+		BaseStyle(s.FontSize(TypeScale.SM), s.FontWeight(TypeScale.LabelWeight), s.NoWrap(true)).
+		Style(s.Dynamic(func() s.Attr {
+			t := tokens()
+			if !isActive() {
+				return s.TextColor(t.Foreground)
+			}
+			if window.Preferences().ReduceMotion {
+				return s.TextColor(t.TextSecondary)
+			}
+			return s.TextColor(neutrals[0])
+		})).
+		Style(options.Style...)
+
+	ui.Effect(func() {
+		t := tokens()
+		active := isActive()
+		reduced := window.Preferences().ReduceMotion
+		if !active || reduced {
+			el.Effect(nil)
+			return
+		}
+		phase := loop.Get()
+		el.Effect(textShimmerShader.Effect(shader.Options{
+			Uniforms: map[string]any{
+				"Phase":          phase,
+				"BaseColor":      t.TextMuted,
+				"HighlightColor": t.Foreground,
+			},
+		}))
+	})
+
+	return el
+}

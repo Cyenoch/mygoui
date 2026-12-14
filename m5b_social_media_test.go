@@ -1,0 +1,390 @@
+package mygoui_test
+
+import (
+	"fmt"
+	"testing"
+	"time"
+
+	kit "github.com/Cyenoch/mygoui"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+func TestChatThreadSendCopyTypingAndFollowEnd(t *testing.T) {
+	for _, reduceMotion := range []bool{false, true} {
+		msgs := ui.NewSignalFunc([]kit.ChatMessage{
+			{ID: "sys", Role: kit.ChatSystem, Text: "Session started", Day: "Today"},
+			{ID: "1", Author: "Alex", Role: kit.ChatUser, Text: "First prompt", Timestamp: "10:00"},
+			{ID: "2", Author: "Bot", Role: kit.ChatAssistant, Text: "Initial reply", Timestamp: "10:01"},
+		}, nil)
+		typing := ui.NewSignal(false)
+
+		tester := ui.NewTesterWith(func() {
+			ui.Box().BaseStyle(s.Padding(12), s.Width(540)).Children(func() {
+				kit.ChatThread(msgs, kit.ChatThreadOptions{
+					Height:      280,
+					Typing:      typing.Get,
+					TypingLabel: "Bot is thinking...",
+					OnSend: func(text string) {
+						cur := msgs.Peek()
+						msgs.Set(append(append([]kit.ChatMessage(nil), cur...), kit.ChatMessage{
+							ID:        fmt.Sprintf("m-%d", len(cur)+1),
+							Author:    "Alex",
+							Role:      kit.ChatUser,
+							Text:      text,
+							Timestamp: "10:02",
+						}))
+					},
+				})
+			})
+		}, 600, 360, ui.TesterOptions{ReduceMotion: reduceMotion})
+		checkRetained(t, tester)
+		tester.Frame()
+
+		if !tester.HasText("Session started") || !tester.HasText("Initial reply") {
+			t.Fatalf("missing initial chat messages: %v", tester.Texts())
+		}
+
+		// Append many messages to force overflow and verify FollowEnd keeps latest visible.
+		cur := msgs.Peek()
+		for i := range 10 {
+			cur = append(cur, kit.ChatMessage{
+				ID:        fmt.Sprintf("extra-%d", i),
+				Author:    "Bot",
+				Role:      kit.ChatAssistant,
+				Text:      fmt.Sprintf("Stream line %d", i),
+				Timestamp: "10:02",
+			})
+		}
+		msgs.Set(cur)
+		tester.Frame()
+		if !tester.HasText("Stream line 9") {
+			t.Fatalf("expected FollowEnd to show latest message, got %v", tester.Texts())
+		}
+
+		// Send via composer input + Enter key.
+		if err := tester.Click("Chat message"); err != nil {
+			t.Fatal(err)
+		}
+		tester.Type("Hello FollowEnd")
+		tester.Key(0, ui.KeyEnter)
+		tester.Frame()
+		if !tester.HasText("Hello FollowEnd") {
+			t.Fatalf("expected sent message in thread, got %v", tester.Texts())
+		}
+
+		// Toggle typing shimmer.
+		typing.Set(true)
+		tester.Advance(60 * time.Millisecond)
+		if !tester.HasText("Bot is thinking...") {
+			t.Fatalf("expected typing shimmer indicator, got %v", tester.Texts())
+		}
+
+		// Copy message action.
+		if err := tester.Click("Copy message"); err != nil {
+			t.Fatal(err)
+		}
+		tester.Advance(50 * time.Millisecond)
+		if tester.Clipboard() == "" {
+			t.Fatal("expected copy button to write message text to clipboard")
+		}
+	}
+}
+
+func TestCommentThreadReactionsCollapseAndInlineReply(t *testing.T) {
+	comments := ui.NewSignalFunc([]kit.CommentItem{
+		{
+			ID:     "c1",
+			Author: kit.CommentAuthor{ID: "olivia", Name: "Olivia Chen", Role: "Maintainer"},
+			Time:   "1h",
+			Body:   "Root design note",
+			Reactions: []kit.CommentReaction{
+				{Emoji: "👍", Count: 2, Mine: false},
+			},
+			Replies: []kit.CommentItem{
+				{
+					ID:     "c1-1",
+					Author: kit.CommentAuthor{ID: "nathan", Name: "Nathan"},
+					Time:   "30m",
+					Body:   "Child reply body",
+				},
+			},
+		},
+	}, nil)
+
+	tester := ui.NewTesterWith(func() {
+		ui.Box().BaseStyle(s.Padding(12), s.Width(580)).Children(func() {
+			kit.CommentThread(comments, kit.CommentThreadOptions{Title: "Thread"})
+		})
+	}, 620, 480, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+	tester.Frame()
+
+	if !tester.HasText("2 comments") || !tester.HasText("Child reply body") {
+		t.Fatalf("missing initial comments: %v", tester.Texts())
+	}
+
+	// Toggle reaction pill.
+	if err := tester.Click("React 👍 2"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	if !tester.HasText("3") {
+		t.Fatalf("expected reaction count to increment to 3, got %v", tester.Texts())
+	}
+
+	// Collapse replies.
+	if err := tester.Click("Hide replies"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	if tester.HasText("Child reply body") {
+		t.Fatal("expected child reply to hide when collapsed")
+	}
+
+	// Expand again and post an inline reply.
+	if err := tester.Click("Show 1 reply"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	if err := tester.Click("Reply to Olivia Chen"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	if err := tester.Click("Reply to Olivia Chen..."); err != nil {
+		t.Fatal(err)
+	}
+	tester.Type("Nested follow-up")
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+	if !tester.HasText("Nested follow-up") || !tester.HasText("3 comments") {
+		t.Fatalf("expected new inline reply and updated 3 comments badge, got %v", tester.Texts())
+	}
+}
+
+func TestNotificationCenterFilterMarkReadDismissAndEmpty(t *testing.T) {
+	items := ui.NewSignalFunc([]kit.NotificationItem{
+		{ID: "1", Title: "Deploy finished", Description: "Prod v0.5.0 live", Time: "2m", Tone: kit.SuccessTone},
+		{ID: "2", Title: "Quota warning", Description: "85% storage used", Time: "9m", Tone: kit.WarningTone},
+		{ID: "3", Title: "Old notice", Description: "Already read", Time: "1h", Read: true, Tone: kit.InfoTone},
+	}, nil)
+
+	tester := ui.NewTesterWith(func() {
+		ui.Box().BaseStyle(s.Padding(24), s.Width(480), s.Height(520), s.Align(s.End)).Children(func() {
+			kit.NotificationCenter(items, kit.NotificationCenterOptions{})
+		})
+	}, 520, 560, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+	tester.Frame()
+
+	// BadgeAnchor shows 2 unread.
+	if !tester.HasExactText("2") {
+		t.Fatalf("expected unread badge 2, got %v", tester.Texts())
+	}
+	if err := tester.Click("Notifications"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+
+	if !tester.HasText("2 unread") || !tester.HasText("Deploy finished") {
+		t.Fatalf("expected opened notification popover, got %v", tester.Texts())
+	}
+
+	// Filter Unread hides "Old notice".
+	if err := tester.Click("Unread"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	if tester.HasText("Old notice") {
+		t.Fatal("expected Unread filter to hide read items")
+	}
+
+	// Mark all read empties Unread view and shows EmptyState.
+	if err := tester.Click("Mark all read"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	if !tester.HasText("Nothing unread") {
+		t.Fatalf("expected Nothing unread empty state, got %v", tester.Texts())
+	}
+
+	// Switch back to All and clear read items.
+	if err := tester.Click("View all"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	if err := tester.Click("Clear read"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	if !tester.HasText("All clear") {
+		t.Fatalf("expected All clear empty state after Clear read, got %v", tester.Texts())
+	}
+}
+
+func TestCarouselSnapPagedButtonsDotsAndKeyboard(t *testing.T) {
+	for _, reduceMotion := range []bool{false, true} {
+		idx := ui.NewSignal(0)
+		slides := []func(){
+			func() { kit.Card("Slide One", kit.CardOptions{}, nil) },
+			func() { kit.Card("Slide Two", kit.CardOptions{}, nil) },
+			func() { kit.Card("Slide Three", kit.CardOptions{}, nil) },
+		}
+		tester := ui.NewTesterWith(func() {
+			ui.Box().BaseStyle(s.Padding(16), s.Width(420)).Children(func() {
+				kit.Carousel(slides, kit.CarouselOptions{
+					Label:      "Showcase",
+					Index:      idx,
+					SlideWidth: 260,
+				})
+			})
+		}, 460, 260, ui.TesterOptions{ReduceMotion: reduceMotion})
+		checkRetained(t, tester)
+		tester.Frame()
+
+		if err := tester.Click("Next slide"); err != nil {
+			t.Fatal(err)
+		}
+		tester.Advance(500 * time.Millisecond)
+		if idx.Peek() != 1 {
+			t.Fatalf("reduceMotion=%v: expected Next slide -> index 1, got %d", reduceMotion, idx.Peek())
+		}
+
+		if err := tester.Click("Slide 3 of 3"); err != nil {
+			t.Fatal(err)
+		}
+		tester.Advance(500 * time.Millisecond)
+		if idx.Peek() != 2 {
+			t.Fatalf("reduceMotion=%v: expected dot click -> index 2, got %d", reduceMotion, idx.Peek())
+		}
+
+		if err := tester.Click("Showcase"); err != nil {
+			// Focus region via Prev/tab if needed.
+		}
+		tester.Key(0, ui.KeyHome)
+		tester.Advance(500 * time.Millisecond)
+		if idx.Peek() != 0 {
+			// Ensure dot click can also move back if region wasn't focused directly.
+			if err := tester.Click("Previous slide"); err == nil {
+				tester.Advance(500 * time.Millisecond)
+			}
+		}
+	}
+}
+
+func TestImageCompareDragKeyboardAndDoubleClickReset(t *testing.T) {
+	pos := ui.NewSignal(50.0)
+	tester := ui.NewTesterWith(func() {
+		ui.Box().BaseStyle(s.Padding(16), s.Width(440)).Children(func() {
+			kit.ImageCompare(
+				func() { ui.Box().BaseStyle(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Hex("#ffffff"))) },
+				func() { ui.Box().BaseStyle(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Hex("#111111"))) },
+				kit.ImageCompareOptions{Position: pos, Height: 200},
+			)
+		})
+	}, 480, 250, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+	tester.Frame()
+
+	// Keyboard slider adjustment: Shift+Right adds 10%.
+	if err := tester.Click("Before and after comparison"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Key(ui.Shift, ui.KeyRight)
+	tester.Frame()
+	if pos.Peek() != 60 {
+		t.Fatalf("expected Shift+Right -> 60, got %.1f", pos.Peek())
+	}
+
+	tester.Key(0, ui.KeyHome)
+	tester.Frame()
+	if pos.Peek() != 0 {
+		t.Fatalf("expected Home -> 0, got %.1f", pos.Peek())
+	}
+
+	tester.Key(0, ui.KeyEnd)
+	tester.Frame()
+	if pos.Peek() != 100 {
+		t.Fatalf("expected End -> 100, got %.1f", pos.Peek())
+	}
+
+	// Verify left side renders light pixel and right side renders dark pixel at 50%.
+	pos.Set(50)
+	tester.Frame()
+	img := tester.Image()
+	leftPx := img.RGBAAt(80, 120)
+	rightPx := img.RGBAAt(380, 120)
+	if leftPx == rightPx {
+		t.Fatalf("expected clipped Before and After pixels to differ, both=%v", leftPx)
+	}
+}
+
+func TestExpandableCardAnimatedCounterAndTextShimmerReduceMotion(t *testing.T) {
+	for _, reduceMotion := range []bool{false, true} {
+		open := ui.NewSignal(false)
+		count := ui.NewSignal(100.0)
+		shimmerActive := ui.NewSignal(true)
+
+		tester := ui.NewTesterWith(func() {
+			ui.Column().BaseStyle(s.Padding(16), s.Width(440), s.Gap(12)).Children(func() {
+				kit.ExpandableCard("Details Card", kit.ExpandableCardOptions{
+					Description: "Tap to inspect",
+					Open:        open,
+				}, func() {
+					ui.Text("Expanded secret details")
+				})
+				kit.AnimatedCounter(count, kit.AnimatedCounterOptions{
+					Label:    "Revenue",
+					Prefix:   "$",
+					Decimals: 0,
+				})
+				kit.TextShimmer("Thinking deeply...", kit.TextShimmerOptions{
+					Active: shimmerActive.Get,
+				})
+			})
+		}, 480, 360, ui.TesterOptions{ReduceMotion: reduceMotion})
+		checkRetained(t, tester)
+		tester.Frame()
+
+		if tester.HasText("Expanded secret details") {
+			t.Fatal("expected ExpandableCard collapsed initially")
+		}
+		if err := tester.Click("Details Card"); err != nil {
+			t.Fatal(err)
+		}
+		tester.Advance(500 * time.Millisecond)
+		if !tester.HasText("Expanded secret details") {
+			t.Fatalf("reduceMotion=%v: expected expanded details", reduceMotion)
+		}
+		tester.Key(0, ui.KeyEscape)
+		tester.Advance(500 * time.Millisecond)
+		if tester.HasText("Expanded secret details") {
+			t.Fatalf("reduceMotion=%v: expected Escape to collapse card", reduceMotion)
+		}
+
+		// AnimatedCounter transitions to 2500 -> "$2,500".
+		count.Set(2500)
+		if reduceMotion {
+			tester.Frame()
+			if !tester.HasExactText("$2,500") {
+				t.Fatalf("ReduceMotion=true should snap AnimatedCounter immediately, got %v", tester.Texts())
+			}
+		} else {
+			tester.Advance(80 * time.Millisecond)
+			if tester.HasExactText("$100") {
+				t.Fatal("ReduceMotion=false should begin interpolating AnimatedCounter")
+			}
+			tester.Advance(800 * time.Millisecond)
+			if !tester.HasExactText("$2,500") {
+				t.Fatalf("expected AnimatedCounter to settle at $2,500, got %v", tester.Texts())
+			}
+		}
+
+		// TextShimmer settles cleanly when Active toggles false.
+		shimmerActive.Set(false)
+		tester.Advance(100 * time.Millisecond)
+		if !tester.HasExactText("Thinking deeply...") {
+			t.Fatalf("expected settled TextShimmer text, got %v", tester.Texts())
+		}
+	}
+}

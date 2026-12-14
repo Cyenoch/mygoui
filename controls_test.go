@@ -77,3 +77,38 @@ func TestButtonTracksDynamicThemeScope(t *testing.T) {
 	tester.Advance(time.Second)
 	checkColor(t, tester, int(btn.X)+8, int(btn.Center().Y), kit.Palette(true, kit.Violet).Foreground)
 }
+
+func TestButtonPrimaryDisabledContrastInDarkBlue(t *testing.T) {
+	tokens := kit.Palette(true, kit.Blue)
+	tester := ui.NewTesterWith(func() {
+		kit.ThemeScope(tokens.Theme(), func() {
+			ui.Row().BaseStyle(s.Padding(16), s.Background(tokens.Background)).Children(func() {
+				kit.Button("Continue", kit.ButtonOptions{Variant: kit.Primary}).Disabled(true)
+			})
+		})
+	}, 260, 100, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+	tester.Frame()
+
+	btn, ok := tester.Find("Continue")
+	if !ok {
+		t.Fatal("missing disabled Primary button")
+	}
+	img := tester.Image()
+	bg := img.RGBAAt(int(btn.X)+6, int(btn.Center().Y))
+	bgLum := luminance(s.RGB(bg.R, bg.G, bg.B))
+	// Find the darkest glyph pixel inside the button label region (dark ink on light monochrome fill).
+	minLum := 1.0
+	for y := int(btn.Y) + 6; y < int(btn.Y+btn.H)-6; y++ {
+		for x := int(btn.X) + 12; x < int(btn.X+btn.W)-12; x++ {
+			px := img.RGBAAt(x, y)
+			if l := luminance(s.RGB(px.R, px.G, px.B)); l < minLum {
+				minLum = l
+			}
+		}
+	}
+	ratio := (max(bgLum, minLum) + .05) / (min(bgLum, minLum) + .05)
+	if ratio < 4.5 {
+		t.Fatalf("dark kit.Blue disabled Primary contrast too low: %.2f (bg=%v, bgLum=%.4f, inkLum=%.4f)", ratio, bg, bgLum, minLum)
+	}
+}

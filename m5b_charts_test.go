@@ -1,0 +1,247 @@
+package mygoui_test
+
+import (
+	"slices"
+	"testing"
+	"time"
+
+	kit "github.com/Cyenoch/mygoui"
+	"github.com/Cyenoch/mygoui/internal/gallery"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+func TestGalleryM5bTotal110Pages(t *testing.T) {
+	pages := gallery.Pages()
+	if len(pages) != 110 {
+		t.Fatalf("expected 110 registered Gallery pages in v0.5.0, got %d", len(pages))
+	}
+	required := []string{
+		"ChatThread", "CommentThread", "NotificationCenter", "Carousel",
+		"ImageCompare", "ExpandableCard", "AnimatedCounter", "TextShimmer",
+		"LineChart", "BarChart", "DonutChart", "Sparkline", "Gauge", "ActivityHeatmap",
+	}
+	for _, id := range required {
+		if !slices.Contains(pages, id) {
+			t.Fatalf("missing M5b page %q in Gallery registry", id)
+		}
+	}
+}
+
+func TestLineChartLegendToggleAndHoverSelect(t *testing.T) {
+	pts := []kit.LinePoint{
+		{Label: "Day 1", AxisLabel: "D1", Values: map[string]float64{"a": 100, "b": 40}},
+		{Label: "Day 2", AxisLabel: "D2", Values: map[string]float64{"a": 180, "b": 90}},
+		{Label: "Day 3", AxisLabel: "D3", Values: map[string]float64{"a": 240, "b": 120}},
+	}
+	hovered := -1
+	tester := ui.NewTesterWith(func() {
+		ui.Box().BaseStyle(s.Padding(16), s.Width(540)).Children(func() {
+			kit.LineChart(pts, []kit.LineSeries{
+				{Key: "a", Label: "Primary"},
+				{Key: "b", Label: "Baseline", Dashed: true},
+			}, kit.LineChartOptions{
+				Title:   "Throughput",
+				Unit:    "req",
+				Height:  200,
+				OnHover: func(idx int) { hovered = idx },
+			})
+		})
+	}, 580, 340, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+	tester.Frame()
+
+	if !tester.HasText("Throughput") || !tester.HasText("Primary") || !tester.HasText("Baseline") {
+		t.Fatalf("missing LineChart title or legend: %v", tester.Texts())
+	}
+
+	// Toggle legend item off and verify canvas still paints cleanly.
+	if err := tester.Click("Toggle Baseline"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+
+	// Scrub via keyboard on chart.Select plot area.
+	if err := tester.Click("Throughput"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Key(0, ui.KeyHome)
+	tester.Frame()
+	if hovered != 0 {
+		t.Fatalf("expected KeyHome to select index 0, got %d", hovered)
+	}
+	tester.Key(0, ui.KeyRight)
+	tester.Frame()
+	if hovered != 1 || !tester.HasText("Day 2") {
+		t.Fatalf("expected KeyRight to select index 1 (Day 2), hovered=%d texts=%v", hovered, tester.Texts())
+	}
+}
+
+func TestBarChartGroupedStackedAndAverage(t *testing.T) {
+	hovered := -1
+	tester := ui.NewTesterWith(func() {
+		ui.Column().BaseStyle(s.Padding(16), s.Width(540), s.Gap(16)).Children(func() {
+			kit.BarChart([]kit.BarDatum{
+				{Label: "Mon", Value: 40},
+				{Label: "Tue", Value: 85},
+				{Label: "Wed", Value: 60},
+			}, kit.BarChartOptions{
+				Title:       "Focus",
+				ShowAverage: true,
+				Height:      160,
+				OnHover:     func(idx int) { hovered = idx },
+			})
+			kit.BarChart([]kit.BarDatum{
+				{Label: "Q1", Values: map[string]float64{"cpu": 200, "mem": 120}},
+				{Label: "Q2", Values: map[string]float64{"cpu": 260, "mem": 150}},
+			}, kit.BarChartOptions{
+				Title:   "Stacked Spend",
+				Stacked: true,
+				Series: []kit.BarSeries{
+					{Key: "cpu", Label: "Compute"},
+					{Key: "mem", Label: "Memory"},
+				},
+				Height: 160,
+			})
+		})
+	}, 580, 560, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+	tester.Frame()
+
+	if !tester.HasText("Focus") || !tester.HasText("Stacked Spend") {
+		t.Fatalf("missing BarChart headings: %v", tester.Texts())
+	}
+
+	if err := tester.Click("Focus"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Key(0, ui.KeyEnd)
+	tester.Frame()
+	if hovered != 2 || !tester.HasText("Wed · 60") {
+		t.Fatalf("expected BarChart KeyEnd readout 'Wed · 60', hovered=%d texts=%v", hovered, tester.Texts())
+	}
+}
+
+func TestDonutChartCenterReadoutAndLegendToggle(t *testing.T) {
+	tester := ui.NewTesterWith(func() {
+		ui.Box().BaseStyle(s.Padding(16), s.Width(520)).Children(func() {
+			kit.DonutChart([]kit.DonutSlice{
+				{Key: "a", Label: "Direct", Value: 300},
+				{Key: "b", Label: "Search", Value: 200},
+			}, kit.DonutChartOptions{
+				Title:      "Sources",
+				TotalLabel: "Visits",
+			})
+		})
+	}, 560, 320, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+	tester.Frame()
+
+	if !tester.HasExactText("500") || !tester.HasText("60%") {
+		t.Fatalf("expected total 500 and share 60%%, got %v", tester.Texts())
+	}
+
+	if err := tester.Click("Search"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	if !tester.HasExactText("300") {
+		t.Fatalf("expected total to update to 300 after toggling Search off, got %v", tester.Texts())
+	}
+}
+
+func TestSparklineAndGaugeThresholdsWithReduceMotion(t *testing.T) {
+	for _, reduceMotion := range []bool{false, true} {
+		val := ui.NewSignal(42.0)
+		tester := ui.NewTesterWith(func() {
+			ui.Row().BaseStyle(s.Padding(16), s.Gap(20)).Children(func() {
+				kit.Sparkline([]float64{10, 22, 18, 35, 48}, kit.SparklineOptions{
+					Label:       "Latency",
+					Tone:        kit.BadgeSuccess,
+					Area:        true,
+					Interactive: true,
+					Labels:      []string{"T1", "T2", "T3", "T4", "T5"},
+				})
+				kit.Gauge(val, kit.GaugeOptions{
+					Label: "CPU",
+					Thresholds: []kit.GaugeThreshold{
+						{From: 0, Tone: kit.SuccessTone, Label: "Healthy"},
+						{From: 75, Tone: kit.WarningTone, Label: "Elevated"},
+						{From: 90, Tone: kit.ErrorTone, Label: "Critical"},
+					},
+				})
+			})
+		}, 480, 260, ui.TesterOptions{ReduceMotion: reduceMotion})
+		checkRetained(t, tester)
+		tester.Frame()
+
+		if !tester.HasText("Healthy") || !tester.HasExactText("42") {
+			t.Fatalf("expected Healthy gauge at 42, got %v", tester.Texts())
+		}
+
+		val.Set(94)
+		if reduceMotion {
+			tester.Frame()
+			if !tester.HasText("Critical") || !tester.HasExactText("94") {
+				t.Fatalf("ReduceMotion=true should snap Gauge to 94/Critical, got %v", tester.Texts())
+			}
+		} else {
+			tester.Advance(900 * time.Millisecond)
+			if !tester.HasText("Critical") || !tester.HasExactText("94") {
+				t.Fatalf("expected Gauge to settle at 94/Critical, got %v", tester.Texts())
+			}
+		}
+
+		if err := tester.Click("Latency"); err != nil {
+			t.Fatal(err)
+		}
+		tester.Key(0, ui.KeyHome)
+		tester.Frame()
+	}
+}
+
+func TestActivityHeatmapSelectionAndLegendLevels(t *testing.T) {
+	days := []kit.ActivityDay{
+		{Date: "2025-05-01", Count: 0},
+		{Date: "2025-05-02", Count: 3},
+		{Date: "2025-05-03", Count: 8},
+		{Date: "2025-05-04", Count: 12},
+	}
+	selected := ui.NewSignal("")
+	tester := ui.NewTesterWith(func() {
+		ui.Box().BaseStyle(s.Padding(16), s.Width(540)).Children(func() {
+			kit.ActivityHeatmap(days, kit.ActivityHeatmapOptions{
+				Title:    "Commits",
+				Period:   "May 2025",
+				Unit:     "commit",
+				Selected: selected,
+			})
+		})
+	}, 580, 320, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+	tester.Frame()
+
+	if !tester.HasExactText("23") || !tester.HasText("commits in May 2025") {
+		t.Fatalf("expected 23 commits summary, got %v", tester.Texts())
+	}
+
+	// Click legend swatch level 4 and verify caption shows count of days at that tier.
+	if err := tester.Click("Activity level 4"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	if !tester.HasText("1 day with") {
+		t.Fatalf("expected legend level 4 caption '1 day with ...', got %v", tester.Texts())
+	}
+
+	// Keyboard navigate heatmap grid and select a cell.
+	if err := tester.Click("23 commits in May 2025"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Key(0, ui.KeyLeft)
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+	if selected.Peek() == "" {
+		t.Fatal("expected Enter on ActivityHeatmap grid to select a date")
+	}
+}
