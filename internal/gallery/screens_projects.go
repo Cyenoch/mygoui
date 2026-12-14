@@ -195,7 +195,9 @@ func renderKanbanBoardScreen() {
 							Leading: func() { ui.Icon(lucide.Share2()).BaseStyle(s.Size(13)).AccessHidden(true) },
 							Style:   []s.Attr{s.MinHeight(30), s.Height(30), s.Radius(9)},
 						},
-					}).OnClick(notifyAction("Copied Checkout v3 board link"))
+					}).OnClick(func() {
+						win.AddToast(ui.Toast{Title: "Copied " + nav.Peek() + " board link"})
+					})
 
 					kit.Button("New issue", kit.ButtonOptions{
 						Variant: kit.Primary,

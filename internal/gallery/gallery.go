@@ -414,7 +414,7 @@ func ViewWith(opts Options) {
 	kit.KitProvider(state.appearance, func() {
 		renderTopBar(state)
 
-		// 1. Unified 3-column workspace for Components and Blocks
+		// 1. Unified 3-column workspace for Components, Blocks, and Screens
 		ui.Column().
 			BaseStyle(
 				s.Width(s.Fill), s.Grow(1), s.MinWidth(0), s.MinHeight(0),

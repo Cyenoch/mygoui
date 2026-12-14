@@ -126,14 +126,14 @@ _, err := db.Exec("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;")`,
 			},
 		},
 		{
-			ID: "th-4", Title: "Sidebar focus ring fix", Time: "Yesterday",
+			ID: "th-4", Title: "Sidebar focus ring fix", Time: "1d",
 			Filename: "sidebar.go", TokensUsed: 15.8,
 			ContextMD: "**Fix:** Keep `FocusWithin` border on container while suppressing duplicate inner text ring.",
 			Snippet: `ed.FocusRing(false)
 shell.Style(s.FocusWithin(s.BorderColor(t.Foreground)))`,
 			Messages: []kit.ChatMessage{
-				{ID: "m-7", Author: "You", Role: kit.ChatUser, Timestamp: "Yesterday", Text: "Sidebar search input draws a double focus outline on Tab."},
-				{ID: "m-8", Author: "Hydrogen 4", Role: kit.ChatAssistant, Timestamp: "Yesterday", Text: "Disable the inner TextInputBase ring with ed.FocusRing(false) and paint focus on the outer pill shell."},
+				{ID: "m-7", Author: "You", Role: kit.ChatUser, Timestamp: "1d", Text: "Sidebar search input draws a double focus outline on Tab."},
+				{ID: "m-8", Author: "Hydrogen 4", Role: kit.ChatAssistant, Timestamp: "1d", Text: "Disable the inner TextInputBase ring with ed.FocusRing(false) and paint focus on the outer pill shell."},
 			},
 			TraceSteps: []map[string]any{
 				{"tool": "ui_inspect", "duration_ms": 12, "status": "ok", "node": "SearchInput"},
@@ -182,6 +182,9 @@ shell.Style(s.FocusWithin(s.BorderColor(t.Foreground)))`,
 		th := currentThread()
 		return []traceKey{{ThreadID: th.ID, MsgCount: len(th.Messages), Model: model.Get()}}
 	}, nil)
+	codeKeyMemo := ui.NewMemoFunc(func() []string {
+		return []string{activeThreadID.Get()}
+	}, slices.Equal[[]string])
 
 	sendPrompt := func(prompt string) {
 		trimmed := strings.TrimSpace(prompt)
@@ -247,8 +250,8 @@ shell.Style(s.FocusWithin(s.BorderColor(t.Foreground)))`,
 		kit.Scaffold(kit.ScaffoldOptions{
 			Embedded:          true,
 			FullWidthTitleBar: true,
-			SidebarWidth:      ui.NewSignal[float32](192),
-			SidebarLimits:     ui.SplitLimits{FirstMin: 155, FirstMax: 230, SecondMin: 260},
+			SidebarWidth:      ui.NewSignal[float32](216),
+			SidebarLimits:     ui.SplitLimits{FirstMin: 170, FirstMax: 260, SecondMin: 260},
 			SidebarCollapsed:  collapsed,
 			TitleBar: kit.TitleBarOptions{
 				Embedded:  true,
@@ -288,7 +291,14 @@ shell.Style(s.FocusWithin(s.BorderColor(t.Foreground)))`,
 						kit.SidebarItem(t.ID, t.Title, kit.SidebarItemOptions{
 							Icon: lucide.MessageSquare(),
 							Trailing: func() {
-								ui.Text(t.Time).BaseStyle(s.FontSize(10.5), s.NoShrink(true)).
+								ui.Text(func() string {
+									for _, item := range threads.Get() {
+										if item.ID == t.ID {
+											return item.Time
+										}
+									}
+									return t.Time
+								}).BaseStyle(s.FontSize(10.5), s.NoShrink(true)).
 									Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
 							},
 						})
@@ -326,17 +336,20 @@ shell.Style(s.FocusWithin(s.BorderColor(t.Foreground)))`,
 							kit.ChatThread(activeMessages, kit.ChatThreadOptions{
 								Label:       "Workbench conversation",
 								Placeholder: "Ask about traces, diffs, or benchmarks...",
-								Height:      250,
+								Height:      292,
 								OnSend:      sendPrompt,
 							})
 
 							kit.SurfaceMuted(func() {
 								kit.MarkdownView(func() string { return currentThread().ContextMD }, kit.MarkdownOptions{})
-								kit.CodeBlock(func() string { return currentThread().Snippet }, kit.CodeBlockOptions{
-									Filename:    "context.go",
-									Language:    "go",
-									LineNumbers: true,
-									NotifyToast: true,
+								ui.For(codeKeyMemo, func(id string) string { return id }, func(_ string) {
+									th := peekThread()
+									kit.CodeBlock(th.Snippet, kit.CodeBlockOptions{
+										Filename:    th.Filename,
+										LineNumbers: true,
+										Wrap:        true,
+										NotifyToast: true,
+									})
 								})
 							}, s.Width(s.Fill), s.Padding(12), s.Gap(8), s.Radius(12))
 						})
@@ -409,6 +422,50 @@ shell.Style(s.FocusWithin(s.BorderColor(t.Foreground)))`,
 	})
 }
 
+type settingsSnapshot struct {
+	WorkspaceName      string
+	Region             string
+	LaunchAtLogin      bool
+	AutoUpdate         bool
+	Domains            []string
+	Density            int
+	FontScale          string
+	TranslucentSidebar bool
+	ReduceMotion       bool
+	CmdPaletteKey      ui.KeyShortcut
+	InspectorKey       ui.KeyShortcut
+	NewWindowKey       ui.KeyShortcut
+	DesktopBanners     bool
+	SoundAlerts        bool
+	DigestFreq         string
+	DNDSchedule        bool
+	Telemetry          bool
+	CrashReports       bool
+	AuditRetention     string
+}
+
+func (a settingsSnapshot) equals(b settingsSnapshot) bool {
+	return a.WorkspaceName == b.WorkspaceName &&
+		a.Region == b.Region &&
+		a.LaunchAtLogin == b.LaunchAtLogin &&
+		a.AutoUpdate == b.AutoUpdate &&
+		slices.Equal(a.Domains, b.Domains) &&
+		a.Density == b.Density &&
+		a.FontScale == b.FontScale &&
+		a.TranslucentSidebar == b.TranslucentSidebar &&
+		a.ReduceMotion == b.ReduceMotion &&
+		a.CmdPaletteKey == b.CmdPaletteKey &&
+		a.InspectorKey == b.InspectorKey &&
+		a.NewWindowKey == b.NewWindowKey &&
+		a.DesktopBanners == b.DesktopBanners &&
+		a.SoundAlerts == b.SoundAlerts &&
+		a.DigestFreq == b.DigestFreq &&
+		a.DNDSchedule == b.DNDSchedule &&
+		a.Telemetry == b.Telemetry &&
+		a.CrashReports == b.CrashReports &&
+		a.AuditRetention == b.AuditRetention
+}
+
 func renderDesktopSettingsScreen() {
 	tokens := kit.CurrentTokens()
 	win := ui.Current()
@@ -442,95 +499,62 @@ func renderDesktopSettingsScreen() {
 	crashReports := ui.NewSignal(true)
 	auditRetention := ui.NewSignal("30 days")
 
-	type settingsSnapshot struct {
-		WorkspaceName      string
-		Region             string
-		LaunchAtLogin      bool
-		AutoUpdate         bool
-		Domains            []string
-		Density            int
-		FontScale          string
-		TranslucentSidebar bool
-		ReduceMotion       bool
-		CmdPaletteKey      ui.KeyShortcut
-		InspectorKey       ui.KeyShortcut
-		NewWindowKey       ui.KeyShortcut
-		DesktopBanners     bool
-		SoundAlerts        bool
-		DigestFreq         string
-		DNDSchedule        bool
-		Telemetry          bool
-		CrashReports       bool
-		AuditRetention     string
-	}
-
-	captureSnapshot := func() settingsSnapshot {
+	readSnapshot := func(peek bool) settingsSnapshot {
+		readStr := func(sig *ui.Signal[string]) string {
+			if peek {
+				return sig.Peek()
+			}
+			return sig.Get()
+		}
+		readBool := func(sig *ui.Signal[bool]) bool {
+			if peek {
+				return sig.Peek()
+			}
+			return sig.Get()
+		}
+		readInt := func(sig *ui.Signal[int]) int {
+			if peek {
+				return sig.Peek()
+			}
+			return sig.Get()
+		}
+		readKey := func(sig *ui.Signal[ui.KeyShortcut]) ui.KeyShortcut {
+			if peek {
+				return sig.Peek()
+			}
+			return sig.Get()
+		}
+		dom := domains.Peek()
+		if !peek {
+			dom = domains.Get()
+		}
 		return settingsSnapshot{
-			WorkspaceName:      workspaceName.Peek(),
-			Region:             region.Peek(),
-			LaunchAtLogin:      launchAtLogin.Peek(),
-			AutoUpdate:         autoUpdate.Peek(),
-			Domains:            slices.Clone(domains.Peek()),
-			Density:            density.Peek(),
-			FontScale:          fontScale.Peek(),
-			TranslucentSidebar: translucentSidebar.Peek(),
-			ReduceMotion:       reduceMotion.Peek(),
-			CmdPaletteKey:      cmdPaletteKey.Peek(),
-			InspectorKey:       inspectorKey.Peek(),
-			NewWindowKey:       newWindowKey.Peek(),
-			DesktopBanners:     desktopBanners.Peek(),
-			SoundAlerts:        soundAlerts.Peek(),
-			DigestFreq:         digestFreq.Peek(),
-			DNDSchedule:        dndSchedule.Peek(),
-			Telemetry:          telemetry.Peek(),
-			CrashReports:       crashReports.Peek(),
-			AuditRetention:     auditRetention.Peek(),
+			WorkspaceName:      readStr(workspaceName),
+			Region:             readStr(region),
+			LaunchAtLogin:      readBool(launchAtLogin),
+			AutoUpdate:         readBool(autoUpdate),
+			Domains:            slices.Clone(dom),
+			Density:            readInt(density),
+			FontScale:          readStr(fontScale),
+			TranslucentSidebar: readBool(translucentSidebar),
+			ReduceMotion:       readBool(reduceMotion),
+			CmdPaletteKey:      readKey(cmdPaletteKey),
+			InspectorKey:       readKey(inspectorKey),
+			NewWindowKey:       readKey(newWindowKey),
+			DesktopBanners:     readBool(desktopBanners),
+			SoundAlerts:        readBool(soundAlerts),
+			DigestFreq:         readStr(digestFreq),
+			DNDSchedule:        readBool(dndSchedule),
+			Telemetry:          readBool(telemetry),
+			CrashReports:       readBool(crashReports),
+			AuditRetention:     readStr(auditRetention),
 		}
 	}
 
-	saved := ui.NewSignalFunc(captureSnapshot(), func(a, b settingsSnapshot) bool {
-		return a.WorkspaceName == b.WorkspaceName &&
-			a.Region == b.Region &&
-			a.LaunchAtLogin == b.LaunchAtLogin &&
-			a.AutoUpdate == b.AutoUpdate &&
-			slices.Equal(a.Domains, b.Domains) &&
-			a.Density == b.Density &&
-			a.FontScale == b.FontScale &&
-			a.TranslucentSidebar == b.TranslucentSidebar &&
-			a.ReduceMotion == b.ReduceMotion &&
-			a.CmdPaletteKey == b.CmdPaletteKey &&
-			a.InspectorKey == b.InspectorKey &&
-			a.NewWindowKey == b.NewWindowKey &&
-			a.DesktopBanners == b.DesktopBanners &&
-			a.SoundAlerts == b.SoundAlerts &&
-			a.DigestFreq == b.DigestFreq &&
-			a.DNDSchedule == b.DNDSchedule &&
-			a.Telemetry == b.Telemetry &&
-			a.CrashReports == b.CrashReports &&
-			a.AuditRetention == b.AuditRetention
-	})
+	saved := ui.NewSignalFunc(readSnapshot(true), (settingsSnapshot).equals)
 
 	isDirty := ui.NewMemo(func() bool {
-		s := saved.Get()
-		return workspaceName.Get() != s.WorkspaceName ||
-			region.Get() != s.Region ||
-			launchAtLogin.Get() != s.LaunchAtLogin ||
-			autoUpdate.Get() != s.AutoUpdate ||
-			!slices.Equal(domains.Get(), s.Domains) ||
-			density.Get() != s.Density ||
-			fontScale.Get() != s.FontScale ||
-			translucentSidebar.Get() != s.TranslucentSidebar ||
-			reduceMotion.Get() != s.ReduceMotion ||
-			cmdPaletteKey.Get() != s.CmdPaletteKey ||
-			inspectorKey.Get() != s.InspectorKey ||
-			newWindowKey.Get() != s.NewWindowKey ||
-			desktopBanners.Get() != s.DesktopBanners ||
-			soundAlerts.Get() != s.SoundAlerts ||
-			digestFreq.Get() != s.DigestFreq ||
-			dndSchedule.Get() != s.DNDSchedule ||
-			telemetry.Get() != s.Telemetry ||
-			crashReports.Get() != s.CrashReports ||
-			auditRetention.Get() != s.AuditRetention
+		return !readSnapshot(false).equals(saved.Get())
 	})
 
 	resetPrefs := func() {
@@ -557,7 +581,7 @@ func renderDesktopSettingsScreen() {
 	}
 
 	savePrefs := func() {
-		saved.Set(captureSnapshot())
+		saved.Set(readSnapshot(true))
 		win.AddToast(ui.Toast{Title: "Preferences saved", Type: "success"})
 	}
 
@@ -577,13 +601,39 @@ func renderDesktopSettingsScreen() {
 		})
 	}
 
+	settingsSectionKeys := []struct {
+		Category string
+		Keywords string
+	}{
+		{"General", "workspace name region launch login auto update domains"},
+		{"Appearance", "density font scale translucent sidebar motion"},
+		{"Shortcuts", "keyboard hotkey command palette inspector window"},
+		{"Notifications", "banners alerts digest do not disturb"},
+		{"Privacy", "telemetry crash reports audit retention cache"},
+	}
+
 	matchesFilter := func(cat string, keywords string) bool {
 		q := strings.ToLower(strings.TrimSpace(query.Get()))
 		if q == "" {
 			return category.Get() == cat
 		}
-		return strings.Contains(strings.ToLower(cat+" "+keywords), q)
+		haystack := strings.ToLower(cat + " " + keywords)
+		for _, field := range strings.Fields(q) {
+			if !strings.Contains(haystack, field) {
+				return false
+			}
+		}
+		return true
 	}
+
+	hasAnyMatch := ui.NewMemo(func() bool {
+		for _, sec := range settingsSectionKeys {
+			if matchesFilter(sec.Category, sec.Keywords) {
+				return true
+			}
+		}
+		return false
+	})
 
 	screenWindowFrame(680, func() {
 		kit.Scaffold(kit.ScaffoldOptions{
@@ -625,7 +675,20 @@ func renderDesktopSettingsScreen() {
 						Style:     []s.Attr{s.Width(s.Fill), s.Grow(1), s.MinHeight(0)},
 					}, func() {
 						ui.Column().BaseStyle(s.Width(s.Fill), s.Padding(18), s.Gap(16), s.MinWidth(0)).Children(func() {
-							ui.Show(func() bool { return matchesFilter("General", "workspace name region launch login auto update domains") }, func() {
+							ui.Show(func() bool { return !hasAnyMatch.Get() }, func() {
+								kit.EmptyState("No matching preferences", kit.NoticeOptions{
+									Description: "Try a different keyword or clear the search filter.",
+									Override: kit.Override{
+										Trailing: func() {
+											kit.Button("Clear filter", kit.ButtonOptions{Variant: kit.Secondary, Size: kit.Small}).OnClick(func() {
+												query.Set("")
+											})
+										},
+									},
+								})
+							})
+
+							ui.Show(func() bool { return matchesFilter("General", settingsSectionKeys[0].Keywords) }, func() {
 								kit.SettingsSection("General", kit.CardOptions{
 									Description: "Workspace identity, default region, startup behavior, and allowed SSO domains.",
 								}, func() {

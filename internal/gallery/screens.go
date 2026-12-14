@@ -214,21 +214,28 @@ func thumbSidebarShell(site string, items []string, activeIdx int, footer string
 	})
 }
 
+func thumbCard(tokens func() kit.Tokens, content func(), attrs ...s.Attr) ui.Element {
+	return ui.Column().
+		BaseStyle(s.BorderWidth(1), s.Radius(7)).
+		Style(s.Dynamic(func() s.Attr {
+			t := tokens()
+			return s.Of(s.Background(t.Surface), s.BorderColor(t.BorderSubtle))
+		})).
+		Style(attrs...).
+		Children(content)
+}
+
 func thumbPillBar(title string, pills []string, tokens func() kit.Tokens) {
 	ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Width(s.Fill)).Children(func() {
 		ui.Text(title).BaseStyle(s.FontSize(9.5), s.FontWeight(kit.TypeScale.LabelWeight), s.SingleLine(true)).
 			Style(s.TextColor(func() s.Color { return tokens().Foreground }))
 		ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Gap(4), s.NoShrink(true)).Children(func() {
 			for _, p := range pills {
-				ui.Box().BaseStyle(s.Padding(2, 6), s.Radius(5), s.BorderWidth(1)).
-					Style(s.Dynamic(func() s.Attr {
-						t := tokens()
-						return s.Of(s.Background(t.Surface), s.BorderColor(t.BorderSubtle))
-					})).
-					Children(func() {
-						ui.Text(p).BaseStyle(s.FontSize(7.5), s.NoWrap(true)).
-							Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
-					})
+				item := p
+				thumbCard(tokens, func() {
+					ui.Text(item).BaseStyle(s.FontSize(7.5), s.NoWrap(true)).
+						Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+				}, s.Padding(2, 6), s.Radius(5))
 			}
 		})
 	})
@@ -245,51 +252,38 @@ func renderThumbMetrics(tokens func() kit.Tokens) {
 				{"Bounce", "41.9%"},
 			}
 			for _, k := range kpis {
-				ui.Column().BaseStyle(s.Grow(1), s.Basis(0), s.Padding(5, 6), s.Radius(6), s.BorderWidth(1), s.Gap(2)).
-					Style(s.Dynamic(func() s.Attr {
-						t := tokens()
-						return s.Of(s.Background(t.Surface), s.BorderColor(t.BorderSubtle))
-					})).
-					Children(func() {
-						ui.Text(k.l).BaseStyle(s.FontSize(7.5), s.SingleLine(true)).
-							Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
-						ui.Text(k.v).BaseStyle(s.FontSize(9.5), s.FontWeight(kit.TypeScale.HeadingWeight), s.FontFeatures("tnum"), s.SingleLine(true)).
-							Style(s.TextColor(func() s.Color { return tokens().Foreground }))
-					})
+				kpi := k
+				thumbCard(tokens, func() {
+					ui.Text(kpi.l).BaseStyle(s.FontSize(7.5), s.SingleLine(true)).
+						Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+					ui.Text(kpi.v).BaseStyle(s.FontSize(9.5), s.FontWeight(kit.TypeScale.HeadingWeight), s.FontFeatures("tnum"), s.SingleLine(true)).
+						Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+				}, s.Grow(1), s.Basis(0), s.Padding(5, 6), s.Radius(6), s.Gap(2))
 			}
 		})
-		ui.Box().BaseStyle(s.Width(s.Fill), s.Height(78), s.Padding(6, 8), s.Radius(7), s.BorderWidth(1)).
-			Style(s.Dynamic(func() s.Attr {
-				t := tokens()
-				return s.Of(s.Background(t.Surface), s.BorderColor(t.BorderSubtle))
-			})).
-			Children(func() {
-				kit.Sparkline([]float64{28, 34, 31, 39, 44, 41, 49, 53, 50, 58, 64, 62, 71}, kit.SparklineOptions{
-					Label: "Metrics thumbnail sparkline",
-					Tone:  kit.BadgeSky,
-					Area:  true,
-					Style: []s.Attr{s.Width(s.Fill), s.Height(62)},
-				})
+		thumbCard(tokens, func() {
+			kit.Sparkline([]float64{28, 34, 31, 39, 44, 41, 49, 53, 50, 58, 64, 62, 71}, kit.SparklineOptions{
+				Label: "Metrics thumbnail sparkline",
+				Tone:  kit.BadgeSky,
+				Area:  true,
+				Style: []s.Attr{s.Width(s.Fill), s.Height(62)},
 			})
+		}, s.Width(s.Fill), s.Height(78), s.Padding(6, 8))
 		ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Width(s.Fill), s.Gap(6)).Children(func() {
 			for _, grp := range []struct{ title, a, b string }{
 				{"Top pages", "/pricing", "/docs"},
 				{"Referrers", "Direct", "GitHub"},
 				{"Countries", "US", "DE"},
 			} {
-				ui.Column().BaseStyle(s.Grow(1), s.Basis(0), s.Padding(5, 7), s.Radius(6), s.BorderWidth(1), s.Gap(3)).
-					Style(s.Dynamic(func() s.Attr {
-						t := tokens()
-						return s.Of(s.Background(t.Surface), s.BorderColor(t.BorderSubtle))
-					})).
-					Children(func() {
-						ui.Text(grp.title).BaseStyle(s.FontSize(7.5), s.FontWeight(kit.TypeScale.LabelWeight)).
-							Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
-						ui.Text(grp.a).BaseStyle(s.FontSize(7.5), s.SingleLine(true)).
-							Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
-						ui.Text(grp.b).BaseStyle(s.FontSize(7.5), s.SingleLine(true)).
-							Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
-					})
+				g := grp
+				thumbCard(tokens, func() {
+					ui.Text(g.title).BaseStyle(s.FontSize(7.5), s.FontWeight(kit.TypeScale.LabelWeight)).
+						Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
+					ui.Text(g.a).BaseStyle(s.FontSize(7.5), s.SingleLine(true)).
+						Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+					ui.Text(g.b).BaseStyle(s.FontSize(7.5), s.SingleLine(true)).
+						Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+				}, s.Grow(1), s.Basis(0), s.Padding(5, 7), s.Radius(6), s.Gap(3))
 			}
 		})
 	})
@@ -305,43 +299,32 @@ func renderThumbMarket(tokens func() kit.Tokens) {
 					ui.Text("+1.79%").BaseStyle(s.FontSize(8.5), s.FontWeight(kit.TypeScale.LabelWeight), s.FontFeatures("tnum")).
 						Style(s.TextColor(func() s.Color { return tokens().Success }))
 				})
-				ui.Box().BaseStyle(s.Width(s.Fill), s.Height(112), s.Padding(8), s.Radius(7), s.BorderWidth(1)).
+				thumbCard(tokens, func() {
+					kit.Sparkline([]float64{176, 184, 179, 192, 188, 201, 196, 208, 204, 212}, kit.SparklineOptions{
+						Label: "Market thumbnail sparkline",
+						Tone:  kit.BadgeGreen,
+						Area:  true,
+						Style: []s.Attr{s.Width(s.Fill), s.Height(92)},
+					})
+				}, s.Width(s.Fill), s.Height(112), s.Padding(8))
+			})
+			thumbCard(tokens, func() {
+				ui.Text("Trade NVDA").BaseStyle(s.FontSize(8.5), s.FontWeight(kit.TypeScale.LabelWeight)).
+					Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+				ui.Text("Buy · Market").BaseStyle(s.FontSize(7.5)).
+					Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+				ui.Text("10 shares").BaseStyle(s.FontSize(8), s.FontFeatures("tnum")).
+					Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
+				ui.Spacer()
+				ui.Box().BaseStyle(s.Width(s.Fill), s.Height(20), s.Radius(5), s.Align(s.Center), s.Justify(s.Center)).
 					Style(s.Dynamic(func() s.Attr {
 						t := tokens()
-						return s.Of(s.Background(t.Surface), s.BorderColor(t.BorderSubtle))
+						return s.Of(s.Background(t.Foreground), s.TextColor(t.Background))
 					})).
 					Children(func() {
-						kit.Sparkline([]float64{176, 184, 179, 192, 188, 201, 196, 208, 204, 212}, kit.SparklineOptions{
-							Label: "Market thumbnail sparkline",
-							Tone:  kit.BadgeGreen,
-							Area:  true,
-							Style: []s.Attr{s.Width(s.Fill), s.Height(92)},
-						})
+						ui.Text("Buy 10 NVDA").BaseStyle(s.FontSize(7.5), s.FontWeight(kit.TypeScale.LabelWeight))
 					})
-			})
-			ui.Column().
-				BaseStyle(s.Width(98), s.Padding(7), s.Radius(7), s.BorderWidth(1), s.Gap(5), s.NoShrink(true)).
-				Style(s.Dynamic(func() s.Attr {
-					t := tokens()
-					return s.Of(s.Background(t.Surface), s.BorderColor(t.BorderSubtle))
-				})).
-				Children(func() {
-					ui.Text("Trade NVDA").BaseStyle(s.FontSize(8.5), s.FontWeight(kit.TypeScale.LabelWeight)).
-						Style(s.TextColor(func() s.Color { return tokens().Foreground }))
-					ui.Text("Buy · Market").BaseStyle(s.FontSize(7.5)).
-						Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
-					ui.Text("10 shares").BaseStyle(s.FontSize(8), s.FontFeatures("tnum")).
-						Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
-					ui.Spacer()
-					ui.Box().BaseStyle(s.Width(s.Fill), s.Height(20), s.Radius(5), s.Align(s.Center), s.Justify(s.Center)).
-						Style(s.Dynamic(func() s.Attr {
-							t := tokens()
-							return s.Of(s.Background(t.Foreground), s.TextColor(t.Background))
-						})).
-						Children(func() {
-							ui.Text("Buy 10 NVDA").BaseStyle(s.FontSize(7.5), s.FontWeight(kit.TypeScale.LabelWeight))
-						})
-				})
+			}, s.Width(98), s.Padding(7), s.Gap(5), s.NoShrink(true))
 		})
 	})
 }
@@ -370,19 +353,15 @@ func renderThumbKanban(tokens func() kit.Tokens) {
 						ui.Text(col.name).BaseStyle(s.FontSize(7.5), s.FontWeight(kit.TypeScale.LabelWeight), s.SingleLine(true)).
 							Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
 						for _, id := range col.cards {
-							ui.Column().BaseStyle(s.Width(s.Fill), s.Padding(5), s.Radius(5), s.BorderWidth(1), s.Gap(3)).
-								Style(s.Dynamic(func() s.Attr {
-									t := tokens()
-									return s.Of(s.Background(t.Surface), s.BorderColor(t.BorderSubtle))
-								})).
-								Children(func() {
-									ui.Text(id).BaseStyle(s.FontSize(7), s.FontFeatures("tnum")).
-										Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
-									ui.Box().BaseStyle(s.Width(s.Percent(82)), s.Height(4), s.Radius(2)).
-										Style(s.Background(func() s.Color { return tokens().BorderStrong }))
-									ui.Box().BaseStyle(s.Width(s.Percent(52)), s.Height(4), s.Radius(2)).
-										Style(s.Background(func() s.Color { return tokens().BorderSubtle }))
-								})
+							cardID := id
+							thumbCard(tokens, func() {
+								ui.Text(cardID).BaseStyle(s.FontSize(7), s.FontFeatures("tnum")).
+									Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+								ui.Box().BaseStyle(s.Width(s.Percent(82)), s.Height(4), s.Radius(2)).
+									Style(s.Background(func() s.Color { return tokens().BorderStrong }))
+								ui.Box().BaseStyle(s.Width(s.Percent(52)), s.Height(4), s.Radius(2)).
+									Style(s.Background(func() s.Color { return tokens().BorderSubtle }))
+							}, s.Width(s.Fill), s.Padding(5), s.Radius(5), s.Gap(3))
 						}
 					})
 			}
@@ -399,41 +378,32 @@ func renderThumbProject(tokens func() kit.Tokens) {
 				{"Open tasks", "12"},
 				{"Launch", "30 days"},
 			} {
-				ui.Column().BaseStyle(s.Grow(1), s.Basis(0), s.Padding(6, 7), s.Radius(6), s.BorderWidth(1), s.Gap(2)).
-					Style(s.Dynamic(func() s.Attr {
-						t := tokens()
-						return s.Of(s.Background(t.Surface), s.BorderColor(t.BorderSubtle))
-					})).
-					Children(func() {
-						ui.Text(st.k).BaseStyle(s.FontSize(7.5)).
-							Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
-						ui.Text(st.v).BaseStyle(s.FontSize(10), s.FontWeight(kit.TypeScale.HeadingWeight), s.FontFeatures("tnum")).
-							Style(s.TextColor(func() s.Color { return tokens().Foreground }))
-					})
+				stat := st
+				thumbCard(tokens, func() {
+					ui.Text(stat.k).BaseStyle(s.FontSize(7.5)).
+						Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+					ui.Text(stat.v).BaseStyle(s.FontSize(10), s.FontWeight(kit.TypeScale.HeadingWeight), s.FontFeatures("tnum")).
+						Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+				}, s.Grow(1), s.Basis(0), s.Padding(6, 7), s.Radius(6), s.Gap(2))
 			}
 		})
-		ui.Column().BaseStyle(s.Width(s.Fill), s.Padding(7), s.Radius(7), s.BorderWidth(1), s.Gap(5)).
-			Style(s.Dynamic(func() s.Attr {
-				t := tokens()
-				return s.Of(s.Background(t.Surface), s.BorderColor(t.BorderSubtle))
-			})).
-			Children(func() {
-				for i, task := range []string{"Apple Pay express flow", "Idempotency keys v3", "Address autocomplete"} {
-					done := i == 0
-					ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6)).Children(func() {
-						ui.Box().BaseStyle(s.Size(8), s.Radius(2), s.BorderWidth(1)).
-							Style(s.Dynamic(func() s.Attr {
-								t := tokens()
-								if done {
-									return s.Of(s.Background(t.Success), s.BorderColor(t.Success))
-								}
-								return s.Of(s.Background(s.Transparent), s.BorderColor(t.BorderStrong))
-							}))
-						ui.Text(task).BaseStyle(s.FontSize(8), s.SingleLine(true)).
-							Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
-					})
-				}
-			})
+		thumbCard(tokens, func() {
+			for i, task := range []string{"Apple Pay express flow", "Idempotency keys v3", "Address autocomplete"} {
+				done := i == 0
+				ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6)).Children(func() {
+					ui.Box().BaseStyle(s.Size(8), s.Radius(2), s.BorderWidth(1)).
+						Style(s.Dynamic(func() s.Attr {
+							t := tokens()
+							if done {
+								return s.Of(s.Background(t.Success), s.BorderColor(t.Success))
+							}
+							return s.Of(s.Background(s.Transparent), s.BorderColor(t.BorderStrong))
+						}))
+					ui.Text(task).BaseStyle(s.FontSize(8), s.SingleLine(true)).
+						Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
+				})
+			}
+		}, s.Width(s.Fill), s.Padding(7), s.Gap(5))
 	})
 }
 
@@ -451,33 +421,22 @@ func renderThumbAIWorkbench(tokens func() kit.Tokens) {
 						ui.Text("Why did p95 climb after deploy?").BaseStyle(s.FontSize(8), s.SingleLine(true)).
 							Style(s.TextColor(func() s.Color { return tokens().Foreground }))
 					})
-				ui.Box().BaseStyle(s.Width(s.Fill), s.Padding(7, 8), s.Radius(6), s.BorderWidth(1)).
-					Style(s.Dynamic(func() s.Attr {
-						t := tokens()
-						return s.Of(s.Background(t.Surface), s.BorderColor(t.BorderSubtle))
-					})).
-					Children(func() {
-						ui.Text("Edge probes bypassed connection pool.").BaseStyle(s.FontSize(8), s.MaxLines(2)).
-							Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
-					})
+				thumbCard(tokens, func() {
+					ui.Text("Edge probes bypassed connection pool.").BaseStyle(s.FontSize(8), s.MaxLines(2)).
+						Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
+				}, s.Width(s.Fill), s.Padding(7, 8), s.Radius(6))
 			})
-			ui.Column().
-				BaseStyle(s.Width(96), s.Padding(7), s.Radius(7), s.BorderWidth(1), s.Gap(5), s.NoShrink(true)).
-				Style(s.Dynamic(func() s.Attr {
-					t := tokens()
-					return s.Of(s.Background(t.Surface), s.BorderColor(t.BorderSubtle))
-				})).
-				Children(func() {
-					ui.Text("Tool trace").BaseStyle(s.FontSize(8), s.FontWeight(kit.TypeScale.LabelWeight)).
-						Style(s.TextColor(func() s.Color { return tokens().Foreground }))
-					ui.Text("trace_query: 42ms").BaseStyle(s.Font("monospace"), s.FontSize(7.5)).
-						Style(s.TextColor(func() s.Color { return tokens().Success }))
-					ui.Text("diff_read: 18ms").BaseStyle(s.Font("monospace"), s.FontSize(7.5)).
-						Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
-					ui.Spacer()
-					ui.Text("42K / 128K tok").BaseStyle(s.FontSize(7.5), s.FontFeatures("tnum")).
-						Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
-				})
+			thumbCard(tokens, func() {
+				ui.Text("Tool trace").BaseStyle(s.FontSize(8), s.FontWeight(kit.TypeScale.LabelWeight)).
+					Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+				ui.Text("trace_query: 42ms").BaseStyle(s.Font("monospace"), s.FontSize(7.5)).
+					Style(s.TextColor(func() s.Color { return tokens().Success }))
+				ui.Text("diff_read: 18ms").BaseStyle(s.Font("monospace"), s.FontSize(7.5)).
+					Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+				ui.Spacer()
+				ui.Text("42K / 128K tok").BaseStyle(s.FontSize(7.5), s.FontFeatures("tnum")).
+					Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+			}, s.Width(96), s.Padding(7), s.Gap(5), s.NoShrink(true))
 		})
 	})
 }
@@ -485,31 +444,26 @@ func renderThumbAIWorkbench(tokens func() kit.Tokens) {
 func renderThumbSettings(tokens func() kit.Tokens) {
 	thumbSidebarShell("Preferences", []string{"General", "Appearance", "Shortcuts", "Notifications", "Privacy"}, 2, "Saved", tokens, func() {
 		thumbPillBar("Shortcuts", []string{"Search"}, tokens)
-		ui.Column().BaseStyle(s.Width(s.Fill), s.Padding(8), s.Radius(7), s.BorderWidth(1), s.Gap(7)).
-			Style(s.Dynamic(func() s.Attr {
-				t := tokens()
-				return s.Of(s.Background(t.Surface), s.BorderColor(t.BorderSubtle))
-			})).
-			Children(func() {
-				for _, row := range []struct{ label, kbd string }{
-					{"Quick command", "Cmd+K"},
-					{"Toggle inspector", "Cmd+I"},
-					{"New workspace", "Cmd+Shift+N"},
-				} {
-					ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Width(s.Fill)).Children(func() {
-						ui.Text(row.label).BaseStyle(s.FontSize(8)).
-							Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
-						ui.Box().BaseStyle(s.Padding(2, 5), s.Radius(4), s.BorderWidth(1)).
-							Style(s.Dynamic(func() s.Attr {
-								t := tokens()
-								return s.Of(s.Background(t.SurfaceMuted), s.BorderColor(t.BorderSubtle))
-							})).
-							Children(func() {
-								ui.Text(row.kbd).BaseStyle(s.Font("monospace"), s.FontSize(7)).
-									Style(s.TextColor(func() s.Color { return tokens().Foreground }))
-							})
-					})
-				}
-			})
+		thumbCard(tokens, func() {
+			for _, row := range []struct{ label, kbd string }{
+				{"Quick command", "Cmd+K"},
+				{"Toggle inspector", "Cmd+I"},
+				{"New workspace", "Cmd+Shift+N"},
+			} {
+				ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Width(s.Fill)).Children(func() {
+					ui.Text(row.label).BaseStyle(s.FontSize(8)).
+						Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
+					ui.Box().BaseStyle(s.Padding(2, 5), s.Radius(4), s.BorderWidth(1)).
+						Style(s.Dynamic(func() s.Attr {
+							t := tokens()
+							return s.Of(s.Background(t.SurfaceMuted), s.BorderColor(t.BorderSubtle))
+						})).
+						Children(func() {
+							ui.Text(row.kbd).BaseStyle(s.Font("monospace"), s.FontSize(7)).
+								Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+						})
+				})
+			}
+		}, s.Width(s.Fill), s.Padding(8), s.Gap(7))
 	})
 }

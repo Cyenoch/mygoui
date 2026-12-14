@@ -2,6 +2,7 @@ package gallery
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/Cyenoch/mygoicons/lucide"
@@ -576,6 +577,7 @@ func renderMarketTerminalScreen() {
 	quotes := sampleMarketQuotes()
 
 	nav := ui.NewSignal("NVDA")
+	activeSymbol := ui.NewSignal("NVDA")
 	collapsed := ui.NewSignal(false)
 	timeframe := ui.NewSignal(3) // 0=1D, 1=5D, 2=1M, 3=6M, 4=1Y
 	side := ui.NewSignal(0)      // 0=Buy, 1=Sell
@@ -589,15 +591,11 @@ func renderMarketTerminalScreen() {
 		{ID: "ord-2", Side: "Buy", Kind: "Limit", Symbol: "AAPL", Shares: 15, Price: 262.00},
 	}, nil)
 
-	activeSymbol := ui.NewMemo(func() string {
-		cur := nav.Get()
-		for _, q := range quotes {
-			if q.Symbol == cur {
-				return cur
-			}
-		}
-		return "NVDA"
-	})
+	initHoldings := make(map[string]int, len(quotes))
+	for _, q := range quotes {
+		initHoldings[q.Symbol] = q.Held
+	}
+	holdings := ui.NewSignalFunc(initHoldings, maps.Equal[map[string]int])
 
 	findQuote := func(sym string) marketQuote {
 		for _, q := range quotes {
@@ -607,6 +605,15 @@ func renderMarketTerminalScreen() {
 		}
 		return quotes[0]
 	}
+
+	ui.Watch(nav.Get, func(cur, _ string) {
+		for _, q := range quotes {
+			if q.Symbol == cur {
+				activeSymbol.Set(cur)
+				return
+			}
+		}
+	})
 
 	ui.Watch(activeSymbol.Get, func(sym, prev string) {
 		if sym != prev {
@@ -623,12 +630,15 @@ func renderMarketTerminalScreen() {
 		return []marketChartKey{{Symbol: activeSymbol.Get(), TF: timeframe.Get()}}
 	}, nil)
 
-	execPrice := func() float64 {
-		q := findQuote(activeSymbol.Get())
-		if orderType.Get() == 1 && limitPrice.Get() > 0 {
-			return limitPrice.Get()
+	calcExecPrice := func(sym string, ordType int, lim float64) float64 {
+		q := findQuote(sym)
+		if ordType == 1 && lim > 0 {
+			return lim
 		}
 		return q.Price
+	}
+	execPrice := func() float64 {
+		return calcExecPrice(activeSymbol.Get(), orderType.Get(), limitPrice.Get())
 	}
 	estTotal := func() float64 {
 		return shares.Get() * execPrice()
@@ -693,14 +703,29 @@ func renderMarketTerminalScreen() {
 						})
 					})
 				}, func() {
+					sidebarCountPill := func(label func() string) {
+						ui.Box().
+							BaseStyle(s.Padding(1, 7), s.Radius(999), s.BorderWidth(1), s.NoShrink(true)).
+							Style(s.Dynamic(func() s.Attr {
+								t := tokens()
+								return s.Of(s.Background(t.SurfaceMuted), s.BorderColor(t.BorderSubtle))
+							})).
+							Children(func() {
+								ui.Text(label).BaseStyle(s.FontSize(11), s.FontFeatures("tnum"), s.NoWrap(true)).
+									Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
+							})
+					}
 					kit.SidebarItem("Trade", "Trade", kit.SidebarItemOptions{Icon: lucide.CandlestickChart()})
-					kit.SidebarItem("Positions", "Positions", kit.SidebarItemOptions{Icon: lucide.PieChart(), Badge: "7"})
+					kit.SidebarItem("Positions", "Positions", kit.SidebarItemOptions{
+						Icon: lucide.PieChart(),
+						Trailing: func() {
+							sidebarCountPill(func() string { return fmt.Sprintf("%d", len(quotes)) })
+						},
+					})
 					kit.SidebarItem("Orders", "Orders", kit.SidebarItemOptions{
 						Icon: lucide.ListChecks(),
 						Trailing: func() {
-							ui.Text(func() string { return fmt.Sprintf("%d", len(openOrders.Get())) }).
-								BaseStyle(s.FontSize(11), s.FontFeatures("tnum")).
-								Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+							sidebarCountPill(func() string { return fmt.Sprintf("%d", len(openOrders.Get())) })
 						},
 					})
 
@@ -822,7 +847,7 @@ func renderMarketTerminalScreen() {
 									ui.Text(func() string { return "Trade " + activeSymbol.Get() }).
 										BaseStyle(s.FontSize(14), s.FontWeight(kit.TypeScale.HeadingWeight)).
 										Style(s.TextColor(func() s.Color { return tokens().Foreground }))
-									ui.Text(func() string { return fmt.Sprintf("%d shares held", findQuote(activeSymbol.Get()).Held) }).
+									ui.Text(func() string { return fmt.Sprintf("%d shares held", holdings.Get()[activeSymbol.Get()]) }).
 										BaseStyle(s.FontSize(11), s.FontFeatures("tnum")).
 										Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
 								})
@@ -835,11 +860,16 @@ func renderMarketTerminalScreen() {
 								ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Width(s.Fill)).Children(func() {
 									ui.Text("Shares").BaseStyle(s.FontSize(12.5), s.FontWeight(kit.TypeScale.LabelWeight)).
 										Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
-									kit.Stepper(shares, kit.NumberOptions{
-										Label: "Order shares",
-										Min:   1,
-										Max:   500,
-										Step:  1,
+									ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(10), s.NoShrink(true)).Children(func() {
+										ui.Text(func() string { return fmt.Sprintf("%.0f", shares.Get()) }).
+											BaseStyle(s.FontSize(13), s.FontWeight(kit.TypeScale.LabelWeight), s.FontFeatures("tnum"), s.NoWrap(true)).
+											Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+										kit.Stepper(shares, kit.NumberOptions{
+											Label: "Order shares",
+											Min:   1,
+											Max:   500,
+											Step:  1,
+										})
 									})
 								})
 
@@ -899,8 +929,33 @@ func renderMarketTerminalScreen() {
 										kind = "Limit"
 									}
 									qty := int(shares.Peek())
-									px := execPrice()
 									sym := activeSymbol.Peek()
+									px := calcExecPrice(sym, orderType.Peek(), limitPrice.Peek())
+									total := float64(qty) * px
+
+									if verb == "Buy" {
+										if total > buyingPower.Peek() {
+											win.AddToast(ui.Toast{
+												Title: fmt.Sprintf("Insufficient buying power ($%s needed)", formatMoneyComma(total)),
+												Type:  "error",
+											})
+											return
+										}
+										buyingPower.Set(buyingPower.Peek() - total)
+									} else {
+										held := holdings.Peek()[sym]
+										if qty > held {
+											win.AddToast(ui.Toast{
+												Title: fmt.Sprintf("Insufficient %s shares (%d held)", sym, held),
+												Type:  "error",
+											})
+											return
+										}
+										nextH := maps.Clone(holdings.Peek())
+										nextH[sym] = held - qty
+										holdings.Set(nextH)
+									}
+
 									orderSeq++
 									cur := slices.Clone(openOrders.Peek())
 									cur = append([]marketOrder{{
@@ -912,11 +967,6 @@ func renderMarketTerminalScreen() {
 										Price:  px,
 									}}, cur...)
 									openOrders.Set(cur)
-									if verb == "Buy" {
-										buyingPower.Set(max(0, buyingPower.Peek()-float64(qty)*px))
-									} else {
-										buyingPower.Set(buyingPower.Peek() + float64(qty)*px)
-									}
 									win.AddToast(ui.Toast{
 										Title: fmt.Sprintf("%s %d %s (%s @ $%.2f)", verb, qty, sym, kind, px),
 										Type:  "success",
@@ -961,10 +1011,22 @@ func renderMarketTerminalScreen() {
 															Style: []s.Attr{s.MinHeight(24), s.Height(24), s.Padding(0, 8), s.Radius(7)},
 														},
 													}).Label("Cancel " + ord.ID).OnClick(func() {
-														cur := slices.Clone(openOrders.Peek())
-														cur = slices.DeleteFunc(cur, func(x marketOrder) bool { return x.ID == ord.ID })
-														openOrders.Set(cur)
-														win.AddToast(ui.Toast{Title: "Canceled " + ord.Side + " " + ord.Symbol})
+														cur := openOrders.Peek()
+														idx := slices.IndexFunc(cur, func(x marketOrder) bool { return x.ID == ord.ID })
+														if idx < 0 {
+															return
+														}
+														canceled := cur[idx]
+														next := slices.Delete(slices.Clone(cur), idx, idx+1)
+														openOrders.Set(next)
+														if canceled.Side == "Buy" {
+															buyingPower.Set(buyingPower.Peek() + float64(canceled.Shares)*canceled.Price)
+														} else {
+															nextH := maps.Clone(holdings.Peek())
+															nextH[canceled.Symbol] += canceled.Shares
+															holdings.Set(nextH)
+														}
+														win.AddToast(ui.Toast{Title: "Canceled " + canceled.Side + " " + canceled.Symbol})
 													})
 												})
 										})

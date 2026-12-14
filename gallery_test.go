@@ -960,7 +960,7 @@ func TestGalleryScreensInteractiveFlows(t *testing.T) {
 		}
 	})
 
-	// 2. Market terminal: clicking Watchlist ticker updates symbol & placing order adds to Open orders.
+	// 2. Market terminal: Watchlist switch, nav preserves symbol, Shares readout, Buy/Sell validation & Cancel refund.
 	t.Run("MarketTerminalWatchlistAndOrder", func(t *testing.T) {
 		tt := ui.NewTesterWith(func() {
 			gallery.ViewWith(gallery.Options{Section: "Screens", Page: "MarketTerminal"})
@@ -968,26 +968,66 @@ func TestGalleryScreensInteractiveFlows(t *testing.T) {
 		checkRetained(t, tt)
 		tt.Frame()
 
+		// Shares readout "10" must be visible beside the Stepper.
+		if !tt.HasExactText("10") {
+			t.Fatalf("missing numeric Shares readout 10 beside Stepper, texts=%v", tt.Texts())
+		}
+
+		// Switch to AAPL, then click Orders in sidebar: active symbol must stay AAPL (never reset to NVDA).
 		if err := tt.Click("AAPL"); err != nil {
 			t.Fatal(err)
 		}
 		tt.Frame()
-		if !tt.HasText("Trade AAPL") || !tt.HasText("$268.14") {
-			t.Fatalf("clicking AAPL in Watchlist did not switch terminal to AAPL, texts=%v", tt.Texts())
+		if err := tt.Click("Orders"); err != nil {
+			t.Fatal(err)
 		}
+		tt.Frame()
+		if !tt.HasText("Trade AAPL") || !tt.HasText("$268.14") {
+			t.Fatalf("clicking Orders in sidebar reset activeSymbol away from AAPL, texts=%v", tt.Texts())
+		}
+
+		// Place Buy 10 AAPL -> deducts $2,681.40 from $24,860.35 -> $22,178.95, then Cancel ord-3 -> refunds to $24,860.35.
 		if err := tt.Click("Buy 10 AAPL"); err != nil {
 			t.Fatal(err)
 		}
 		tt.Frame()
-		if !tt.HasExactText("Buy 10 AAPL") || !tt.HasExactText("Market @ $268.14") {
-			t.Fatalf("submitting order did not append Buy 10 AAPL to Open orders, texts=%v", tt.Texts())
+		if !tt.HasExactText("Buy 10 AAPL") || !tt.HasExactText("Market @ $268.14") || !tt.HasExactText("$22,178.95") {
+			t.Fatalf("submitting order did not append Buy 10 AAPL or update buyingPower, texts=%v", tt.Texts())
 		}
 		if err := tt.Click("Cancel ord-3"); err != nil {
 			t.Fatal(err)
 		}
 		tt.Frame()
-		if tt.HasExactText("Market @ $268.14") {
-			t.Fatalf("canceling ord-3 did not remove order from Open orders, texts=%v", tt.Texts())
+		if tt.HasExactText("Market @ $268.14") || !tt.HasExactText("$24,860.35") {
+			t.Fatalf("canceling ord-3 did not remove order and refund buyingPower to $24,860.35, texts=%v", tt.Texts())
+		}
+
+		// Switch to META ($742.60, 12 held): 4th Buy 10 META must fail buyingPower check; 2nd Sell 10 META must fail held check.
+		if err := tt.Click("META"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		for range 4 {
+			if err := tt.Click("Buy 10 META"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+		}
+		if !tt.HasText("Insufficient buying power") {
+			t.Fatalf("expected buying power rejection toast on excessive META buys, texts=%v", tt.Texts())
+		}
+		if err := tt.Click("Sell"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		for range 2 {
+			if err := tt.Click("Sell 10 META"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+		}
+		if !tt.HasText("Insufficient META shares (2 held)") || !tt.HasText("2 shares held") {
+			t.Fatalf("expected insufficient shares rejection and 2 shares held, texts=%v", tt.Texts())
 		}
 	})
 
@@ -1068,6 +1108,27 @@ func TestGalleryScreensEmbeddedScaffoldsAndWorkspaceFlows(t *testing.T) {
 			t.Fatalf("embedded AI workbench toggle shifted by host 78px traffic lights: tog=%v sb=%v", tog, sbRect)
 		}
 
+		// Initial thread displays pool_guard.go; switching to Wasm bundle size pass switches to build.sh.
+		if !tt.HasText("pool_guard.go") {
+			t.Fatalf("expected initial AIWorkbench CodeBlock filename pool_guard.go, texts=%v", tt.Texts())
+		}
+		if err := tt.Click("Wasm bundle size pass"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if !tt.HasText("build.sh") {
+			t.Fatalf("switching thread did not update CodeBlock filename to build.sh, texts=%v", tt.Texts())
+		}
+
+		// Sending prompt updates sidebar timestamp for active thread to "Now".
+		if err := tt.Click("Explain trace"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if !tt.HasExactText("Now") {
+			t.Fatalf("sending prompt did not update sidebar thread time to Now, texts=%v", tt.Texts())
+		}
+
 		if err := tt.Click("Token budget"); err != nil {
 			t.Fatal(err)
 		}
@@ -1118,6 +1179,25 @@ func TestGalleryScreensEmbeddedScaffoldsAndWorkspaceFlows(t *testing.T) {
 		tt.Frame()
 		if !tt.HasExactText("All preferences saved") || tt.HasExactText("Unsaved changes") {
 			t.Fatalf("Save changes did not clear dirty state, texts=%v", tt.Texts())
+		}
+
+		// Scroll back up so TitleBar Filter settings is visible, then test empty search state.
+		tt.Scroll(ui.Point{X: 720, Y: 450}, 0, -400)
+		tt.Frame()
+		if err := tt.Click("Filter settings"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Type("xyz-no-match")
+		tt.Frame()
+		if !tt.HasExactText("No matching preferences") {
+			t.Fatalf("expected empty state for unmatched preferences query, texts=%v", tt.Texts())
+		}
+		if err := tt.Click("Clear filter"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if tt.HasExactText("No matching preferences") {
+			t.Fatalf("Clear filter did not dismiss empty state, texts=%v", tt.Texts())
 		}
 	})
 }
