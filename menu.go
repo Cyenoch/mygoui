@@ -34,17 +34,10 @@ var (
 		style.Enter(style.Opacity(0), style.Y(-5), style.Scale(.97)),
 		style.Exit(style.Opacity(0), style.Y(-3), style.Scale(.985)),
 	)
-	menuHighlightFace = style.Of(
-		style.Background(neutralRowHoverBg),
-		style.TextColor(style.Palette.Text),
-	)
 	menuRowFace = style.Of(
 		style.MinHeight(34), style.Padding(0, 11), style.Gap(10),
 		style.Radius(Radii.Inner(Radii.Control, 5)),
 		style.FontSize(TypeScale.SM), style.FontWeight(TypeScale.BodyWeight),
-		style.Hover(menuHighlightFace),
-		style.Focused(menuHighlightFace),
-		style.FocusVisible(menuHighlightFace),
 	)
 	menuSeparatorFace = style.Of(
 		style.Height(1), style.Margin(4, 0), style.NoShrink(true),
@@ -113,10 +106,24 @@ func DropdownMenu[Label ui.StringValue](label Label, build func(*ui.Menu), optio
 	return wrapper
 }
 
+func contextMenuRowStyle(t Tokens) style.Attr {
+	// Match highlight background luminance polarity to t.AccentForeground so drawn menu
+	// secondary text (shortcuts, subtitles, submenu arrows) colored with Palette.AccentText
+	// remains high-contrast and never renders purple. Focused/FocusVisible-only avoids
+	// highlighting disabled rows on hover.
+	bg, fg := t.Foreground, t.Background
+	if t.Accent == t.SurfaceMuted || isBrightInk(t.AccentForeground) == t.Dark {
+		bg, fg = t.SurfaceMuted, t.Foreground
+	}
+	hi := style.Of(style.Background(bg), style.TextColor(fg))
+	return style.Of(menuRowFace, style.Focused(hi), style.FocusVisible(hi))
+}
+
 // ContextMenu honors MyGo's menu presentation. System menus ignore drawn styles.
 func ContextMenu(target ui.Element, build func(*ui.Menu)) ui.Element {
+	tokens := CurrentTokens()
 	return target.ContextMenu(func(menu *ui.Menu) {
-		menu.Style(menuPanelFace).ItemStyle(menuRowFace).SeparatorStyle(menuSeparatorFace)
+		menu.Style(menuPanelFace).ItemStyle(contextMenuRowStyle(tokens())).SeparatorStyle(menuSeparatorFace)
 		build(menu)
 	})
 }

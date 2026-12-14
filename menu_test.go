@@ -219,27 +219,83 @@ func TestContextMenuHighlightUnderVioletAndDropdownModifiers(test *testing.T) {
 		test.Fatal("DropdownMenu Hidden(true) did not hide outermost wrapper")
 	}
 
-	// ContextMenu drawn fallback under Violet must highlight with SurfaceMuted (never solid Accent purple).
-	tester.SetSystemMenus(false)
-	if err := tester.RightClick("Target"); err != nil {
-		test.Fatal(err)
-	}
-	tester.Advance(time.Second)
-	tester.Key(0, ui.KeyDown)
-	tester.Advance(time.Second)
-	openRect, okOpen := tester.Find("Open")
-	if !okOpen {
-		test.Fatal("ContextMenu Open item missing")
-	}
-	checkColor(test, tester, int(openRect.X+8), int(openRect.Center().Y), tokens.SurfaceMuted)
+	// ContextMenu drawn fallback under Light & Dark Violet must use neutral high-contrast highlight
+	// keeping shortcut glyphs (⌘O) visible and leaving disabled items un-highlighted on hover.
+	for _, dark := range []bool{false, true} {
+		mode := "light"
+		if dark {
+			mode = "dark"
+		}
+		test.Run(mode, func(test *testing.T) {
+			tok := kit.Palette(dark, kit.Violet)
+			tt := ui.NewTesterWith(func() {
+				kit.ThemeScope(tok.Theme(), func() {
+					kit.ContextMenu(ui.Button("Target"), func(m *ui.Menu) {
+						m.Item("Open").Shortcut(ui.Cmd, ui.KeyO)
+						m.Item("Duplicate")
+						m.Separator()
+						m.Item("Archive").Disabled(true)
+						m.Item("Delete").Danger()
+					})
+				})
+			}, 480, 340, ui.TesterOptions{ReduceMotion: true})
+			checkRetained(test, tt)
 
-	if err := tester.Hover("Duplicate"); err != nil {
-		test.Fatal(err)
+			tt.SetSystemMenus(false)
+			if err := tt.RightClick("Target"); err != nil {
+				test.Fatal(err)
+			}
+			tt.Advance(time.Second)
+			tt.Key(0, ui.KeyDown)
+			tt.Advance(time.Second)
+
+			openRect, okOpen := tt.Find("Open")
+			if !okOpen {
+				test.Fatal("ContextMenu Open item missing")
+			}
+			checkColor(test, tt, int(openRect.X+4), int(openRect.Center().Y), tok.Foreground)
+
+			// Verify shortcut glyphs on the trailing side render with visible ink distinct from the highlight fill.
+			img := tt.Image()
+			bgPixel := img.RGBAAt(int(openRect.X+4), int(openRect.Center().Y))
+			shortcutLit := false
+			for y := int(openRect.Y) + 4; y < int(openRect.Y+openRect.H)-4 && !shortcutLit; y++ {
+				for x := int(openRect.X+openRect.W) - 42; x < int(openRect.X+openRect.W)-6; x++ {
+					p := img.RGBAAt(x, y)
+					dr := int(p.R) - int(bgPixel.R)
+					dg := int(p.G) - int(bgPixel.G)
+					db := int(p.B) - int(bgPixel.B)
+					if dr*dr+dg*dg+db*db > 10000 {
+						shortcutLit = true
+						break
+					}
+				}
+			}
+			if !shortcutLit {
+				test.Fatalf("ContextMenu highlighted row shortcut glyphs invisible on bg %+v", bgPixel)
+			}
+
+			// Hovering enabled Duplicate updates focus highlight cleanly to neutral monochrome (never purple).
+			if err := tt.Hover("Duplicate"); err != nil {
+				test.Fatal(err)
+			}
+			tt.Advance(time.Second)
+			dupRect, okDup := tt.Find("Duplicate")
+			if !okDup {
+				test.Fatal("ContextMenu Duplicate item missing")
+			}
+			checkColor(test, tt, int(dupRect.X+4), int(dupRect.Center().Y), tok.Foreground)
+
+			// Hovering disabled Archive must NOT highlight its row.
+			if err := tt.Hover("Archive"); err != nil {
+				test.Fatal(err)
+			}
+			tt.Advance(time.Second)
+			archRect, okArch := tt.Find("Archive")
+			if !okArch {
+				test.Fatal("ContextMenu Archive item missing")
+			}
+			checkColor(test, tt, int(archRect.X+4), int(archRect.Center().Y), tok.SurfaceRaised)
+		})
 	}
-	tester.Advance(time.Second)
-	dupRect, okDup := tester.Find("Duplicate")
-	if !okDup {
-		test.Fatal("ContextMenu Duplicate item missing")
-	}
-	checkColor(test, tester, int(dupRect.X+8), int(dupRect.Center().Y), tokens.SurfaceMuted)
 }
