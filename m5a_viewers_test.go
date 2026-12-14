@@ -48,8 +48,8 @@ func TestJSONViewerExpandSearchHighlightCopyAndInvalid(t *testing.T) {
 		}
 		tester.Type("vault")
 		tester.Frame()
-		if !tester.HasText(`"vault-token"`) || !tester.HasExactText("1 match") {
-			t.Fatalf("expected search auto-expand and 1 match, got %v", tester.Texts())
+		if !tester.HasText(`"vault-token"`) || !tester.HasExactText("1/1") {
+			t.Fatalf("expected search auto-expand and 1/1 match counter, got %v", tester.Texts())
 		}
 
 		// Clear search, then use Expand all / Collapse all.
@@ -248,4 +248,158 @@ func TestGalleryM5aAllFourteenPagesRegistered(t *testing.T) {
 		t.Fatal("Gallery missing Developer category")
 	}
 	t.Logf("Total registered Gallery pages: %d", len(pages))
+}
+
+func TestJSONViewerCycleMaxDepthSearchCollapseAndMatchNav(t *testing.T) {
+	// Circular map & slice must never panic and must display [Circular].
+	cyclic := map[string]any{"name": "root"}
+	cyclic["self"] = cyclic
+	// Deep > 64 map must display [Max depth].
+	deep := map[string]any{"leaf": "bottom"}
+	for range 70 {
+		deep = map[string]any{"child": deep}
+	}
+
+	tester := ui.NewTesterWith(func() {
+		ui.Column().BaseStyle(s.Padding(12), s.Width(580), s.Gap(10)).Children(func() {
+			kit.JSONViewer(cyclic, kit.JSONViewerOptions{
+				RootName:           "cycle",
+				DefaultExpandDepth: 2,
+				MaxHeight:          140,
+			})
+			kit.JSONViewer(deep, kit.JSONViewerOptions{
+				RootName:           "deep",
+				DefaultExpandDepth: 80,
+				MaxHeight:          140,
+			})
+		})
+	}, 620, 440, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+	tester.Frame()
+
+	if !tester.HasExactText("[Circular]") {
+		t.Fatalf("expected [Circular] marker for cyclic map, texts=%v", tester.Texts())
+	}
+	deepRow, ok := tester.Find("deep")
+	if !ok {
+		t.Fatal("missing deep root row")
+	}
+	tester.Scroll(ui.Point{X: deepRow.X + 20, Y: deepRow.Y + 20}, 0, 5000)
+	tester.Frame()
+	if !tester.HasExactText("[Max depth]") {
+		t.Fatalf("expected [Max depth] marker for >64 nested map, texts=%v", tester.Texts())
+	}
+
+	var copies []string
+	query := ui.NewSignal("")
+	multiTester := ui.NewTesterWith(func() {
+		ui.Box().BaseStyle(s.Padding(12), s.Width(580)).Children(func() {
+			kit.JSONViewer(`{"a":{"hit":"one"},"b":{"hit":"two"},"c":{"hit":"three"}}`, kit.JSONViewerOptions{
+				RootName:  "multi",
+				MaxHeight: 220,
+				Query:     query,
+				OnCopy:    func(path, _, text string) { copies = append(copies, path+"="+text) },
+			})
+		})
+	}, 620, 340, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, multiTester)
+	multiTester.Frame()
+
+	query.Set("hit")
+	multiTester.Frame()
+	if !multiTester.HasExactText("1/3") {
+		t.Fatalf("expected 1/3 match counter, texts=%v", multiTester.Texts())
+	}
+	// Click Collapse all while searching -> branches must actually collapse and stay collapsed.
+	if err := multiTester.Click("Collapse all"); err != nil {
+		t.Fatal(err)
+	}
+	multiTester.Frame()
+	if multiTester.HasText(`"one"`) {
+		t.Fatalf("expected Collapse all during active search to hide nested leaf 'one', texts=%v", multiTester.Texts())
+	}
+	// Re-expand all and navigate matches 1/3 -> 2/3 -> 3/3 -> 2/3.
+	if err := multiTester.Click("Expand all"); err != nil {
+		t.Fatal(err)
+	}
+	multiTester.Frame()
+	if err := multiTester.Click("Next match"); err != nil {
+		t.Fatal(err)
+	}
+	multiTester.Frame()
+	if !multiTester.HasExactText("2/3") {
+		t.Fatalf("expected 2/3 after clicking Next match, texts=%v", multiTester.Texts())
+	}
+	// Focus "Search JSON" and press Enter -> Next match (3/3), Shift+Enter -> Previous match (2/3).
+	if err := multiTester.Focus("Search JSON"); err != nil {
+		t.Fatal(err)
+	}
+	multiTester.Key(0, ui.KeyEnter)
+	multiTester.Frame()
+	if !multiTester.HasExactText("3/3") {
+		t.Fatalf("expected 3/3 on Enter in search input, texts=%v", multiTester.Texts())
+	}
+	multiTester.Key(ui.Shift, ui.KeyEnter)
+	multiTester.Frame()
+	if !multiTester.HasExactText("2/3") {
+		t.Fatalf("expected 2/3 on Shift+Enter in search input, texts=%v", multiTester.Texts())
+	}
+
+	// Click Copy path and toolbar Copy JSON -> both must invoke options.OnCopy.
+	if err := multiTester.Click("Copy path"); err != nil {
+		t.Fatal(err)
+	}
+	if err := multiTester.Click("Copy JSON"); err != nil {
+		t.Fatal(err)
+	}
+	if len(copies) < 2 {
+		t.Fatalf("expected OnCopy invoked for both Copy path and Copy JSON, got %v", copies)
+	}
+}
+
+func TestLogViewerEmptyIDKeysAndFollowBidirectionalSync(t *testing.T) {
+	var raw []kit.LogEntry
+	for i := 1; i <= 80; i++ {
+		// Deliberately leave ID empty and share timestamp across pairs to test unique index keying.
+		raw = append(raw, kit.LogEntry{
+			Timestamp: "10:00:00",
+			Level:     kit.LogInfo,
+			Message:   fmt.Sprintf("dup-ts entry #%03d", i),
+		})
+	}
+	entries := ui.NewSignalFunc(raw, nil)
+	follow := ui.NewSignal(true)
+	tester := ui.NewTesterWith(func() {
+		ui.Box().BaseStyle(s.Padding(12), s.Width(600)).Children(func() {
+			kit.LogViewer(entries, kit.LogViewerOptions{
+				Label:     "Sync logs",
+				MaxHeight: 180,
+				Follow:    follow,
+			})
+		})
+	}, 640, 320, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+	tester.Frame()
+
+	if !tester.HasText("dup-ts entry #080") {
+		t.Fatalf("expected tail entry #080 visible, texts=%v", tester.Texts())
+	}
+
+	// Scroll up inside the log list -> list.AtEnd() becomes false and follow signal syncs to false.
+	b, ok := tester.Find("Sync logs")
+	if !ok {
+		t.Fatal("missing Sync logs")
+	}
+	tester.Scroll(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H - 40}, 0, -400)
+	tester.Frame()
+	if follow.Peek() {
+		t.Fatalf("expected follow signal to turn false after scrolling away from bottom")
+	}
+
+	// Externally setting follow to true must scroll back to bottom.
+	follow.Set(true)
+	tester.Frame()
+	if !tester.HasText("dup-ts entry #080") {
+		t.Fatalf("expected setting follow=true externally to scroll back to end, texts=%v", tester.Texts())
+	}
 }

@@ -521,35 +521,62 @@ func ConfirmMorph(label string, onConfirm func(context.Context) error, options C
 	}
 	ui.OnCleanup(cleanup)
 
-	var triggerBtn, confirmBtn ui.Element
+	var triggerBtn, confirmBtn, doneBox, retryBtn, pill ui.Element
+	var returnFocus bool
 	returnToIdle := func(refocus bool) {
 		stopManagedTimer(&cancelTimer)
-		if phase.Peek() == ConfirmConfirming {
-			phase.Set(ConfirmIdle)
-			if options.OnCancel != nil {
-				options.OnCancel()
-			}
-			if refocus && triggerBtn.Valid() {
-				triggerBtn.Focus()
-			}
-		}
-	}
-
-	armConfirmTimeout := func(runID uint64) {
-		if hovered || confirmTimeout <= 0 {
+		p := phase.Peek()
+		if p != ConfirmConfirming && p != ConfirmDone && p != ConfirmError {
 			return
 		}
-		startManagedTimer(window, &cancelTimer, confirmTimeout, func() {
-			if generation == runID && phase.Peek() == ConfirmConfirming {
-				phase.Set(ConfirmIdle)
-				if options.OnCancel != nil {
-					options.OnCancel()
+		phase.Set(ConfirmIdle)
+		if p == ConfirmConfirming && options.OnCancel != nil {
+			options.OnCancel()
+		}
+		wasOwned := refocus || returnFocus
+		returnFocus = false
+		if wasOwned {
+			window.Post(func() {
+				if triggerBtn.Valid() && phase.Peek() == ConfirmIdle {
+					triggerBtn.Focus()
 				}
-			}
-		})
+			})
+		}
 	}
 
-	pill := ui.Row().Role(ui.RoleGroup).Label(label).
+	armTimeout := func(runID uint64) {
+		if hovered {
+			return
+		}
+		switch phase.Peek() {
+		case ConfirmConfirming:
+			if confirmTimeout <= 0 {
+				return
+			}
+			startManagedTimer(window, &cancelTimer, confirmTimeout, func() {
+				if pill.Valid() && generation == runID && phase.Peek() == ConfirmConfirming {
+					phase.Set(ConfirmIdle)
+					if options.OnCancel != nil {
+						options.OnCancel()
+					}
+				}
+			})
+		case ConfirmDone, ConfirmError:
+			if resultTimeout <= 0 {
+				return
+			}
+			startManagedTimer(window, &cancelTimer, resultTimeout, func() {
+				if pill.Valid() && generation == runID {
+					p := phase.Peek()
+					if p == ConfirmDone || p == ConfirmError {
+						phase.Set(ConfirmIdle)
+					}
+				}
+			})
+		}
+	}
+
+	pill = ui.Row().Role(ui.RoleGroup).Label(label).
 		BaseStyle(
 			s.Direction(s.Horizontal), s.Align(s.Center), s.NoShrink(true),
 			s.Height(pillH), s.Radius(Radii.Pill), s.BorderWidth(1), s.Overflow(s.Clip),
@@ -571,15 +598,18 @@ func ConfirmMorph(label string, onConfirm func(context.Context) error, options C
 		hovered = in
 		if in {
 			stopManagedTimer(&cancelTimer)
-		} else if phase.Peek() == ConfirmConfirming {
-			armConfirmTimeout(generation)
+			return
 		}
+		armTimeout(generation)
 	})
 
 	pill.OnKey(func(k ui.KeyEvent) bool {
-		if k.Key == ui.KeyEscape && k.Mods == 0 && phase.Peek() == ConfirmConfirming {
-			returnToIdle(true)
-			return true
+		if k.Key == ui.KeyEscape && k.Mods == 0 {
+			p := phase.Peek()
+			if p == ConfirmConfirming || p == ConfirmDone || p == ConfirmError {
+				returnToIdle(true)
+				return true
+			}
 		}
 		return false
 	})
@@ -597,13 +627,17 @@ func ConfirmMorph(label string, onConfirm func(context.Context) error, options C
 		cleanup()
 		generation++
 		runID := generation
+		returnFocus = pill.FocusWithin()
 		if onConfirm == nil {
 			phase.Set(ConfirmDone)
-			startManagedTimer(window, &cancelTimer, resultTimeout, func() {
-				if pill.Valid() && generation == runID {
-					phase.Set(ConfirmIdle)
-				}
-			})
+			armTimeout(runID)
+			if returnFocus {
+				window.Post(func() {
+					if doneBox.Valid() && phase.Peek() == ConfirmDone {
+						doneBox.Focus()
+					}
+				})
+			}
 			return
 		}
 		ctx, cancel := context.WithCancel(context.Background())
@@ -621,14 +655,24 @@ func ConfirmMorph(label string, onConfirm func(context.Context) error, options C
 					if options.OnError != nil {
 						options.OnError(err)
 					}
+					if returnFocus {
+						window.Post(func() {
+							if retryBtn.Valid() && phase.Peek() == ConfirmError {
+								retryBtn.Focus()
+							}
+						})
+					}
 				} else {
 					phase.Set(ConfirmDone)
-				}
-				startManagedTimer(window, &cancelTimer, resultTimeout, func() {
-					if pill.Valid() && generation == runID {
-						phase.Set(ConfirmIdle)
+					if returnFocus {
+						window.Post(func() {
+							if doneBox.Valid() && phase.Peek() == ConfirmDone {
+								doneBox.Focus()
+							}
+						})
 					}
-				})
+				}
+				armTimeout(runID)
 			})
 		}()
 	}
@@ -653,7 +697,7 @@ func ConfirmMorph(label string, onConfirm func(context.Context) error, options C
 					generation++
 					runID := generation
 					phase.Set(ConfirmConfirming)
-					armConfirmTimeout(runID)
+					armTimeout(runID)
 					window.Post(func() {
 						if confirmBtn.Valid() && phase.Peek() == ConfirmConfirming {
 							confirmBtn.Focus()
@@ -718,7 +762,8 @@ func ConfirmMorph(label string, onConfirm func(context.Context) error, options C
 		})
 
 		ui.Show(func() bool { return phase.Get() == ConfirmDone }, func() {
-			ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Padding(0, 14, 0, 12), s.Gap(7)).Children(func() {
+			ui.Row().Ref(&doneBox).Focusable().FocusRing(false).
+				BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Padding(0, 14, 0, 12), s.Gap(7)).Children(func() {
 				ui.Icon(lucide.Check()).BaseStyle(s.Size(15), s.NoShrink(true)).
 					Style(s.TextColor(func() s.Color { return tokens().Success })).AccessHidden(true)
 				ui.Text(doneLabel).BaseStyle(s.FontSize(TypeScale.SM), s.FontWeight(TypeScale.LabelWeight), s.NoWrap(true)).
@@ -732,8 +777,8 @@ func ConfirmMorph(label string, onConfirm func(context.Context) error, options C
 					Style(s.TextColor(func() s.Color { return tokens().Danger })).AccessHidden(true)
 				ui.Text(errorLabel).BaseStyle(s.FontSize(TypeScale.SM), s.FontWeight(TypeScale.LabelWeight), s.NoWrap(true)).
 					Style(s.TextColor(func() s.Color { return tokens().Danger }))
-				ui.ButtonBase().Label("Retry").
-					BaseStyle(buttonStyle, s.Height(innerBtnH), s.Padding(0, 10), s.Radius(Radii.Pill), s.FontSize(TypeScale.XS), s.Cursor(s.CursorPointer)).
+				ui.ButtonBase().Ref(&retryBtn).Label("Retry").
+					BaseStyle(buttonStyle, s.Height(innerBtnH), s.Padding(0, 10), s.Radius(Radii.Pill), s.BorderWidth(1), s.FontSize(TypeScale.XS), s.Cursor(s.CursorPointer)).
 					Style(s.Dynamic(func() s.Attr { return buttonFaceFor(Secondary, tokens()) })).
 					OnClick(runConfirm).
 					Children(func() { ui.Text("Retry").BaseStyle(s.NoWrap(true)) })

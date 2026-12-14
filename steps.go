@@ -256,9 +256,16 @@ func Steps[V IntValue](items []StepItem, current V, options StepsOptions) ui.Ele
 					if last {
 						padBottom = 2
 					}
-					ui.Box().BaseStyle(s.Grow(1), s.MinWidth(0), s.Padding(6, 0, padBottom, 0)).Children(func() {
-						wrapSelectable(func() { stepTextColumn(item, state, tokens) })
+					vTextBox := ui.Box().BaseStyle(s.Grow(1), s.MinWidth(0), s.Padding(6, 0, padBottom, 0)).Children(func() {
+						stepTextColumn(item, state, tokens)
 					})
+					if options.OnSelect != nil {
+						vTextBox.OnClick(func() {
+							if clickable() {
+								options.OnSelect(idx)
+							}
+						})
+					}
 				})
 				continue
 			}

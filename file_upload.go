@@ -91,8 +91,8 @@ func matchesAcceptedExt(name string, accept []string) bool {
 	lower := strings.ToLower(name)
 	for _, pat := range accept {
 		p := strings.ToLower(strings.TrimSpace(pat))
-		if p == "" || p == "*" {
-			continue
+		if p == "" || p == "*" || p == "*/*" {
+			return true
 		}
 		if strings.HasPrefix(p, ".") {
 			if strings.HasSuffix(lower, p) {
@@ -141,21 +141,26 @@ func FileUpload(files *ui.Signal[[]FileUploadItem], options FileUploadOptions) u
 		}
 	}
 
+	type uploadTask struct {
+		gen    uint64
+		cancel context.CancelFunc
+	}
 	var mu sync.Mutex
-	cancels := map[string]context.CancelFunc{}
+	cancels := map[string]uploadTask{}
+	var uploadGen uint64
 	nextSeq := 0
 	cancelItem := func(id string) {
 		mu.Lock()
-		if fn, ok := cancels[id]; ok {
-			fn()
+		if task, ok := cancels[id]; ok {
+			task.cancel()
 			delete(cancels, id)
 		}
 		mu.Unlock()
 	}
 	ui.OnCleanup(func() {
 		mu.Lock()
-		for id, fn := range cancels {
-			fn()
+		for id, task := range cancels {
+			task.cancel()
 			delete(cancels, id)
 		}
 		mu.Unlock()
@@ -188,7 +193,9 @@ func FileUpload(files *ui.Signal[[]FileUploadItem], options FileUploadOptions) u
 		cancelItem(item.ID)
 		ctx, cancel := context.WithCancel(context.Background())
 		mu.Lock()
-		cancels[item.ID] = cancel
+		uploadGen++
+		runGen := uploadGen
+		cancels[item.ID] = uploadTask{gen: runGen, cancel: cancel}
 		mu.Unlock()
 
 		updateItem(item.ID, func(it *FileUploadItem) {
@@ -212,9 +219,12 @@ func FileUpload(files *ui.Signal[[]FileUploadItem], options FileUploadOptions) u
 				})
 			})
 			window.Post(func() {
-				aborted := ctx.Err() != nil
-				cancelItem(item.ID)
-				if !root.Valid() || aborted {
+				mu.Lock()
+				if task, ok := cancels[item.ID]; ok && task.gen == runGen {
+					delete(cancels, item.ID)
+				}
+				mu.Unlock()
+				if !root.Valid() || ctx.Err() != nil {
 					return
 				}
 				updateItem(item.ID, func(it *FileUploadItem) {

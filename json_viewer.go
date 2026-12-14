@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"sort"
 	"strconv"
@@ -25,6 +26,8 @@ const (
 	jsonNull
 )
 
+const maxJSONDepth = 64
+
 type jsonNode struct {
 	Path         string
 	Key          string
@@ -41,6 +44,19 @@ type jsonRow struct {
 	Node    *jsonNode
 	Open    bool
 	Matched bool
+}
+
+type jsonSearchResult struct {
+	needle     string
+	matched    map[string]bool
+	ancestors  map[string]bool
+	matchPaths []string
+}
+
+type jsonVisibleState struct {
+	rows           []jsonRow
+	openByPath     map[string]bool
+	rowIndexByPath map[string]int
 }
 
 // JSONViewerOptions configures JSONViewer.
@@ -124,7 +140,7 @@ func childJSONPath(parent, key string, index int) string {
 	return parent + "[" + string(b) + "]"
 }
 
-func buildJSONTree(val any, path, key string, index, level int) *jsonNode {
+func buildJSONTree(val any, path, key string, index, level int, visited map[uintptr]bool) *jsonNode {
 	node := &jsonNode{
 		Path:  path,
 		Key:   key,
@@ -155,14 +171,48 @@ func buildJSONTree(val any, path, key string, index, level int) *jsonNode {
 		node.Kind = jsonNumber
 		node.DisplayValue = strconv.FormatInt(v, 10)
 	case []any:
+		if level >= maxJSONDepth {
+			node.Kind = jsonNull
+			node.Value = nil
+			node.DisplayValue = "[Max depth]"
+			return node
+		}
+		ptr := reflect.ValueOf(v).Pointer()
+		if ptr != 0 && visited[ptr] {
+			node.Kind = jsonNull
+			node.Value = nil
+			node.DisplayValue = "[Circular]"
+			return node
+		}
+		if ptr != 0 {
+			visited[ptr] = true
+			defer delete(visited, ptr)
+		}
 		node.Kind = jsonArray
 		node.ChildCount = len(v)
 		node.DisplayValue = formatJSONSummary(jsonArray, len(v))
 		node.Children = make([]*jsonNode, len(v))
 		for i, item := range v {
-			node.Children[i] = buildJSONTree(item, childJSONPath(path, "", i), "", i, level+1)
+			node.Children[i] = buildJSONTree(item, childJSONPath(path, "", i), "", i, level+1, visited)
 		}
 	case map[string]any:
+		if level >= maxJSONDepth {
+			node.Kind = jsonNull
+			node.Value = nil
+			node.DisplayValue = "[Max depth]"
+			return node
+		}
+		ptr := reflect.ValueOf(v).Pointer()
+		if ptr != 0 && visited[ptr] {
+			node.Kind = jsonNull
+			node.Value = nil
+			node.DisplayValue = "[Circular]"
+			return node
+		}
+		if ptr != 0 {
+			visited[ptr] = true
+			defer delete(visited, ptr)
+		}
 		node.Kind = jsonObject
 		node.ChildCount = len(v)
 		node.DisplayValue = formatJSONSummary(jsonObject, len(v))
@@ -173,7 +223,7 @@ func buildJSONTree(val any, path, key string, index, level int) *jsonNode {
 		sort.Strings(keys)
 		node.Children = make([]*jsonNode, len(keys))
 		for i, k := range keys {
-			node.Children[i] = buildJSONTree(v[k], childJSONPath(path, k, -1), k, -1, level+1)
+			node.Children[i] = buildJSONTree(v[k], childJSONPath(path, k, -1), k, -1, level+1, visited)
 		}
 	default:
 		node.Kind = jsonString
@@ -217,7 +267,7 @@ func collectAllBranches(node *jsonNode, out map[string]bool) {
 	}
 }
 
-func searchJSONTree(node *jsonNode, needle string, matched, ancestors map[string]bool) bool {
+func searchJSONTree(node *jsonNode, needle string, matched, ancestors map[string]bool, matchPaths *[]string) bool {
 	if node == nil {
 		return false
 	}
@@ -230,10 +280,11 @@ func searchJSONTree(node *jsonNode, needle string, matched, ancestors map[string
 	}
 	if hit {
 		matched[node.Path] = true
+		*matchPaths = append(*matchPaths, node.Path)
 	}
 	childHit := false
 	for _, ch := range node.Children {
-		if searchJSONTree(ch, needle, matched, ancestors) {
+		if searchJSONTree(ch, needle, matched, ancestors, matchPaths) {
 			childHit = true
 		}
 	}
@@ -241,6 +292,13 @@ func searchJSONTree(node *jsonNode, needle string, matched, ancestors map[string
 		ancestors[node.Path] = true
 	}
 	return hit || childHit
+}
+
+func isJSONAncestor(ancestor, path string) bool {
+	if ancestor == path {
+		return true
+	}
+	return strings.HasPrefix(path, ancestor+".") || strings.HasPrefix(path, ancestor+"[")
 }
 
 func jsonCopyPayload(node *jsonNode) string {
@@ -296,7 +354,7 @@ func jsonNodeTypeName(kind jsonNodeKind) string {
 }
 
 // JSONViewer renders a collapsible, searchable virtualized JSON tree with semantic
-// light/dark colors, match highlighting, expand/collapse controls, and value/path copying.
+// light/dark colors, match highlighting and navigation, expand/collapse controls, and value/path copying.
 func JSONViewer(data any, options JSONViewerOptions) ui.Element {
 	window := ui.Current()
 	tokens := CurrentTokens()
@@ -324,12 +382,13 @@ func JSONViewer(data any, options JSONViewerOptions) ui.Element {
 		maxH = 340
 	}
 
-	treeRoot := buildJSONTree(parsed, rootName, rootName, -1, 0)
+	treeRoot := buildJSONTree(parsed, rootName, rootName, -1, 0, map[uintptr]bool{})
 	fullPretty := jsonCopyPayload(treeRoot)
 
 	initialExpanded := map[string]bool{}
 	collectBranchesToDepth(treeRoot, expandDepth, initialExpanded)
 	expanded := ui.NewSignalFunc(initialExpanded, maps.Equal)
+	closedWhileSearching := ui.NewSignalFunc(map[string]bool{}, maps.Equal)
 
 	query := options.Query
 	if query == nil {
@@ -337,6 +396,12 @@ func JSONViewer(data any, options JSONViewerOptions) ui.Element {
 	}
 	selectedPath := ui.NewSignal(rootName)
 	selectedType := ui.NewSignal(jsonNodeTypeName(treeRoot.Kind))
+	activeMatchIdx := ui.NewSignal(0)
+
+	ui.Watch(query.Get, func(_, _ string) {
+		closedWhileSearching.Set(map[string]bool{})
+		activeMatchIdx.Set(0)
+	})
 
 	searchTerms := ui.NewMemoFunc(func() []string {
 		q := strings.TrimSpace(query.Get())
@@ -347,25 +412,41 @@ func JSONViewer(data any, options JSONViewerOptions) ui.Element {
 	}, slices.Equal)
 	hl := newMatchHighlight(searchTerms.Get, tokens)
 
-	visibleRows := ui.NewMemoFunc(func() []jsonRow {
-		exp := expanded.Get()
+	searchMemo := ui.NewMemoFunc(func() jsonSearchResult {
 		needle := strings.ToLower(strings.TrimSpace(query.Get()))
-		var matched, ancestors map[string]bool
-		if needle != "" {
-			matched = map[string]bool{}
-			ancestors = map[string]bool{}
-			searchJSONTree(treeRoot, needle, matched, ancestors)
+		if needle == "" {
+			return jsonSearchResult{}
 		}
+		matched := map[string]bool{}
+		ancestors := map[string]bool{}
+		var matchPaths []string
+		searchJSONTree(treeRoot, needle, matched, ancestors, &matchPaths)
+		return jsonSearchResult{
+			needle:     needle,
+			matched:    matched,
+			ancestors:  ancestors,
+			matchPaths: matchPaths,
+		}
+	}, nil)
+
+	visibleState := ui.NewMemoFunc(func() jsonVisibleState {
+		exp := expanded.Get()
+		sr := searchMemo.Get()
+		closed := closedWhileSearching.Get()
 
 		var rows []jsonRow
+		openByPath := map[string]bool{}
+		rowIndexByPath := map[string]int{}
 		var walk func(n *jsonNode)
 		walk = func(n *jsonNode) {
 			isBranch := n.Kind == jsonObject || n.Kind == jsonArray
-			isOpen := isBranch && (exp[n.Path] || (ancestors != nil && ancestors[n.Path]))
+			isOpen := isBranch && (exp[n.Path] || (sr.ancestors != nil && sr.ancestors[n.Path] && !closed[n.Path]))
+			openByPath[n.Path] = isOpen
+			rowIndexByPath[n.Path] = len(rows)
 			rows = append(rows, jsonRow{
 				Node:    n,
 				Open:    isOpen,
-				Matched: matched != nil && matched[n.Path],
+				Matched: sr.matched != nil && sr.matched[n.Path],
 			})
 			if isOpen {
 				for _, ch := range n.Children {
@@ -374,18 +455,47 @@ func JSONViewer(data any, options JSONViewerOptions) ui.Element {
 			}
 		}
 		walk(treeRoot)
-		return rows
+		return jsonVisibleState{
+			rows:           rows,
+			openByPath:     openByPath,
+			rowIndexByPath: rowIndexByPath,
+		}
 	}, nil)
 
-	matchCount := ui.NewMemo(func() int {
-		n := 0
-		for _, r := range visibleRows.Get() {
-			if r.Matched {
-				n++
+	visibleRows := ui.NewMemoFunc(func() []jsonRow {
+		return visibleState.Get().rows
+	}, nil)
+
+	var list *ui.ListElement[jsonRow, string]
+
+	jumpToMatch := func(delta int) {
+		sr := searchMemo.Peek()
+		n := len(sr.matchPaths)
+		if n == 0 {
+			return
+		}
+		next := ((activeMatchIdx.Peek()+delta)%n + n) % n
+		activeMatchIdx.Set(next)
+		target := sr.matchPaths[next]
+		selectedPath.Set(target)
+
+		if closed := closedWhileSearching.Peek(); len(closed) > 0 {
+			nextClosed := maps.Clone(closed)
+			changed := false
+			for p := range nextClosed {
+				if isJSONAncestor(p, target) && p != target {
+					delete(nextClosed, p)
+					changed = true
+				}
+			}
+			if changed {
+				closedWhileSearching.Set(nextClosed)
 			}
 		}
-		return n
-	})
+		if rowIdx, ok := visibleState.Peek().rowIndexByPath[target]; ok && list != nil && list.Valid() {
+			list.ScrollTo(rowIdx, s.Center)
+		}
+	}
 
 	togglePath := func(n *jsonNode) {
 		selectedPath.Set(n.Path)
@@ -393,94 +503,122 @@ func JSONViewer(data any, options JSONViewerOptions) ui.Element {
 		if n.Kind != jsonObject && n.Kind != jsonArray {
 			return
 		}
-		next := maps.Clone(expanded.Peek())
-		if next[n.Path] {
-			delete(next, n.Path)
+		currentlyOpen := visibleState.Peek().openByPath[n.Path]
+		nextExp := maps.Clone(expanded.Peek())
+		if currentlyOpen {
+			delete(nextExp, n.Path)
 		} else {
-			next[n.Path] = true
+			nextExp[n.Path] = true
 		}
-		expanded.Set(next)
+		expanded.Set(nextExp)
+
+		if sr := searchMemo.Peek(); sr.needle != "" && sr.ancestors[n.Path] {
+			nextClosed := maps.Clone(closedWhileSearching.Peek())
+			if currentlyOpen {
+				nextClosed[n.Path] = true
+			} else {
+				delete(nextClosed, n.Path)
+			}
+			closedWhileSearching.Set(nextClosed)
+		}
 	}
 
-	root := ui.Column().BaseStyle(
-		s.Width(s.Fill), s.MinWidth(0), s.Radius(Radii.Panel), s.BorderWidth(1), s.Overflow(s.Clip),
-	).Style(s.Dynamic(func() s.Attr {
-		t := tokens()
-		return s.Of(s.Background(t.Surface), s.BorderColor(t.Border), s.TextColor(t.Foreground), t.Shadows.RestingAttr())
-	})).Style(options.Style...)
-	if options.Label != "" {
-		root.Role(ui.RoleGroup).Label(options.Label)
-	}
+	const toolHeight float32 = 32
+	const toolRadius float32 = 10
 
+	root := viewerPanel(options.Label, options.Style, tokens)
 	return root.Children(func() {
 		if !options.HideToolbar {
 			ui.Row().BaseStyle(
 				s.Direction(s.Horizontal), s.Align(s.Center), s.Width(s.Fill), s.MinHeight(46),
-				s.Padding(6, 10), s.Gap(6), s.BorderWidth(0, 0, 1, 0),
+				s.Padding(7, 10), s.Gap(4), s.BorderWidth(0, 0, 1, 0),
 			).Style(s.Dynamic(func() s.Attr {
 				return s.BorderColor(tokens().BorderSubtle)
 			})).Children(func() {
 				if !options.HideSearch {
-					SearchInput(query, InputOptions{
+					ed := SearchInput(query, InputOptions{
 						Label:       "Search JSON",
 						Placeholder: "Search keys or values...",
-						Style:       []s.Attr{s.Grow(1), s.MinHeight(34), s.Height(34), s.Radius(12)},
+						Style:       []s.Attr{s.Grow(1), s.MinHeight(toolHeight), s.Height(toolHeight), s.Radius(toolRadius)},
+					})
+					ed.OnSubmit(func() { jumpToMatch(1) })
+					ed.OnTextKey(func(k ui.TextKey) bool {
+						if k.Key == ui.KeyEnter && k.Mods == ui.Shift {
+							jumpToMatch(-1)
+							return true
+						}
+						return false
 					})
 				} else {
 					ui.Spacer()
 				}
-				ui.Show(func() bool { return strings.TrimSpace(query.Get()) != "" }, func() {
+				ui.Show(func() bool { return searchMemo.Get().needle != "" }, func() {
 					ui.Text(func() string {
-						n := matchCount.Get()
-						if n == 1 {
-							return "1 match"
+						n := len(searchMemo.Get().matchPaths)
+						if n == 0 {
+							return "0/0"
 						}
-						return strconv.Itoa(n) + " matches"
+						idx := activeMatchIdx.Get()
+						if idx >= n {
+							idx = 0
+						}
+						return fmt.Sprintf("%d/%d", idx+1, n)
 					}).BaseStyle(s.FontSize(TypeScale.XS), s.FontFeatures("tnum"), s.NoWrap(true), s.Padding(0, 4)).
 						Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+
+					hasMatches := func() bool { return len(searchMemo.Get().matchPaths) == 0 }
+					ui.ButtonBase().Label("Previous match").
+						BaseStyle(shellIconButtonFace, s.Size(toolHeight), s.Radius(toolRadius)).
+						Style(s.Dynamic(func() s.Attr { return shellIconColors(tokens()) })).
+						Disabled(hasMatches).
+						OnClick(func() { jumpToMatch(-1) }).
+						Children(func() { ui.Icon(lucide.ChevronUp()).BaseStyle(s.Size(15)).AccessHidden(true) })
+					ui.ButtonBase().Label("Next match").
+						BaseStyle(shellIconButtonFace, s.Size(toolHeight), s.Radius(toolRadius)).
+						Style(s.Dynamic(func() s.Attr { return shellIconColors(tokens()) })).
+						Disabled(hasMatches).
+						OnClick(func() { jumpToMatch(1) }).
+						Children(func() { ui.Icon(lucide.ChevronDown()).BaseStyle(s.Size(15)).AccessHidden(true) })
 				})
 
 				ui.ButtonBase().Label("Expand all").
-					BaseStyle(shellIconButtonFace, s.Size(30), s.Radius(10)).
+					BaseStyle(shellIconButtonFace, s.Size(toolHeight), s.Radius(toolRadius)).
 					Style(s.Dynamic(func() s.Attr { return shellIconColors(tokens()) })).
 					OnClick(func() {
 						all := map[string]bool{}
 						collectAllBranches(treeRoot, all)
 						expanded.Set(all)
+						closedWhileSearching.Set(map[string]bool{})
 					}).
 					Children(func() { ui.Icon(lucide.ChevronsUpDown()).BaseStyle(s.Size(15)).AccessHidden(true) })
 
 				ui.ButtonBase().Label("Collapse all").
-					BaseStyle(shellIconButtonFace, s.Size(30), s.Radius(10)).
+					BaseStyle(shellIconButtonFace, s.Size(toolHeight), s.Radius(toolRadius)).
 					Style(s.Dynamic(func() s.Attr { return shellIconColors(tokens()) })).
 					OnClick(func() {
 						expanded.Set(map[string]bool{})
+						if sr := searchMemo.Peek(); len(sr.ancestors) > 0 {
+							closed := make(map[string]bool, len(sr.ancestors))
+							for p := range sr.ancestors {
+								closed[p] = true
+							}
+							closedWhileSearching.Set(closed)
+						}
 					}).
 					Children(func() { ui.Icon(lucide.ChevronsDownUp()).BaseStyle(s.Size(15)).AccessHidden(true) })
 
-				CopyButton("", func() string { return fullPretty }, CopyOptions{
-					Button: ButtonOptions{
-						Variant: Ghost,
-						Size:    Small,
-						Override: Override{
-							Style: []s.Attr{s.Size(30), s.MinHeight(30), s.Radius(10)},
-						},
-					},
-				}).Label("Copy JSON")
+				iconCopyButton("Copy JSON", toolHeight, toolRadius, func() string { return fullPretty }, func(text string) {
+					if options.OnCopy != nil {
+						options.OnCopy("value", rootName, text)
+					}
+				})
 			})
 		}
 
-		list := VirtualList(visibleRows, func(r jsonRow) string { return r.Node.Path }, func(initial jsonRow, row ui.ListRow) {
+		list = VirtualList(visibleRows, func(r jsonRow) string { return r.Node.Path }, func(initial jsonRow, row ui.ListRow) {
 			n := initial.Node
 			isBranch := n.Kind == jsonObject || n.Kind == jsonArray
-			isOpen := func() bool {
-				for _, r := range visibleRows.Get() {
-					if r.Node.Path == n.Path {
-						return r.Open
-					}
-				}
-				return false
-			}
+			isOpen := func() bool { return visibleState.Get().openByPath[n.Path] }
 
 			row.Element().Group().
 				OnClick(func() { togglePath(n) }).
@@ -533,10 +671,11 @@ func JSONViewer(data any, options JSONViewerOptions) ui.Element {
 						})).
 						OnClick(func() {
 							payload := jsonCopyPayload(n)
-							window.WriteClipboard(payload)
-							if options.OnCopy != nil {
-								options.OnCopy("value", n.Path, payload)
-							}
+							window.WriteClipboardThen(payload, func(err error) {
+								if err == nil && options.OnCopy != nil {
+									options.OnCopy("value", n.Path, payload)
+								}
+							})
 						}).
 						Children(func() { ui.Icon(lucide.Copy()).BaseStyle(s.Size(12)).AccessHidden(true) })
 				})
@@ -559,15 +698,11 @@ func JSONViewer(data any, options JSONViewerOptions) ui.Element {
 					s.Font(monoFontFamily), s.FontSize(TypeScale.XS), s.SingleLine(true), s.Grow(1), s.MinWidth(0),
 				).Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
 				BadgeWith(selectedType, BadgeOptions{Size: Small})
-				CopyButton("", selectedPath.Peek, CopyOptions{
-					Button: ButtonOptions{
-						Variant: Ghost,
-						Size:    Small,
-						Override: Override{
-							Style: []s.Attr{s.Size(26), s.MinHeight(26), s.Radius(8)},
-						},
-					},
-				}).Label("Copy path")
+				iconCopyButton("Copy path", 26, 8, selectedPath.Peek, func(path string) {
+					if options.OnCopy != nil {
+						options.OnCopy("path", path, path)
+					}
+				})
 			})
 		}
 	})

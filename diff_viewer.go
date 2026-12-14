@@ -115,15 +115,7 @@ func DiffViewer(oldText, newText string, options DiffViewerOptions) ui.Element {
 		state.FitContent = true
 	}
 
-	root := ui.Column().BaseStyle(
-		s.Width(s.Fill), s.MinWidth(0), s.Radius(Radii.Panel), s.BorderWidth(1), s.Overflow(s.Clip),
-	).Style(s.Dynamic(func() s.Attr {
-		t := tokens()
-		return s.Of(s.Background(t.Surface), s.BorderColor(t.Border), s.TextColor(t.Foreground), t.Shadows.RestingAttr())
-	})).Style(options.Style...)
-	if options.Label != "" {
-		root.Role(ui.RoleGroup).Label(options.Label)
-	}
+	root := viewerPanel(options.Label, options.Style, tokens)
 
 	initialMode := 0
 	if layoutSig.Peek() == DiffUnified {
@@ -188,20 +180,12 @@ func DiffViewer(oldText, newText string, options DiffViewerOptions) ui.Element {
 					})
 				}
 
-				CopyButton("", func() string {
+				iconCopyButton("Copy updated text", 30, 10, func() string {
 					if state.New != nil {
 						return state.New.String()
 					}
 					return ""
-				}, CopyOptions{
-					Button: ButtonOptions{
-						Variant: Ghost,
-						Size:    Small,
-						Override: Override{
-							Style: []s.Attr{s.Size(30), s.MinHeight(30), s.Radius(10)},
-						},
-					},
-				}).Label("Copy updated text")
+				}, nil)
 			})
 		}
 

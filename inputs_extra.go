@@ -106,8 +106,12 @@ func InlineEdit(value *ui.Signal[string], options InlineEditOptions) ui.Element 
 		errMsg.Set("")
 		phase.Set(InlineIdle)
 		reverting = false
-		if refocus && displayBtn.Valid() {
-			displayBtn.Focus()
+		if refocus {
+			window.Post(func() {
+				if displayBtn.Valid() && phase.Peek() == InlineIdle {
+					displayBtn.Focus()
+				}
+			})
 		}
 	}
 
@@ -130,10 +134,21 @@ func InlineEdit(value *ui.Signal[string], options InlineEditOptions) ui.Element 
 		value.Set(next)
 		errMsg.Set("")
 		phase.Set(InlineIdle)
-		if refocus && displayBtn.Valid() {
-			displayBtn.Focus()
+		if refocus {
+			window.Post(func() {
+				if displayBtn.Valid() && phase.Peek() == InlineIdle {
+					displayBtn.Focus()
+				}
+			})
 		}
 	}
+
+	ui.Watch(draft.Get, func(_, _ string) {
+		if phase.Peek() == InlineError {
+			errMsg.Set("")
+			phase.Set(InlineEditing)
+		}
+	})
 
 	fontAttr := inlineEditFontAttr(options.Variant)
 	minH := float32(36)
@@ -306,7 +321,7 @@ func OTPInput(value *ui.Signal[string], options OTPInputOptions) ui.Element {
 
 	root := ui.Column().BaseStyle(s.Gap(6), s.MinWidth(0)).Style(options.Style...)
 	return root.Children(func() {
-		ui.Themed(neutralTheme.Get).Children(func() {
+		ui.Themed(neutralTheme.Get).Style(s.Background(s.Transparent)).Children(func() {
 			otp := ui.OneTimeCodeInput(value)
 			if options.Length > 0 {
 				otp.Length(options.Length)
@@ -342,7 +357,8 @@ func OTPInput(value *ui.Signal[string], options OTPInputOptions) ui.Element {
 						s.Hover(s.BorderColor(t.Foreground)),
 						s.Invalid(s.BorderColor(t.Danger)),
 					)
-				}))
+				})).
+				FocusRingColor(s.Transparent)
 		})
 		if options.Error != "" {
 			ui.Text(options.Error).BaseStyle(s.FontSize(TypeScale.XS)).
@@ -528,7 +544,7 @@ func ShortcutRecorder(value *ui.Signal[ui.KeyShortcut], options ShortcutRecorder
 
 		ui.Show(func() bool { return !options.Disabled && (recording.Get() || !value.Get().IsZero()) }, func() {
 			var clearBtn ui.Element
-			clearBtn = ui.ButtonBase().Ref(&clearBtn).
+			clearBtn = ui.ButtonBase().Ref(&clearBtn).KeepFocus().
 				Label(func() string {
 					if recording.Get() {
 						return "Cancel recording"

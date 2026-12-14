@@ -237,17 +237,34 @@ func TestInlineEditCommitEscapeBlurAndNeutralFocus(t *testing.T) {
 		t.Fatal(err)
 	}
 	tester.Frame()
-	if !tester.HasExactText("Save") && !tester.HasText("Gateway") {
-		// Verify editor is active and neutral focus border has no purple tint (R == G == B).
+	if !tester.HasExactText("Save") || !tester.HasExactText("Cancel") {
+		t.Fatalf("expected active editor with Save and Cancel buttons, texts=%v", tester.Texts())
+	}
+	if !tester.Focused("Service name") {
+		t.Fatal("expected posted focus on active Service name editor")
 	}
 	edBounds, ok := tester.Find("Service name")
 	if !ok {
 		t.Fatal("missing Service name editor")
 	}
-	borderPx := tester.Image().RGBAAt(int(edBounds.X+edBounds.W/2), int(edBounds.Y))
-	if borderPx.R != borderPx.G || borderPx.G != borderPx.B {
-		// Check top border of the shell right outside editor if needed; neutral border must stay grayscale.
-		t.Logf("note: sampled editor edge px=%v", borderPx)
+	img := tester.Image()
+	bgPx := img.RGBAAt(2, 2)
+	foundBorder := false
+	for dy := -8; dy <= 2; dy++ {
+		y := int(edBounds.Y) + dy
+		if y < 0 {
+			continue
+		}
+		px := img.RGBAAt(int(edBounds.X+edBounds.W/2), y)
+		if px != bgPx {
+			foundBorder = true
+			if absDiffU8(px.R, px.B) > 2 {
+				t.Fatalf("expected neutral grayscale focus border under Violet accent, got px=%v at y=%d", px, y)
+			}
+		}
+	}
+	if !foundBorder {
+		t.Fatal("expected visible focus border above InlineEdit text input")
 	}
 	tester.Key(ui.Cmd, ui.KeyA)
 	tester.Type("Edge Proxy")
@@ -256,8 +273,11 @@ func TestInlineEditCommitEscapeBlurAndNeutralFocus(t *testing.T) {
 	if val.Peek() != "Edge Proxy" {
 		t.Fatalf("expected committed value Edge Proxy, got %q", val.Peek())
 	}
+	if !tester.Focused("Service name") {
+		t.Fatal("expected window.Post refocus back onto Service name display button after Enter")
+	}
 
-	// Escape reverts draft.
+	// Escape reverts draft and returns focus to display button.
 	if err := tester.Click("Service name"); err != nil {
 		t.Fatal(err)
 	}
@@ -268,6 +288,9 @@ func TestInlineEditCommitEscapeBlurAndNeutralFocus(t *testing.T) {
 	tester.Frame()
 	if val.Peek() != "Edge Proxy" {
 		t.Fatalf("expected Escape to revert to Edge Proxy, got %q", val.Peek())
+	}
+	if !tester.Focused("Service name") {
+		t.Fatal("expected window.Post refocus back onto Service name display button after Escape")
 	}
 
 	// BlurCancel reverts on focus leave.
@@ -632,3 +655,420 @@ func absDiffU8(a, b uint8) int {
 }
 
 var _ = color.RGBA{}
+
+func TestOTPInputDarkAndLightSingleNeutralBorder(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		code := ui.NewSignal("")
+		app := kit.NewAppearance(dark, kit.Violet)
+		tester := ui.NewTesterWith(func() {
+			kit.KitProvider(app, func() {
+				ui.Box().BaseStyle(s.Padding(20), s.Width(420)).
+					Style(s.Background(kit.Palette(dark, kit.Violet).Background)).
+					Children(func() {
+						kit.OTPInput(code, kit.OTPInputOptions{
+							Label:  "OTP dark check",
+							Groups: []int{3, 3},
+						})
+					})
+			})
+		}, 460, 140, ui.TesterOptions{ReduceMotion: true})
+		checkRetained(t, tester)
+		tester.Frame()
+
+		if err := tester.Focus("OTP dark check"); err != nil {
+			t.Fatal(err)
+		}
+		tester.Frame()
+
+		bounds, ok := tester.Find("OTP dark check")
+		if !ok {
+			t.Fatal("missing OTP input")
+		}
+		img := tester.Image()
+		bgPx := img.RGBAAt(4, 4)
+		// Outer halo above slot border (Y-3) must match surrounding window background (no outer focus ring or dark grey bar).
+		outerPx := img.RGBAAt(int(bounds.X+bounds.W-8), int(bounds.Y-3))
+		if absDiffU8(outerPx.R, bgPx.R) > 3 || absDiffU8(outerPx.G, bgPx.G) > 3 || absDiffU8(outerPx.B, bgPx.B) > 3 {
+			t.Fatalf("dark=%v expected transparent OTP outer wrapper without focus ring or bar, bg=%v outer=%v", dark, bgPx, outerPx)
+		}
+		// Active slot border at Y+1 must stay neutral grayscale even under Violet accent.
+		slotBorder := img.RGBAAt(int(bounds.X+16), int(bounds.Y+1))
+		if absDiffU8(slotBorder.R, slotBorder.B) > 3 {
+			t.Fatalf("dark=%v expected neutral single focus border, got %v", dark, slotBorder)
+		}
+	}
+}
+
+func TestConfirmMorphHoverResultTimeoutEscapeRetryAndRefocus(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var attempts atomic.Int32
+		tester := ui.NewTesterWith(func() {
+			ui.Box().BaseStyle(s.Padding(24)).Children(func() {
+				kit.ConfirmMorph("Purge cache", func(context.Context) error {
+					if attempts.Add(1) == 1 {
+						return errors.New("boom")
+					}
+					return nil
+				}, kit.ConfirmMorphOptions{
+					ConfirmLabel:   "Confirm purge",
+					DoneLabel:      "Purged",
+					ErrorLabel:     "Purge failed",
+					ConfirmTimeout: 600 * time.Millisecond,
+					ResultTimeout:  400 * time.Millisecond,
+				})
+			})
+		}, 460, 140, ui.TesterOptions{ReduceMotion: true})
+		checkRetained(t, tester)
+		tester.Frame()
+
+		// Open confirming -> trigger error on first attempt.
+		if err := tester.Click("Purge cache"); err != nil {
+			t.Fatal(err)
+		}
+		tester.Advance(400 * time.Millisecond)
+		if err := tester.Click("Confirm purge"); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		tester.Frame()
+		if !tester.HasExactText("Purge failed") || !tester.HasExactText("Retry") {
+			t.Fatalf("expected error pill with Retry button, texts=%v", tester.Texts())
+		}
+
+		// Hover inside then leave during ConfirmError: resultTimeout must re-arm and reset to idle.
+		if err := tester.Hover("Retry"); err != nil {
+			t.Fatal(err)
+		}
+		tester.Advance(500 * time.Millisecond)
+		if !tester.HasExactText("Purge failed") {
+			t.Fatalf("expected hover to pause error timeout, texts=%v", tester.Texts())
+		}
+		tester.MoveTo(ui.Point{X: 430, Y: 120})
+		tester.Advance(450 * time.Millisecond)
+		if !tester.HasExactText("Purge cache") {
+			t.Fatalf("expected error timeout to re-arm after hover leave, texts=%v", tester.Texts())
+		}
+
+		// Second failure, test Retry -> ConfirmDone -> Escape immediately returns to idle & refocuses trigger.
+		if err := tester.Click("Purge cache"); err != nil {
+			t.Fatal(err)
+		}
+		tester.Frame()
+		// Retry succeeded on 2nd overall attempt? attempts=1 already failed, so let's reset attempts=0 to hit Retry first, or directly test Escape from Done.
+		if err := tester.Click("Confirm purge"); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		tester.Frame()
+		if !tester.HasExactText("Purged") {
+			t.Fatalf("expected Purged done state, texts=%v", tester.Texts())
+		}
+		tester.Frame()
+		tester.Key(0, ui.KeyEscape)
+		tester.Frame()
+		if !tester.HasExactText("Purge cache") || !tester.Focused("Purge cache") {
+			t.Fatalf("expected Escape in ConfirmDone to reset to idle and focus trigger, focused=%v texts=%v", tester.Focused("Purge cache"), tester.Texts())
+		}
+
+		// Also verify Retry button actually invokes onConfirm and completes when attempts resets to 0.
+		attempts.Store(0)
+		if err := tester.Click("Purge cache"); err != nil {
+			t.Fatal(err)
+		}
+		tester.Frame()
+		if err := tester.Click("Confirm purge"); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		tester.Frame()
+		if !tester.HasExactText("Retry") {
+			t.Fatalf("expected Retry button on failure, texts=%v", tester.Texts())
+		}
+		if err := tester.Click("Retry"); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		tester.Frame()
+		if !tester.HasExactText("Purged") {
+			t.Fatalf("expected Retry to succeed to Purged, texts=%v", tester.Texts())
+		}
+	})
+}
+
+func TestInlineEditErrorClearsOnDraftChange(t *testing.T) {
+	val := ui.NewSignal("Gateway")
+	tester := ui.NewTesterWith(func() {
+		ui.Box().BaseStyle(s.Padding(16), s.Width(320)).Children(func() {
+			kit.InlineEdit(val, kit.InlineEditOptions{
+				Label: "Endpoint",
+				Validate: func(v string) string {
+					if v == "" {
+						return "Endpoint is required"
+					}
+					return ""
+				},
+			})
+		})
+	}, 380, 140, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+	tester.Frame()
+
+	if err := tester.Click("Endpoint"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	tester.Key(ui.Cmd, ui.KeyA)
+	tester.Key(0, ui.KeyBackspace)
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+	if !tester.HasExactText("Endpoint is required") {
+		t.Fatalf("expected validation error, texts=%v", tester.Texts())
+	}
+	tester.Type("api")
+	tester.Frame()
+	if tester.HasExactText("Endpoint is required") {
+		t.Fatalf("expected stale InlineError to clear on draft change, texts=%v", tester.Texts())
+	}
+}
+
+func TestShortcutRecorderCancelButtonDuringRecordingPreservesValue(t *testing.T) {
+	shortcut := ui.NewSignal(ui.KeyShortcut{Mods: ui.Cmd, Key: ui.KeyK})
+	tester := ui.NewTesterWith(func() {
+		ui.Box().BaseStyle(s.Padding(20)).Children(func() {
+			kit.ShortcutRecorder(shortcut, kit.ShortcutRecorderOptions{
+				Label: "Command shortcut",
+			})
+		})
+	}, 420, 140, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+	tester.Frame()
+
+	// Start recording while existing shortcut Cmd+K is set.
+	if err := tester.Click("Command shortcut"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	if !tester.HasExactText("Press shortcut...") {
+		t.Fatalf("expected recording prompt, texts=%v", tester.Texts())
+	}
+	// Clicking the '×' button while recording must cancel recording WITHOUT clearing Cmd+K.
+	if err := tester.Click("Cancel recording"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	want := ui.KeyShortcut{Mods: ui.Cmd, Key: ui.KeyK}
+	if shortcut.Peek() != want || !tester.HasExactText("K") {
+		t.Fatalf("expected existing shortcut preserved when cancelling recording, got %v texts=%v", shortcut.Peek(), tester.Texts())
+	}
+}
+
+func TestFileUploadStaleRetryRaceAndWildcardAccept(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var run atomic.Int32
+		gate1 := make(chan struct{})
+		gate2 := make(chan struct{})
+		started1 := make(chan struct{})
+		started2 := make(chan context.Context, 1)
+
+		files := ui.NewSignalFunc([]kit.FileUploadItem{}, nil)
+		tester := ui.NewTesterWith(func() {
+			ui.Box().BaseStyle(s.Padding(16), s.Width(480)).Children(func() {
+				kit.FileUpload(files, kit.FileUploadOptions{
+					Label:  "Wildcard upload",
+					Accept: []string{"*"},
+					Dropzone: kit.FileDropOptions{
+						Pick: func(_ mygo.OpenDialogOptions) ([]string, error) {
+							return []string{"/tmp/firmware.bin"}, nil
+						},
+					},
+					FileStat: func(_ string) (int64, error) { return 512, nil },
+					Upload: func(ctx context.Context, _ kit.FileUploadItem, prog func(float64)) error {
+						n := run.Add(1)
+						prog(0.5)
+						if n == 1 {
+							close(started1)
+							<-gate1 // Simulate late return ignoring ctx after retry starts.
+							return errors.New("stale attempt 1")
+						}
+						started2 <- ctx
+						select {
+						case <-gate2:
+							return nil
+						case <-ctx.Done():
+							return ctx.Err()
+						}
+					},
+				})
+			})
+		}, 520, 320, ui.TesterOptions{ReduceMotion: true})
+		checkRetained(t, tester)
+		tester.Frame()
+
+		// Wildcard Accept: ["*"] must accept arbitrary extension like .bin.
+		if err := tester.Click("Wildcard upload"); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		tester.Frame()
+		<-started1
+
+		// Mark failed so Retry starts run #2 while run #1 is still finishing late.
+		list := slices.Clone(files.Peek())
+		list[0].Status = kit.FileFailed
+		list[0].Error = "timed out"
+		files.Set(list)
+		tester.Frame()
+
+		if err := tester.Click("Retry firmware.bin"); err != nil {
+			t.Fatal(err)
+		}
+		tester.Frame()
+		ctx2 := <-started2
+
+		// Let stale run #1 finish while run #2 is active: must NOT delete run #2's cancel or mark failed.
+		close(gate1)
+		synctest.Wait()
+		tester.Frame()
+		if tester.HasText("stale attempt 1") {
+			t.Fatalf("stale run #1 must not overwrite active run #2, texts=%v", tester.Texts())
+		}
+
+		// Removing while run #2 is active must still cancel ctx2 (proving stale run #1 did not delete run #2's cancel handle).
+		if err := tester.Click("Remove firmware.bin"); err != nil {
+			t.Fatal(err)
+		}
+		tester.Advance(400 * time.Millisecond)
+		if ctx2.Err() == nil {
+			t.Fatal("expected run #2 cancel handle to stay intact and cancel on Remove")
+		}
+	})
+}
+
+func TestDocumentTabsDragPinBoundaryDeleteFocusAndReactiveUpdates(t *testing.T) {
+	for _, reduceMotion := range []bool{false, true} {
+		tabs := ui.NewSignalFunc([]kit.DocumentTab{
+			{Key: "pin", Title: "Pinned", Icon: lucide.Pin(), Pinned: true},
+			{Key: "a", Title: "alpha.go", Dirty: true},
+			{Key: "b", Title: "beta.go"},
+		}, nil)
+		selected := ui.NewSignal(2) // beta.go selected
+		tester := ui.NewTesterWith(func() {
+			ui.Box().BaseStyle(s.Padding(16), s.Width(500)).Children(func() {
+				kit.DocumentTabs(tabs, selected, kit.DocumentTabsOptions{Label: "Docs"})
+			})
+		}, 560, 140, ui.TesterOptions{ReduceMotion: reduceMotion})
+		checkRetained(t, tester)
+		tester.Frame()
+
+		// Drag selected tab "beta.go" to the far left (before pinned tab); pinned clamping must preserve selection on "beta.go".
+		pinBounds, okPin := tester.Find("Pinned")
+		betaBounds, okBeta := tester.Find("beta.go")
+		if !okPin || !okBeta {
+			t.Fatalf("missing tab bounds: pin=%v beta=%v", okPin, okBeta)
+		}
+		tester.Drag(
+			ui.Point{X: betaBounds.X + betaBounds.W/2, Y: betaBounds.Y + betaBounds.H/2},
+			ui.Point{X: pinBounds.X + 4, Y: pinBounds.Y + pinBounds.H/2},
+		)
+		tester.Advance(400 * time.Millisecond)
+		cur := tabs.Peek()
+		if cur[0].Key != "pin" || cur[1].Key != "b" {
+			t.Fatalf("expected pinned tab at 0 and beta.go clamped to index 1, got %v", cur)
+		}
+		if selected.Peek() != 1 || cur[selected.Peek()].Key != "b" {
+			t.Fatalf("expected selected index clamped to 1 (beta.go), got selected=%d", selected.Peek())
+		}
+
+		// Focus Pinned tab and press Delete; closing a pinned tab is rejected and selected must not drift out of sync!
+		if err := tester.Focus("Pinned"); err != nil {
+			t.Fatal(err)
+		}
+		tester.Frame()
+		prevSel := selected.Peek()
+		tester.Key(0, ui.KeyDelete)
+		tester.Advance(50 * time.Millisecond)
+		if len(tabs.Peek()) != 3 || selected.Peek() != prevSel {
+			t.Fatalf("expected Delete on pinned tab blocked and selected preserved (%d), got len=%d sel=%d", prevSel, len(tabs.Peek()), selected.Peek())
+		}
+
+		// Reactive Title & Disabled update without losing tabs.
+		updated := slices.Clone(tabs.Peek())
+		updated[1].Title = "beta_renamed.go"
+		updated[2].Disabled = true
+		tabs.Set(updated)
+		tester.Frame()
+		if !tester.HasExactText("beta_renamed.go") {
+			t.Fatalf("expected reactive title update to beta_renamed.go, texts=%v", tester.Texts())
+		}
+	}
+}
+
+func TestStepsVerticalSingleFocusAndTimelineExpandReduceMotion(t *testing.T) {
+	for _, reduceMotion := range []bool{false, true} {
+		step := ui.NewSignal(2)
+		tester := ui.NewTesterWith(func() {
+			ui.Column().BaseStyle(s.Padding(16), s.Gap(16), s.Width(480)).Children(func() {
+				kit.Steps([]kit.StepItem{
+					{Title: "Plan", Description: "Draft"},
+					{Title: "Build", Description: "Compile"},
+					{Title: "Ship", Description: "Release"},
+				}, step, kit.StepsOptions{
+					Orientation: kit.StepsVertical,
+					Label:       "Vertical Wizard",
+					OnSelect:    func(i int) { step.Set(i) },
+				})
+				kit.Timeline([]kit.TimelineItem{
+					{
+						Title:      "deploy",
+						Time:       "14:20",
+						Expandable: true,
+						Content:    func() { ui.Text("Rollout logs ready") },
+					},
+				}, kit.TimelineOptions{Label: "Activity"})
+			})
+		}, 540, 460, ui.TesterOptions{ReduceMotion: reduceMotion})
+		checkRetained(t, tester)
+		tester.Frame()
+
+		// Vertical interactive Steps has 3 steps ("Plan", "Build", "Ship") -> must expose ONLY 1 button per step (+ 1 "deploy" Timeline button = 4 total).
+		btnCount := 0
+		planCount := 0
+		buildCount := 0
+		shipCount := 0
+		for _, n := range tester.Access().Nodes {
+			if n.Role == ui.RoleButton {
+				btnCount++
+				switch n.Label {
+				case "Plan":
+					planCount++
+				case "Build":
+					buildCount++
+				case "Ship":
+					shipCount++
+				}
+			}
+		}
+		if planCount != 1 || buildCount != 1 || shipCount != 1 || btnCount != 4 {
+			t.Fatalf("reduceMotion=%v expected 1 button per step (total 4 buttons), got plan=%d build=%d ship=%d total=%d", reduceMotion, planCount, buildCount, shipCount, btnCount)
+		}
+
+		// Expandable Timeline item opens & closes cleanly in both ReduceMotion false/true.
+		if tester.HasExactText("Rollout logs ready") {
+			t.Fatal("expected Timeline expandable detail hidden initially")
+		}
+		if err := tester.Click("deploy"); err != nil {
+			t.Fatal(err)
+		}
+		tester.Advance(500 * time.Millisecond)
+		if !tester.HasExactText("Rollout logs ready") {
+			t.Fatalf("reduceMotion=%v expected Timeline expanded detail visible, texts=%v", reduceMotion, tester.Texts())
+		}
+		if err := tester.Click("deploy"); err != nil {
+			t.Fatal(err)
+		}
+		tester.Advance(500 * time.Millisecond)
+		if tester.HasExactText("Rollout logs ready") {
+			t.Fatalf("reduceMotion=%v expected Timeline detail collapsed", reduceMotion)
+		}
+	}
+}

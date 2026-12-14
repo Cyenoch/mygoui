@@ -637,6 +637,7 @@ type CopyOptions struct {
 	// zero Size defaults to Small (override height via Button.Override.Style if needed).
 	Button           ButtonOptions
 	Success, Failure string
+	OnSuccess        func()
 	OnError          func(error)
 	NotifyToast      bool
 	ResetAfter       time.Duration
@@ -738,6 +739,9 @@ func CopyButton(label string, text func() string, options CopyOptions) ui.Elemen
 				}
 			} else {
 				state.Set(copySuccess)
+				if options.OnSuccess != nil {
+					options.OnSuccess()
+				}
 			}
 			if options.NotifyToast {
 				message := ui.Toast{ID: toastID, Title: options.Success}

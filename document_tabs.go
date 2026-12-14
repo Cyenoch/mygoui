@@ -66,6 +66,7 @@ func clampPinnedMove(list []DocumentTab, from, to int) int {
 // ui.TabsBase with drag reordering, close buttons, dirty dot markers, pinned
 // tabs, horizontal overflow scroll fading, and an optional trailing + action.
 func DocumentTabs(tabs *ui.Signal[[]DocumentTab], selected *ui.Signal[int], options DocumentTabsOptions) ui.Element {
+	window := ui.Current()
 	tokens := CurrentTokens()
 
 	addLabel := options.AddLabel
@@ -80,7 +81,11 @@ func DocumentTabs(tabs *ui.Signal[[]DocumentTab], selected *ui.Signal[int], opti
 	bar := ui.Row().BaseStyle(docTabBarFace).
 		Style(s.Dynamic(func() s.Attr {
 			t := tokens()
-			return s.Of(s.Background(t.SurfaceMuted), s.BorderColor(t.Border), s.TextColor(t.Foreground))
+			bg := t.SurfaceMuted
+			if t.Dark {
+				bg = t.Background
+			}
+			return s.Of(s.Background(bg), s.BorderColor(t.Border), s.TextColor(t.Foreground))
 		})).
 		Style(options.Style...)
 	if options.Label != "" {
@@ -98,12 +103,22 @@ func DocumentTabs(tabs *ui.Signal[[]DocumentTab], selected *ui.Signal[int], opti
 			parts.Reorder(func(from, to int) {
 				cur := tabs.Peek()
 				clamped := clampPinnedMove(cur, from, to)
-				if clamped == from || clamped == from+1 {
-					return
+				if clamped != from && clamped != from+1 {
+					tabs.Set(ui.MoveItems(cur, []int{from}, clamped))
+					if options.OnReorder != nil {
+						options.OnReorder(from, clamped)
+					}
 				}
-				tabs.Set(ui.MoveItems(cur, []int{from}, clamped))
-				if options.OnReorder != nil {
-					options.OnReorder(from, clamped)
+				if clamped != to {
+					// TabsBase computes selected from the unclamped drop target `to`; restore actual index.
+					actual := from
+					if clamped != from && clamped != from+1 {
+						actual = clamped
+						if clamped > from {
+							actual--
+						}
+					}
+					window.Post(func() { selected.Set(actual) })
 				}
 			})
 		}
@@ -111,7 +126,12 @@ func DocumentTabs(tabs *ui.Signal[[]DocumentTab], selected *ui.Signal[int], opti
 		if !options.NoClose {
 			parts.OnClose(func(i int) {
 				cur := tabs.Peek()
-				if i < 0 || i >= len(cur) || cur[i].Pinned {
+				if i < 0 || i >= len(cur) {
+					return
+				}
+				if cur[i].Pinned {
+					prevSel := selected.Peek()
+					window.Post(func() { selected.Set(prevSel) })
 					return
 				}
 				closed := cur[i]
@@ -142,45 +162,56 @@ func DocumentTabs(tabs *ui.Signal[[]DocumentTab], selected *ui.Signal[int], opti
 						return initial
 					}
 
-					tabEl := parts.Tab().Group().Label(initial.Title).
+					tabEl := parts.Tab().Group().Label(func() string { return current().Title }).
 						BaseStyle(docTabItemFace).
 						Style(s.Dynamic(func() s.Attr {
 							t := tokens()
+							checkedBg := t.Surface
+							checkedBorder := t.Border
+							hoverBg := t.Surface.Alpha(.65)
+							if t.Dark {
+								checkedBg = t.SurfaceRaised
+								checkedBorder = t.BorderStrong
+								hoverBg = t.SurfaceRaised.Alpha(.55)
+							}
 							return s.Of(
 								s.Background(s.Transparent),
 								s.BorderColor(s.Transparent),
 								s.TextColor(t.TextSecondary),
-								s.Hover(s.Background(t.Surface.Alpha(.65)), s.TextColor(t.Foreground)),
+								s.Hover(s.Background(hoverBg), s.TextColor(t.Foreground)),
 								s.Checked(
-									s.Background(t.Surface),
-									s.BorderColor(t.Border),
+									s.Background(checkedBg),
+									s.BorderColor(checkedBorder),
 									s.TextColor(t.Foreground),
 									t.Shadows.RestingAttr(),
 								),
 								s.Disabled(s.Opacity(.45), s.Cursor(s.CursorDefault)),
 							)
-						}))
-					if initial.Disabled {
-						tabEl.Disabled(true)
-					}
+						})).
+						Disabled(func() bool { return current().Disabled })
 					if initial.Tooltip != "" {
 						tabEl.Tooltip(initial.Tooltip)
 					}
 
 					tabEl.Children(func() {
 						if initial.Icon != nil {
-							ui.Icon(initial.Icon).BaseStyle(s.Size(14), s.NoShrink(true)).
+							ui.Icon(func() *ui.SVG {
+								if ic := current().Icon; ic != nil {
+									return ic
+								}
+								return initial.Icon
+							}).BaseStyle(s.Size(14), s.NoShrink(true)).
 								Style(s.TextColor(func() s.Color { return tokens().TextMuted })).
 								AccessHidden(true)
 						}
 
-						if !initial.Pinned {
+						ui.Show(func() bool { return !current().Pinned }, func() {
 							ui.Text(func() string { return current().Title }).
 								BaseStyle(
 									s.FontSize(TypeScale.SM), s.FontWeight(TypeScale.LabelWeight),
 									s.SingleLine(true), s.MaxWidth(160),
 								)
-						}
+						})
 
 						ui.Show(func() bool { return current().Dirty }, func() {
 							ui.Box().BaseStyle(s.Size(6), s.Radius(Radii.Pill), s.NoShrink(true)).
@@ -188,12 +219,14 @@ func DocumentTabs(tabs *ui.Signal[[]DocumentTab], selected *ui.Signal[int], opti
 								AccessHidden(true)
 						})
 
-						if !initial.Pinned && !options.NoClose {
-							closeBtn := parts.CloseButton().Label(closeLabel+" "+initial.Title).
-								BaseStyle(shellIconButtonFace, s.Size(18), s.Radius(Radii.Pill), s.MarginLeft(2)).
-								Style(s.Dynamic(func() s.Attr { return shellIconColors(tokens()) }))
-							closeBtn.Children(func() {
-								ui.Icon(lucide.X()).BaseStyle(s.Size(11)).AccessHidden(true)
+						if !options.NoClose {
+							ui.Show(func() bool { return !current().Pinned }, func() {
+								closeBtn := parts.CloseButton().Label(func() string { return closeLabel + " " + current().Title }).
+									BaseStyle(shellIconButtonFace, s.Size(18), s.Radius(Radii.Pill), s.MarginLeft(2)).
+									Style(s.Dynamic(func() s.Attr { return shellIconColors(tokens()) }))
+								closeBtn.Children(func() {
+									ui.Icon(lucide.X()).BaseStyle(s.Size(11)).AccessHidden(true)
+								})
 							})
 						}
 					})

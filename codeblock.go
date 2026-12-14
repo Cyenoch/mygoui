@@ -65,6 +65,44 @@ var (
 	)
 )
 
+func viewerPanel(label string, styleAttrs []s.Attr, tokens func() Tokens) ui.Element {
+	root := ui.Column().BaseStyle(
+		s.Width(s.Fill), s.MinWidth(0), s.Radius(Radii.Panel), s.BorderWidth(1), s.Overflow(s.Clip),
+	).Style(s.Dynamic(func() s.Attr {
+		t := tokens()
+		return s.Of(s.Background(t.Surface), s.BorderColor(t.Border), s.TextColor(t.Foreground), t.Shadows.RestingAttr())
+	})).Style(styleAttrs...)
+	if label != "" {
+		root.Role(ui.RoleGroup).Label(label)
+	}
+	return root
+}
+
+func iconCopyButton(label string, size, radius float32, text func() string, onCopied func(string)) ui.Element {
+	var lastCopied string
+	read := text
+	if onCopied != nil {
+		read = func() string {
+			lastCopied = text()
+			return lastCopied
+		}
+	}
+	var onSuccess func()
+	if onCopied != nil {
+		onSuccess = func() { onCopied(lastCopied) }
+	}
+	return CopyButton("", read, CopyOptions{
+		OnSuccess: onSuccess,
+		Button: ButtonOptions{
+			Variant: Ghost,
+			Size:    Small,
+			Override: Override{
+				Style: []s.Attr{s.Size(size), s.MinHeight(size), s.Radius(radius), s.AlignSelf(s.Center)},
+			},
+		},
+	}).Label(label)
+}
+
 func readStringValue[Value ui.StringValue](value Value) func() string {
 	switch v := any(value).(type) {
 	case func() string:

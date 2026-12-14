@@ -1,8 +1,8 @@
 package mygoui
 
 import (
-	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/Cyenoch/mygoicons/lucide"
@@ -59,6 +59,11 @@ type LogEntry struct {
 	Message   string
 }
 
+type indexedLogEntry struct {
+	Index int
+	Entry LogEntry
+}
+
 // LogViewerOptions configures LogViewer.
 type LogViewerOptions struct {
 	Label       string
@@ -71,10 +76,12 @@ type LogViewerOptions struct {
 	Style       []s.Attr
 }
 
+const logToolbarHeight float32 = 30
+
 func logFilterPill(label string, active func() bool, onClick func(), tokens func() Tokens) ui.Element {
 	return ui.ButtonBase().Role(ui.RoleRadio).Label(label).Checked(active).
 		BaseStyle(
-			s.MinHeight(28), s.Height(28), s.Padding(0, 8), s.Radius(Radii.Pill),
+			s.MinHeight(logToolbarHeight), s.Height(logToolbarHeight), s.Padding(0, 9), s.Radius(Radii.Pill),
 			s.BorderWidth(1), s.Align(s.Center), s.Justify(s.Center),
 			s.NoShrink(true), s.Cursor(s.CursorPointer), inputMotion,
 		).
@@ -126,12 +133,12 @@ func LogViewer(entries *ui.Signal[[]LogEntry], options LogViewerOptions) ui.Elem
 	}, slices.Equal)
 	hl := newMatchHighlight(searchTerms.Get, tokens)
 
-	filtered := ui.NewMemoFunc(func() []LogEntry {
+	filtered := ui.NewMemoFunc(func() []indexedLogEntry {
 		all := entries.Get()
 		lvl := levelFilter.Get()
 		needle := strings.ToLower(strings.TrimSpace(query.Get()))
-		out := make([]LogEntry, 0, len(all))
-		for _, e := range all {
+		out := make([]indexedLogEntry, 0, len(all))
+		for i, e := range all {
 			if lvl >= 0 && int(e.Level) != lvl {
 				continue
 			}
@@ -141,7 +148,7 @@ func LogViewer(entries *ui.Signal[[]LogEntry], options LogViewerOptions) ui.Elem
 					continue
 				}
 			}
-			out = append(out, e)
+			out = append(out, indexedLogEntry{Index: i, Entry: e})
 		}
 		return out
 	}, nil)
@@ -153,30 +160,21 @@ func LogViewer(entries *ui.Signal[[]LogEntry], options LogViewerOptions) ui.Elem
 			if i > 0 {
 				b.WriteByte('\n')
 			}
-			if r.Timestamp != "" {
-				b.WriteString(r.Timestamp)
+			if r.Entry.Timestamp != "" {
+				b.WriteString(r.Entry.Timestamp)
 				b.WriteByte(' ')
 			}
 			b.WriteByte('[')
-			b.WriteString(r.Level.String())
+			b.WriteString(r.Entry.Level.String())
 			b.WriteString("] ")
-			b.WriteString(r.Message)
+			b.WriteString(r.Entry.Message)
 		}
 		return b.String()
 	}
 
-	var list *ui.ListElement[LogEntry, string]
+	var list *ui.ListElement[indexedLogEntry, string]
 
-	root := ui.Column().BaseStyle(
-		s.Width(s.Fill), s.MinWidth(0), s.Radius(Radii.Panel), s.BorderWidth(1), s.Overflow(s.Clip),
-	).Style(s.Dynamic(func() s.Attr {
-		t := tokens()
-		return s.Of(s.Background(t.Surface), s.BorderColor(t.Border), s.TextColor(t.Foreground), t.Shadows.RestingAttr())
-	})).Style(options.Style...)
-	if options.Label != "" {
-		root.Role(ui.RoleGroup).Label(options.Label)
-	}
-
+	root := viewerPanel(options.Label, options.Style, tokens)
 	return root.Children(func() {
 		if !options.HideToolbar {
 			ui.Row().BaseStyle(
@@ -209,13 +207,13 @@ func LogViewer(entries *ui.Signal[[]LogEntry], options LogViewerOptions) ui.Elem
 				SearchInput(query, InputOptions{
 					Label:       "Filter logs",
 					Placeholder: "Filter logs...",
-					Style:       []s.Attr{s.Grow(1), s.MinWidth(96), s.MinHeight(30), s.Height(30), s.Radius(10)},
+					Style:       []s.Attr{s.Grow(1), s.MinWidth(96), s.MinHeight(logToolbarHeight), s.Height(logToolbarHeight), s.Radius(10)},
 				})
 
 				ui.ButtonBase().Role(ui.RoleToggleButton).Label("Follow").Checked(follow).
 					BaseStyle(
 						s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4),
-						s.Height(28), s.MinHeight(28), s.Padding(0, 9), s.Radius(Radii.Pill),
+						s.Height(logToolbarHeight), s.MinHeight(logToolbarHeight), s.Padding(0, 10), s.Radius(Radii.Pill),
 						s.BorderWidth(1), s.NoShrink(true), s.Cursor(s.CursorPointer), inputMotion,
 					).
 					Style(s.Dynamic(func() s.Attr {
@@ -237,18 +235,10 @@ func LogViewer(entries *ui.Signal[[]LogEntry], options LogViewerOptions) ui.Elem
 						ui.Text("Follow").BaseStyle(s.FontSize(TypeScale.XS), s.FontWeight(TypeScale.LabelWeight), s.NoWrap(true))
 					})
 
-				CopyButton("", formatCopyText, CopyOptions{
-					Button: ButtonOptions{
-						Variant: Ghost,
-						Size:    Small,
-						Override: Override{
-							Style: []s.Attr{s.Size(28), s.MinHeight(28), s.Radius(9)},
-						},
-					},
-				}).Label("Copy logs")
+				iconCopyButton("Copy logs", logToolbarHeight, 9, formatCopyText, nil)
 
 				ui.ButtonBase().Label("Clear logs").
-					BaseStyle(shellIconButtonFace, s.Size(28), s.Radius(9)).
+					BaseStyle(shellIconButtonFace, s.Size(logToolbarHeight), s.MinHeight(logToolbarHeight), s.Radius(9)).
 					Style(s.Dynamic(func() s.Attr { return shellIconColors(tokens()) })).
 					OnClick(func() {
 						if options.OnClear != nil {
@@ -263,12 +253,13 @@ func LogViewer(entries *ui.Signal[[]LogEntry], options LogViewerOptions) ui.Elem
 
 		body := ui.Box().BaseStyle(s.Width(s.Fill), s.Height(maxH), s.MinWidth(0))
 		body.Children(func() {
-			list = VirtualList(filtered, func(e LogEntry) string {
-				if e.ID != "" {
-					return e.ID
+			list = VirtualList(filtered, func(item indexedLogEntry) string {
+				if item.Entry.ID != "" {
+					return item.Entry.ID
 				}
-				return fmt.Sprintf("%s|%d|%s", e.Timestamp, e.Level, e.Message)
-			}, func(entry LogEntry, _ ui.ListRow) {
+				return strconv.Itoa(item.Index)
+			}, func(item indexedLogEntry, _ ui.ListRow) {
+				entry := item.Entry
 				if entry.Timestamp != "" {
 					ui.Text(entry.Timestamp).BaseStyle(
 						s.Font(monoFontFamily), s.FontSize(TypeScale.XS), s.FontFeatures("tnum"),
@@ -301,6 +292,21 @@ func LogViewer(entries *ui.Signal[[]LogEntry], options LogViewerOptions) ui.Elem
 				_ = filtered.Get()
 				if !follow.Peek() && list.Valid() {
 					list.HoldPlace()
+				}
+			})
+			ui.Watch(follow.Get, func(on, prev bool) {
+				if on && !prev && list.Valid() {
+					list.ScrollToEnd()
+				}
+			})
+			ui.Watch(list.AtEnd, func(atEnd, prev bool) {
+				if len(filtered.Peek()) == 0 {
+					return
+				}
+				if !atEnd && prev && follow.Peek() {
+					follow.Set(false)
+				} else if atEnd && !prev && !follow.Peek() {
+					follow.Set(true)
 				}
 			})
 

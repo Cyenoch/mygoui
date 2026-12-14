@@ -232,7 +232,15 @@ func Timeline(items []TimelineItem, options TimelineOptions) ui.Element {
 
 						if item.Content != nil {
 							ui.Show(expanded, func() {
-								ui.Column().BaseStyle(s.Align(s.Start), s.Padding(4, 0, 0, 0), s.Width(s.Fill), s.MinWidth(0)).Children(item.Content)
+								detailAttrs := []s.Attr{s.Align(s.Start), s.Padding(4, 0, 0, 0), s.Width(s.Fill), s.MinWidth(0)}
+								if item.Expandable {
+									detailAttrs = append(detailAttrs,
+										ui.Animate(&ui.Transition{Animation: defaults.Spring.Smooth, Opacity: true, Height: true}),
+										s.Enter(s.Collapse(true), s.Opacity(0)),
+										s.Exit(s.Collapse(true), s.Opacity(0)),
+									)
+								}
+								ui.Column().BaseStyle(detailAttrs...).Children(item.Content)
 							})
 						}
 					})
