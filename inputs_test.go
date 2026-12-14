@@ -204,3 +204,40 @@ func TestInputsUseNeutralFocusBordersAndFlexSearchClear(t *testing.T) {
 		}
 	}
 }
+
+func TestSearchInputReadOnlyAndDisabledClear(t *testing.T) {
+	roQuery := ui.NewSignal("keep-ro")
+	disQuery := ui.NewSignal("keep-dis")
+	tester := ui.NewTesterWith(func() {
+		ui.Column().Style(style.Width(320), style.Padding(16), style.Gap(12)).Children(func() {
+			kit.SearchInput(roQuery, kit.InputOptions{Label: "RO Search"}).ReadOnly(true)
+			kit.SearchInput(disQuery, kit.InputOptions{Label: "Disabled Search"}).Disabled(true)
+		})
+	}, 360, 180, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+
+	// Unfocused read-only Clear must not modify query; focused read-only Clear must not either.
+	roClear, ok := tester.Find("Clear")
+	if !ok {
+		t.Fatal("missing Clear button")
+	}
+	tester.ClickAt(roClear.Center())
+	tester.Frame()
+	if roQuery.Peek() != "keep-ro" {
+		t.Fatalf("read-only unfocused Clear modified query to %q", roQuery.Peek())
+	}
+	tester.ClickAt(roClear.Center())
+	tester.Frame()
+	if roQuery.Peek() != "keep-ro" {
+		t.Fatalf("read-only focused Clear modified query to %q", roQuery.Peek())
+	}
+
+	// Disabled SearchInput must not clear via Clear button click.
+	if disBox, ok := tester.Find("Disabled Search"); ok {
+		tester.ClickAt(ui.Point{X: roClear.Center().X, Y: disBox.Center().Y})
+		tester.Frame()
+	}
+	if disQuery.Peek() != "keep-dis" {
+		t.Fatalf("disabled Clear modified query to %q", disQuery.Peek())
+	}
+}

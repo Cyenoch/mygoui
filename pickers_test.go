@@ -292,3 +292,179 @@ func TestTagInputVerticalAlignmentAndNeutralFocus(test *testing.T) {
 		checkColor(test, tester, 16+150, 16+43, tokens.Foreground)
 	}
 }
+
+func TestComboboxStaysClosedAfterSelectionClearAndExternalCommit(test *testing.T) {
+	fruit := ui.NewSignal("")
+	tester := ui.NewTesterWith(func() {
+		ui.Column().Style(style.Padding(16)).Children(func() {
+			kit.Combobox(fruit, []string{"Apple", "Banana", "Cherry"}, kit.InputOptions{
+				Label: "Fruit", Style: []style.Attr{style.Width(240)},
+			})
+		})
+	}, 340, 260, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(test, tester)
+
+	if err := tester.Focus("Fruit"); err != nil {
+		test.Fatal(err)
+	}
+	tester.Type("b")
+	tester.Advance(time.Second)
+	if _, ok := tester.AccessByRole(ui.RoleList, ""); !ok {
+		test.Fatal("typing filter did not open Combobox popup")
+	}
+
+	// Regression 1: selecting with Enter after filtering must keep popup closed.
+	tester.Key(0, ui.KeyEnter)
+	tester.Advance(time.Second)
+	if fruit.Peek() != "Banana" {
+		test.Fatalf("Enter selected %q, want Banana", fruit.Peek())
+	}
+	if _, open := tester.AccessByRole(ui.RoleList, ""); open {
+		test.Fatal("Combobox popup reopened after Enter selection")
+	}
+	if info, ok := tester.AccessByRole(ui.RoleComboBox, "Fruit"); !ok || info.Expanded {
+		test.Fatalf("Combobox Expanded=%v after Enter selection, want false", info.Expanded)
+	}
+
+	// Regression 2: filtering again and clicking an option must keep popup closed.
+	for range 6 {
+		tester.Key(0, ui.KeyBackspace)
+	}
+	tester.Type("ch")
+	tester.Advance(time.Second)
+	if err := tester.Click("Cherry"); err != nil {
+		test.Fatal(err)
+	}
+	tester.Advance(time.Second)
+	if fruit.Peek() != "Cherry" {
+		test.Fatalf("click selected %q, want Cherry", fruit.Peek())
+	}
+	if _, open := tester.AccessByRole(ui.RoleList, ""); open {
+		test.Fatal("Combobox popup reopened after click selection")
+	}
+
+	// External commit while focused must update text without popping open.
+	fruit.Set("Apple")
+	tester.Advance(time.Second)
+	if _, open := tester.AccessByRole(ui.RoleList, ""); open {
+		test.Fatal("Combobox popup opened after external commit")
+	}
+	if info, ok := tester.AccessByRole(ui.RoleComboBox, "Fruit"); !ok || info.Value != "Apple" {
+		test.Fatalf("Combobox Value=%q after external commit, want Apple", info.Value)
+	}
+}
+
+func TestComboboxReadOnlyAndDisabledGuards(test *testing.T) {
+	roFruit := ui.NewSignal("Apple")
+	disFruit := ui.NewSignal("Banana")
+	tester := ui.NewTesterWith(func() {
+		ui.Column().Style(style.Padding(16), style.Gap(12)).Children(func() {
+			kit.Combobox(roFruit, []string{"Apple", "Banana"}, kit.InputOptions{
+				Label: "RO Fruit", Style: []style.Attr{style.Width(240)},
+			}).ReadOnly(true)
+			kit.Combobox(disFruit, []string{"Apple", "Banana"}, kit.InputOptions{
+				Label: "Dis Fruit", Style: []style.Attr{style.Width(240)},
+			}).Disabled(true)
+		})
+	}, 340, 260, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(test, tester)
+
+	// Guard key navigation, Clear, and Toggle on ReadOnly Combobox.
+	if err := tester.Focus("RO Fruit"); err != nil {
+		test.Fatal(err)
+	}
+	tester.Key(0, ui.KeyDown)
+	tester.Key(0, ui.KeyEnter)
+	tester.Advance(time.Second)
+	if _, open := tester.AccessByRole(ui.RoleList, ""); open {
+		test.Fatal("ReadOnly Combobox opened on KeyDown")
+	}
+	roClear, _ := tester.Find("Clear")
+	roToggle, _ := tester.Find("Toggle options")
+	tester.ClickAt(roToggle.Center())
+	tester.Advance(time.Second)
+	if _, open := tester.AccessByRole(ui.RoleList, ""); open {
+		test.Fatal("ReadOnly Combobox opened on Toggle click")
+	}
+	tester.ClickAt(roClear.Center())
+	tester.Advance(time.Second)
+	if roFruit.Peek() != "Apple" {
+		test.Fatalf("ReadOnly Combobox Clear modified committed to %q", roFruit.Peek())
+	}
+
+	// Guard Clear and Toggle on Disabled Combobox.
+	if disBox, ok := tester.Find("Dis Fruit"); ok {
+		tester.ClickAt(ui.Point{X: roClear.Center().X, Y: disBox.Center().Y})
+		tester.ClickAt(ui.Point{X: roToggle.Center().X, Y: disBox.Center().Y})
+		tester.Advance(time.Second)
+	}
+	if disFruit.Peek() != "Banana" {
+		test.Fatalf("Disabled Combobox Clear modified committed to %q", disFruit.Peek())
+	}
+	if _, open := tester.AccessByRole(ui.RoleList, ""); open {
+		test.Fatal("Disabled Combobox opened popup")
+	}
+}
+
+func TestTagInputInFieldBindingAndAsyncQueryReopen(test *testing.T) {
+	tags := ui.NewSignalFunc([]string{"ada"}, slices.Equal[[]string])
+	suggestions := ui.NewSignalFunc([]string(nil), slices.Equal[[]string])
+	query := ui.NewSignal("")
+	var state *kit.FieldState
+	tester := ui.NewTesterWith(func() {
+		state = kit.NewField(query, func(_ string) string {
+			if len(tags.Get()) < 2 {
+				return "Need at least two tags"
+			}
+			return ""
+		})
+		ui.Column().Style(style.Padding(16), style.Gap(12)).Children(func() {
+			kit.Button("Before", kit.ButtonOptions{})
+			kit.Form(func() {
+				kit.Field("Tags", kit.FieldOptions{State: state, Style: []style.Attr{style.Width(300)}}, func() {
+					kit.TagInput(tags, suggestions, kit.InputOptions{Placeholder: "Add"}).Query(query)
+				})
+			})
+		})
+	}, 360, 280, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(test, tester)
+
+	state.Touch()
+	tester.Frame()
+
+	// Chip remove button must not be focusable or steal Field binding from editor.
+	if rm, ok := tester.AccessByRole(ui.RoleButton, "Remove ada"); !ok || rm.Focusable || rm.Invalid {
+		test.Fatalf("chip remove button must be non-focusable and not Field-bound: %+v ok=%v", rm, ok)
+	}
+	if ed, ok := tester.AccessByRole(ui.RoleComboBox, "Tags"); !ok || !ed.Invalid || len(ed.ErrorMessage) == 0 {
+		test.Fatalf("Field did not bind label/invalid/error to TagInput editor: %+v ok=%v", ed, ok)
+	}
+
+	// Tab from Before must land directly on Tags editor, skipping chip remove buttons.
+	if err := tester.Focus("Before"); err != nil {
+		test.Fatal(err)
+	}
+	tester.Key(0, ui.KeyTab)
+	if ed, ok := tester.AccessByRole(ui.RoleComboBox, "Tags"); !ok || !ed.Focused {
+		test.Fatalf("Tab did not land directly on Tags editor: %+v ok=%v", ed, ok)
+	}
+
+	// Typing while suggestions are empty keeps open=true; async results open popup & Expanded=true.
+	tester.Type("g")
+	tester.Advance(time.Second)
+	if query.Peek() != "g" {
+		test.Fatalf("Query signal=%q, want g", query.Peek())
+	}
+	if _, open := tester.AccessByRole(ui.RoleList, ""); open {
+		test.Fatal("empty async suggestions should not show popup yet")
+	}
+
+	suggestions.Set([]string{"go", "golang"})
+	tester.Advance(time.Second)
+	if _, open := tester.AccessByRole(ui.RoleList, ""); !open || !tester.HasExactText("golang") {
+		test.Fatalf("async suggestions arrival did not open TagInput popup; texts=%v", tester.Texts())
+	}
+	if ed, ok := tester.AccessByRole(ui.RoleComboBox, "Tags"); !ok || !ed.Expanded {
+		test.Fatalf("TagInput Query did not reflect Expanded=true: %+v ok=%v", ed, ok)
+	}
+}

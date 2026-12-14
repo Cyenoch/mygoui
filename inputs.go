@@ -91,6 +91,13 @@ func configureShellEditor(editor *ui.TextInputElement, options InputOptions, tok
 	return editor
 }
 
+func textEditorEditable(editor *ui.TextInputElement, focused *bool) bool {
+	if !*focused {
+		editor.Focus()
+	}
+	return *focused && ui.Current().FocusTakesText()
+}
+
 func inputShell(options InputOptions, pad s.Attr, gap float32, build func(shell ui.Element, tokens func() Tokens) *ui.TextInputElement) *ui.TextInputElement {
 	tokens := CurrentTokens()
 	fieldInvalid := peekFieldInvalid()
@@ -144,6 +151,8 @@ func SearchInput(query *ui.Signal[string], options InputOptions) *ui.TextInputEl
 				return s.Of(s.TextColor(t.TextMuted), s.GroupFocusWithin(s.TextColor(t.Foreground)))
 			}))
 		editor := configureShellEditor(ui.TextInputBase(query).Search(), options, tokens)
+		var focused bool
+		editor.OnFocus(func(in bool) { focused = in })
 		editor.OnTextKey(func(k ui.TextKey) bool {
 			if k.Key != ui.KeyEscape || k.Mods != 0 || query.Peek() == "" || !ui.Current().FocusTakesText() {
 				return false
@@ -155,7 +164,12 @@ func SearchInput(query *ui.Signal[string], options InputOptions) *ui.TextInputEl
 			ui.ButtonBase().KeepFocus().Label("Clear").
 				BaseStyle(shellIconButtonFace, s.Size(24), s.Radius(Radii.Pill)).
 				Style(s.Dynamic(func() s.Attr { return shellIconColors(tokens()) })).
-				OnClick(func() { editor.ReplaceText(0, math.MaxInt, "") }).
+				OnClick(func() {
+					if !textEditorEditable(editor, &focused) {
+						return
+					}
+					editor.ReplaceText(0, math.MaxInt, "")
+				}).
 				Children(func() { ui.Icon(lucide.X()).BaseStyle(s.Size(14)) })
 		})
 		return editor

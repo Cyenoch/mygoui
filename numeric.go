@@ -489,15 +489,44 @@ func sliderFraction(v, lo, hi float64) float32 {
 	return float32(max(0, min(1, (v-lo)/(hi-lo))))
 }
 
+func sliderDecimals(v float64) int {
+	str := strconv.FormatFloat(math.Abs(v), 'e', -1, 64)
+	mant, exp, _ := strings.Cut(str, "e")
+	e, _ := strconv.Atoi(exp)
+	digits := 0
+	if _, frac, ok := strings.Cut(mant, "."); ok {
+		digits = len(frac)
+	}
+	return max(digits-e, 0)
+}
+
 func snapSlider(v, lo, hi, step float64) float64 {
 	if step <= 0 {
-		return v
+		return max(lo, min(v, hi))
 	}
 	v = lo + math.Round((v-lo)/step)*step
 	if v > hi+step*1e-9 {
 		v -= step
 	}
+	d := max(sliderDecimals(step), sliderDecimals(lo))
+	if d < 15 {
+		if r, err := strconv.ParseFloat(strconv.FormatFloat(v, 'f', d, 64), 64); err == nil {
+			v = r
+		}
+	}
 	return max(lo, min(v, hi))
+}
+
+func lineKey(k ui.Key, rtl bool) ui.Key {
+	if rtl {
+		if k == ui.KeyLeft {
+			return ui.KeyRight
+		}
+		if k == ui.KeyRight {
+			return ui.KeyLeft
+		}
+	}
+	return k
 }
 
 func ScrubInput(value *ui.Signal[float64], options ScrubInputOptions) ui.Element {
@@ -519,7 +548,7 @@ func ScrubInput(value *ui.Signal[float64], options ScrubInputOptions) ui.Element
 	scrubbing := dragOpts.Scrubbing
 
 	var editor *ui.TextInputElement
-	shell := ui.Row().Group().Role(ui.RoleGroup).BaseStyle(scrubShellFace).
+	shell := ui.Row().Group().Role(ui.RoleGroup).BaseStyle(scrubShellFace, s.Disabled(s.Opacity(.5), s.Cursor(s.CursorDefault))).
 		Style(s.Dynamic(func() s.Attr {
 			t := tokens()
 			invalid := fieldInvalid != nil && fieldInvalid()
@@ -675,16 +704,7 @@ func Stepper(value *ui.Signal[float64], options NumberOptions) ui.Element {
 		if k.Mods != 0 {
 			return false
 		}
-		rtl := ctx.Direction() == ui.RightToLeft
-		key := k.Key
-		if rtl {
-			switch key {
-			case ui.KeyLeft:
-				key = ui.KeyRight
-			case ui.KeyRight:
-				key = ui.KeyLeft
-			}
-		}
+		key := lineKey(k.Key, ctx.Direction() == ui.RightToLeft)
 		switch key {
 		case ui.KeyUp, ui.KeyRight:
 			set(value.Peek() + step)
@@ -738,7 +758,7 @@ func drawSliderTicks(p *ui.Painter, t Tokens, track ui.Rect, lo, hi, step, f0, f
 		return
 	}
 	cy := track.Y + track.H/2
-	for i := range count {
+	for i := 1; i < count-1; i++ {
 		frac := float32(i) / float32(count-1)
 		x := track.X + track.W*frac
 		if rtl {
@@ -756,8 +776,8 @@ func Slider(value *ui.Signal[float64], options NumberOptions) ui.Element {
 	tokens := CurrentTokens()
 	ctx := ui.Current()
 	el := ui.SliderBase(value, options.Min, options.Max, ui.SliderOptions{Step: options.Step}).
-		BaseStyle(s.Height(sliderTouchH), s.MinWidth(80), s.Padding(0, sliderThumbHalf), s.Cursor(s.CursorPointer), s.NoShrink(true)).
-		Style(s.Dynamic(func() s.Attr { return s.Disabled(s.Opacity(.5), s.Cursor(s.CursorDefault)) }))
+		BaseStyle(s.Height(sliderTouchH), s.MinWidth(80), s.Padding(0, sliderThumbHalf), s.Cursor(s.CursorPointer), s.NoShrink(true),
+			s.Disabled(s.Opacity(.5), s.Cursor(s.CursorDefault)))
 	namedControl(el, options.Label, options.Style)
 
 	el.Draw(func(p *ui.Painter, r ui.Rect) {
@@ -800,8 +820,7 @@ func RangeSlider(low, high *ui.Signal[float64], options NumberOptions) ui.Elemen
 		keyStep = (hi - lo) / 100
 	}
 
-	el := ui.Box().BaseStyle(s.Height(sliderTouchH), s.MinWidth(100), s.NoShrink(true)).Role(ui.RoleGroup).
-		Style(s.Dynamic(func() s.Attr { return s.Disabled(s.Opacity(.5)) }))
+	el := ui.Box().BaseStyle(s.Height(sliderTouchH), s.MinWidth(100), s.NoShrink(true), s.Disabled(s.Opacity(.5))).Role(ui.RoleGroup)
 	namedControl(el, options.Label, options.Style)
 
 	vals := [2]*ui.Signal[float64]{low, high}
@@ -882,7 +901,7 @@ func RangeSlider(low, high *ui.Signal[float64], options NumberOptions) ui.Elemen
 				if options.Label != "" {
 					thumbName = options.Label + " " + suffix
 				}
-				thumb := ui.Box().BaseStyle(s.Position(s.Absolute), s.Top((sliderTouchH-sliderThumbSize)/2), s.Size(sliderThumbSize), s.Cursor(s.CursorPointer)).
+				thumb := ui.Box().BaseStyle(s.Position(s.Absolute), s.Top((sliderTouchH-sliderThumbSize)/2), s.Size(sliderThumbSize), s.Radius(Radii.Pill), s.Cursor(s.CursorPointer)).
 					Focusable().Role(ui.RoleSlider).Label(thumbName).
 					Range(lo, hi, sig.Get).Step(keyStep).
 					Style(s.Dynamic(func() s.Attr {
@@ -902,15 +921,7 @@ func RangeSlider(low, high *ui.Signal[float64], options NumberOptions) ui.Elemen
 					if ke.Mods != 0 {
 						return false
 					}
-					key := ke.Key
-					if ui.Untrack(ctx.Direction) == ui.RightToLeft {
-						switch key {
-						case ui.KeyLeft:
-							key = ui.KeyRight
-						case ui.KeyRight:
-							key = ui.KeyLeft
-						}
-					}
+					key := lineKey(ke.Key, ui.Untrack(ctx.Direction) == ui.RightToLeft)
 					from, to := bounds(k)
 					switch key {
 					case ui.KeyLeft, ui.KeyDown:
@@ -974,7 +985,7 @@ func Rating(value *ui.Signal[int], maximum int, label string, attrs ...s.Attr) u
 		value.Set(max(0, min(v, maximum)))
 	}
 
-	el := ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(2), s.NoShrink(true)).
+	el := ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(2), s.NoShrink(true), s.Disabled(s.Opacity(.5))).
 		Focusable().Role(ui.RoleSlider).
 		Range(0, float64(maximum), func() float64 { return float64(value.Get()) }).
 		Step(1)
@@ -984,15 +995,7 @@ func Rating(value *ui.Signal[int], maximum int, label string, attrs ...s.Attr) u
 		if k.Mods != 0 {
 			return false
 		}
-		key := k.Key
-		if ctx.Direction() == ui.RightToLeft {
-			switch key {
-			case ui.KeyLeft:
-				key = ui.KeyRight
-			case ui.KeyRight:
-				key = ui.KeyLeft
-			}
-		}
+		key := lineKey(k.Key, ctx.Direction() == ui.RightToLeft)
 		switch key {
 		case ui.KeyRight, ui.KeyUp:
 			set(value.Peek() + 1)

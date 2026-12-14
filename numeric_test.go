@@ -1,6 +1,7 @@
 package mygoui_test
 
 import (
+	"strconv"
 	"testing"
 	"time"
 
@@ -199,5 +200,40 @@ func TestSliderUsesCircularThumbAndControlTokens(test *testing.T) {
 	tester.Advance(time.Second)
 	if value.Peek() != 100 {
 		test.Fatalf("drag to end gave %v, want 100", value.Peek())
+	}
+}
+
+func TestSliderTicksStayInteriorToRoundedCapsAndRangeSnapsCleanly(test *testing.T) {
+	tokens := kit.Palette(false, kit.Violet)
+	val := ui.NewSignal(50.0)
+	lo := ui.NewSignal(0.0)
+	hi := ui.NewSignal(1.0)
+	tester := ui.NewTesterWith(func() {
+		kit.ThemeScope(tokens.Theme(), func() {
+			ui.Column().Style(style.Padding(16), style.Gap(12)).Children(func() {
+				kit.Slider(val, kit.NumberOptions{Label: "Ticks", Min: 0, Max: 100, Step: 25, Style: []style.Attr{style.Width(222)}})
+				kit.RangeSlider(lo, hi, kit.NumberOptions{Label: "Alpha", Min: 0, Max: 1, Step: 0.1, Style: []style.Attr{style.Width(222)}})
+			})
+		})
+	}, 280, 140, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(test, tester)
+
+	sl, ok := tester.Find("Ticks")
+	if !ok {
+		test.Fatal("missing slider")
+	}
+	// Left track cap starts at sl.X+11. Pixel at sl.X+10 (1px outside left cap) must remain Surface,
+	// never polluted by an endpoint tick dot poking out of the rounded cap.
+	checkColor(test, tester, int(sl.X)+10, int(sl.Center().Y), tokens.Surface)
+	checkColor(test, tester, int(sl.X+sl.W)-10, int(sl.Center().Y), tokens.Surface)
+
+	if err := tester.Focus("Alpha minimum"); err != nil {
+		test.Fatal(err)
+	}
+	tester.Key(0, ui.KeyRight)
+	tester.Key(0, ui.KeyRight)
+	tester.Key(0, ui.KeyRight)
+	if got := strconv.FormatFloat(lo.Peek(), 'f', -1, 64); got != "0.3" {
+		test.Fatalf("RangeSlider 3x 0.1 steps gave %s, want clean 0.3", got)
 	}
 }

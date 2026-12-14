@@ -2,6 +2,7 @@ package mygoui
 
 import (
 	"slices"
+	"sync"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -93,11 +94,18 @@ var (
 	fieldFace    = s.Of(s.Gap(8), s.MinWidth(0))
 )
 
-var fieldInvalidStack []func() bool
+var (
+	fieldInvalidMu    sync.RWMutex
+	fieldInvalidStack []func() bool
+)
 
 func pushFieldInvalid(fn func() bool) func() {
+	fieldInvalidMu.Lock()
 	fieldInvalidStack = append(fieldInvalidStack, fn)
+	fieldInvalidMu.Unlock()
 	return func() {
+		fieldInvalidMu.Lock()
+		defer fieldInvalidMu.Unlock()
 		if n := len(fieldInvalidStack); n > 0 {
 			fieldInvalidStack[n-1] = nil
 			fieldInvalidStack = fieldInvalidStack[:n-1]
@@ -106,6 +114,8 @@ func pushFieldInvalid(fn func() bool) func() {
 }
 
 func peekFieldInvalid() func() bool {
+	fieldInvalidMu.RLock()
+	defer fieldInvalidMu.RUnlock()
 	if len(fieldInvalidStack) == 0 {
 		return nil
 	}

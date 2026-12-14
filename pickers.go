@@ -371,7 +371,7 @@ func syncPopupSignal(open *ui.Signal[bool], shown *ui.Memo[[]string], onClose fu
 	popupOpen := ui.NewSignal(false)
 	ui.Watch(func() bool { return open.Get() && len(shown.Get()) > 0 }, func(on, _ bool) { popupOpen.Set(on) })
 	ui.Watch(popupOpen.Get, func(on, _ bool) {
-		if !on && open.Peek() {
+		if !on && open.Peek() && len(shown.Peek()) > 0 {
 			open.Set(false)
 			if onClose != nil {
 				onClose()
@@ -398,16 +398,16 @@ func buildCombo[Values ui.ListValue[string]](
 	hiOpt := ui.NewSignal("")
 	hiSel := ui.NewSelector(hiOpt)
 	var focused bool
-	var quiet bool
+	var quietText *string
 
 	var editor *ui.TextInputElement
 	setDraftQuiet := func(next string) {
 		if draft.Peek() == next {
 			return
 		}
-		quiet = true
+		q := next
+		quietText = &q
 		editor.ReplaceText(0, math.MaxInt, next)
-		quiet = false
 	}
 
 	shown := ui.NewMemoFunc(func() []string {
@@ -445,8 +445,15 @@ func buildCombo[Values ui.ListValue[string]](
 		hiOpt.Set(items[0])
 	}, slices.Equal[[]string])
 
-	ui.Watch(draft.Get, func(_, _ string) {
-		if quiet || !focused || !ui.Current().FocusTakesText() {
+	ui.Watch(draft.Get, func(v, _ string) {
+		if quietText != nil {
+			expected := *quietText
+			quietText = nil
+			if expected == v {
+				return
+			}
+		}
+		if !focused || !ui.Current().FocusTakesText() {
 			return
 		}
 		filtering.Set(true)
@@ -517,6 +524,9 @@ func buildCombo[Values ui.ListValue[string]](
 				BaseStyle(shellIconButtonFace, s.Size(22), s.Radius(Radii.Pill)).
 				Style(s.Dynamic(func() s.Attr { return shellIconColors(tokens()) })).
 				OnClick(func() {
+					if !textEditorEditable(editor, &focused) {
+						return
+					}
 					if !freeText {
 						committed.Set("")
 					}
@@ -531,12 +541,14 @@ func buildCombo[Values ui.ListValue[string]](
 			BaseStyle(shellIconButtonFace, s.Size(24), s.Radius(Radii.Pill)).
 			Style(s.Dynamic(func() s.Attr { return shellIconColors(tokens()) })).
 			OnClick(func() {
+				if !textEditorEditable(editor, &focused) {
+					return
+				}
 				if open.Peek() {
 					open.Set(false)
 					filtering.Set(false)
 					return
 				}
-				editor.Focus()
 				filtering.Set(false)
 				open.Set(true)
 			}).
@@ -568,7 +580,7 @@ func buildCombo[Values ui.ListValue[string]](
 	})
 
 	editor.OnTextKey(func(k ui.TextKey) bool {
-		if k.Mods != 0 {
+		if k.Mods != 0 || !ui.Current().FocusTakesText() {
 			return false
 		}
 		items := shown.Peek()
@@ -675,10 +687,11 @@ func Autocomplete[Values ui.ListValue[string]](value *ui.Signal[string], suggest
 // TagInputElement wraps the rebuilt TagInput control and retains full API compatibility.
 type TagInputElement struct {
 	ui.Element
-	shell  ui.Element
-	editor *ui.TextInputElement
-	draft  *ui.Signal[string]
-	given  *ui.Signal[bool]
+	shell     ui.Element
+	editor    *ui.TextInputElement
+	draft     *ui.Signal[string]
+	given     *ui.Signal[bool]
+	popupOpen *ui.Signal[bool]
 }
 
 func (t *TagInputElement) Label(s string) *TagInputElement {
@@ -715,7 +728,7 @@ func (t *TagInputElement) Query(q *ui.Signal[string]) *TagInputElement {
 		}
 	})
 	t.editor.AutoComplete(ui.AutoCompleteList)
-	t.editor.Role(ui.RoleComboBox)
+	t.editor.Role(ui.RoleComboBox).Expanded(t.popupOpen)
 	t.given.Set(true)
 	return t
 }
@@ -723,8 +736,8 @@ func (t *TagInputElement) Query(q *ui.Signal[string]) *TagInputElement {
 func TagInput[Values ui.ListValue[string]](tags *ui.Signal[[]string], suggestions Values, options InputOptions) *TagInputElement {
 	tokens := CurrentTokens()
 	fieldInvalid := peekFieldInvalid()
-	draft := ui.NewSignal("")
-	given := ui.NewSignal(false)
+	draft := ui.NewSignal("").OwnedWrite()
+	given := ui.NewSignal(false).OwnedWrite()
 	open := ui.NewSignal(false)
 	hiOpt := ui.NewSignal("")
 	hiSel := ui.NewSelector(hiOpt)
@@ -815,7 +828,7 @@ func TagInput[Values ui.ListValue[string]](tags *ui.Signal[[]string], suggestion
 				})).
 				Children(func() {
 					ui.Text(tok).BaseStyle(s.FontSize(TypeScale.SM), s.FontWeight(TypeScale.BodyWeight), s.NoWrap(true))
-					ui.ButtonBase().KeepFocus().Label("Remove "+tok).
+					ui.Box().KeepFocus().Role(ui.RoleButton).Label("Remove "+tok).
 						BaseStyle(shellIconButtonFace, s.Size(18), s.Radius(Radii.Pill)).
 						Style(s.Dynamic(func() s.Attr {
 							t := tokens()
@@ -856,7 +869,7 @@ func TagInput[Values ui.ListValue[string]](tags *ui.Signal[[]string], suggestion
 	})
 
 	editor.OnTextKey(func(k ui.TextKey) bool {
-		if k.Mods != 0 {
+		if k.Mods != 0 || !ui.Current().FocusTakesText() {
 			return false
 		}
 		items := shown.Peek()
@@ -933,11 +946,16 @@ func TagInput[Values ui.ListValue[string]](tags *ui.Signal[[]string], suggestion
 				editor.ReplaceText(0, math.MaxInt, "")
 				open.Set(false)
 			})
+			ui.Effect(func() {
+				if hiSel.Is(opt) {
+					row.Reveal(ui.Rect{W: 1, H: 36})
+				}
+			})
 			row.Children(func() {
 				ui.Text(opt).BaseStyle(s.SingleLine(true), s.Grow(1), s.MinWidth(0)).HighlightText(hl)
 			})
 		})
 	}, ui.Placement{Offset: 6, MatchWidth: true})
 
-	return &TagInputElement{Element: shell, shell: shell, editor: editor, draft: draft, given: given}
+	return &TagInputElement{Element: shell, shell: shell, editor: editor, draft: draft, given: given, popupOpen: popupOpen}
 }
