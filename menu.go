@@ -1,8 +1,6 @@
 package mygoui
 
 import (
-	"runtime"
-
 	style "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -109,26 +107,15 @@ func DropdownMenu[Label ui.StringValue](label Label, build func(*ui.Menu), optio
 }
 
 func contextMenuRowStyle(t Tokens) style.Attr {
-	// MyGo drawn ContextMenu panels inherit Theme() from target (ui/menu.go:758,
-	// ui/themed.go:135-158) and expose no per-item style or accessDisabled selector
-	// (disabled items only call Row.AccessDisabled(true) at ui/menu.go:1169).
-	// Override Focused/FocusVisible so highlighted enabled rows stay neutral with
-	// legible >= 4.5:1 AccentText shortcuts instead of Palette.Accent purple.
-	// On Windows (menusReachUnavailable, ui/menu.go:1902), unavailable rows also
-	// take stateFocused on hover/arrow; avoid solid t.Foreground fill and preserve
-	// MyGo's AccentText vs TextMuted distinction.
-	bg, fg := t.Foreground, t.Background
+	// Match highlight background luminance polarity to t.AccentForeground so MyGo's
+	// AccentText (labels, shortcuts, arrows) stays high-contrast without Palette.Accent purple,
+	// and omit TextColor so disabled items (reached by focus on Windows via
+	// menusReachUnavailable at ui/menu.go:1902) keep TextMuted (>= 3.00:1 Dark, 4.78:1 Light).
+	bg := t.Foreground
 	if t.Accent == t.SurfaceMuted || isBrightInk(t.AccentForeground) == t.Dark {
-		bg, fg = t.SurfaceMuted, t.Foreground
+		bg = t.SurfaceMuted
 	}
-	if runtime.GOOS == "windows" {
-		if bg == t.Foreground {
-			bg = t.TextSecondary
-		}
-		hi := style.Background(bg)
-		return style.Of(menuRowFace, style.Focused(hi), style.FocusVisible(hi))
-	}
-	hi := style.Of(style.Background(bg), style.TextColor(fg))
+	hi := style.Background(bg)
 	return style.Of(menuRowFace, style.Focused(hi), style.FocusVisible(hi))
 }
 

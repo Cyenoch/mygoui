@@ -244,14 +244,6 @@ func TestContextMenuHighlightUnderVioletAndDropdownModifiers(test *testing.T) {
 			checkRetained(test, tt)
 
 			wantHi := tok.Foreground
-			wantDisabledHover := tok.SurfaceRaised
-			if runtime.GOOS == "windows" {
-				// Windows sets menusReachUnavailable = true (ui/menu.go:1902), so disabled rows
-				// receive stateFocused; ContextMenu uses t.TextSecondary rather than solid t.Foreground.
-				wantHi = tok.TextSecondary
-				wantDisabledHover = tok.TextSecondary
-			}
-
 			tt.SetSystemMenus(false)
 			if err := tt.RightClick("Target"); err != nil {
 				test.Fatal(err)
@@ -299,7 +291,8 @@ func TestContextMenuHighlightUnderVioletAndDropdownModifiers(test *testing.T) {
 			}
 			checkColor(test, tt, int(dupRect.X+4), int(dupRect.Center().Y), wantHi)
 
-			// Hovering/clicking disabled Archive must NOT paint solid tok.Foreground or trigger OnClick.
+			// Hovering/clicking disabled Archive: non-Windows leaves background un-highlighted (SurfaceRaised);
+			// Windows (menusReachUnavailable=true) focuses row in wantHi while keeping legible TextMuted contrast (< enabled AccentText) and never firing OnClick.
 			if err := tt.Hover("Archive"); err != nil {
 				test.Fatal(err)
 			}
@@ -308,16 +301,99 @@ func TestContextMenuHighlightUnderVioletAndDropdownModifiers(test *testing.T) {
 			if !okArch {
 				test.Fatal("ContextMenu Archive item missing")
 			}
-			archPx := tt.Image().RGBAAt(int(archRect.X+4), int(archRect.Center().Y))
-			if archPx.R == tok.Foreground.R && archPx.G == tok.Foreground.G && archPx.B == tok.Foreground.B {
-				test.Fatalf("disabled ContextMenu row must never paint solid Foreground %+v, got %+v", tok.Foreground, archPx)
+			archImg := tt.Image()
+			if runtime.GOOS == "windows" {
+				checkColor(test, tt, int(archRect.X+4), int(archRect.Center().Y), wantHi)
+				archBg := archImg.RGBAAt(int(archRect.X+4), int(archRect.Center().Y))
+				if int(archBg.B)-int(archBg.G) > 10 || int(archBg.R)-int(archBg.G) > 10 {
+					test.Fatalf("Windows focused disabled row must be neutral monochrome, got %+v", archBg)
+				}
+				archBgLum := luminance(style.RGB(archBg.R, archBg.G, archBg.B))
+				archBestContrast := 0.0
+				for y := int(archRect.Y) + 4; y < int(archRect.Y+archRect.H)-4; y++ {
+					for x := int(archRect.X) + 10; x < int(archRect.X+archRect.W)-10; x++ {
+						p := archImg.RGBAAt(x, y)
+						fgLum := luminance(style.RGB(p.R, p.G, p.B))
+						hiL, loL := max(archBgLum, fgLum), min(archBgLum, fgLum)
+						if ratio := (hiL + 0.05) / (loL + 0.05); ratio > archBestContrast {
+							archBestContrast = ratio
+						}
+					}
+				}
+				if archBestContrast < 2.9 {
+					test.Fatalf("Windows disabled focused row text contrast %.2f < 2.9 on bg %+v", archBestContrast, archBg)
+				}
+				if archBestContrast >= bestContrast-3.0 {
+					test.Fatalf("Windows disabled row text contrast %.2f should stay softer than enabled %.2f", archBestContrast, bestContrast)
+				}
+			} else {
+				checkColor(test, tt, int(archRect.X+4), int(archRect.Center().Y), tok.SurfaceRaised)
 			}
-			checkColor(test, tt, int(archRect.X+4), int(archRect.Center().Y), wantDisabledHover)
 
 			tt.ClickAt(archRect.Center())
 			tt.Advance(time.Second)
 			if archiveClicks != 0 {
 				test.Fatalf("disabled ContextMenu Archive item triggered OnClick %d times", archiveClicks)
+			}
+		})
+	}
+}
+
+func TestContextMenuDisabledFocusContrastAcrossPalettes(test *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		dark     bool
+		accent   kit.Accent
+		minMuted float64
+	}{
+		{"light-neutral", false, kit.Neutral, 3.8},
+		{"light-violet", false, kit.Violet, 3.8},
+		{"light-amber", false, kit.Amber, 3.8},
+		{"dark-neutral", true, kit.Neutral, 2.99},
+		{"dark-violet", true, kit.Violet, 2.99},
+		{"dark-amber", true, kit.Amber, 2.99},
+	} {
+		test.Run(tc.name, func(test *testing.T) {
+			tok := kit.Palette(tc.dark, tc.accent)
+			tt := ui.NewTesterWith(func() {
+				kit.ThemeScope(tok.Theme(), func() {
+					kit.ContextMenu(ui.Button("Target"), func(m *ui.Menu) {
+						m.Item("Open").Shortcut(ui.Cmd, ui.KeyO)
+						m.Item("Archive").Disabled(true)
+					})
+				})
+			}, 420, 260, ui.TesterOptions{ReduceMotion: true})
+			checkRetained(test, tt)
+			tt.SetSystemMenus(false)
+			if err := tt.RightClick("Target"); err != nil {
+				test.Fatal(err)
+			}
+			tt.Advance(time.Second)
+			tt.Key(0, ui.KeyDown)
+			tt.Advance(time.Second)
+
+			openRect, ok := tt.Find("Open")
+			if !ok {
+				test.Fatal("ContextMenu Open item missing")
+			}
+			bgPx := tt.Image().RGBAAt(int(openRect.X+4), int(openRect.Center().Y))
+			bgLum := luminance(style.RGB(bgPx.R, bgPx.G, bgPx.B))
+			mutedLum := luminance(tok.TextMuted)
+			accentInkLum := luminance(tok.AccentForeground)
+
+			mutedRatio := (max(bgLum, mutedLum) + 0.05) / (min(bgLum, mutedLum) + 0.05)
+			if mutedRatio < tc.minMuted {
+				test.Fatalf("%s: TextMuted (%v) contrast on ContextMenu highlight (%v) = %.2f < %.2f",
+					tc.name, tok.TextMuted, bgPx, mutedRatio, tc.minMuted)
+			}
+			enabledRatio := (max(bgLum, accentInkLum) + 0.05) / (min(bgLum, accentInkLum) + 0.05)
+			if enabledRatio < 10.0 {
+				test.Fatalf("%s: AccentForeground (%v) contrast on highlight (%v) = %.2f < 10.0",
+					tc.name, tok.AccentForeground, bgPx, enabledRatio)
+			}
+			if enabledRatio <= mutedRatio+5.0 {
+				test.Fatalf("%s: enabled contrast (%.2f) must remain clearly stronger than muted (%.2f)",
+					tc.name, enabledRatio, mutedRatio)
 			}
 		})
 	}
