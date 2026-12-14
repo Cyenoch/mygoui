@@ -158,4 +158,18 @@ func TestSlotTextVerticalRollAndReduceMotion(t *testing.T) {
 			t.Fatalf("expected Ready to replace Idle immediately, got %v", tester.Texts())
 		}
 	})
+
+	t.Run("NilCallbackAndEmptyTextRevealZeroStaticEffects", func(t *testing.T) {
+		tester := ui.NewTesterWith(func() {
+			ui.Column().Style(s.Padding(16), s.Gap(8)).Children(func() {
+				kit.SlotText(nil)
+				kit.TextReveal("", kit.TextRevealOptions{Mode: kit.RevealByLine})
+			})
+		}, 240, 100, ui.TesterOptions{ReduceMotion: false})
+		checkRetained(t, tester)
+		tester.Frame()
+		if len(tester.StaticEffects()) != 0 {
+			t.Fatalf("expected 0 StaticEffects for SlotText(nil), got %v", tester.StaticEffects())
+		}
+	})
 }

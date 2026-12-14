@@ -882,7 +882,9 @@ func TextReveal(text string, opts ...TextRevealOptions) ui.Element {
 
 	var parts []string
 	if opt.Mode == RevealByLine {
-		parts = strings.Split(text, "\n")
+		if text != "" {
+			parts = strings.Split(text, "\n")
+		}
 	} else {
 		parts = strings.Fields(text)
 	}
@@ -921,9 +923,10 @@ func TextReveal(text string, opts ...TextRevealOptions) ui.Element {
 				yAnim.Delay = delay
 				y.Animate(0, yAnim)
 			}
-			play()
 			if opt.Replay != nil {
 				ui.Watch(opt.Replay.Get, func(_, _ int) { play() })
+			} else {
+				play()
 			}
 			ui.Watch(func() bool { return window.Preferences().ReduceMotion }, func(red, _ bool) {
 				if red {
@@ -1023,36 +1026,38 @@ func SlotText(text func() string, opts ...SlotTextOptions) ui.Element {
 	outY := ui.NewAnimated(0, ui.Animation{})
 	outOp := ui.NewAnimated(0, ui.Animation{})
 
-	ui.Watch(read, func(next, _ string) {
-		old := curVal.Peek()
-		if next == old {
-			return
-		}
-		curVal.Set(next)
-		if window.Preferences().ReduceMotion {
-			hasPrev.Set(false)
-			inY.Jump(0)
-			inOp.Jump(1)
-			outY.Jump(0)
-			outOp.Jump(0)
-			return
-		}
-		prevVal.Set(old)
-		hasPrev.Set(true)
-		dir := float32(1)
-		if opt.Direction == SlotDown {
-			dir = -1
-		}
-		inY.Jump(dir * offsetY)
-		inY.Animate(0, defaults.Spring.Snappy)
-		inOp.Jump(0)
-		inOp.Animate(1, ui.Animation{Duration: defaults.Duration.Fast, Ease: defaults.Ease.Enter, NonMotion: true})
+	if text != nil {
+		ui.Watch(read, func(next, _ string) {
+			old := curVal.Peek()
+			if next == old {
+				return
+			}
+			curVal.Set(next)
+			if window.Preferences().ReduceMotion {
+				hasPrev.Set(false)
+				inY.Jump(0)
+				inOp.Jump(1)
+				outY.Jump(0)
+				outOp.Jump(0)
+				return
+			}
+			prevVal.Set(old)
+			hasPrev.Set(true)
+			dir := float32(1)
+			if opt.Direction == SlotDown {
+				dir = -1
+			}
+			inY.Jump(dir * offsetY)
+			inY.Animate(0, defaults.Spring.Snappy)
+			inOp.Jump(0)
+			inOp.Animate(1, ui.Animation{Duration: defaults.Duration.Fast, Ease: defaults.Ease.Enter, NonMotion: true})
 
-		outY.Jump(0)
-		outY.Animate(-dir*offsetY, defaults.Spring.Snappy)
-		outOp.Jump(1)
-		outOp.Animate(0, ui.Animation{Duration: defaults.Duration.Fast, Ease: defaults.Ease.Exit, NonMotion: true})
-	})
+			outY.Jump(0)
+			outY.Animate(-dir*offsetY, defaults.Spring.Snappy)
+			outOp.Jump(1)
+			outOp.Animate(0, ui.Animation{Duration: defaults.Duration.Fast, Ease: defaults.Ease.Exit, NonMotion: true})
+		})
+	}
 
 	baseText := s.Of(s.FontSize(TypeScale.Base), s.FontWeight(TypeScale.LabelWeight), s.FontFeatures("tnum"), s.NoWrap(true))
 

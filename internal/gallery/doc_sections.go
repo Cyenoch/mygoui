@@ -201,8 +201,7 @@ func renderKeyboardSection(rows []keyRow, tokens func() kit.Tokens) {
 		})
 }
 
-func renderBulletSection(title string, items []string, tokens func() kit.Tokens) {
-	sectionHeadingWithSubtitle(title, "", tokens)
+func renderBulletList(items []string, tokens func() kit.Tokens) {
 	ui.Column().BaseStyle(s.Width(s.Fill), s.Gap(10), s.MinWidth(0)).Children(func() {
 		for _, item := range items {
 			ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Start), s.Gap(10), s.MinWidth(0)).Children(func() {
@@ -213,6 +212,11 @@ func renderBulletSection(title string, items []string, tokens func() kit.Tokens)
 			})
 		}
 	})
+}
+
+func renderBulletSection(title string, items []string, tokens func() kit.Tokens) {
+	sectionHeadingWithSubtitle(title, "", tokens)
+	renderBulletList(items, tokens)
 }
 
 func pageSlug(id string) string {
@@ -318,16 +322,7 @@ func renderAINotesSection(rootSection string, page *docPage, tokens func() kit.T
 		"Give your coding assistant the Markdown reference instead of screenshots.",
 		tokens,
 	)
-	ui.Column().BaseStyle(s.Width(s.Fill), s.Gap(10), s.MinWidth(0)).Children(func() {
-		for _, item := range page.AINotes {
-			ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Start), s.Gap(10), s.MinWidth(0)).Children(func() {
-				ui.Box().BaseStyle(s.Size(4), s.Radius(2), s.Margin(8, 0, 0, 0), s.NoShrink(true)).
-					Style(s.Background(func() s.Color { return tokens().TextMuted }))
-				ui.Text(item).BaseStyle(s.FontSize(kit.TypeScale.SM), s.LineHeight(1.55), s.Grow(1), s.MinWidth(0)).
-					Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
-			})
-		}
-	})
+	renderBulletList(page.AINotes, tokens)
 
 	copied := ui.NewSignal(false)
 	var cancelReset func()

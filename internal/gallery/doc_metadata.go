@@ -174,7 +174,7 @@ kit.Button(func() string {
 			{"Destructive", "bool", "false", "Applies Danger emphasis to the confirm step."},
 			{"ConfirmTimeout", "time.Duration", "5s", "Inactivity timeout returning confirming pill to idle; negative disables."},
 			{"ResultTimeout", "time.Duration", "2500ms", "Auto-reset delay after Done/Error."},
-			{"Size", "Size", "Small", "Pill height: Small (36px), Medium (40px), or Large (50px)."},
+			{"Size", "Size", "Medium", "Pill height: Small (36px), Medium (40px), or Large (50px)."},
 		},
 		Keyboard: []keyRow{
 			{"Enter or Space", "Opens confirmation controls or activates focused Confirm/Cancel pill."},
@@ -663,18 +663,20 @@ kit.TabsUnderline(tab, kit.Choices{
 			{"open", "*ui.Signal[bool]", "—", "Controls sheet open state."},
 			{"Title", "string", `""`, "Sheet header title."},
 			{"Description", "string", `""`, "Optional subtitle beneath Title."},
-			{"Side", "DrawerSide", "DrawerRight", "Anchors edge presentation (DrawerLeft, DrawerRight, DrawerBottom)."},
+			{"HideClose", "bool", "false", "Hides the top-right dismiss button."},
+			{"CloseLabel", "string", `"Close"`, "Accessible label for the dismiss button."},
 			{"Footer", "func()", "nil", "Sticky footer slot for form submit/cancel actions."},
+			{"Style", "[]style.Attr", "nil", "Custom panel width, max-height, or padding overrides."},
 		},
 		Keyboard: []keyRow{
 			{"Esc", "Dismisses the sheet and restores trigger focus."},
 			{"Tab", "Cycles focus within the sheet content."},
 		},
 		Accessibility: []string{
-			"Modal focus trap and screen-reader dialog role match Dialog while anchoring to a viewport edge.",
+			"Modal focus trap and screen-reader dialog role match Dialog while anchoring to the bottom viewport edge.",
 		},
 		Motion: []string{
-			"Slides smoothly from the anchored edge on Spring.Smooth and reverses cleanly on close.",
+			"Slides upward from the bottom viewport edge on Spring.Smooth and supports vertical grabber/header drag-to-dismiss with spring snap-back.",
 		},
 		Responsive: []string{
 			"Caps width cleanly on wide desktops and adapts to narrow windows without horizontal overflow.",
@@ -690,7 +692,7 @@ kit.TabsUnderline(tab, kit.Choices{
 	"Drawer": {
 		API: []apiRow{
 			{"open", "*ui.Signal[bool]", "—", "Reactive boolean open state."},
-			{"Side", "DrawerSide", "DrawerLeft", "Edge attachment: DrawerLeft, DrawerRight, or DrawerBottom."},
+			{"Side", "DrawerSide", "DrawerRight", "Edge attachment: DrawerRight, DrawerLeft, DrawerTop, or DrawerBottom."},
 			{"Label", "string", `""`, "Accessible drawer region label."},
 			{"Style", "[]style.Attr", "nil", "Custom width/padding overrides (e.g. Sidebar drawer width 280)."},
 		},
@@ -716,7 +718,7 @@ kit.TabsUnderline(tab, kit.Choices{
 	},
 	"ToastStack": {
 		API: []apiRow{
-			{"Position", "ToastPosition", "ToastBottomRight", "Anchor corner: TopRight, BottomRight, TopLeft, BottomLeft, or TopCenter."},
+			{"Position", "ToastPosition", "ToastBottomRight", "Anchor corner or edge: ToastBottomRight, ToastBottomLeft, ToastBottomCenter, ToastTopRight, ToastTopCenter, or ToastTopLeft."},
 			{"VisibleCount", "int", "3", "Maximum stacked cards visible before collapsing into deck peek."},
 			{"CloseLabel", "string", `"Dismiss"`, "Accessible label for each toast close button."},
 			{"Body", "func(ui.Toast) Slot", "nil", "Optional custom toast body renderer."},
@@ -773,7 +775,7 @@ kit.TabsUnderline(tab, kit.Choices{
 	"TitleBar": {
 		API: []apiRow{
 			{"Title", "string", `""`, "Centered window title string (ignored when Center slot is provided)."},
-			{"Span", "TitleBarSpan", "TitleBarContent", "Controls macOS traffic-light clearance (TitleBarFullWidth vs TitleBarContent)."},
+			{"Span", "TitleBarSpan", "SpanWindow", "Controls window edge span and traffic-light clearance: SpanWindow, SpanStart, or SpanEnd."},
 			{"MinHeight", "float32", "52", "Bar height in DIPs matching macOS unified titlebar metrics."},
 			{"Borderless", "bool", "false", "Omits the 1px bottom hairline border."},
 			{"Embedded", "bool", "false", "Ignores host window traffic-light insets for nested app previews."},
@@ -833,7 +835,7 @@ kit.TabsUnderline(tab, kit.Choices{
 		API: []apiRow{
 			{"Title / Subtitle", "string", `""`, "Optional card header title and muted description."},
 			{"Unit", "string", `""`, "Unit suffix appended to tooltip and axis readouts."},
-			{"Height", "float32", "240", "Plot area height in DIPs."},
+			{"Height", "float32", "220", "Plot area height in DIPs."},
 			{"Curve", "chart.Curve", "CurveMonotone", "Interpolation mode: CurveMonotone or CurveLinear."},
 			{"HideLegend", "bool", "false", "Hides interactive series toggle pills."},
 			{"OnHover", "func(int)", "nil", "Callback fired with scrubbed point index (-1 when cleared)."},
