@@ -81,7 +81,7 @@
 信息 详情 关于 提示信息 info details about:info badge-info circle-exclamation-point
 聊天 对话 评论 反馈 chat comment discussion feedback:message-circle message-square messages-square send
 电话 手机号 联系 呼叫 phone call contact:phone phone-call contact headset
-手机 移动 手机端 mobile smartphone:smartphone tablet phone
+手机 移动端 手机端 mobile smartphone:smartphone tablet phone
 电脑 计算机 显示器 桌面 desktop computer pc:monitor laptop mouse keyboard
 无线 无线网络 wifi wireless:wifi wifi-high wifi-off router
 蓝牙 bluetooth:bluetooth bluetooth-connected bluetooth-off

@@ -150,7 +150,9 @@ func (v *iconStudio) drawPanel() {
 			ui.Text("Draw to Match").Style(s.FontSize(15), s.FontWeight(600), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
 			width := v.tool("Brush width", lucide.Brush(), nil, func() { radius.Set(radius.Peek()%6 + 2) })
 			width.Children(func() {
-				ui.Box().Style(s.Position(s.Absolute), s.Bottom(2), s.Height(3), s.Radius(2), s.Width(func() float32 { return float32(radius.Get() * 4) }), s.Background(s.Palette.Text))
+				ui.Row().BaseStyle(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(2), s.Justify(s.Center), s.Align(s.Center)).Children(func() {
+					ui.Box().Style(s.Height(3), s.Radius(2), s.Width(func() float32 { return float32(radius.Get() * 4) }), s.Background(s.Palette.Text))
+				})
 			})
 			v.tool("Eraser", lucide.Eraser(), erase.Get, func() { erase.Set(!erase.Peek()) })
 			v.tool("Undo stroke", lucide.Undo2(), nil, func() { v.board.Undo(); finish() })

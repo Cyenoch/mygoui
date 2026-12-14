@@ -63,8 +63,15 @@ func TestIconSearch(t *testing.T) {
 }
 
 func TestConceptTargets(t *testing.T) {
+	seen := make(map[string]bool)
 	for line := range strings.SplitSeq(iconConcepts, "\n") {
-		_, targets, _ := strings.Cut(line, ":")
+		words, targets, _ := strings.Cut(line, ":")
+		for word := range strings.FieldsSeq(words) {
+			if seen[word] || word != strings.ToLower(word) {
+				t.Errorf("duplicate or non-lowercase keyword %q", word)
+			}
+			seen[word] = true
+		}
 		for id := range strings.FieldsSeq(targets) {
 			if desktopIcons.canonical(id) != id {
 				t.Errorf("%s is not a canonical ID", id)
@@ -90,7 +97,7 @@ func TestDrawToMatch(t *testing.T) {
 	if err := tt.Click("Edit in Draw"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Advance(time.Second)
+	tt.Frame()
 	if _, ok := tt.Find("Match mail"); !ok {
 		t.Fatal("imported drawing not matched")
 	}
@@ -124,7 +131,7 @@ func TestSimilarKeepsGridPosition(t *testing.T) {
 		t.Fatal("missing grid")
 	}
 	tt.Scroll(grid.Center(), 0, 430)
-	tt.Advance(time.Second)
+	tt.Frame()
 	var similar, anchor string
 	var before ui.Rect
 	for _, item := range tt.AccessAll() {
@@ -142,7 +149,7 @@ func TestSimilarKeepsGridPosition(t *testing.T) {
 	if err := tt.Click(similar); err != nil {
 		t.Fatal(err)
 	}
-	tt.Advance(time.Second)
+	tt.Frame()
 	if after, found := tt.Find(anchor); !found || before != after {
 		t.Fatalf("%s moved from %v to %v", anchor, before, after)
 	}
@@ -364,8 +371,15 @@ func inspectIcon(t *testing.T, id string, width float32, dark bool) *ui.Tester {
 	}
 	tt := ui.NewTesterWith(func() { ViewWith(Options{Section: "Icons", Page: id, Dark: &dark}) }, width, 844, ui.TesterOptions{ReduceMotion: true})
 	t.Cleanup(tt.Close)
-	tt.Advance(time.Second)
-	return tt
+	// A slow race build can expand just one batch per frame (182 frames).
+	for range 256 {
+		tt.Frame()
+		if !tt.HasText("Preparing shapes…") {
+			return tt
+		}
+	}
+	t.Fatal("shape index still loading after 256 frames")
+	return nil
 }
 
 func TestIconColorWellFromAuto(t *testing.T) {
