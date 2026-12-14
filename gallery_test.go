@@ -10,6 +10,42 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func clickInStage(t *testing.T, tester *ui.Tester, label string) {
+	t.Helper()
+	if r, ok := tester.Find(label); ok {
+		if r.Y < 56 {
+			for range 6 {
+				tester.Scroll(ui.Point{X: 720, Y: 450}, 0, -240)
+				tester.Frame()
+				if r2, ok2 := tester.Find(label); ok2 && r2.Y >= 56 {
+					break
+				}
+			}
+		} else if r.Y+r.H > 840 {
+			for range 6 {
+				tester.Scroll(ui.Point{X: 720, Y: 450}, 0, 240)
+				tester.Frame()
+				if r2, ok2 := tester.Find(label); ok2 && r2.Y+r2.H <= 840 {
+					break
+				}
+			}
+		}
+	}
+	if err := tester.Click(label); err == nil {
+		return
+	}
+	for _, dy := range []float32{240, 240, 240, 240, -480, -480, -480, -480} {
+		tester.Scroll(ui.Point{X: 720, Y: 450}, 0, dy)
+		tester.Frame()
+		if err := tester.Click(label); err == nil {
+			return
+		}
+	}
+	if err := tester.Click(label); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestGalleryDefaultNeutralTreeTableAndThreeColumns(t *testing.T) {
 	tester := ui.NewTesterWith(gallery.View, 1440, 900, ui.TesterOptions{ReduceMotion: true})
 	checkRetained(t, tester)
@@ -335,9 +371,7 @@ func TestGalleryAppearancePopoverPaletteBlockJumpAndZoom(t *testing.T) {
 	if !tester.HasExactText("Record 00001") || tester.HasExactText("Record 10000") {
 		t.Fatalf("palette did not navigate to virtual DataTable: %v", tester.Texts())
 	}
-	if err := tester.Click("Last row"); err != nil {
-		t.Fatal(err)
-	}
+	clickInStage(t, tester, "Last row")
 	if !tester.HasExactText("Record 10000") {
 		t.Fatal("DataTable failed to jump to Record 10000")
 	}
@@ -611,29 +645,21 @@ func TestGalleryKPIDrilldownComparePeriodCodeAndFullscreen(t *testing.T) {
 	}
 
 	// Switch period and toggle Compare, then drill down into Monthly recurring revenue.
-	if err := tester.Click("Compare"); err != nil {
-		t.Fatal(err)
-	}
-	if err := tester.Click("90 days"); err != nil {
-		t.Fatal(err)
-	}
+	clickInStage(t, tester, "Compare")
+	clickInStage(t, tester, "90 days")
 	tester.Advance(400 * time.Millisecond)
 	if !tester.HasText("+9.8%") {
 		t.Fatalf("switching to 90 days did not update delta to +9.8%%, texts=%v", tester.Texts())
 	}
 
-	if err := tester.Click("Monthly recurring revenue"); err != nil {
-		t.Fatal(err)
-	}
+	clickInStage(t, tester, "Monthly recurring revenue")
 	tester.Advance(400 * time.Millisecond)
 	if !tester.HasText("Back to overview") || !tester.HasText("North America") {
 		t.Fatalf("clicking KPI card did not expand into drilldown chart + breakdown table, texts=%v", tester.Texts())
 	}
 
 	// Fold back to overview.
-	if err := tester.Click("Back to overview"); err != nil {
-		t.Fatal(err)
-	}
+	clickInStage(t, tester, "Back to overview")
 	tester.Advance(400 * time.Millisecond)
 	if !tester.HasExactText("Trial conversion") {
 		t.Fatal("Back to overview did not fold back to 6 KPI cards")
@@ -702,19 +728,12 @@ func TestGalleryWorkspaceSettingsSaveTeamInviteValidationAndInteractiveBlocks(t 
 		checkRetained(t, tester)
 		tester.Frame()
 
-		if err := tester.Click("Stream security audit events to webhook sink"); err != nil {
-			t.Fatal(err)
-		}
+		clickInStage(t, tester, "Stream security audit events to webhook sink")
 		tester.Frame()
 		if !tester.HasExactText("Unsaved changes") {
 			t.Fatalf("expected Unsaved changes badge after toggling audit stream, texts=%v", tester.Texts())
 		}
-		// Scroll Documentation stage down so the bottom Save bar enters the 900px viewport.
-		tester.Scroll(ui.Point{X: 720, Y: 450}, 0, 500)
-		tester.Frame()
-		if err := tester.Click("Save changes"); err != nil {
-			t.Fatal(err)
-		}
+		clickInStage(t, tester, "Save changes")
 		tester.Frame()
 		if err := tester.Click("Save"); err != nil {
 			t.Fatal(err)
@@ -727,7 +746,7 @@ func TestGalleryWorkspaceSettingsSaveTeamInviteValidationAndInteractiveBlocks(t 
 			t.Fatal("expected audit stream switch to remain unchecked after Save")
 		}
 		// Clicking Discard must be a no-op once changes are saved.
-		_ = tester.Click("Discard")
+		clickInStage(t, tester, "Discard")
 		tester.Frame()
 		if tester.Checked("Stream security audit events to webhook sink") {
 			t.Fatal("Discard rolled back already-saved audit stream state")
@@ -810,9 +829,7 @@ func TestGalleryWorkspaceSettingsSaveTeamInviteValidationAndInteractiveBlocks(t 
 		}, 1440, 900, ui.TesterOptions{ReduceMotion: true})
 		checkRetained(t, keys)
 		keys.Frame()
-		if err := keys.Click("Enable Audit webhook"); err != nil {
-			t.Fatal(err)
-		}
+		clickInStage(t, keys, "Enable Audit webhook")
 		keys.Frame()
 		if !keys.HasExactText("99.7% delivered") {
 			t.Fatalf("toggling Audit webhook did not update status badge to 99.7%% delivered, texts=%v", keys.Texts())
@@ -824,12 +841,8 @@ func TestGalleryWorkspaceSettingsSaveTeamInviteValidationAndInteractiveBlocks(t 
 		}, 1440, 900, ui.TesterOptions{ReduceMotion: true})
 		checkRetained(t, copilot)
 		copilot.Frame()
-		if err := copilot.Click("Patch"); err != nil {
-			t.Fatal(err)
-		}
-		if err := copilot.Click("Explain latency spike"); err != nil {
-			t.Fatal(err)
-		}
+		clickInStage(t, copilot, "Patch")
+		clickInStage(t, copilot, "Explain latency spike")
 		copilot.Frame()
 		if !copilot.HasText("[Hydrogen 4 · Patch]") {
 			t.Fatalf("expected AI Copilot reply to include active Patch mode, texts=%v", copilot.Texts())
@@ -951,12 +964,8 @@ func TestGalleryScreensInteractiveFlows(t *testing.T) {
 		if !tt.HasText("Visitors · 30d") {
 			t.Fatalf("expected initial Visitors · 30d chart, texts=%v", tt.Texts())
 		}
-		if err := tt.Click("Metric Bounce rate"); err != nil {
-			t.Fatal(err)
-		}
-		if err := tt.Click("Compare baseline"); err != nil {
-			t.Fatal(err)
-		}
+		clickInStage(t, tt, "Metric Bounce rate")
+		clickInStage(t, tt, "Compare baseline")
 		tt.Frame()
 		if !tt.HasText("Bounce rate · 30d") || !tt.HasText("Prior period") {
 			t.Fatalf("clicking Bounce rate KPI and Compare did not update LineChart, texts=%v", tt.Texts())
@@ -990,43 +999,31 @@ func TestGalleryScreensInteractiveFlows(t *testing.T) {
 		}
 
 		// Place Buy 10 AAPL -> deducts $2,681.40 from $24,860.35 -> $22,178.95, then Cancel ord-3 -> refunds to $24,860.35.
-		if err := tt.Click("Buy 10 AAPL"); err != nil {
-			t.Fatal(err)
-		}
+		clickInStage(t, tt, "Buy 10 AAPL")
 		tt.Frame()
 		if !tt.HasExactText("Buy 10 AAPL") || !tt.HasExactText("Market @ $268.14") || !tt.HasExactText("$22,178.95") {
 			t.Fatalf("submitting order did not append Buy 10 AAPL or update buyingPower, texts=%v", tt.Texts())
 		}
-		if err := tt.Click("Cancel ord-3"); err != nil {
-			t.Fatal(err)
-		}
+		clickInStage(t, tt, "Cancel ord-3")
 		tt.Frame()
 		if tt.HasExactText("Market @ $268.14") || !tt.HasExactText("$24,860.35") {
 			t.Fatalf("canceling ord-3 did not remove order and refund buyingPower to $24,860.35, texts=%v", tt.Texts())
 		}
 
 		// Switch to META ($742.60, 12 held): 4th Buy 10 META must fail buyingPower check; 2nd Sell 10 META must fail held check.
-		if err := tt.Click("META"); err != nil {
-			t.Fatal(err)
-		}
+		clickInStage(t, tt, "META")
 		tt.Frame()
 		for range 4 {
-			if err := tt.Click("Buy 10 META"); err != nil {
-				t.Fatal(err)
-			}
+			clickInStage(t, tt, "Buy 10 META")
 			tt.Frame()
 		}
 		if !tt.HasText("Insufficient buying power") {
 			t.Fatalf("expected buying power rejection toast on excessive META buys, texts=%v", tt.Texts())
 		}
-		if err := tt.Click("Sell"); err != nil {
-			t.Fatal(err)
-		}
+		clickInStage(t, tt, "Sell")
 		tt.Frame()
 		for range 2 {
-			if err := tt.Click("Sell 10 META"); err != nil {
-				t.Fatal(err)
-			}
+			clickInStage(t, tt, "Sell 10 META")
 			tt.Frame()
 		}
 		if !tt.HasText("Insufficient META shares (2 held)") || !tt.HasText("2 shares held") {
@@ -1082,9 +1079,7 @@ func TestGalleryScreensInteractiveFlows(t *testing.T) {
 		if !tt.HasExactText("40%") || !tt.HasExactText("3") {
 			t.Fatalf("expected initial 40%% complete and 3 open tasks, texts=%v", tt.Texts())
 		}
-		if err := tt.Click("Add Shop Pay & Link saved wallet autofill"); err != nil {
-			t.Fatal(err)
-		}
+		clickInStage(t, tt, "Add Shop Pay & Link saved wallet autofill")
 		tt.Frame()
 		if !tt.HasExactText("60%") || !tt.HasExactText("2") {
 			t.Fatalf("toggling milestone checkbox did not update Complete %% to 60%% and Open tasks to 2, texts=%v", tt.Texts())
@@ -1124,9 +1119,7 @@ func TestGalleryScreensEmbeddedScaffoldsAndWorkspaceFlows(t *testing.T) {
 		}
 
 		// Sending prompt updates sidebar timestamp for active thread to "Now".
-		if err := tt.Click("Explain trace"); err != nil {
-			t.Fatal(err)
-		}
+		clickInStage(t, tt, "Explain trace")
 		tt.Frame()
 		if !tt.HasExactText("Now") {
 			t.Fatalf("sending prompt did not update sidebar thread time to Now, texts=%v", tt.Texts())
@@ -1166,9 +1159,7 @@ func TestGalleryScreensEmbeddedScaffoldsAndWorkspaceFlows(t *testing.T) {
 			t.Fatalf("embedded preferences toggle shifted by host 78px traffic lights: tog=%v sb=%v", tog, sbRect)
 		}
 
-		if err := tt.Click("Launch at login"); err != nil {
-			t.Fatal(err)
-		}
+		clickInStage(t, tt, "Launch at login")
 		tt.Frame()
 		// Scroll Documentation stage down so the bottom dirty-state Save bar enters the 900px viewport.
 		tt.Scroll(ui.Point{X: 720, Y: 450}, 0, 400)
@@ -1176,9 +1167,7 @@ func TestGalleryScreensEmbeddedScaffoldsAndWorkspaceFlows(t *testing.T) {
 		if !tt.HasExactText("Unsaved changes") {
 			t.Fatalf("expected Unsaved changes badge after toggling Launch at login, texts=%v", tt.Texts())
 		}
-		if err := tt.Click("Save changes"); err != nil {
-			t.Fatal(err)
-		}
+		clickInStage(t, tt, "Save changes")
 		tt.Frame()
 		if !tt.HasExactText("All preferences saved") || tt.HasExactText("Unsaved changes") {
 			t.Fatalf("Save changes did not clear dirty state, texts=%v", tt.Texts())
@@ -1241,9 +1230,7 @@ func TestGalleryFullDocSectionsCopyMarkdownAndRelatedNavigation(t *testing.T) {
 		t.Fatal("missing Button morph example subtitle")
 	}
 	// Click the interactive Save draft button inside Examples (or Preview) and confirm Saved appears.
-	if err := tester.Click("Save draft"); err != nil {
-		t.Fatal(err)
-	}
+	clickInStage(t, tester, "Save draft")
 	tester.Frame()
 
 	// Scroll to Notes for AI and test Copy Markdown button.
@@ -1251,9 +1238,7 @@ func TestGalleryFullDocSectionsCopyMarkdownAndRelatedNavigation(t *testing.T) {
 		t.Fatal(err)
 	}
 	tester.Frame()
-	if err := tester.Click("Copy Markdown"); err != nil {
-		t.Fatal(err)
-	}
+	clickInStage(t, tester, "Copy Markdown")
 	tester.Frame()
 	clip := tester.Clipboard()
 	if !strings.Contains(clip, "# Button") || !strings.Contains(clip, "## API reference") || !strings.Contains(clip, "## Notes for AI") {
@@ -1268,9 +1253,7 @@ func TestGalleryFullDocSectionsCopyMarkdownAndRelatedNavigation(t *testing.T) {
 		t.Fatal(err)
 	}
 	tester.Frame()
-	if err := tester.Click("Open Action button Component"); err != nil {
-		t.Fatal(err)
-	}
+	clickInStage(t, tester, "Open Action button Component")
 	tester.Frame()
 	if _, ok := tester.AccessByRole(ui.RoleHeading, "Action button"); !ok {
 		t.Fatalf("clicking Related card did not navigate to Action button, texts=%v", tester.Texts())
