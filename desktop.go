@@ -69,7 +69,7 @@ var (
 		style.Margin(0, 2, 0, 0),
 	)
 	sidebarSectionPanelFace = style.Of(
-		style.Gap(2), style.NoShrink(true),
+		style.Gap(2), style.Padding(0, 0, 0, 17), style.NoShrink(true),
 		ui.Animate(&ui.Transition{Animation: defaults.Spring.Smooth}),
 		style.Enter(style.Collapse(true)), style.Exit(style.Collapse(true)),
 	)
@@ -781,7 +781,7 @@ func Toolbar(label string, content func(), attrs ...style.Attr) ui.Element {
 	return namedControl(el, label, attrs)
 }
 
-// StatusBar builds a bottom status strip consuming M0 surface, border, and muted text tokens.
+// StatusBar builds a bottom status strip consuming surface, border, and muted text tokens.
 func StatusBar(label string, content func(), attrs ...style.Attr) ui.Element {
 	tokens := CurrentTokens()
 	vibrant := ui.Current().Vibrancy()

@@ -415,7 +415,7 @@ func shortcutKeyTokens(k ui.KeyShortcut) []string {
 }
 
 // ShortcutRecorder wraps beta.13 ui.ShortcutRecorder to capture native keyboard
-// shortcuts and render recorded key combinations as flat centered M3b Kbd caps.
+// shortcuts and render recorded key combinations as flat centered Kbd caps.
 func ShortcutRecorder(value *ui.Signal[ui.KeyShortcut], options ShortcutRecorderOptions) ui.Element {
 	tokens := CurrentTokens()
 	placeholder := options.Placeholder

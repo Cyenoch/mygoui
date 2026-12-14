@@ -167,6 +167,7 @@ type TitleBarOptions struct {
 	ShowWindowControls bool
 	Window             *mygo.Window
 	OnDoubleClick      func()
+	Embedded           bool
 	Role               ui.AccessRole
 	Style              []s.Attr
 }
@@ -231,32 +232,42 @@ func TitleBar(options TitleBarOptions) ui.Element {
 		label = "Title bar"
 	}
 
-	root := ui.Row().BaseStyle(titleBarBaseFace).Role(role).Label(label).DragWindow()
-	if options.OnDoubleClick != nil {
-		root.OnWindowDoubleClick(options.OnDoubleClick)
+	root := ui.Row().BaseStyle(titleBarBaseFace).Role(role).Label(label)
+	if !options.Embedded {
+		root.DragWindow()
+		if options.OnDoubleClick != nil {
+			root.OnWindowDoubleClick(options.OnDoubleClick)
+		}
+	}
+
+	isActive := func() bool {
+		return options.Embedded || active.Get()
 	}
 
 	root.Style(s.Dynamic(func() s.Attr {
 		t := tokens()
-		b := bar.Get()
-		zoom := max(window.Zoom(), 0.25)
-		height := max(minHeight/zoom, b.Height, b.Bottom)
-
+		height := minHeight
+		var startInset, endInset, controlsStart, controlsEnd float32
 		rtl := rtlState.isRTL(window)
-		startInset, endInset := b.Left, b.Right
-		controlsStart, controlsEnd := b.ControlsLeft, b.ControlsRight
-		if rtl {
-			startInset, endInset = b.Right, b.Left
-			controlsStart, controlsEnd = b.ControlsRight, b.ControlsLeft
-		}
-		switch options.Span {
-		case SpanStart:
-			endInset, controlsEnd = 0, 0
-		case SpanEnd:
-			startInset, controlsStart = 0, 0
-		}
-		if options.LeadingInset != nil {
-			startInset = max(0, startInset-max(0, options.LeadingInset()))
+		if !options.Embedded {
+			b := bar.Get()
+			zoom := max(window.Zoom(), 0.25)
+			height = max(minHeight/zoom, b.Height, b.Bottom)
+			startInset, endInset = b.Left, b.Right
+			controlsStart, controlsEnd = b.ControlsLeft, b.ControlsRight
+			if rtl {
+				startInset, endInset = b.Right, b.Left
+				controlsStart, controlsEnd = b.ControlsRight, b.ControlsLeft
+			}
+			switch options.Span {
+			case SpanStart:
+				endInset, controlsEnd = 0, 0
+			case SpanEnd:
+				startInset, controlsStart = 0, 0
+			}
+			if options.LeadingInset != nil {
+				startInset = max(0, startInset-max(0, options.LeadingInset()))
+			}
 		}
 		padStart := float32(16)
 		if startInset > 0 {
@@ -272,7 +283,7 @@ func TitleBar(options TitleBarOptions) ui.Element {
 		}
 
 		bg := t.Background
-		if vibrant.Get() {
+		if !options.Embedded && vibrant.Get() {
 			bg = s.Transparent
 		}
 		borderW := float32(1)
@@ -285,7 +296,7 @@ func TitleBar(options TitleBarOptions) ui.Element {
 			s.Background(bg),
 			s.BorderWidth(0, 0, borderW, 0),
 			s.BorderColor(t.Border),
-			s.TextColor(titleBarInk(t, active.Get())),
+			s.TextColor(titleBarInk(t, isActive())),
 		)
 	})).Style(options.Style...)
 
@@ -304,7 +315,7 @@ func TitleBar(options TitleBarOptions) ui.Element {
 					s.FontSize(TypeScale.SM), s.FontWeight(TypeScale.LabelWeight),
 					s.SingleLine(true), s.MinWidth(0),
 				).Style(s.TextColor(func() s.Color {
-					return titleBarInk(tokens(), active.Get())
+					return titleBarInk(tokens(), isActive())
 				}))
 			})
 		} else {
@@ -412,6 +423,7 @@ type ScaffoldOptions struct {
 	InspectorCollapsed *ui.Signal[bool]
 	InspectorLimits    ui.SplitLimits
 	CompactWidth       float32
+	Embedded           bool
 	Content            func()
 	StatusBar          func()
 	Style              []s.Attr
@@ -434,7 +446,12 @@ func Scaffold(options ScaffoldOptions) ui.Element {
 	if compactW <= 0 {
 		compactW = defaultScaffoldCompactW
 	}
-	isCompact := func() bool { return winSize.Get().Width < compactW }
+	isCompact := func() bool {
+		if options.Embedded {
+			return false
+		}
+		return winSize.Get().Width < compactW
+	}
 
 	sidebarW := options.SidebarWidth
 	if sidebarW == nil {
@@ -468,7 +485,7 @@ func Scaffold(options ScaffoldOptions) ui.Element {
 	if compactDrawer == nil {
 		compactDrawer = ui.NewSignal(false)
 	}
-	if options.Sidebar != nil {
+	if options.Sidebar != nil && !options.Embedded {
 		if options.SidebarCollapsed != nil {
 			ui.Watch(options.SidebarCollapsed.Get, func(cur, prev bool) {
 				if isCompact() && cur != prev {
@@ -487,7 +504,7 @@ func Scaffold(options ScaffoldOptions) ui.Element {
 		Style(s.Dynamic(func() s.Attr {
 			t := tokens()
 			bg := t.Background
-			if vibrant.Get() {
+			if !options.Embedded && vibrant.Get() {
 				bg = s.Transparent
 			}
 			return s.Of(s.Background(bg), s.TextColor(t.Foreground))
@@ -520,7 +537,7 @@ func Scaffold(options ScaffoldOptions) ui.Element {
 			Style(s.Dynamic(func() s.Attr {
 				t := tokens()
 				bg := t.Background
-				if vibrant.Get() {
+				if !options.Embedded && vibrant.Get() {
 					bg = s.Transparent
 				}
 				return s.Of(s.Background(bg), s.TextColor(t.Foreground))
@@ -528,6 +545,7 @@ func Scaffold(options ScaffoldOptions) ui.Element {
 			Children(func() {
 				if !options.FullWidthTitleBar {
 					startBar := options.StartBar
+					startBar.Embedded = startBar.Embedded || options.Embedded
 					startBar.Span = SpanStart
 					startBar.Borderless = !options.StartBarBordered
 					if startBar.MinHeight <= 0 {
@@ -548,6 +566,7 @@ func Scaffold(options ScaffoldOptions) ui.Element {
 	return root.Children(func() {
 		if options.FullWidthTitleBar {
 			bar := options.TitleBar
+			bar.Embedded = bar.Embedded || options.Embedded
 			bar.Span = SpanWindow
 			TitleBar(bar)
 			if options.Sidebar != nil {
@@ -563,6 +582,7 @@ func Scaffold(options ScaffoldOptions) ui.Element {
 			mainArea := func() {
 				ui.Column().BaseStyle(scaffoldShellFace).Children(func() {
 					bar := options.TitleBar
+					bar.Embedded = bar.Embedded || options.Embedded
 					bar.Span = SpanWindow
 					if bar.LeadingInset == nil && options.Sidebar != nil {
 						bar.LeadingInset = func() float32 {

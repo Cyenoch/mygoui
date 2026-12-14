@@ -37,7 +37,7 @@ func chartsPages() []*docPage {
 		{
 			ID:       "LineChart",
 			Title:    "Line chart",
-			Summary:  "Multi-series line and gradient area chart built on native beta.13 ui/chart Plot, Monotone curves, M0 Oklab palette, interactive legend, and TooltipFollowsPointer.",
+			Summary:  "Multi-series line and gradient area chart built on native beta.13 ui/chart Plot, Monotone curves, Oklab palette, interactive legend, and TooltipFollowsPointer.",
 			Keywords: "line chart area graph series trend tooltip legend",
 			Tag:      "New",
 			Code: `kit.LineChart(points, []kit.LineSeries{

@@ -821,7 +821,7 @@ func buildDateTrigger(label string, summary *ui.Memo[string], isEmpty func() boo
 	return trigger
 }
 
-// DatePicker renders a M1b-styled date trigger opening a SurfaceRaised spring calendar popover with footer.
+// DatePicker renders a popover date trigger opening a SurfaceRaised spring calendar popover with footer.
 func DatePicker(date *ui.Signal[time.Time], label string, attrs ...style.Attr) ui.Element {
 	tokens := CurrentTokens()
 	window := ui.Current()

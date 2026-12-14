@@ -111,7 +111,7 @@ kit.ChatThread(msgs, kit.ChatThreadOptions{
 					},
 				}, nil)
 				kit.CommentThread(comments, kit.CommentThreadOptions{
-					Title: "M5b Component Review",
+					Title: "Component Review",
 				})
 			},
 		},
@@ -186,10 +186,10 @@ kit.NotificationCenter(items, kit.NotificationCenterOptions{})`,
 					title, desc, tag string
 					tone             kit.BadgeTone
 				}{
-					{"Oklab Tokens", "Perceptually uniform light & dark ramps.", "M0", kit.BadgeSky},
-					{"Native TitleBar", "Unified 52px chrome with traffic light inset.", "M4", kit.BadgeTeal},
-					{"TreeTable & Grid", "10,000-row virtualized data tables.", "M2", kit.BadgeViolet},
-					{"Charts & Motion", "Native ui/chart + GPU ColorEffect shimmer.", "M5b", kit.BadgeGreen},
+					{"Oklab Tokens", "Perceptually uniform light & dark ramps.", "Tokens", kit.BadgeSky},
+					{"Native TitleBar", "Unified 52px chrome with traffic light inset.", "Chrome", kit.BadgeTeal},
+					{"TreeTable & Grid", "10,000-row virtualized data tables.", "Data", kit.BadgeViolet},
+					{"Charts & Motion", "Native ui/chart + GPU ColorEffect shimmer.", "Charts", kit.BadgeGreen},
 				}
 				slides := make([]func(), len(specs))
 				for i, sp := range specs {

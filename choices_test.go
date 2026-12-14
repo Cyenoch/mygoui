@@ -341,10 +341,10 @@ func TestTabsSegmentedAndToggleGroupLayoutAndVisualDistinction(t *testing.T) {
 	checkColor(t, tester, int(codeBounds.X)+6, int(codeBounds.Y)+6, tokens.Surface)
 
 	// SegmentedControl tray is SurfaceMuted while ToggleGroup tray is Surface (distinct containers).
-	segBounds, _ := tester.Find("Seg")
+	weekBounds, _ := tester.Find("Week")
 	togBounds, _ := tester.Find("Tog")
 	boldBounds, _ := tester.Find("Bold")
-	checkColor(t, tester, int(segBounds.X+segBounds.W)-3, int(segBounds.Y)+10, tokens.SurfaceMuted)
+	checkColor(t, tester, int(weekBounds.X)+4, int(weekBounds.Center().Y), tokens.SurfaceMuted)
 	checkColor(t, tester, int(togBounds.X)+3, int(togBounds.Center().Y), tokens.Surface)
 	// ToggleGroup active item uses sunken Control.OnSubtle (different from SegmentedControl's Surface).
 	boldPixel := tester.Image().RGBAAt(int(boldBounds.X)+4, int(boldBounds.Y)+4)

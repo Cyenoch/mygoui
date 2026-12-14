@@ -415,6 +415,59 @@ func TestTitleBarRTLInsets(t *testing.T) {
 	}
 }
 
+func TestEmbeddedTitleBarAndScaffoldIgnoreHostTrafficLightInsets(t *testing.T) {
+	appearance := kit.NewAppearance(true, kit.Neutral)
+	collapsed := ui.NewSignal(false)
+	tester := ui.NewTesterWith(func() {
+		kit.KitProvider(appearance, func() {
+			ui.Column().Style(s.Width(s.Fill), s.Padding(20), s.Gap(16)).Children(func() {
+				kit.TitleBar(kit.TitleBarOptions{
+					Title:     "Embedded Card",
+					MinHeight: 48,
+					Embedded:  true,
+					Leading: func() {
+						ui.Text("DotsAnchor")
+					},
+				})
+				ui.Box().Style(s.Width(s.Fill), s.Height(220)).Children(func() {
+					kit.Scaffold(kit.ScaffoldOptions{
+						Embedded:          true,
+						FullWidthTitleBar: true,
+						SidebarCollapsed:  collapsed,
+						TitleBar: kit.TitleBarOptions{
+							Title:     "Embedded Shell",
+							MinHeight: 44,
+							Leading: func() {
+								kit.SidebarToggle(collapsed, "Embedded toggle", kit.Override{})
+							},
+						},
+						Sidebar: func() {
+							kit.Sidebar(ui.NewSignal("overview"), "Embedded sidebar", func() {
+								kit.SidebarItem("overview", "Overview", kit.SidebarItemOptions{})
+							}, s.Width(s.Fill))
+						},
+						Content: func() {
+							ui.Text("Body")
+						},
+					})
+				})
+			})
+		})
+	}, 720, 420, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+	// Inject realistic macOS host traffic lights (Left=78) and vibrancy: embedded cards must NOT indent by 78px.
+	tester.SetTitleBar(ui.TitleBar{Height: 52, Left: 78, ControlsLeft: 16})
+	tester.SetVibrancy(true)
+	tester.Frame()
+
+	if dot, ok := tester.Find("DotsAnchor"); !ok || dot.X > 42 {
+		t.Fatalf("expected Embedded TitleBar leading clear of 78px host inset (X<=42), got ok=%v rect=%v", ok, dot)
+	}
+	if tog, ok := tester.Find("Embedded toggle"); !ok || tog.X > 42 {
+		t.Fatalf("expected Embedded Scaffold toggle clear of 78px host inset (X<=42), got ok=%v rect=%v", ok, tog)
+	}
+}
+
 func darkestPixelIn(img interface{ RGBAAt(x, y int) color.RGBA }, r ui.Rect) uint8 {
 	minL := uint8(255)
 	for y := int(r.Y); y < int(r.Y+r.H); y++ {

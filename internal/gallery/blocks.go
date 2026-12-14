@@ -247,6 +247,7 @@ func buildBlockEntries() []*blockEntry {
 					Style(s.Dynamic(func() s.Attr { return s.BorderColor(kit.CurrentTokens()().Border) })).
 					Children(func() {
 						kit.Scaffold(kit.ScaffoldOptions{
+							Embedded:         true,
 							SidebarCollapsed: collapsed,
 							TitleBar: kit.TitleBarOptions{
 								Title:     "Production Cluster",

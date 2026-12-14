@@ -12,10 +12,10 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func TestGalleryM5bTotal110Pages(t *testing.T) {
+func TestGalleryRegisteredPageCount(t *testing.T) {
 	pages := gallery.Pages()
 	if len(pages) != 110 {
-		t.Fatalf("expected 110 registered Gallery pages in v0.5.0, got %d", len(pages))
+		t.Fatalf("expected 110 registered Gallery pages, got %d", len(pages))
 	}
 	required := []string{
 		"ChatThread", "CommentThread", "NotificationCenter", "Carousel",
@@ -24,7 +24,7 @@ func TestGalleryM5bTotal110Pages(t *testing.T) {
 	}
 	for _, id := range required {
 		if !slices.Contains(pages, id) {
-			t.Fatalf("missing M5b page %q in Gallery registry", id)
+			t.Fatalf("missing page %q in Gallery registry", id)
 		}
 	}
 }

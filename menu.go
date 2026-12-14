@@ -116,7 +116,8 @@ func contextMenuRowStyle(t Tokens) style.Attr {
 		bg, fg = t.SurfaceMuted, t.Foreground
 	}
 	hi := style.Of(style.Background(bg), style.TextColor(fg))
-	return style.Of(menuRowFace, style.Focused(hi), style.FocusVisible(hi))
+	disabled := style.Of(style.Background(style.Transparent), style.TextColor(t.TextMuted))
+	return style.Of(menuRowFace, style.Focused(hi), style.FocusVisible(hi), style.Disabled(disabled))
 }
 
 // ContextMenu honors MyGo's menu presentation. System menus ignore drawn styles.

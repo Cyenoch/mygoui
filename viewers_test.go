@@ -231,7 +231,7 @@ func TestLogViewerFilterSearchFollowEndAndClear(t *testing.T) {
 	}
 }
 
-func TestGalleryM5aAllFourteenPagesRegistered(t *testing.T) {
+func TestGalleryViewersAndActionsRegistered(t *testing.T) {
 	pages := gallery.Pages()
 	wantIDs := []string{
 		"ButtonGroup", "ActionButton", "ConfirmMorph",
@@ -241,7 +241,7 @@ func TestGalleryM5aAllFourteenPagesRegistered(t *testing.T) {
 	}
 	for _, id := range wantIDs {
 		if !slices.Contains(pages, id) {
-			t.Fatalf("Gallery missing registered M5a page %q", id)
+			t.Fatalf("Gallery missing registered viewer/action page %q", id)
 		}
 	}
 	if !slices.Contains(gallery.Categories(), "Developer") {

@@ -1,6 +1,7 @@
 package mygoui_test
 
 import (
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -46,6 +47,26 @@ func TestGalleryDefaultNeutralTreeTableAndThreeColumns(t *testing.T) {
 	}
 	if !tester.HasExactText("Select rows to total their spend") {
 		t.Fatalf("missing TreeTable initial spend footer")
+	}
+
+	// Verify redundant "$ go get ..." CLI bar and "New" badge noise are absent.
+	if tester.HasText("go get github.com/Cyenoch/mygoui") {
+		t.Fatal("unexpected redundant per-page go get install bar")
+	}
+	if _, found := tester.Find("Filter New"); found {
+		t.Fatal("unexpected sidebar Filter New pill")
+	}
+
+	// Verify sidebar child item text left-aligns with section heading text (<= 1px tolerance).
+	secRect, okSec := tester.Find("Controls")
+	itemRect, okItem := tester.Find("Button")
+	if !okSec || !okItem {
+		t.Fatalf("missing Controls (%v) or Button (%v) in sidebar", okSec, okItem)
+	}
+	titleTextX := secRect.X + 8 + 13 + 6
+	if math.Abs(float64(titleTextX-itemRect.X)) > 1.0 || itemRect.X <= secRect.X+20 {
+		t.Fatalf("sidebar item text misaligned with section heading: titleX=%.1f itemX=%.1f (sec=%v item=%v)",
+			titleTextX, itemRect.X, secRect, itemRect)
 	}
 }
 
@@ -131,21 +152,38 @@ func TestGallerySidebarFilterAutoExpandsAndRestoresFoldState(t *testing.T) {
 	if _, found := tester.Find("Range calendar"); found {
 		t.Fatal("expected Dates & Color to remain collapsed after clearing filter")
 	}
+}
 
-	// Clicking "Filter New" expands collapsed categories containing New items (e.g., Title bar & Window).
-	if err := tester.Click("Filter New"); err != nil {
-		t.Fatal(err)
+func TestGalleryBreadcrumbNavigationAndMotion(t *testing.T) {
+	tester := ui.NewTesterWith(func() {
+		gallery.ViewWith(gallery.Options{Page: "NumberInput"})
+	}, 1440, 900, ui.TesterOptions{ReduceMotion: false})
+	checkRetained(t, tester)
+	tester.Advance(400 * time.Millisecond)
+
+	if _, ok := tester.AccessByRole(ui.RoleHeading, "Number input"); !ok {
+		t.Fatalf("expected Number input heading initially, got %v", tester.Texts())
 	}
-	tester.Frame()
-	if _, found := tester.Find("Title bar & Window"); !found {
-		t.Fatal("expected Desktop & Shell to auto-expand on Filter New")
+	// Clicking category breadcrumb "Inputs & Form" expands/selects that category's first page.
+	catLink, ok := tester.AccessByRole(ui.RoleLink, "Inputs & Form")
+	if !ok {
+		t.Fatal("missing Inputs & Form breadcrumb link")
 	}
-	if err := tester.Click("Filter All"); err != nil {
-		t.Fatal(err)
+	tester.ClickAt(catLink.Bounds.Center())
+	tester.Advance(400 * time.Millisecond)
+	if _, ok := tester.AccessByRole(ui.RoleHeading, "Text input"); !ok {
+		t.Fatalf("expected clicking Inputs & Form breadcrumb to navigate to category first page Text input, got %v", tester.Texts())
 	}
-	tester.Frame()
-	if _, found := tester.Find("Title bar & Window"); found {
-		t.Fatal("expected Desktop & Shell to restore collapsed state after returning to Filter All")
+
+	// Clicking root breadcrumb "Components" returns to Components home (Tree table).
+	compLink, ok := tester.AccessByRole(ui.RoleLink, "Components")
+	if !ok {
+		t.Fatal("missing Components breadcrumb link")
+	}
+	tester.ClickAt(compLink.Bounds.Center())
+	tester.Advance(400 * time.Millisecond)
+	if _, ok := tester.AccessByRole(ui.RoleHeading, "Tree table"); !ok {
+		t.Fatalf("expected clicking Components breadcrumb to return to Tree table, got %v", tester.Texts())
 	}
 }
 
@@ -198,9 +236,50 @@ func TestGalleryPreviewCodeViewportAndReset(t *testing.T) {
 	if err := tester.Click("Preview"); err != nil {
 		t.Fatal(err)
 	}
-	for _, vp := range []string{"680", "400", "Full"} {
+	for _, vp := range []string{"Phone viewport", "Desktop viewport"} {
 		if err := tester.Click(vp); err != nil {
 			t.Fatalf("viewport segment %s failed: %v", vp, err)
+		}
+		tester.Frame()
+	}
+	if err := tester.Click("Fullscreen preview"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Advance(400 * time.Millisecond)
+	if _, ok := tester.Find("Fullscreen preview canvas"); !ok {
+		t.Fatal("expected Fullscreen preview dialog to open")
+	}
+	tester.Key(0, ui.KeyEscape)
+	tester.Advance(600 * time.Millisecond)
+	if _, ok := tester.Find("Fullscreen preview canvas"); ok {
+		t.Fatalf("expected Escape to close Fullscreen preview dialog, texts=%v", tester.Texts())
+	}
+}
+
+func TestGalleryEmbeddedTitleBarAndScaffoldIgnoreHostTrafficLights(t *testing.T) {
+	for _, pageID := range []string{"TitleBar", "Scaffold"} {
+		tester := ui.NewTesterWith(func() {
+			gallery.ViewWith(gallery.Options{Page: pageID})
+		}, 1440, 900, ui.TesterOptions{ReduceMotion: true})
+		checkRetained(t, tester)
+		tester.SetTitleBar(ui.TitleBar{Height: 52, Left: 78, ControlsLeft: 16})
+		tester.Frame()
+
+		if pageID == "Scaffold" {
+			tog, okTog := tester.Find("Toggle embedded sidebar")
+			sbRect, okSB := tester.Find("Embedded sidebar")
+			if !okTog || !okSB {
+				t.Fatalf("missing embedded Scaffold toggle (%v) or sidebar (%v)", okTog, okSB)
+			}
+			// Must sit near preview card left edge (~16px), NOT shifted right by 78px host macOS traffic lights.
+			if tog.X-sbRect.X > 42 {
+				t.Fatalf("embedded Scaffold toggle shifted right by host 78px traffic lights: tog=%v sb=%v", tog, sbRect)
+			}
+		} else {
+			bar, okBar := tester.Find("Workspace · Preview")
+			if !okBar || bar.H > 60 {
+				t.Fatalf("embedded TitleBar bar unexpected bounds: ok=%v bar=%v", okBar, bar)
+			}
 		}
 	}
 }

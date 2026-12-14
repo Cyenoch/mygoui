@@ -59,7 +59,7 @@ func developerPages() []*docPage {
 		{
 			ID:       "MarkdownView",
 			Title:    "Markdown view",
-			Summary:  "Native beta.13 ui/markdown parser and renderer styled with mygoui M0 typography, Oklab code tokens, tables, and alerts.",
+			Summary:  "Native beta.13 ui/markdown parser and renderer styled with mygoui typography, Oklab code tokens, tables, and alerts.",
 			Keywords: "markdown md view stream prose documentation alerts",
 			Tag:      "New",
 			Code: `kit.MarkdownView(markdownSource, kit.MarkdownOptions{

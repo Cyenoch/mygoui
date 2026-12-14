@@ -2,8 +2,6 @@ package gallery
 
 import "strings"
 
-const defaultImportCmd = "go get github.com/Cyenoch/mygoui"
-
 type docSection struct {
 	ID    string
 	Title string
@@ -34,8 +32,7 @@ type docPage struct {
 	Category     string
 	Summary      string
 	Keywords     string
-	Tag          string // "Core" or "New"
-	ImportCmd    string
+	Tag          string
 	Filename     string
 	Code         string
 	WhenToUse    []string
@@ -92,9 +89,6 @@ func buildCatalog() *galleryCatalog {
 	for _, cat := range cats {
 		for _, p := range cat.Pages {
 			p.Category = cat.Title
-			if p.ImportCmd == "" {
-				p.ImportCmd = defaultImportCmd
-			}
 			if p.Filename == "" {
 				p.Filename = strings.ToLower(strings.ReplaceAll(p.ID, " ", "_")) + ".go"
 			}
@@ -143,13 +137,7 @@ func (p *docPage) hasSection(id string) bool {
 	}
 }
 
-func (p *docPage) matches(query, filter string) bool {
-	if filter == "Core" && p.Tag != "Core" {
-		return false
-	}
-	if filter == "New" && p.Tag != "New" {
-		return false
-	}
+func (p *docPage) matches(query string) bool {
 	q := strings.ToLower(strings.TrimSpace(query))
 	if q == "" {
 		return true
@@ -163,10 +151,10 @@ func (p *docPage) matches(query, filter string) bool {
 	return true
 }
 
-func visiblePagesInCategory(cat *categorySpec, query, filter string) []*docPage {
+func visiblePagesInCategory(cat *categorySpec, query string) []*docPage {
 	var out []*docPage
 	for _, p := range cat.Pages {
-		if p.matches(query, filter) {
+		if p.matches(query) {
 			out = append(out, p)
 		}
 	}

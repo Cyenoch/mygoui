@@ -13,7 +13,7 @@ import (
 	"github.com/egoist/mygo/ui/chart"
 )
 
-// ChartPalette returns mygoui's 8-color M0 Oklab-calibrated data visualization palette.
+// ChartPalette returns mygoui's 8-color Oklab-calibrated data visualization palette.
 func ChartPalette(t Tokens) [8]s.Color {
 	return [8]s.Color{
 		t.Tones.Sky,
@@ -331,7 +331,7 @@ type LineChartOptions struct {
 }
 
 // LineChart renders a multi-series line/area chart using beta.13 ui/chart Plot,
-// Scales, Monotone/Linear curves, M0 Oklab palette, interactive legend toggles,
+// Scales, Monotone/Linear curves, Oklab palette, interactive legend toggles,
 // crosshair RuleX, and TooltipFollowsPointer.
 func LineChart(data []LinePoint, series []LineSeries, options LineChartOptions) ui.Element {
 	tokens := CurrentTokens()

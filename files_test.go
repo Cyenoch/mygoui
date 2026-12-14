@@ -2,6 +2,7 @@ package mygoui_test
 
 import (
 	"errors"
+	"path/filepath"
 	"slices"
 	"testing"
 	"testing/synctest"
@@ -167,14 +168,17 @@ func TestFileDropzoneDataDropDeliversFilePaths(test *testing.T) {
 	if !found {
 		test.Fatal("missing dropzone")
 	}
-	data, err := transfer.FileData("/tmp/spec.pdf", "/tmp/logo.png")
+	dir := test.TempDir()
+	specPath := filepath.Join(dir, "spec.pdf")
+	logoPath := filepath.Join(dir, "logo.png")
+	data, err := transfer.FileData(specPath, logoPath)
 	if err != nil {
 		test.Fatal(err)
 	}
 	if op := tester.DropData(zone.Center(), data, transfer.Copy); op != transfer.Copy {
 		test.Fatalf("expected Copy drop operation, got %v", op)
 	}
-	if !slices.Equal(received, []string{"/tmp/spec.pdf", "/tmp/logo.png"}) {
+	if !slices.Equal(received, []string{specPath, logoPath}) {
 		test.Fatalf("unexpected dropped file paths: %v", received)
 	}
 }

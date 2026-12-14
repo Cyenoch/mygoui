@@ -126,9 +126,15 @@ func renderDocStage(state *galleryState, page *docPage, reset int) {
 	clear(state.sectionEls)
 
 	ui.Column().
-		BaseStyle(s.Width(s.Fill), s.MaxWidth(stageMaxWidth), s.AlignSelf(s.Center), s.Padding(28, 36, 64, 36), s.Gap(docSectionGap), s.MinWidth(0)).
+		BaseStyle(
+			s.Width(s.Fill), s.MaxWidth(stageMaxWidth), s.AlignSelf(s.Center),
+			s.Padding(28, 36, 64, 36), s.Gap(docSectionGap), s.MinWidth(0),
+			ui.Animate(&ui.Transition{Animation: kit.MotionTokens().Spring.Smooth, Opacity: true, Pose: true}),
+			s.Enter(s.Opacity(0), s.Y(6)),
+			s.Exit(s.Opacity(0)),
+		).
 		Children(func() {
-			// 1. Header: Breadcrumb + Title + Summary + Install Bar
+			// 1. Header: Interactive Breadcrumb + Title + Summary (clean, zero CLI/badge noise)
 			ui.Column().BaseStyle(s.Width(s.Fill), s.Gap(12), s.MinWidth(0)).Children(func() {
 				kit.Breadcrumb(
 					[]string{"Components", page.Category, page.Title},
@@ -136,55 +142,28 @@ func renderDocStage(state *galleryState, page *docPage, reset int) {
 					func(idx int) {
 						switch idx {
 						case 0:
+							state.sidebarQuery.Set("")
 							state.activeSection.Set("Components")
+							state.selectPage("TreeTable")
 						case 1:
-							state.openCategory(page.Category)
+							state.openCategoryAndSelectFirst(page.Category)
 						}
 					},
 				)
 
-				ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(12), s.Wrap(true)).Children(func() {
-					ui.Text(page.Title).
-						BaseStyle(
-							s.FontSize(32),
-							s.FontWeight(kit.TypeScale.HeadingWeight),
-							s.LetterSpacing(-0.9),
-							s.LineHeight(1.15),
-						).
-						Style(s.TextColor(func() s.Color { return tokens().Foreground })).
-						Role(ui.RoleHeading).Level(1)
-
-					if page.Tag != "" {
-						tone := kit.BadgeNeutral
-						if page.Tag == "New" {
-							tone = kit.BadgeSky
-						}
-						kit.BadgeWith(page.Tag, kit.BadgeOptions{Tone: tone, Pill: true})
-					}
-				})
+				ui.Text(page.Title).
+					BaseStyle(
+						s.FontSize(32),
+						s.FontWeight(kit.TypeScale.HeadingWeight),
+						s.LetterSpacing(-0.9),
+						s.LineHeight(1.15),
+					).
+					Style(s.TextColor(func() s.Color { return tokens().Foreground })).
+					Role(ui.RoleHeading).Level(1)
 
 				ui.Text(page.Summary).
 					BaseStyle(s.FontSize(15), s.LineHeight(1.5), s.MaxWidth(680)).
 					Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
-
-				ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(10), s.Wrap(true), s.Width(s.Fill), s.Margin(4, 0, 0, 0)).Children(func() {
-					kit.Snippet(page.ImportCmd, kit.SnippetOptions{
-						Prefix:      "$",
-						Label:       "Install command",
-						NotifyToast: true,
-						Style:       []s.Attr{s.Grow(1), s.Basis(300)},
-					})
-					kit.CopyButton("Copy code", func() string { return page.Code }, kit.CopyOptions{
-						NotifyToast: true,
-						Button: kit.ButtonOptions{
-							Variant: kit.Secondary,
-							Size:    kit.Medium,
-							Override: kit.Override{
-								Style: []s.Attr{s.MinHeight(kit.ControlHeights.Medium), s.Height(kit.ControlHeights.Medium)},
-							},
-						},
-					})
-				})
 			})
 
 			// 2. Preview | Code Section
@@ -194,7 +173,16 @@ func renderDocStage(state *galleryState, page *docPage, reset int) {
 				renderStageTabBar(state)
 
 				// Preview tab content (kept mounted with Hidden so interactive state survives peeking at Code)
-				previewWrap := ui.Column().BaseStyle(s.Width(s.Fill), s.MinWidth(0)).
+				previewWrap := ui.Column().BaseStyle(
+					s.Width(s.Fill), s.MinWidth(0),
+					ui.Animate(&ui.Transition{Animation: kit.MotionTokens().Spring.Smooth, Opacity: true, Pose: true}),
+				).
+					Style(s.Dynamic(func() s.Attr {
+						if state.viewTab.Get() == 0 {
+							return s.Of(s.Opacity(1), s.Y(0))
+						}
+						return s.Of(s.Opacity(0), s.Y(4))
+					})).
 					Hidden(func() bool { return state.viewTab.Get() != 0 })
 				previewWrap.Children(func() {
 					canvas := ui.Column().
@@ -212,36 +200,84 @@ func renderDocStage(state *galleryState, page *docPage, reset int) {
 							return s.Of(s.Background(bg), s.BorderColor(t.Border))
 						}))
 					canvas.Children(func() {
-						viewport := ui.Column().
-							BaseStyle(s.Width(s.Fill), s.MinWidth(0), s.Gap(14)).
+						// Outer bezel (renders double-layered rounded phone frame when Phone viewport is active)
+						outerFrame := ui.Column().
+							BaseStyle(
+								s.AlignSelf(s.Center), s.MinWidth(0),
+								ui.Animate(&ui.Transition{
+									Animation: kit.MotionTokens().Spring.Smooth,
+									Size:      true,
+									Radius:    true,
+									Colors:    true,
+								}),
+							).
 							Style(s.Dynamic(func() s.Attr {
-								switch state.previewWidth.Get() {
-								case 1:
-									return s.MaxWidth(680)
-								case 2:
-									return s.MaxWidth(400)
-								default:
-									return s.MaxWidth(s.Fill)
+								t := tokens()
+								if state.previewWidth.Get() == 1 {
+									return s.Of(
+										s.Width(390), s.MaxWidth(390), s.MinHeight(640),
+										s.Radius(44), s.BorderWidth(1), s.Padding(8),
+										s.Background(t.Surface), s.BorderColor(t.Border),
+									)
 								}
+								return s.Of(
+									s.Width(s.Fill), s.MaxWidth(s.Fill), s.MinHeight(0),
+									s.Radius(0), s.BorderWidth(0), s.Padding(0),
+									s.Background(s.Transparent), s.BorderColor(s.Transparent),
+								)
 							}))
-						viewport.Children(func() {
-							if page.Preview != nil {
-								page.Preview(reset)
-							}
+						outerFrame.Children(func() {
+							// Concentric inner screen (r = 44 - 8 = 36)
+							innerScreen := ui.Column().
+								BaseStyle(
+									s.Width(s.Fill), s.MinWidth(0), s.Gap(14),
+									ui.Animate(&ui.Transition{
+										Animation: kit.MotionTokens().Spring.Smooth,
+										Size:      true,
+										Radius:    true,
+										Colors:    true,
+									}),
+								).
+								Style(s.Dynamic(func() s.Attr {
+									t := tokens()
+									if state.previewWidth.Get() == 1 {
+										return s.Of(
+											s.Grow(1), s.MinHeight(622),
+											s.Radius(36), s.BorderWidth(1), s.Padding(24, 18),
+											s.Justify(s.Center),
+											s.Background(t.Background), s.BorderColor(t.Border),
+										)
+									}
+									return s.Of(
+										s.MinHeight(0),
+										s.Radius(0), s.BorderWidth(0), s.Padding(0),
+										s.Background(s.Transparent), s.BorderColor(s.Transparent),
+									)
+								}))
+							innerScreen.Children(func() {
+								if page.Preview != nil {
+									page.Preview(reset)
+								}
+							})
 						})
 					})
 				})
 
 				// Code tab content
-				codeWrap := ui.Column().BaseStyle(s.Width(s.Fill), s.MinWidth(0)).
-					Hidden(func() bool { return state.viewTab.Get() != 1 })
-				codeWrap.Children(func() {
-					kit.CodeBlock(page.Code, kit.CodeBlockOptions{
-						Filename:          page.Filename,
-						Language:          "go",
-						LineNumbers:       true,
-						LineNumbersToggle: true,
-						NotifyToast:       true,
+				ui.Show(func() bool { return state.viewTab.Get() == 1 }, func() {
+					ui.Column().BaseStyle(
+						s.Width(s.Fill), s.MinWidth(0),
+						ui.Animate(&ui.Transition{Animation: kit.MotionTokens().Spring.Smooth, Opacity: true, Pose: true}),
+						s.Enter(s.Opacity(0), s.Y(4)),
+						s.Exit(s.Opacity(0)),
+					).Children(func() {
+						kit.CodeBlock(page.Code, kit.CodeBlockOptions{
+							Filename:          page.Filename,
+							Language:          "go",
+							LineNumbers:       true,
+							LineNumbersToggle: true,
+							NotifyToast:       true,
+						})
 					})
 				})
 			})
@@ -300,15 +336,16 @@ func renderStageTabBar(state *galleryState) {
 			},
 		}
 	}
-	vpChoice := func(label string, icon func() *ui.SVG) kit.Choice {
+	vpIconChoice := func(ariaLabel string, icon func() *ui.SVG) kit.Choice {
 		return kit.Choice{
-			Label: label,
+			Label: ariaLabel,
 			Override: kit.Override{
-				Leading: func() { ui.Icon(icon()).BaseStyle(s.Size(13), s.NoShrink(true)).AccessHidden(true) },
-				Style: []s.Attr{
-					s.MinHeight(26), s.Height(26), s.Padding(0, 8), s.Radius(8),
-					s.FontSize(kit.TypeScale.XS), s.FontFeatures("tnum"),
+				Content: kit.Slot{
+					Render: func() ui.Element {
+						return ui.Icon(icon()).BaseStyle(s.Size(14), s.NoShrink(true)).AccessHidden(true)
+					},
 				},
+				Style: []s.Attr{s.Size(28), s.MinHeight(28), s.Padding(0), s.Radius(8)},
 			},
 		}
 	}
@@ -316,9 +353,8 @@ func renderStageTabBar(state *galleryState) {
 	ui.Row().
 		BaseStyle(
 			s.Direction(s.Horizontal), s.Align(s.Center), s.Width(s.Fill),
-			s.Gap(12), s.Wrap(true), s.BorderWidth(0, 0, 1, 0),
+			s.Gap(12), s.Wrap(true),
 		).
-		Style(s.Dynamic(func() s.Attr { return s.BorderColor(tokens().Border) })).
 		Children(func() {
 			kit.TabsUnderline(state.viewTab, kit.Choices{
 				Label: "Documentation view",
@@ -329,21 +365,32 @@ func renderStageTabBar(state *galleryState) {
 				},
 			})
 			ui.Spacer()
-			ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(10), s.Wrap(true), s.Padding(0, 0, 8, 0)).Children(func() {
-				ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6)).Children(func() {
-					kit.StatusDot(kit.StatusDotOptions{Tone: kit.BadgeGreen, Size: 7})
-					ui.Text("Live · keyboard ready").BaseStyle(s.FontSize(kit.TypeScale.XS), s.NoWrap(true)).
-						Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
-				})
+			ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.Wrap(true), s.Padding(0, 0, 4, 0)).Children(func() {
+				ui.Text("Live · keyboard ready").BaseStyle(s.FontSize(kit.TypeScale.XS), s.NoWrap(true)).
+					Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
 
 				kit.SegmentedControl(state.previewWidth, kit.Choices{
 					Label: "Preview viewport",
 					Style: []s.Attr{s.Padding(2), s.Radius(10), s.AlignSelf(s.Center)},
 					Items: []kit.Choice{
-						vpChoice("Full", lucide.Monitor),
-						vpChoice("680", lucide.Tablet),
-						vpChoice("400", lucide.Smartphone),
+						vpIconChoice("Desktop viewport", lucide.Scan),
+						vpIconChoice("Phone viewport", lucide.Smartphone),
 					},
+				}).Hidden(func() bool { return state.viewTab.Get() != 0 })
+
+				kit.Button("Fullscreen preview", kit.ButtonOptions{
+					Variant: kit.Ghost,
+					Size:    kit.Small,
+					Override: kit.Override{
+						Content: kit.Slot{
+							Render: func() ui.Element {
+								return ui.Icon(lucide.Maximize2()).BaseStyle(s.Size(14), s.NoShrink(true)).AccessHidden(true)
+							},
+						},
+						Style: []s.Attr{s.Size(30), s.MinHeight(30), s.Padding(0), s.Radius(8)},
+					},
+				}).Tooltip("Fullscreen preview").OnClick(func() {
+					state.fullscreenOpen.Set(true)
 				}).Hidden(func() bool { return state.viewTab.Get() != 0 })
 
 				kit.Button("Reset", kit.ButtonOptions{
@@ -358,6 +405,28 @@ func renderStageTabBar(state *galleryState) {
 				})
 			})
 		})
+}
+
+func renderFullscreenPreviewDialog(state *galleryState) {
+	kit.Dialog(state.fullscreenOpen, kit.ModalOptions{
+		Title: "Fullscreen preview",
+		Label: "Fullscreen preview",
+		Style: []s.Attr{s.Width(s.Percent(90)), s.MaxWidth(1160), s.MaxHeight(s.Percent(88))},
+	}, func() {
+		p := state.catalog.find(ui.Untrack(state.activePage.Get))
+		reset := ui.Untrack(state.resetNonce.Get)
+		kit.ScrollArea(kit.ScrollAreaOptions{
+			Label:     "Fullscreen preview canvas",
+			FadeEdges: true,
+			Style:     []s.Attr{s.Width(s.Fill), s.MaxHeight(720)},
+		}, func() {
+			ui.Column().BaseStyle(s.Width(s.Fill), s.Padding(28), s.Gap(16)).Children(func() {
+				if p != nil && p.Preview != nil {
+					p.Preview(reset)
+				}
+			})
+		})
+	})
 }
 
 func sectionHeading(title string, tokens func() kit.Tokens) {

@@ -1210,7 +1210,7 @@ kit.OTPInput(code, kit.OTPInputOptions{
 		{
 			ID:       "ShortcutRecorder",
 			Title:    "Shortcut recorder",
-			Summary:  "Native beta.13 ShortcutRecorder wrapped in M3b flat centered Kbd keycaps with recording status and clear button.",
+			Summary:  "Native beta.13 ShortcutRecorder wrapped in flat centered Kbd keycaps with recording status and clear button.",
 			Keywords: "shortcut hotkey keybinding recorder kbd",
 			Tag:      "New",
 			Code: `hotkey := ui.NewSignal(ui.KeyShortcut{Mods: ui.Cmd | ui.Shift, Key: ui.KeyK})

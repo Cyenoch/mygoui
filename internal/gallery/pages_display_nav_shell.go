@@ -935,6 +935,7 @@ func desktopAndShellPages() []*docPage {
 						kit.TitleBar(kit.TitleBarOptions{
 							Title:     "Workspace · Preview",
 							MinHeight: 48,
+							Embedded:  true,
 							Leading: func() {
 								ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Gap(6), s.Align(s.Center)).Children(func() {
 									for _, c := range []s.Color{s.Hex("#ff5f57"), s.Hex("#febc2e"), s.Hex("#28c840")} {
@@ -981,6 +982,7 @@ func desktopAndShellPages() []*docPage {
 					Style(s.Dynamic(func() s.Attr { return s.BorderColor(kit.CurrentTokens()().Border) })).
 					Children(func() {
 						kit.Scaffold(kit.ScaffoldOptions{
+							Embedded:          true,
 							FullWidthTitleBar: true,
 							SidebarCollapsed:  collapsed,
 							TitleBar: kit.TitleBarOptions{

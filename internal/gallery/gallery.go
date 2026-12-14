@@ -18,6 +18,7 @@ type Options struct {
 	Section          string
 	Page             string
 	Tab              int
+	PhonePreview     bool
 	OpenAppearance   bool
 	OpenPalette      bool
 	SidebarCollapsed bool
@@ -39,12 +40,13 @@ type galleryState struct {
 	viewTab          *ui.Signal[int]
 	previewWidth     *ui.Signal[int]
 	resetNonce       *ui.Signal[int]
+	fullscreenOpen   *ui.Signal[bool]
 	sidebarQuery     *ui.Signal[string]
-	sidebarFilter    *ui.Signal[string]
 	sidebarWidth     *ui.Signal[float32]
 	sidebarCollapsed *ui.Signal[bool]
 	compactDrawer    *ui.Signal[bool]
 	sectionOpen      map[string]*ui.Signal[bool]
+	sidebarSectionEl map[string]ui.Element
 	savedSectionOpen map[string]bool
 	palette          *command.State
 	appearanceOpen   *ui.Signal[bool]
@@ -77,6 +79,32 @@ func (g *galleryState) openCategory(title string) {
 				sig.Set(true)
 			}
 		}
+	}
+}
+
+func (g *galleryState) openCategoryAndSelectFirst(title string) {
+	g.sidebarQuery.Set("")
+	g.activeSection.Set("Components")
+	for _, cat := range g.catalog.Categories {
+		if cat.Title != title {
+			continue
+		}
+		if sig := g.sectionOpen[cat.ID]; sig != nil {
+			sig.Set(true)
+		}
+		if sec, ok := g.sidebarSectionEl[cat.ID]; ok && sec.Valid() {
+			sec.ScrollIntoView(ui.ScrollIntoViewOptions{Align: s.Start, NearestContainer: true})
+		}
+		if len(cat.Pages) > 0 {
+			firstID := cat.Pages[0].ID
+			if g.activePage.Peek() == firstID {
+				g.activeAnchor.Set("preview")
+				g.scrollState.ScrollTo(0, 0)
+			} else {
+				g.selectPage(firstID)
+			}
+		}
+		return
 	}
 }
 
@@ -155,6 +183,11 @@ func ViewWith(opts Options) {
 		palette.Open = ui.NewSignal(true)
 	}
 
+	initPreviewWidth := 0
+	if opts.PhonePreview {
+		initPreviewWidth = 1
+	}
+
 	state := &galleryState{
 		window:           window,
 		catalog:          catalog,
@@ -162,14 +195,15 @@ func ViewWith(opts Options) {
 		activeSection:    ui.NewSignal(section),
 		activePage:       ui.NewSignal(pageID),
 		viewTab:          ui.NewSignal(opts.Tab),
-		previewWidth:     ui.NewSignal(0),
+		previewWidth:     ui.NewSignal(initPreviewWidth),
 		resetNonce:       ui.NewSignal(0),
+		fullscreenOpen:   ui.NewSignal(false),
 		sidebarQuery:     ui.NewSignal(""),
-		sidebarFilter:    ui.NewSignal("All"),
 		sidebarWidth:     ui.NewSignal[float32](248),
 		sidebarCollapsed: ui.NewSignal(opts.SidebarCollapsed),
 		compactDrawer:    ui.NewSignal(false),
 		sectionOpen:      sectionOpen,
+		sidebarSectionEl: make(map[string]ui.Element, len(catalog.Categories)),
 		savedSectionOpen: savedSectionOpen,
 		palette:          palette,
 		appearanceOpen:   ui.NewSignal(opts.OpenAppearance),
@@ -192,15 +226,11 @@ func ViewWith(opts Options) {
 		return isCompact() || state.sidebarCollapsed.Get()
 	}
 
-	// Auto-expand collapsed categories when searching or filtering by Core/New,
+	// Auto-expand collapsed categories when searching,
 	// and restore user-configured section fold state when clearing the filter.
 	wasFiltering := false
-	ui.Watch(func() string {
-		return state.sidebarQuery.Get() + "\x00" + state.sidebarFilter.Get()
-	}, func(_, _ string) {
-		q := state.sidebarQuery.Get()
-		f := state.sidebarFilter.Get()
-		filtering := strings.TrimSpace(q) != "" || f != "All"
+	ui.Watch(state.sidebarQuery.Get, func(q, _ string) {
+		filtering := strings.TrimSpace(q) != ""
 		if filtering {
 			if !wasFiltering {
 				for _, cat := range catalog.Categories {
@@ -209,7 +239,7 @@ func ViewWith(opts Options) {
 				wasFiltering = true
 			}
 			for _, cat := range catalog.Categories {
-				if len(visiblePagesInCategory(cat, q, f)) > 0 {
+				if len(visiblePagesInCategory(cat, q)) > 0 {
 					state.sectionOpen[cat.ID].Set(true)
 				}
 			}
@@ -262,12 +292,27 @@ func ViewWith(opts Options) {
 		}}
 	}, nil)
 
+	sectionMotion := s.Of(
+		ui.Animate(&ui.Transition{Animation: kit.MotionTokens().Spring.Smooth, Opacity: true, Pose: true}),
+		s.Enter(s.Opacity(0), s.Y(6)),
+		s.Exit(s.Opacity(0)),
+	)
+
 	kit.KitProvider(state.appearance, func() {
 		renderTopBar(state)
 
 		// 1. Components 3-column workspace
 		ui.Column().
-			BaseStyle(s.Width(s.Fill), s.Grow(1), s.MinWidth(0), s.MinHeight(0)).
+			BaseStyle(
+				s.Width(s.Fill), s.Grow(1), s.MinWidth(0), s.MinHeight(0),
+				ui.Animate(&ui.Transition{Animation: kit.MotionTokens().Spring.Smooth, Opacity: true, Pose: true}),
+			).
+			Style(s.Dynamic(func() s.Attr {
+				if state.activeSection.Get() == "Components" {
+					return s.Of(s.Opacity(1), s.Y(0))
+				}
+				return s.Of(s.Opacity(0), s.Y(4))
+			})).
 			Hidden(func() bool { return state.activeSection.Get() != "Components" }).
 			Children(func() {
 				centerAndInspector := func() {
@@ -305,12 +350,16 @@ func ViewWith(opts Options) {
 
 		// 2. Blocks showcase workspace
 		ui.Show(func() bool { return state.activeSection.Get() == "Blocks" }, func() {
-			renderBlocksView(state)
+			ui.Column().BaseStyle(s.Width(s.Fill), s.Grow(1), s.MinWidth(0), s.MinHeight(0), sectionMotion).Children(func() {
+				renderBlocksView(state)
+			})
 		})
 
 		// 3. Icons browser workspace
 		ui.Show(func() bool { return state.activeSection.Get() == "Icons" }, func() {
-			renderIconsView(state)
+			ui.Column().BaseStyle(s.Width(s.Fill), s.Grow(1), s.MinWidth(0), s.MinHeight(0), sectionMotion).Children(func() {
+				renderIconsView(state)
+			})
 		})
 
 		// Compact mobile/narrow sidebar drawer (< 780px)
@@ -324,6 +373,7 @@ func ViewWith(opts Options) {
 			})
 		})
 
+		renderFullscreenPreviewDialog(state)
 		renderCommandPalette(state)
 		kit.ToastStack(kit.ToastOptions{})
 	})

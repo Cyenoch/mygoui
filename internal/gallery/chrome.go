@@ -114,6 +114,7 @@ func renderTopBar(state *galleryState) {
 					return s.Of(s.TextColor(t.Foreground), s.Hover(s.Background(t.SurfaceMuted)))
 				})).
 				OnClick(func() {
+					state.sidebarQuery.Set("")
 					state.activeSection.Set("Components")
 					state.selectPage("TreeTable")
 				}).
@@ -420,50 +421,33 @@ func renderAppearancePopover(anchor ui.Element, state *galleryState) {
 
 func renderSidebar(state *galleryState, borderless bool) {
 	tokens := kit.CurrentTokens()
-
-	filterPill := func(name string) {
-		renderPillOption(pillOption{
-			Label:     name,
-			AriaLabel: "Filter " + name,
-			Height:    24,
-			IdleMuted: true,
-			Active:    func() bool { return state.sidebarFilter.Get() == name },
-			OnClick:   func() { state.sidebarFilter.Set(name) },
-		})
-	}
+	clear(state.sidebarSectionEl)
 
 	kit.SidebarWith(state.activePage, "Components directory", kit.SidebarOptions{
 		Borderless: borderless,
 		FadeEdges:  true,
 		Style:      []s.Attr{s.Width(s.Fill), s.Grow(1), s.MinHeight(0)},
 		Header: func() {
-			ui.Column().BaseStyle(s.Width(s.Fill), s.Padding(12, 12, 8, 12), s.Gap(8)).Children(func() {
+			ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Width(s.Fill), s.Padding(12, 12, 8, 12), s.Gap(8)).Children(func() {
 				kit.SearchInput(state.sidebarQuery, kit.InputOptions{
 					Label:       "Filter components",
-					Placeholder: "Name or use case",
-					Style:       []s.Attr{s.MinHeight(34), s.Height(34)},
+					Placeholder: "Filter components",
+					Style:       []s.Attr{s.Grow(1), s.MinWidth(0), s.MinHeight(34), s.Height(34)},
 				})
-				ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6)).Children(func() {
-					filterPill("All")
-					filterPill("Core")
-					filterPill("New")
-					ui.Spacer()
-					ui.Text(func() string {
-						q := state.sidebarQuery.Get()
-						f := state.sidebarFilter.Get()
-						total := 0
-						for _, cat := range state.catalog.Categories {
-							total += len(visiblePagesInCategory(cat, q, f))
-						}
-						return fmt.Sprintf("%d", total)
-					}).BaseStyle(s.FontSize(11), s.FontFeatures("tnum")).
-						Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
-				})
+				ui.Text(func() string {
+					q := state.sidebarQuery.Get()
+					total := 0
+					for _, cat := range state.catalog.Categories {
+						total += len(visiblePagesInCategory(cat, q))
+					}
+					return fmt.Sprintf("%d", total)
+				}).BaseStyle(s.FontSize(11), s.FontFeatures("tnum"), s.NoShrink(true)).
+					Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
 			})
 		},
 		Footer: func() {
 			ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Padding(10, 14), s.Gap(8)).Children(func() {
-				ui.Text("v0.5.0 · MyGo beta.13").BaseStyle(s.FontSize(11), s.SingleLine(true), s.MinWidth(0)).
+				ui.Text("v0.5.1 · MyGo beta.13").BaseStyle(s.FontSize(11), s.SingleLine(true), s.MinWidth(0)).
 					Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
 				ui.Show(func() bool { return state.zoomPct() != 100 }, func() {
 					ui.ButtonBase().Label("Reset zoom").
@@ -486,27 +470,22 @@ func renderSidebar(state *galleryState, borderless bool) {
 			openSig := state.sectionOpen[c.ID]
 			// Always show sections that have visible items; hide empty sections during filtering.
 			hasVisible := func() bool {
-				return len(visiblePagesInCategory(c, state.sidebarQuery.Get(), state.sidebarFilter.Get())) > 0
+				return len(visiblePagesInCategory(c, state.sidebarQuery.Get())) > 0
 			}
 			sec := kit.SidebarSectionWith(c.Title, kit.SidebarSectionOptions{
 				Open: openSig,
 				CountFunc: func() string {
-					return fmt.Sprintf("%d", len(visiblePagesInCategory(c, state.sidebarQuery.Get(), state.sidebarFilter.Get())))
+					return fmt.Sprintf("%d", len(visiblePagesInCategory(c, state.sidebarQuery.Get())))
 				},
 			}, func() {
 				for _, page := range c.Pages {
 					p := page
-					var itemOpts kit.SidebarItemOptions
-					if p.Tag == "New" {
-						itemOpts.Trailing = func() {
-							kit.BadgeWith("New", kit.BadgeOptions{Tone: kit.BadgeSky, Pill: true})
-						}
-					}
-					kit.SidebarItem(p.ID, p.Title, itemOpts).Hidden(func() bool {
-						return !p.matches(state.sidebarQuery.Get(), state.sidebarFilter.Get())
+					kit.SidebarItem(p.ID, p.Title, kit.SidebarItemOptions{}).Hidden(func() bool {
+						return !p.matches(state.sidebarQuery.Get())
 					})
 				}
 			})
+			state.sidebarSectionEl[c.ID] = sec
 			sec.Hidden(func() bool { return !hasVisible() })
 		}
 	})
@@ -691,7 +670,6 @@ func renderCommandPalette(state *galleryState) {
 		case strings.HasPrefix(id, "page:"):
 			pageID := strings.TrimPrefix(id, "page:")
 			state.sidebarQuery.Set("")
-			state.sidebarFilter.Set("All")
 			state.activeSection.Set("Components")
 			state.selectPage(pageID)
 		}

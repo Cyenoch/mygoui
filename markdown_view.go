@@ -37,7 +37,7 @@ func markdownCodeColors() *markdown.CodeColors {
 	return cc
 }
 
-// MarkdownTheme returns a markdown.Theme aligned with mygoui M0 Tokens,
+// MarkdownTheme returns a markdown.Theme aligned with mygoui Tokens,
 // TypeScale, Radii, and Oklab syntax colors using LightDark pairs so live
 // theme switches apply immediately.
 func MarkdownTheme() *markdown.Theme {
@@ -113,7 +113,7 @@ func buildMarkdownOptions(options MarkdownOptions) *markdown.Options {
 	}
 }
 
-// MarkdownView renders Markdown content using beta.13 ui/markdown with mygoui M0
+// MarkdownView renders Markdown content using beta.13 ui/markdown with mygoui
 // typography, Oklab code highlighting, tables, task lists, and alert blocks.
 func MarkdownView[V ui.StringValue](source V, options MarkdownOptions) *markdown.ViewElement {
 	el := markdown.View(source, buildMarkdownOptions(options))

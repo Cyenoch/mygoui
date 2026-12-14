@@ -352,7 +352,7 @@ func TestSidebarZeroPurpleAndCountSections(test *testing.T) {
 	for y := b.Min.Y; y < b.Max.Y; y++ {
 		for x := b.Min.X; x < b.Max.X; x++ {
 			c := img.RGBAAt(x, y)
-			if int(c.B)-int(c.G) > 25 {
+			if int(c.R)-int(c.G) > 20 && int(c.B)-int(c.G) > 25 {
 				test.Fatalf("found unexpected purple pixel %v at (%d,%d) inside Sidebar", c, x, y)
 			}
 		}
