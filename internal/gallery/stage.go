@@ -121,7 +121,7 @@ func renderPillOption(opt pillOption) ui.Element {
 		})
 }
 
-func renderDocStage(state *galleryState, page *docPage, reset int) {
+func renderDocStage(state *galleryState, rootSection string, page *docPage, reset int) {
 	tokens := kit.CurrentTokens()
 	clear(state.sectionEls)
 
@@ -137,16 +137,22 @@ func renderDocStage(state *galleryState, page *docPage, reset int) {
 			// 1. Header: Interactive Breadcrumb + Title + Summary (clean, zero CLI/badge noise)
 			ui.Column().BaseStyle(s.Width(s.Fill), s.Gap(12), s.MinWidth(0)).Children(func() {
 				kit.Breadcrumb(
-					[]string{"Components", page.Category, page.Title},
-					"Component breadcrumb",
+					[]string{rootSection, page.Category, page.Title},
+					rootSection+" breadcrumb",
 					func(idx int) {
 						switch idx {
 						case 0:
+							if rootSection == "Blocks" {
+								state.blockQuery.Set("")
+								state.activeSection.Set("Blocks")
+								state.selectBlock("")
+								return
+							}
 							state.sidebarQuery.Set("")
 							state.activeSection.Set("Components")
 							state.selectPage("TreeTable")
 						case 1:
-							state.openCategoryAndSelectFirst(page.Category)
+							state.openCategoryAndSelectFirst(rootSection, page.Category)
 						}
 					},
 				)
@@ -366,7 +372,12 @@ func renderStageTabBar(state *galleryState) {
 			})
 			ui.Spacer()
 			ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.Wrap(true), s.Padding(0, 0, 4, 0)).Children(func() {
-				ui.Text("Live · keyboard ready").BaseStyle(s.FontSize(kit.TypeScale.XS), s.NoWrap(true)).
+				ui.Text(func() string {
+					if state.activeSection.Get() == "Blocks" {
+						return "Live block · sample data"
+					}
+					return "Live · keyboard ready"
+				}).BaseStyle(s.FontSize(kit.TypeScale.XS), s.NoWrap(true)).
 					Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
 
 				kit.SegmentedControl(state.previewWidth, kit.Choices{
@@ -413,7 +424,12 @@ func renderFullscreenPreviewDialog(state *galleryState) {
 		Label: "Fullscreen preview",
 		Style: []s.Attr{s.Width(s.Percent(90)), s.MaxWidth(1160), s.MaxHeight(s.Percent(88))},
 	}, func() {
-		p := state.catalog.find(ui.Untrack(state.activePage.Get))
+		var p *docPage
+		if state.activeSection.Peek() == "Blocks" {
+			p = state.catalog.findBlock(ui.Untrack(state.activeBlock.Get))
+		} else {
+			p = state.catalog.find(ui.Untrack(state.activePage.Get))
+		}
 		reset := ui.Untrack(state.resetNonce.Get)
 		kit.ScrollArea(kit.ScrollAreaOptions{
 			Label:     "Fullscreen preview canvas",

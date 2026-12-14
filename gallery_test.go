@@ -313,16 +313,14 @@ func TestGalleryAppearancePopoverPaletteBlockJumpAndZoom(t *testing.T) {
 		t.Fatal("ThemeSwitch did not toggle dark mode")
 	}
 
-	// CommandPalette via Cmd+K jumps to a specific Block (ConfirmFlow) and scrolls it into view.
+	// CommandPalette via Cmd+K jumps to a specific Block (KPI drilldown) and renders its detail stage.
 	tester.Key(ui.Cmd, ui.KeyK)
 	tester.Frame()
-	tester.Type("ConfirmFlow")
+	tester.Type("KPI drilldown")
 	tester.Key(0, ui.KeyEnter)
-	tester.Frame()
-	tester.Frame()
-	cfBounds, ok := tester.Find("ConfirmFlow")
-	if !ok || cfBounds.Y < 52 || cfBounds.Y > 820 {
-		t.Fatalf("CommandPalette block jump did not scroll ConfirmFlow into view: found=%v bounds=%v", ok, cfBounds)
+	tester.Advance(400 * time.Millisecond)
+	if _, ok := tester.AccessByRole(ui.RoleHeading, "KPI drilldown"); !ok {
+		t.Fatalf("CommandPalette block jump did not open KPI drilldown stage, texts=%v", tester.Texts())
 	}
 
 	// CommandPalette via Cmd+K jumps to DataTable and renders 10,000 virtualized rows.
@@ -368,12 +366,12 @@ func TestGalleryBlocksTreeViewAndIconsBrowser(t *testing.T) {
 		}
 	}
 
-	// Switch to Blocks tab.
+	// Switch to Blocks tab (Overview shows all 14 blocks across 5 categories).
 	if err := tester.Click("Blocks"); err != nil {
 		t.Fatal(err)
 	}
 	tester.Frame()
-	for _, expected := range []string{"StatCard Metrics", "MasterDetail", "SettingsShell", "ConfirmFlow"} {
+	for _, expected := range []string{"KPI drilldown", "Uptime status", "Plan & billing", "Team & access", "AI Copilot panel", "Desktop shell & inspector"} {
 		if !tester.HasText(expected) {
 			t.Fatalf("expected block %q on Blocks page", expected)
 		}
@@ -492,5 +490,197 @@ func TestGalleryEveryRegisteredPageMountsCleanly(t *testing.T) {
 			checkRetained(t, tester)
 			tester.Frame()
 		})
+	}
+}
+
+func TestGalleryEveryRegisteredBlockMountsCleanly(t *testing.T) {
+	blocks := gallery.Blocks()
+	if len(blocks) != 14 {
+		t.Fatalf("expected 14 registered blocks, got %d (%v)", len(blocks), blocks)
+	}
+	cats := gallery.BlockCategories()
+	if len(cats) != 5 {
+		t.Fatalf("expected 5 block categories, got %d (%v)", len(cats), cats)
+	}
+	for _, blockID := range blocks {
+		id := blockID
+		t.Run(id, func(t *testing.T) {
+			tester := ui.NewTesterWith(func() {
+				gallery.ViewWith(gallery.Options{Section: "Blocks", Page: id})
+			}, 1440, 900, ui.TesterOptions{ReduceMotion: true})
+			checkRetained(t, tester)
+			tester.Frame()
+			if !tester.HasExactText("Live block · sample data") {
+				t.Fatalf("missing Live block · sample data label on %s", id)
+			}
+			if tester.HasExactText("Get Pro") || tester.HasExactText("Sign in") || tester.HasExactText("Pro") {
+				t.Fatalf("unexpected commercial badge/button on %s", id)
+			}
+		})
+	}
+}
+
+func TestGalleryBlocksSidebarSearchAlignmentAndBreadcrumb(t *testing.T) {
+	tester := ui.NewTesterWith(func() {
+		gallery.ViewWith(gallery.Options{Section: "Blocks", Page: "KpiDrilldown"})
+	}, 1440, 900, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+	tester.Frame()
+
+	// Verify 0px left alignment between Blocks category heading text and child item text.
+	secRect, okSec := tester.Find("Analytics")
+	itemRect, okItem := tester.Find("KPI drilldown")
+	if !okSec || !okItem {
+		t.Fatalf("missing Analytics (%v) or KPI drilldown (%v) in Blocks sidebar", okSec, okItem)
+	}
+	titleTextX := secRect.X + 8 + 13 + 6
+	if math.Abs(float64(titleTextX-itemRect.X)) > 1.0 || itemRect.X <= secRect.X+20 {
+		t.Fatalf("Blocks sidebar item misaligned with section heading: titleX=%.1f itemX=%.1f", titleTextX, itemRect.X)
+	}
+
+	// Desktop Chrome starts collapsed, so Desktop shell & inspector is hidden until searched.
+	if _, found := tester.Find("Desktop shell & inspector"); found {
+		t.Fatal("expected Desktop Chrome block to start collapsed in sidebar")
+	}
+	if err := tester.Click("Filter blocks"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Type("Desktop shell")
+	tester.Frame()
+	if err := tester.Click("Desktop shell & inspector"); err != nil {
+		t.Fatalf("expected filtered Desktop shell & inspector to auto-expand and be clickable: %v", err)
+	}
+	tester.Frame()
+	if _, ok := tester.AccessByRole(ui.RoleHeading, "Desktop shell & inspector"); !ok {
+		t.Fatal("clicking filtered block did not open Desktop shell & inspector stage")
+	}
+
+	// Clearing search restores collapsed state of AI & Developer.
+	_ = tester.Click("Filter blocks")
+	tester.Key(ui.Cmd, ui.KeyA)
+	tester.Key(0, ui.KeyBackspace)
+	tester.Frame()
+	if _, found := tester.Find("Deployments & logs"); found {
+		t.Fatal("expected collapsed AI & Developer group to remain collapsed after clearing search")
+	}
+
+	// Clicking category breadcrumb "Desktop Chrome" selects first block in that category.
+	catLink, ok := tester.AccessByRole(ui.RoleLink, "Desktop Chrome")
+	if !ok {
+		t.Fatal("missing Desktop Chrome breadcrumb link")
+	}
+	tester.ClickAt(catLink.Bounds.Center())
+	tester.Frame()
+	if _, ok := tester.AccessByRole(ui.RoleHeading, "Desktop shell & inspector"); !ok {
+		t.Fatal("category breadcrumb did not keep/select Desktop shell & inspector")
+	}
+
+	// Clicking root "Blocks" breadcrumb returns to Blocks Overview.
+	blocksLink, ok := tester.AccessByRole(ui.RoleLink, "Blocks")
+	if !ok {
+		t.Fatal("missing Blocks breadcrumb link")
+	}
+	tester.ClickAt(blocksLink.Bounds.Center())
+	tester.Frame()
+	if !tester.HasText("14 blocks") {
+		t.Fatalf("clicking Blocks breadcrumb did not return to Blocks overview, texts=%v", tester.Texts())
+	}
+}
+
+func TestGalleryKPIDrilldownComparePeriodCodeAndFullscreen(t *testing.T) {
+	tester := ui.NewTesterWith(func() {
+		gallery.ViewWith(gallery.Options{Section: "Blocks", Page: "KpiDrilldown"})
+	}, 1440, 900, ui.TesterOptions{ReduceMotion: false})
+	checkRetained(t, tester)
+	tester.Advance(400 * time.Millisecond)
+
+	// Verify initial 6-card overview values and On this page links (no dead links).
+	for _, want := range []string{"€184.3k", "2,418", "118.5%", "1.9%", "€76.4", "22.3%"} {
+		if !tester.HasExactText(want) {
+			t.Fatalf("missing KPI overview value %q", want)
+		}
+	}
+	if _, found := tester.AccessByRole(ui.RoleLink, "API & Override"); found {
+		t.Fatal("On this page exposed dead API & Override link on KPI drilldown")
+	}
+	if _, found := tester.AccessByRole(ui.RoleLink, "When to use"); !found {
+		t.Fatal("On this page missing When to use link on KPI drilldown")
+	}
+
+	// Switch period and toggle Compare, then drill down into Monthly recurring revenue.
+	if err := tester.Click("Compare"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tester.Click("90 days"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Advance(400 * time.Millisecond)
+	if !tester.HasText("+9.8%") {
+		t.Fatalf("switching to 90 days did not update delta to +9.8%%, texts=%v", tester.Texts())
+	}
+
+	if err := tester.Click("Monthly recurring revenue"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Advance(400 * time.Millisecond)
+	if !tester.HasText("Back to overview") || !tester.HasText("North America") {
+		t.Fatalf("clicking KPI card did not expand into drilldown chart + breakdown table, texts=%v", tester.Texts())
+	}
+
+	// Fold back to overview.
+	if err := tester.Click("Back to overview"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Advance(400 * time.Millisecond)
+	if !tester.HasExactText("Trial conversion") {
+		t.Fatal("Back to overview did not fold back to 6 KPI cards")
+	}
+
+	// Switch to Code tab and back, toggle Phone viewport and Fullscreen preview dialog.
+	if err := tester.Click("Code"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Advance(400 * time.Millisecond)
+	if !tester.HasText("kpi_drilldown.go") {
+		t.Fatal("Code tab did not display kpi_drilldown.go snippet")
+	}
+	if err := tester.Click("Preview"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Advance(400 * time.Millisecond)
+	if err := tester.Click("Phone viewport"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Advance(400 * time.Millisecond)
+	if err := tester.Click("Desktop viewport"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Advance(400 * time.Millisecond)
+	if err := tester.Click("Fullscreen preview"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Advance(400 * time.Millisecond)
+	if _, ok := tester.Find("Fullscreen preview canvas"); !ok {
+		t.Fatal("expected Fullscreen preview dialog to open on Block page")
+	}
+	tester.Key(0, ui.KeyEscape)
+	tester.Advance(500 * time.Millisecond)
+}
+
+func TestGalleryEmbeddedDesktopShellBlockIgnoresHostTrafficLights(t *testing.T) {
+	tester := ui.NewTesterWith(func() {
+		gallery.ViewWith(gallery.Options{Section: "Blocks", Page: "DesktopShellInspector"})
+	}, 1440, 900, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+	tester.SetTitleBar(ui.TitleBar{Height: 52, Left: 78, ControlsLeft: 16})
+	tester.Frame()
+
+	tog, okTog := tester.Find("Toggle cluster sidebar")
+	sbRect, okSB := tester.Find("Cluster sections")
+	if !okTog || !okSB {
+		t.Fatalf("missing embedded cluster toggle (%v) or sidebar (%v)", okTog, okSB)
+	}
+	if tog.X-sbRect.X > 42 {
+		t.Fatalf("embedded Desktop shell toggle shifted right by host 78px traffic lights: tog=%v sb=%v", tog, sbRect)
 	}
 }

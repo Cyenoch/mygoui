@@ -50,22 +50,29 @@ type categorySpec struct {
 	Pages []*docPage
 }
 
-type blockEntry struct {
-	ID        string
-	Title     string
-	Summary   string
-	Keywords  string
-	Filename  string
-	Code      string
-	WhenToUse []string
-	Render    func()
+type galleryCatalog struct {
+	Categories      []*categorySpec
+	ByID            map[string]*docPage
+	AllPages        []*docPage
+	BlockCategories []*categorySpec
+	BlocksByID      map[string]*docPage
+	AllBlocks       []*docPage
 }
 
-type galleryCatalog struct {
-	Categories []*categorySpec
-	ByID       map[string]*docPage
-	AllPages   []*docPage
-	Blocks     []*blockEntry
+func indexCategories(cats []*categorySpec) (map[string]*docPage, []*docPage) {
+	byID := make(map[string]*docPage, 96)
+	var all []*docPage
+	for _, cat := range cats {
+		for _, p := range cat.Pages {
+			p.Category = cat.Title
+			if p.Filename == "" {
+				p.Filename = strings.ToLower(strings.ReplaceAll(p.ID, " ", "_")) + ".go"
+			}
+			byID[p.ID] = p
+			all = append(all, p)
+		}
+	}
+	return byID, all
 }
 
 func buildCatalog() *galleryCatalog {
@@ -83,23 +90,16 @@ func buildCatalog() *galleryCatalog {
 		{ID: "charts", Title: "Charts", Open: true, Pages: chartsPages()},
 		{ID: "desktop-shell", Title: "Desktop & Shell", Open: false, Pages: desktopAndShellPages()},
 	}
-	byID := make(map[string]*docPage, 96)
-	var all []*docPage
-	for _, cat := range cats {
-		for _, p := range cat.Pages {
-			p.Category = cat.Title
-			if p.Filename == "" {
-				p.Filename = strings.ToLower(strings.ReplaceAll(p.ID, " ", "_")) + ".go"
-			}
-			byID[p.ID] = p
-			all = append(all, p)
-		}
-	}
+	blockCats := buildBlockCategories()
+	byID, all := indexCategories(cats)
+	blocksByID, allBlocks := indexCategories(blockCats)
 	return &galleryCatalog{
-		Categories: cats,
-		ByID:       byID,
-		AllPages:   all,
-		Blocks:     buildBlockEntries(),
+		Categories:      cats,
+		ByID:            byID,
+		AllPages:        all,
+		BlockCategories: blockCats,
+		BlocksByID:      blocksByID,
+		AllBlocks:       allBlocks,
 	}
 }
 
@@ -112,6 +112,16 @@ func (c *galleryCatalog) find(id string) *docPage {
 	}
 	if len(c.AllPages) > 0 {
 		return c.AllPages[0]
+	}
+	return nil
+}
+
+func (c *galleryCatalog) findBlock(id string) *docPage {
+	if id == "" {
+		return nil
+	}
+	if p, ok := c.BlocksByID[id]; ok {
+		return p
 	}
 	return nil
 }
@@ -185,6 +195,26 @@ func Categories() []string {
 	cat := buildCatalog()
 	names := make([]string, len(cat.Categories))
 	for i, c := range cat.Categories {
+		names[i] = c.Title
+	}
+	return names
+}
+
+// Blocks returns all registered block IDs in catalog order.
+func Blocks() []string {
+	cat := buildCatalog()
+	ids := make([]string, len(cat.AllBlocks))
+	for i, b := range cat.AllBlocks {
+		ids[i] = b.ID
+	}
+	return ids
+}
+
+// BlockCategories returns the Blocks sidebar category names in catalog order.
+func BlockCategories() []string {
+	cat := buildCatalog()
+	names := make([]string, len(cat.BlockCategories))
+	for i, c := range cat.BlockCategories {
 		names[i] = c.Title
 	}
 	return names

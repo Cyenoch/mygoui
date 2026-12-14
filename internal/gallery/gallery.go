@@ -37,11 +37,13 @@ type galleryState struct {
 	appearance       *kit.Appearance
 	activeSection    *ui.Signal[string]
 	activePage       *ui.Signal[string]
+	activeBlock      *ui.Signal[string]
 	viewTab          *ui.Signal[int]
 	previewWidth     *ui.Signal[int]
 	resetNonce       *ui.Signal[int]
 	fullscreenOpen   *ui.Signal[bool]
 	sidebarQuery     *ui.Signal[string]
+	blockQuery       *ui.Signal[string]
 	sidebarWidth     *ui.Signal[float32]
 	sidebarCollapsed *ui.Signal[bool]
 	compactDrawer    *ui.Signal[bool]
@@ -54,8 +56,6 @@ type galleryState struct {
 	scrollHost       ui.Element
 	activeAnchor     *ui.Signal[string]
 	sectionEls       map[string]ui.Element
-	targetBlock      *ui.Signal[string]
-	blockEls         map[string]ui.Element
 	zoom             *ui.Signal[float32]
 	iconQuery        *ui.Signal[string]
 	iconGroup        *ui.Signal[string]
@@ -67,13 +67,30 @@ func (g *galleryState) selectPage(id string) {
 		return
 	}
 	g.activePage.Set(p.ID)
-	g.openCategory(p.Category)
+	g.openCategory(g.catalog.Categories, p.Category)
 	g.activeAnchor.Set("preview")
 	g.scrollState.ScrollTo(0, 0)
 }
 
-func (g *galleryState) openCategory(title string) {
-	for _, cat := range g.catalog.Categories {
+func (g *galleryState) selectBlock(id string) {
+	if id == "" {
+		g.activeBlock.Set("")
+		g.activeAnchor.Set("preview")
+		g.scrollState.ScrollTo(0, 0)
+		return
+	}
+	b := g.catalog.findBlock(id)
+	if b == nil {
+		return
+	}
+	g.activeBlock.Set(b.ID)
+	g.openCategory(g.catalog.BlockCategories, b.Category)
+	g.activeAnchor.Set("preview")
+	g.scrollState.ScrollTo(0, 0)
+}
+
+func (g *galleryState) openCategory(cats []*categorySpec, title string) {
+	for _, cat := range cats {
 		if cat.Title == title {
 			if sig := g.sectionOpen[cat.ID]; sig != nil {
 				sig.Set(true)
@@ -82,10 +99,17 @@ func (g *galleryState) openCategory(title string) {
 	}
 }
 
-func (g *galleryState) openCategoryAndSelectFirst(title string) {
-	g.sidebarQuery.Set("")
-	g.activeSection.Set("Components")
-	for _, cat := range g.catalog.Categories {
+func (g *galleryState) openCategoryAndSelectFirst(section, title string) {
+	cats := g.catalog.Categories
+	if section == "Blocks" {
+		g.blockQuery.Set("")
+		g.activeSection.Set("Blocks")
+		cats = g.catalog.BlockCategories
+	} else {
+		g.sidebarQuery.Set("")
+		g.activeSection.Set("Components")
+	}
+	for _, cat := range cats {
 		if cat.Title != title {
 			continue
 		}
@@ -97,7 +121,14 @@ func (g *galleryState) openCategoryAndSelectFirst(title string) {
 		}
 		if len(cat.Pages) > 0 {
 			firstID := cat.Pages[0].ID
-			if g.activePage.Peek() == firstID {
+			if section == "Blocks" {
+				if g.activeBlock.Peek() == firstID {
+					g.activeAnchor.Set("preview")
+					g.scrollState.ScrollTo(0, 0)
+				} else {
+					g.selectBlock(firstID)
+				}
+			} else if g.activePage.Peek() == firstID {
 				g.activeAnchor.Set("preview")
 				g.scrollState.ScrollTo(0, 0)
 			} else {
@@ -158,24 +189,35 @@ func ViewWith(opts Options) {
 	if section == "" {
 		section = "Components"
 	}
-	pageID := opts.Page
-	if pageID == "" {
-		pageID = "TreeTable"
-	}
-	pageID = catalog.find(pageID).ID
-
-	sectionOpen := make(map[string]*ui.Signal[bool], len(catalog.Categories))
-	savedSectionOpen := make(map[string]bool, len(catalog.Categories))
-	for _, cat := range catalog.Categories {
-		open := cat.Open
-		for _, p := range cat.Pages {
-			if p.ID == pageID {
-				open = true
-			}
+	pageID := "TreeTable"
+	blockID := ""
+	if section == "Blocks" {
+		if b := catalog.findBlock(opts.Page); b != nil {
+			blockID = b.ID
 		}
-		sectionOpen[cat.ID] = ui.NewSignal(open)
-		savedSectionOpen[cat.ID] = open
+	} else if opts.Page != "" {
+		pageID = catalog.find(opts.Page).ID
+	} else {
+		pageID = catalog.find(pageID).ID
 	}
+
+	totalCats := len(catalog.Categories) + len(catalog.BlockCategories)
+	sectionOpen := make(map[string]*ui.Signal[bool], totalCats)
+	savedSectionOpen := make(map[string]bool, totalCats)
+	initCats := func(cats []*categorySpec, activeID string) {
+		for _, cat := range cats {
+			open := cat.Open
+			for _, p := range cat.Pages {
+				if p.ID == activeID {
+					open = true
+				}
+			}
+			sectionOpen[cat.ID] = ui.NewSignal(open)
+			savedSectionOpen[cat.ID] = open
+		}
+	}
+	initCats(catalog.Categories, pageID)
+	initCats(catalog.BlockCategories, blockID)
 
 	palette := command.NewState()
 	palette.Placeholder = "Search components, blocks, or actions"
@@ -194,24 +236,24 @@ func ViewWith(opts Options) {
 		appearance:       kit.NewAppearance(initialDark, initialAccent),
 		activeSection:    ui.NewSignal(section),
 		activePage:       ui.NewSignal(pageID),
+		activeBlock:      ui.NewSignal(blockID),
 		viewTab:          ui.NewSignal(opts.Tab),
 		previewWidth:     ui.NewSignal(initPreviewWidth),
 		resetNonce:       ui.NewSignal(0),
 		fullscreenOpen:   ui.NewSignal(false),
 		sidebarQuery:     ui.NewSignal(""),
+		blockQuery:       ui.NewSignal(""),
 		sidebarWidth:     ui.NewSignal[float32](248),
 		sidebarCollapsed: ui.NewSignal(opts.SidebarCollapsed),
 		compactDrawer:    ui.NewSignal(false),
 		sectionOpen:      sectionOpen,
-		sidebarSectionEl: make(map[string]ui.Element, len(catalog.Categories)),
+		sidebarSectionEl: make(map[string]ui.Element, totalCats),
 		savedSectionOpen: savedSectionOpen,
 		palette:          palette,
 		appearanceOpen:   ui.NewSignal(opts.OpenAppearance),
 		scrollState:      ui.NewScrollState(),
 		activeAnchor:     ui.NewSignal("preview"),
 		sectionEls:       make(map[string]ui.Element, 6),
-		targetBlock:      ui.NewSignal(""),
-		blockEls:         make(map[string]ui.Element, len(catalog.Blocks)),
 		zoom:             ui.NewSignal(ui.Untrack(window.Zoom)),
 		iconQuery:        ui.NewSignal(""),
 		iconGroup:        ui.NewSignal("All"),
@@ -219,8 +261,13 @@ func ViewWith(opts Options) {
 
 	winSize := window.Size()
 	isCompact := func() bool { return winSize.Get().Width < 780 }
+	isDocWorkspace := func() bool { return state.activeSection.Get() != "Icons" }
 	showInspector := func() bool {
-		return winSize.Get().Width >= 1180 && state.activeSection.Get() == "Components"
+		if winSize.Get().Width < 1180 {
+			return false
+		}
+		sec := state.activeSection.Get()
+		return sec == "Components" || (sec == "Blocks" && state.activeBlock.Get() != "")
 	}
 	sidebarHidden := func() bool {
 		return isCompact() || state.sidebarCollapsed.Get()
@@ -228,30 +275,34 @@ func ViewWith(opts Options) {
 
 	// Auto-expand collapsed categories when searching,
 	// and restore user-configured section fold state when clearing the filter.
-	wasFiltering := false
-	ui.Watch(state.sidebarQuery.Get, func(q, _ string) {
-		filtering := strings.TrimSpace(q) != ""
-		if filtering {
-			if !wasFiltering {
-				for _, cat := range catalog.Categories {
-					state.savedSectionOpen[cat.ID] = state.sectionOpen[cat.ID].Peek()
+	watchCategoryFilter := func(cats []*categorySpec, query *ui.Signal[string]) {
+		wasFiltering := false
+		ui.Watch(query.Get, func(q, _ string) {
+			filtering := strings.TrimSpace(q) != ""
+			if filtering {
+				if !wasFiltering {
+					for _, cat := range cats {
+						state.savedSectionOpen[cat.ID] = state.sectionOpen[cat.ID].Peek()
+					}
+					wasFiltering = true
 				}
-				wasFiltering = true
-			}
-			for _, cat := range catalog.Categories {
-				if len(visiblePagesInCategory(cat, q)) > 0 {
-					state.sectionOpen[cat.ID].Set(true)
+				for _, cat := range cats {
+					if len(visiblePagesInCategory(cat, q)) > 0 {
+						state.sectionOpen[cat.ID].Set(true)
+					}
+				}
+			} else if wasFiltering {
+				wasFiltering = false
+				for _, cat := range cats {
+					if saved, ok := state.savedSectionOpen[cat.ID]; ok {
+						state.sectionOpen[cat.ID].Set(saved)
+					}
 				}
 			}
-		} else if wasFiltering {
-			wasFiltering = false
-			for _, cat := range catalog.Categories {
-				if saved, ok := state.savedSectionOpen[cat.ID]; ok {
-					state.sectionOpen[cat.ID].Set(saved)
-				}
-			}
-		}
-	})
+		})
+	}
+	watchCategoryFilter(catalog.Categories, state.sidebarQuery)
+	watchCategoryFilter(catalog.BlockCategories, state.blockQuery)
 	ui.Watch(isCompact, func(compact, _ bool) {
 		if !compact && state.compactDrawer.Peek() {
 			state.compactDrawer.Set(false)
@@ -262,7 +313,20 @@ func ViewWith(opts Options) {
 			return
 		}
 		if p := state.catalog.find(id); p != nil {
-			state.openCategory(p.Category)
+			state.openCategory(state.catalog.Categories, p.Category)
+		}
+		state.activeAnchor.Set("preview")
+		state.scrollState.ScrollTo(0, 0)
+		if isCompact() && state.compactDrawer.Peek() {
+			state.compactDrawer.Set(false)
+		}
+	})
+	ui.Watch(state.activeBlock.Get, func(id, prev string) {
+		if id == prev {
+			return
+		}
+		if b := state.catalog.findBlock(id); b != nil {
+			state.openCategory(state.catalog.BlockCategories, b.Category)
 		}
 		state.activeAnchor.Set("preview")
 		state.scrollState.ScrollTo(0, 0)
@@ -286,8 +350,24 @@ func ViewWith(opts Options) {
 	})
 
 	activePageMemo := ui.NewMemoFunc(func() []pageInstance {
+		if state.activeSection.Get() != "Components" {
+			return nil
+		}
 		return []pageInstance{{
 			id:    state.activePage.Get(),
+			reset: state.resetNonce.Get(),
+		}}
+	}, nil)
+	activeBlockMemo := ui.NewMemoFunc(func() []pageInstance {
+		if state.activeSection.Get() != "Blocks" {
+			return nil
+		}
+		id := state.activeBlock.Get()
+		if id == "" {
+			return nil
+		}
+		return []pageInstance{{
+			id:    id,
 			reset: state.resetNonce.Get(),
 		}}
 	}, nil)
@@ -301,19 +381,19 @@ func ViewWith(opts Options) {
 	kit.KitProvider(state.appearance, func() {
 		renderTopBar(state)
 
-		// 1. Components 3-column workspace
+		// 1. Unified 3-column workspace for Components and Blocks
 		ui.Column().
 			BaseStyle(
 				s.Width(s.Fill), s.Grow(1), s.MinWidth(0), s.MinHeight(0),
 				ui.Animate(&ui.Transition{Animation: kit.MotionTokens().Spring.Smooth, Opacity: true, Pose: true}),
 			).
 			Style(s.Dynamic(func() s.Attr {
-				if state.activeSection.Get() == "Components" {
+				if isDocWorkspace() {
 					return s.Of(s.Opacity(1), s.Y(0))
 				}
 				return s.Of(s.Opacity(0), s.Y(4))
 			})).
-			Hidden(func() bool { return state.activeSection.Get() != "Components" }).
+			Hidden(func() bool { return !isDocWorkspace() }).
 			Children(func() {
 				centerAndInspector := func() {
 					ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0)).Children(func() {
@@ -325,9 +405,23 @@ func ViewWith(opts Options) {
 						}, func() {
 							ui.Column().BaseStyle(s.Width(s.Fill), s.MinWidth(0), s.Align(s.Center)).Children(func() {
 								ui.For(activePageMemo, func(item pageInstance) string {
-									return fmt.Sprintf("%s#%d", item.id, item.reset)
+									return fmt.Sprintf("comp:%s#%d", item.id, item.reset)
 								}, func(item pageInstance) {
-									renderDocStage(state, state.catalog.find(item.id), item.reset)
+									renderDocStage(state, "Components", state.catalog.find(item.id), item.reset)
+								})
+
+								ui.Show(func() bool {
+									return state.activeSection.Get() == "Blocks" && state.activeBlock.Get() == ""
+								}, func() {
+									renderBlocksOverview(state)
+								})
+
+								ui.For(activeBlockMemo, func(item pageInstance) string {
+									return fmt.Sprintf("block:%s#%d", item.id, item.reset)
+								}, func(item pageInstance) {
+									if b := state.catalog.findBlock(item.id); b != nil {
+										renderDocStage(state, "Blocks", b, item.reset)
+									}
 								})
 							})
 						})
@@ -348,14 +442,7 @@ func ViewWith(opts Options) {
 				}, centerAndInspector)
 			})
 
-		// 2. Blocks showcase workspace
-		ui.Show(func() bool { return state.activeSection.Get() == "Blocks" }, func() {
-			ui.Column().BaseStyle(s.Width(s.Fill), s.Grow(1), s.MinWidth(0), s.MinHeight(0), sectionMotion).Children(func() {
-				renderBlocksView(state)
-			})
-		})
-
-		// 3. Icons browser workspace
+		// 2. Icons browser workspace
 		ui.Show(func() bool { return state.activeSection.Get() == "Icons" }, func() {
 			ui.Column().BaseStyle(s.Width(s.Fill), s.Grow(1), s.MinWidth(0), s.MinHeight(0), sectionMotion).Children(func() {
 				renderIconsView(state)
@@ -366,7 +453,7 @@ func ViewWith(opts Options) {
 		ui.Show(isCompact, func() {
 			kit.Drawer(state.compactDrawer, kit.ModalOptions{
 				Side:  kit.DrawerLeft,
-				Label: "Components navigation",
+				Label: "Directory navigation",
 				Style: []s.Attr{s.Padding(0), s.Width(280)},
 			}, func() {
 				renderSidebar(state, true)

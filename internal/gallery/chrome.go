@@ -55,7 +55,7 @@ func renderTopBar(state *galleryState) {
 			})).
 			OnClick(func() {
 				if section == "Blocks" {
-					state.targetBlock.Set("")
+					state.activeBlock.Set("")
 				}
 				state.activeSection.Set(section)
 			}).
@@ -76,7 +76,7 @@ func renderTopBar(state *galleryState) {
 		MinHeight: 52,
 		Leading: func() {
 			ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.NoShrink(true)).
-				Hidden(func() bool { return state.activeSection.Get() != "Components" }).
+				Hidden(func() bool { return state.activeSection.Get() == "Icons" }).
 				Children(func() {
 					kit.Button("Toggle sidebar", kit.ButtonOptions{
 						Variant: kit.Ghost,
@@ -420,26 +420,41 @@ func renderAppearancePopover(anchor ui.Element, state *galleryState) {
 }
 
 func renderSidebar(state *galleryState, borderless bool) {
-	tokens := kit.CurrentTokens()
 	if !borderless {
 		clear(state.sidebarSectionEl)
 	}
+	renderCatalogSidebar(state, state.catalog.Categories, state.activePage, state.sidebarQuery, "Components directory", "Filter components", false, borderless).
+		Hidden(func() bool { return state.activeSection.Get() != "Components" })
+	renderCatalogSidebar(state, state.catalog.BlockCategories, state.activeBlock, state.blockQuery, "Blocks directory", "Filter blocks", true, borderless).
+		Hidden(func() bool { return state.activeSection.Get() != "Blocks" })
+}
 
-	kit.SidebarWith(state.activePage, "Components directory", kit.SidebarOptions{
+func renderCatalogSidebar(
+	state *galleryState,
+	cats []*categorySpec,
+	selected *ui.Signal[string],
+	query *ui.Signal[string],
+	ariaLabel string,
+	placeholder string,
+	isBlocks bool,
+	borderless bool,
+) ui.Element {
+	tokens := kit.CurrentTokens()
+	return kit.SidebarWith(selected, ariaLabel, kit.SidebarOptions{
 		Borderless: borderless,
 		FadeEdges:  true,
 		Style:      []s.Attr{s.Width(s.Fill), s.Grow(1), s.MinHeight(0)},
 		Header: func() {
 			ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Width(s.Fill), s.Padding(12, 12, 8, 12), s.Gap(8)).Children(func() {
-				kit.SearchInput(state.sidebarQuery, kit.InputOptions{
-					Label:       "Filter components",
-					Placeholder: "Filter components",
+				kit.SearchInput(query, kit.InputOptions{
+					Label:       placeholder,
+					Placeholder: placeholder,
 					Style:       []s.Attr{s.Grow(1), s.MinWidth(0), s.MinHeight(34), s.Height(34)},
 				})
 				ui.Text(func() string {
-					q := state.sidebarQuery.Get()
+					q := query.Get()
 					total := 0
-					for _, cat := range state.catalog.Categories {
+					for _, cat := range cats {
 						total += len(visiblePagesInCategory(cat, q))
 					}
 					return fmt.Sprintf("%d", total)
@@ -467,23 +482,29 @@ func renderSidebar(state *galleryState, borderless bool) {
 			})
 		},
 	}, func() {
-		for _, cat := range state.catalog.Categories {
+		if isBlocks {
+			// Overview shortcut row aligned flush with category headings (27px left text offset via SidebarItem).
+			kit.SidebarItem("", "Overview", kit.SidebarItemOptions{}).Hidden(func() bool {
+				return strings.TrimSpace(query.Get()) != ""
+			})
+		}
+		for _, cat := range cats {
 			c := cat
 			openSig := state.sectionOpen[c.ID]
 			// Always show sections that have visible items; hide empty sections during filtering.
 			hasVisible := func() bool {
-				return len(visiblePagesInCategory(c, state.sidebarQuery.Get())) > 0
+				return len(visiblePagesInCategory(c, query.Get())) > 0
 			}
 			sec := kit.SidebarSectionWith(c.Title, kit.SidebarSectionOptions{
 				Open: openSig,
 				CountFunc: func() string {
-					return fmt.Sprintf("%d", len(visiblePagesInCategory(c, state.sidebarQuery.Get())))
+					return fmt.Sprintf("%d", len(visiblePagesInCategory(c, query.Get())))
 				},
 			}, func() {
 				for _, page := range c.Pages {
 					p := page
 					kit.SidebarItem(p.ID, p.Title, kit.SidebarItemOptions{}).Hidden(func() bool {
-						return !p.matches(state.sidebarQuery.Get())
+						return !p.matches(query.Get())
 					})
 				}
 			})
@@ -559,7 +580,13 @@ func renderInspector(state *galleryState) {
 								ui.Text(entry.Title).BaseStyle(s.FontSize(13), s.SingleLine(true))
 							}).
 							Hidden(func() bool {
-								return !state.catalog.find(state.activePage.Get()).hasSection(entry.ID)
+								var active *docPage
+								if state.activeSection.Get() == "Blocks" {
+									active = state.catalog.findBlock(state.activeBlock.Get())
+								} else {
+									active = state.catalog.find(state.activePage.Get())
+								}
+								return !active.hasSection(entry.ID)
 							})
 					}
 				})
@@ -628,12 +655,12 @@ func renderCommandPalette(state *galleryState) {
 	}
 
 	// Blocks
-	blockItems := make([]command.Item, 0, len(state.catalog.Blocks))
-	for _, b := range state.catalog.Blocks {
+	blockItems := make([]command.Item, 0, len(state.catalog.AllBlocks))
+	for _, b := range state.catalog.AllBlocks {
 		blockItems = append(blockItems, command.Item{
 			ID:       "block:" + b.ID,
 			Title:    b.Title,
-			Keywords: "blocks " + b.Keywords,
+			Keywords: "blocks " + strings.ToLower(b.Category+" "+b.Summary+" "+b.Keywords),
 		})
 	}
 	groups = append(groups, kit.CommandGroup{Label: "Blocks", Items: blockItems})
@@ -645,7 +672,7 @@ func renderCommandPalette(state *galleryState) {
 		case id == "action:neutral":
 			state.appearance.Accent.Set(kit.Neutral)
 		case id == "action:blocks":
-			state.targetBlock.Set("")
+			state.activeBlock.Set("")
 			state.activeSection.Set("Blocks")
 		case id == "action:icons":
 			state.activeSection.Set("Icons")
@@ -664,13 +691,9 @@ func renderCommandPalette(state *galleryState) {
 			}
 		case strings.HasPrefix(id, "block:"):
 			blockID := strings.TrimPrefix(id, "block:")
-			state.targetBlock.Set(blockID)
-			if state.activeSection.Peek() == "Blocks" {
-				if el, ok := state.blockEls[blockID]; ok && el.Valid() {
-					el.ScrollIntoView(ui.ScrollIntoViewOptions{Align: s.Start})
-				}
-			}
+			state.blockQuery.Set("")
 			state.activeSection.Set("Blocks")
+			state.selectBlock(blockID)
 		case strings.HasPrefix(id, "page:"):
 			pageID := strings.TrimPrefix(id, "page:")
 			state.sidebarQuery.Set("")
