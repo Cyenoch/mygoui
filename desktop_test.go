@@ -1,6 +1,7 @@
 package mygoui_test
 
 import (
+	"image/color"
 	"math"
 	"testing"
 	"time"
@@ -352,9 +353,43 @@ func TestSidebarZeroPurpleAndCountSections(test *testing.T) {
 	for y := b.Min.Y; y < b.Max.Y; y++ {
 		for x := b.Min.X; x < b.Max.X; x++ {
 			c := img.RGBAAt(x, y)
-			if int(c.R)-int(c.G) > 20 && int(c.B)-int(c.G) > 25 {
+			if isVioletPurplePixel(c) {
 				test.Fatalf("found unexpected purple pixel %v at (%d,%d) inside Sidebar", c, x, y)
 			}
+		}
+	}
+}
+
+// isVioletPurplePixel matches true Violet hue dominance (B > R > G with substantial blue-red lead,
+// catching solid and >=20% translucent Violet washes) while excluding Windows ClearType symmetric
+// magenta (R≈B, e.g. {66,11,66}), cyan-blue (R<=G), and red-orange (R>=B) glyph fringes.
+func isVioletPurplePixel(c color.RGBA) bool {
+	return int(c.R) > int(c.G)+4 && int(c.B) > int(c.R)+14 && int(c.B) > int(c.G)+20
+}
+
+func TestVioletPurplePixelDetector(test *testing.T) {
+	lightViolet := kit.Palette(false, kit.Violet)
+	darkViolet := kit.Palette(true, kit.Violet)
+	toRGBA := func(c style.Color) color.RGBA {
+		return color.RGBA{R: c.R, G: c.G, B: c.B, A: 255}
+	}
+	for _, tc := range []struct {
+		name string
+		c    color.RGBA
+		want bool
+	}{
+		{"light-violet-accent", toRGBA(lightViolet.Accent), true},
+		{"dark-violet-accent", toRGBA(darkViolet.Accent), true},
+		{"dark-violet-control", toRGBA(darkViolet.Control.On), true},
+		{"light-violet-25pct-wash", toRGBA(lightViolet.Surface.Mix(lightViolet.Accent, .25)), true},
+		{"dark-violet-25pct-wash", toRGBA(darkViolet.Surface.Mix(darkViolet.Accent, .25)), true},
+		{"windows-cleartype-magenta", color.RGBA{R: 66, G: 11, B: 66, A: 255}, false},
+		{"windows-cleartype-cyan", color.RGBA{R: 12, G: 34, B: 68, A: 255}, false},
+		{"windows-cleartype-orange", color.RGBA{R: 72, G: 30, B: 12, A: 255}, false},
+		{"neutral-gray", color.RGBA{R: 128, G: 128, B: 128, A: 255}, false},
+	} {
+		if got := isVioletPurplePixel(tc.c); got != tc.want {
+			test.Fatalf("%s (%+v): got %v, want %v", tc.name, tc.c, got, tc.want)
 		}
 	}
 }
