@@ -3,6 +3,7 @@ package gallery
 import (
 	"fmt"
 	"math"
+	"strings"
 
 	kit "github.com/Cyenoch/mygoui"
 	s "github.com/egoist/mygo/style"
@@ -44,12 +45,15 @@ type galleryState struct {
 	sidebarCollapsed *ui.Signal[bool]
 	compactDrawer    *ui.Signal[bool]
 	sectionOpen      map[string]*ui.Signal[bool]
+	savedSectionOpen map[string]bool
 	palette          *command.State
 	appearanceOpen   *ui.Signal[bool]
 	scrollState      *ui.ScrollState
 	scrollHost       ui.Element
 	activeAnchor     *ui.Signal[string]
 	sectionEls       map[string]ui.Element
+	targetBlock      *ui.Signal[string]
+	blockEls         map[string]ui.Element
 	zoom             *ui.Signal[float32]
 	iconQuery        *ui.Signal[string]
 	iconGroup        *ui.Signal[string]
@@ -133,6 +137,7 @@ func ViewWith(opts Options) {
 	pageID = catalog.find(pageID).ID
 
 	sectionOpen := make(map[string]*ui.Signal[bool], len(catalog.Categories))
+	savedSectionOpen := make(map[string]bool, len(catalog.Categories))
 	for _, cat := range catalog.Categories {
 		open := cat.Open
 		for _, p := range cat.Pages {
@@ -141,6 +146,7 @@ func ViewWith(opts Options) {
 			}
 		}
 		sectionOpen[cat.ID] = ui.NewSignal(open)
+		savedSectionOpen[cat.ID] = open
 	}
 
 	palette := command.NewState()
@@ -164,11 +170,14 @@ func ViewWith(opts Options) {
 		sidebarCollapsed: ui.NewSignal(opts.SidebarCollapsed),
 		compactDrawer:    ui.NewSignal(false),
 		sectionOpen:      sectionOpen,
+		savedSectionOpen: savedSectionOpen,
 		palette:          palette,
 		appearanceOpen:   ui.NewSignal(opts.OpenAppearance),
 		scrollState:      ui.NewScrollState(),
 		activeAnchor:     ui.NewSignal("preview"),
 		sectionEls:       make(map[string]ui.Element, 6),
+		targetBlock:      ui.NewSignal(""),
+		blockEls:         make(map[string]ui.Element, len(catalog.Blocks)),
 		zoom:             ui.NewSignal(ui.Untrack(window.Zoom)),
 		iconQuery:        ui.NewSignal(""),
 		iconGroup:        ui.NewSignal("All"),
@@ -183,9 +192,34 @@ func ViewWith(opts Options) {
 		return isCompact() || state.sidebarCollapsed.Get()
 	}
 
-	ui.Watch(state.sidebarCollapsed.Get, func(cur, prev bool) {
-		if cur != prev && isCompact() {
-			state.compactDrawer.Set(!state.compactDrawer.Peek())
+	// Auto-expand collapsed categories when searching or filtering by Core/New,
+	// and restore user-configured section fold state when clearing the filter.
+	wasFiltering := false
+	ui.Watch(func() string {
+		return state.sidebarQuery.Get() + "\x00" + state.sidebarFilter.Get()
+	}, func(_, _ string) {
+		q := state.sidebarQuery.Get()
+		f := state.sidebarFilter.Get()
+		filtering := strings.TrimSpace(q) != "" || f != "All"
+		if filtering {
+			if !wasFiltering {
+				for _, cat := range catalog.Categories {
+					state.savedSectionOpen[cat.ID] = state.sectionOpen[cat.ID].Peek()
+				}
+				wasFiltering = true
+			}
+			for _, cat := range catalog.Categories {
+				if len(visiblePagesInCategory(cat, q, f)) > 0 {
+					state.sectionOpen[cat.ID].Set(true)
+				}
+			}
+		} else if wasFiltering {
+			wasFiltering = false
+			for _, cat := range catalog.Categories {
+				if saved, ok := state.savedSectionOpen[cat.ID]; ok {
+					state.sectionOpen[cat.ID].Set(saved)
+				}
+			}
 		}
 	})
 	ui.Watch(isCompact, func(compact, _ bool) {

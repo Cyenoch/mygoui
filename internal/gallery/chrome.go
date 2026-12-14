@@ -54,11 +54,21 @@ func renderTopBar(state *galleryState) {
 				)
 			})).
 			OnClick(func() {
+				if section == "Blocks" {
+					state.targetBlock.Set("")
+				}
 				state.activeSection.Set(section)
 			}).
 			Children(func() {
 				ui.Text(label).BaseStyle(s.FontSize(kit.TypeScale.SM), s.NoWrap(true))
 			})
+	}
+
+	sidebarVisuallyClosed := func() bool {
+		if isCompact() {
+			return !state.compactDrawer.Get()
+		}
+		return state.sidebarCollapsed.Get()
 	}
 
 	kit.TitleBar(kit.TitleBarOptions{
@@ -68,8 +78,28 @@ func renderTopBar(state *galleryState) {
 			ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.NoShrink(true)).
 				Hidden(func() bool { return state.activeSection.Get() != "Components" }).
 				Children(func() {
-					kit.SidebarToggle(state.sidebarCollapsed, "Toggle sidebar", kit.Override{
-						Style: []s.Attr{s.Size(34), s.MinHeight(34), s.Radius(10), s.AlignSelf(s.Center)},
+					kit.Button("Toggle sidebar", kit.ButtonOptions{
+						Variant: kit.Ghost,
+						Size:    kit.Small,
+						Override: kit.Override{
+							Content: kit.Slot{
+								Render: func() ui.Element {
+									return ui.Icon(func() *ui.SVG {
+										if sidebarVisuallyClosed() {
+											return lucide.PanelLeftOpen()
+										}
+										return lucide.PanelLeftClose()
+									}).BaseStyle(s.Size(16), s.NoShrink(true))
+								},
+							},
+							Style: []s.Attr{s.Size(34), s.MinHeight(34), s.Padding(0), s.Radius(10), s.AlignSelf(s.Center)},
+						},
+					}).OnClick(func() {
+						if isCompact() {
+							state.compactDrawer.Set(!state.compactDrawer.Peek())
+							return
+						}
+						state.sidebarCollapsed.Set(!state.sidebarCollapsed.Peek())
 					})
 				})
 
@@ -206,39 +236,54 @@ func renderAppearancePopover(anchor ui.Element, state *galleryState) {
 	tokens := kit.CurrentTokens()
 	app := state.appearance
 
-	traySegment := func(label string, active func() bool, leading func() *ui.SVG, onClick func()) {
-		ui.ButtonBase().Role(ui.RoleRadio).Label(label).Checked(active).
-			BaseStyle(
-				s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center),
-				s.Grow(1), s.Basis(0), s.MinHeight(30), s.Height(30), s.Padding(0, 10), s.Gap(6),
-				s.Radius(10), s.BorderWidth(1), s.Cursor(s.CursorPointer),
-			).
-			Style(s.Dynamic(func() s.Attr {
-				t := tokens()
-				if active() {
-					return s.Of(
-						s.Background(t.Surface),
-						s.BorderColor(t.Border),
-						s.TextColor(t.Foreground),
-						s.FontWeight(kit.TypeScale.LabelWeight),
-						t.Shadows.RestingAttr(),
-					)
-				}
-				return s.Of(
-					s.Background(s.Transparent),
-					s.BorderColor(s.Transparent),
-					s.TextColor(t.TextSecondary),
-					s.FontWeight(kit.TypeScale.BodyWeight),
-					s.Hover(s.TextColor(t.Foreground)),
-				)
-			})).
-			OnClick(onClick).
-			Children(func() {
-				if leading != nil {
-					ui.Icon(leading()).BaseStyle(s.Size(14), s.NoShrink(true)).AccessHidden(true)
-				}
-				ui.Text(label).BaseStyle(s.FontSize(12), s.NoWrap(true))
-			})
+	boolToMode := func(dark bool) int {
+		if dark {
+			return 1
+		}
+		return 0
+	}
+	spacingToIdx := func(sp float32) int {
+		for i, d := range densities {
+			if d.value == sp {
+				return i
+			}
+		}
+		return 1
+	}
+
+	modeIdx := ui.NewSignal(boolToMode(app.Dark.Peek()))
+	ui.Watch(app.Dark.Get, func(dark, _ bool) {
+		want := boolToMode(dark)
+		if modeIdx.Peek() != want {
+			modeIdx.Set(want)
+		}
+	})
+	ui.Watch(modeIdx.Get, func(idx, _ int) {
+		want := idx == 1
+		if app.Dark.Peek() != want {
+			app.Dark.Set(want)
+		}
+	})
+
+	densityIdx := ui.NewSignal(spacingToIdx(app.Spacing.Peek()))
+	ui.Watch(app.Spacing.Get, func(sp, _ float32) {
+		want := spacingToIdx(sp)
+		if densityIdx.Peek() != want {
+			densityIdx.Set(want)
+		}
+	})
+	ui.Watch(densityIdx.Get, func(idx, _ int) {
+		if idx >= 0 && idx < len(densities) {
+			want := densities[idx].value
+			if app.Spacing.Peek() != want {
+				app.Spacing.Set(want)
+			}
+		}
+	})
+
+	compactSegmentStyle := []s.Attr{
+		s.Grow(1), s.Basis(0), s.MinHeight(30), s.Height(30), s.Padding(0, 10), s.Radius(10),
+		s.FontSize(12),
 	}
 
 	kit.Popover(anchor, state.appearanceOpen, kit.PopoverOptions{
@@ -269,16 +314,20 @@ func renderAppearancePopover(anchor ui.Element, state *galleryState) {
 		ui.Column().BaseStyle(s.Gap(6), s.Width(s.Fill)).Children(func() {
 			ui.Text("Theme").BaseStyle(s.FontSize(kit.TypeScale.XS), s.FontWeight(kit.TypeScale.LabelWeight)).
 				Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
-			ui.Row().
-				BaseStyle(s.Direction(s.Horizontal), s.Width(s.Fill), s.Padding(3), s.Gap(2), s.Radius(13), s.BorderWidth(1)).
-				Style(s.Dynamic(func() s.Attr {
-					t := tokens()
-					return s.Of(s.Background(t.SurfaceMuted), s.BorderColor(t.Border))
-				})).
-				Children(func() {
-					traySegment("Light", func() bool { return !app.Dark.Get() }, lucide.Sun, func() { app.Dark.Set(false) })
-					traySegment("Dark", func() bool { return app.Dark.Get() }, lucide.Moon, func() { app.Dark.Set(true) })
-				})
+			kit.SegmentedControl(modeIdx, kit.Choices{
+				Label: "Theme mode",
+				Style: []s.Attr{s.Width(s.Fill), s.Radius(13)},
+				Items: []kit.Choice{
+					{Label: "Light", Override: kit.Override{
+						Leading: func() { ui.Icon(lucide.Sun()).BaseStyle(s.Size(14), s.NoShrink(true)).AccessHidden(true) },
+						Style:   compactSegmentStyle,
+					}},
+					{Label: "Dark", Override: kit.Override{
+						Leading: func() { ui.Icon(lucide.Moon()).BaseStyle(s.Size(14), s.NoShrink(true)).AccessHidden(true) },
+						Style:   compactSegmentStyle,
+					}},
+				},
+			})
 		})
 
 		// Accent 8-dot grid
@@ -331,20 +380,18 @@ func renderAppearancePopover(anchor ui.Element, state *galleryState) {
 		ui.Column().BaseStyle(s.Gap(6), s.Width(s.Fill)).Children(func() {
 			ui.Text("Density").BaseStyle(s.FontSize(kit.TypeScale.XS), s.FontWeight(kit.TypeScale.LabelWeight)).
 				Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
-			ui.Row().
-				BaseStyle(s.Direction(s.Horizontal), s.Width(s.Fill), s.Padding(3), s.Gap(2), s.Radius(13), s.BorderWidth(1)).
-				Style(s.Dynamic(func() s.Attr {
-					t := tokens()
-					return s.Of(s.Background(t.SurfaceMuted), s.BorderColor(t.Border))
-				})).
-				Children(func() {
-					for _, d := range densities {
-						entry := d
-						traySegment(entry.label, func() bool { return app.Spacing.Get() == entry.value }, nil, func() {
-							app.Spacing.Set(entry.value)
-						})
-					}
-				})
+			densityItems := make([]kit.Choice, len(densities))
+			for i, d := range densities {
+				densityItems[i] = kit.Choice{
+					Label:    d.label,
+					Override: kit.Override{Style: compactSegmentStyle},
+				}
+			}
+			kit.SegmentedControl(densityIdx, kit.Choices{
+				Label: "Density",
+				Style: []s.Attr{s.Width(s.Fill), s.Radius(13)},
+				Items: densityItems,
+			})
 		})
 
 		// Reveal Transition
@@ -354,23 +401,12 @@ func renderAppearancePopover(anchor ui.Element, state *galleryState) {
 			ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Gap(6), s.Wrap(true)).Children(func() {
 				for i, name := range revealNames {
 					r := kit.Reveal(i)
-					active := func() bool { return app.Reveal.Get() == r }
-					ui.ButtonBase().Role(ui.RoleRadio).Label(name).Checked(active).
-						BaseStyle(
-							s.MinHeight(26), s.Height(26), s.Padding(0, 10), s.Radius(999),
-							s.BorderWidth(1), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer),
-						).
-						Style(s.Dynamic(func() s.Attr {
-							t := tokens()
-							if active() {
-								return s.Of(s.Background(t.Foreground), s.BorderColor(t.Foreground), s.TextColor(t.Background))
-							}
-							return s.Of(s.Background(t.SurfaceMuted), s.BorderColor(t.Border), s.TextColor(t.TextSecondary), s.Hover(s.TextColor(t.Foreground)))
-						})).
-						OnClick(func() { app.Reveal.Set(r) }).
-						Children(func() {
-							ui.Text(name).BaseStyle(s.FontSize(kit.TypeScale.XS), s.FontWeight(kit.TypeScale.LabelWeight))
-						})
+					renderPillOption(pillOption{
+						Label:     name,
+						IdleMuted: true,
+						Active:    func() bool { return app.Reveal.Get() == r },
+						OnClick:   func() { app.Reveal.Set(r) },
+					})
 				}
 			})
 		})
@@ -386,32 +422,14 @@ func renderSidebar(state *galleryState, borderless bool) {
 	tokens := kit.CurrentTokens()
 
 	filterPill := func(name string) {
-		active := func() bool { return state.sidebarFilter.Get() == name }
-		ui.ButtonBase().Role(ui.RoleRadio).Label("Filter "+name).Checked(active).
-			BaseStyle(
-				s.MinHeight(24), s.Height(24), s.Padding(0, 10), s.Radius(999),
-				s.BorderWidth(1), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer),
-			).
-			Style(s.Dynamic(func() s.Attr {
-				t := tokens()
-				if active() {
-					return s.Of(
-						s.Background(t.Foreground),
-						s.BorderColor(t.Foreground),
-						s.TextColor(t.Background),
-					)
-				}
-				return s.Of(
-					s.Background(t.SurfaceMuted),
-					s.BorderColor(t.Border),
-					s.TextColor(t.TextSecondary),
-					s.Hover(s.TextColor(t.Foreground), s.BorderColor(t.BorderStrong)),
-				)
-			})).
-			OnClick(func() { state.sidebarFilter.Set(name) }).
-			Children(func() {
-				ui.Text(name).BaseStyle(s.FontSize(12), s.FontWeight(kit.TypeScale.LabelWeight))
-			})
+		renderPillOption(pillOption{
+			Label:     name,
+			AriaLabel: "Filter " + name,
+			Height:    24,
+			IdleMuted: true,
+			Active:    func() bool { return state.sidebarFilter.Get() == name },
+			OnClick:   func() { state.sidebarFilter.Set(name) },
+		})
 	}
 
 	kit.SidebarWith(state.activePage, "Components directory", kit.SidebarOptions{
@@ -556,6 +574,9 @@ func renderInspector(state *galleryState) {
 							}).
 							Children(func() {
 								ui.Text(entry.Title).BaseStyle(s.FontSize(13), s.SingleLine(true))
+							}).
+							Hidden(func() bool {
+								return !state.catalog.find(state.activePage.Get()).hasSection(entry.ID)
 							})
 					}
 				})
@@ -641,6 +662,7 @@ func renderCommandPalette(state *galleryState) {
 		case id == "action:neutral":
 			state.appearance.Accent.Set(kit.Neutral)
 		case id == "action:blocks":
+			state.targetBlock.Set("")
 			state.activeSection.Set("Blocks")
 		case id == "action:icons":
 			state.activeSection.Set("Icons")
@@ -658,6 +680,13 @@ func renderCommandPalette(state *galleryState) {
 				state.appearance.Accent.Set(kit.Accent(idx))
 			}
 		case strings.HasPrefix(id, "block:"):
+			blockID := strings.TrimPrefix(id, "block:")
+			state.targetBlock.Set(blockID)
+			if state.activeSection.Peek() == "Blocks" {
+				if el, ok := state.blockEls[blockID]; ok && el.Valid() {
+					el.ScrollIntoView(ui.ScrollIntoViewOptions{Align: s.Start})
+				}
+			}
 			state.activeSection.Set("Blocks")
 		case strings.HasPrefix(id, "page:"):
 			pageID := strings.TrimPrefix(id, "page:")

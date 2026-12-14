@@ -3,8 +3,10 @@ package gallery
 import (
 	"cmp"
 	"fmt"
+	"path"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	"github.com/Cyenoch/mygoicons/lucide"
 	kit "github.com/Cyenoch/mygoui"
@@ -236,7 +238,7 @@ kit.TreeTable(roots, func(n spendNode) string { return n.ID }, func(n spendNode)
 						{ID: "cluster-a", Name: "us-east-prod", Kind: "Cluster", HasKids: true},
 						{ID: "cluster-b", Name: "eu-west-edge", Kind: "Cluster", HasKids: true},
 					}
-					attempts := 0
+					var clusterBAttempts atomic.Int32
 					kit.TreeTable(roots, func(f lazyFolder) string { return f.ID }, nil, []kit.TreeTableColumn[lazyFolder]{
 						{ID: "Name", Title: "Cluster", MinWidth: 180},
 						{ID: "Kind", Title: "Type", Width: 110},
@@ -251,8 +253,7 @@ kit.TreeTable(roots, func(n spendNode) string { return n.ID }, func(n spendNode)
 						Style:       []s.Attr{s.Height(210)},
 						HasChildren: func(f lazyFolder) bool { return f.HasKids },
 						LoadChildren: func(f lazyFolder) ([]lazyFolder, error) {
-							attempts++
-							if f.ID == "cluster-b" && attempts == 1 {
+							if f.ID == "cluster-b" && clusterBAttempts.Add(1) == 1 {
 								return nil, fmt.Errorf("timeout")
 							}
 							return []lazyFolder{
@@ -415,17 +416,17 @@ table := kit.DataTable(rows, keyFn, columns, cellFn, kit.TableOptions{
 			Preview: func(_ int) {
 				folders := map[string][]string{
 					"mygoui":           {"cmd", "internal", "titlebar.go", "treetable.go"},
-					"cmd":              {"gallery"},
-					"internal":         {"gallery"},
+					"cmd":              {"cmd/gallery"},
+					"internal":         {"internal/gallery"},
 					"internal/gallery": {"chrome.go", "stage.go"},
 				}
 				kit.TreeView([]string{"mygoui"}, func(n string) string { return n }, func(n string) []string {
 					return folders[n]
 				}, func(n string, _ ui.TreeRow) {
-					ui.Text(n).BaseStyle(s.FontSize(kit.TypeScale.SM))
+					ui.Text(path.Base(n)).BaseStyle(s.FontSize(kit.TypeScale.SM))
 				}, kit.ListOptions{Label: "Repository tree", Style: []s.Attr{s.Height(240)}}).
 					Select(ui.NewSignal("mygoui")).
-					Expanded(ui.NewSet("mygoui", "cmd", "internal"))
+					Expanded(ui.NewSet("mygoui", "cmd", "internal", "internal/gallery"))
 			},
 		},
 		{

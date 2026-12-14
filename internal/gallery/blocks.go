@@ -288,6 +288,7 @@ func buildBlockEntries() []*blockEntry {
 
 func renderBlocksView(state *galleryState) {
 	tokens := kit.CurrentTokens()
+	clear(state.blockEls)
 	kit.ScrollArea(kit.ScrollAreaOptions{
 		Label:     "Blocks showcase",
 		FadeEdges: true,
@@ -305,68 +306,72 @@ func renderBlocksView(state *galleryState) {
 				for _, block := range state.catalog.Blocks {
 					b := block
 					showCode := ui.NewSignal(false)
-					ui.Column().
+					cardEl := ui.Column().
 						BaseStyle(s.Width(s.Fill), s.Radius(20), s.BorderWidth(1), s.Overflow(s.Clip), s.MinWidth(0)).
 						Style(s.Dynamic(func() s.Attr {
 							t := tokens()
 							return s.Of(s.Background(t.Surface), s.BorderColor(t.Border), t.Shadows.RestingAttr())
-						})).
-						Children(func() {
-							// Block header
-							ui.Row().
-								BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Padding(16, 20), s.Gap(12), s.Wrap(true), s.BorderWidth(0, 0, 1, 0)).
-								Style(s.Dynamic(func() s.Attr { return s.BorderColor(tokens().BorderSubtle) })).
-								Children(func() {
-									ui.Column().BaseStyle(s.Gap(3), s.Grow(1), s.MinWidth(0)).Children(func() {
-										ui.Text(b.Title).BaseStyle(s.FontSize(17), s.FontWeight(kit.TypeScale.HeadingWeight)).
-											Style(s.TextColor(func() s.Color { return tokens().Foreground }))
-										ui.Text(b.Summary).BaseStyle(s.FontSize(kit.TypeScale.SM)).
-											Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
-									})
-									ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.NoShrink(true)).Children(func() {
-										kit.Button(func() string {
-											if showCode.Get() {
-												return "Preview"
-											}
-											return "Code"
-										}, kit.ButtonOptions{
-											Variant: kit.Secondary,
-											Size:    kit.Small,
-											Override: kit.Override{
-												Leading: func() {
-													ui.Icon(func() *ui.SVG {
-														if showCode.Get() {
-															return lucide.Eye()
-														}
-														return lucide.Code2()
-													}).BaseStyle(s.Size(14))
-												},
-												Style: []s.Attr{s.MinHeight(32), s.Height(32)},
+						}))
+					state.blockEls[b.ID] = cardEl
+					if state.targetBlock.Peek() == b.ID {
+						cardEl.ScrollIntoView(ui.ScrollIntoViewOptions{Align: s.Start})
+					}
+					cardEl.Children(func() {
+						// Block header
+						ui.Row().
+							BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Padding(16, 20), s.Gap(12), s.Wrap(true), s.BorderWidth(0, 0, 1, 0)).
+							Style(s.Dynamic(func() s.Attr { return s.BorderColor(tokens().BorderSubtle) })).
+							Children(func() {
+								ui.Column().BaseStyle(s.Gap(3), s.Grow(1), s.MinWidth(0)).Children(func() {
+									ui.Text(b.Title).BaseStyle(s.FontSize(17), s.FontWeight(kit.TypeScale.HeadingWeight)).
+										Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+									ui.Text(b.Summary).BaseStyle(s.FontSize(kit.TypeScale.SM)).
+										Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
+								})
+								ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.NoShrink(true)).Children(func() {
+									kit.Button(func() string {
+										if showCode.Get() {
+											return "Preview"
+										}
+										return "Code"
+									}, kit.ButtonOptions{
+										Variant: kit.Secondary,
+										Size:    kit.Small,
+										Override: kit.Override{
+											Leading: func() {
+												ui.Icon(func() *ui.SVG {
+													if showCode.Get() {
+														return lucide.Eye()
+													}
+													return lucide.Code2()
+												}).BaseStyle(s.Size(14))
 											},
-										}).OnClick(func() { showCode.Set(!showCode.Peek()) })
-									})
+											Style: []s.Attr{s.MinHeight(32), s.Height(32)},
+										},
+									}).OnClick(func() { showCode.Set(!showCode.Peek()) })
 								})
+							})
 
-							// Block body
-							ui.Box().BaseStyle(s.Padding(20), s.Width(s.Fill), s.MinWidth(0)).
-								Hidden(showCode.Get).
-								Children(func() {
-									if b.Render != nil {
-										b.Render()
-									}
+						// Block body
+						ui.Box().BaseStyle(s.Padding(20), s.Width(s.Fill), s.MinWidth(0)).
+							Hidden(showCode.Get).
+							Children(func() {
+								if b.Render != nil {
+									b.Render()
+								}
+							})
+						ui.Box().BaseStyle(s.Padding(20), s.Width(s.Fill), s.MinWidth(0)).
+							Hidden(func() bool { return !showCode.Get() }).
+							Children(func() {
+								kit.CodeBlock(b.Code, kit.CodeBlockOptions{
+									Filename:          b.Filename,
+									Language:          "go",
+									LineNumbers:       true,
+									LineNumbersToggle: true,
+									NotifyToast:       true,
 								})
-							ui.Box().BaseStyle(s.Padding(20), s.Width(s.Fill), s.MinWidth(0)).
-								Hidden(func() bool { return !showCode.Get() }).
-								Children(func() {
-									kit.CodeBlock(b.Code, kit.CodeBlockOptions{
-										Filename:          b.Filename,
-										Language:          "go",
-										LineNumbers:       true,
-										LineNumbersToggle: true,
-										NotifyToast:       true,
-									})
-								})
-						})
+							})
+					})
 				}
 			})
 	})

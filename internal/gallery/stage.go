@@ -66,8 +66,64 @@ func notifyAction(message string) func() {
 	}
 }
 
+type pillOption struct {
+	Label     string
+	AriaLabel string
+	Active    func() bool
+	OnClick   func()
+	Height    float32
+	PaddingX  float32
+	FontSize  float32
+	IdleMuted bool
+}
+
+func renderPillOption(opt pillOption) ui.Element {
+	tokens := kit.CurrentTokens()
+	height := opt.Height
+	if height <= 0 {
+		height = 26
+	}
+	padX := opt.PaddingX
+	if padX <= 0 {
+		padX = 10
+	}
+	fontSize := opt.FontSize
+	if fontSize <= 0 {
+		fontSize = kit.TypeScale.XS
+	}
+	aria := opt.AriaLabel
+	if aria == "" {
+		aria = opt.Label
+	}
+	return ui.ButtonBase().Role(ui.RoleRadio).Label(aria).Checked(opt.Active).
+		BaseStyle(
+			s.MinHeight(height), s.Height(height), s.Padding(0, padX), s.Radius(999),
+			s.BorderWidth(1), s.Align(s.Center), s.Justify(s.Center),
+			s.NoShrink(true), s.Cursor(s.CursorPointer),
+		).
+		Style(s.Dynamic(func() s.Attr {
+			t := tokens()
+			if opt.Active() {
+				return s.Of(s.Background(t.Foreground), s.BorderColor(t.Foreground), s.TextColor(t.Background))
+			}
+			idleBg := t.Surface
+			if opt.IdleMuted {
+				idleBg = t.SurfaceMuted
+			}
+			return s.Of(
+				s.Background(idleBg), s.BorderColor(t.Border), s.TextColor(t.TextSecondary),
+				s.Hover(s.TextColor(t.Foreground), s.BorderColor(t.BorderStrong)),
+			)
+		})).
+		OnClick(opt.OnClick).
+		Children(func() {
+			ui.Text(opt.Label).BaseStyle(s.FontSize(fontSize), s.FontWeight(kit.TypeScale.LabelWeight), s.NoWrap(true))
+		})
+}
+
 func renderDocStage(state *galleryState, page *docPage, reset int) {
 	tokens := kit.CurrentTokens()
+	clear(state.sectionEls)
 
 	ui.Column().
 		BaseStyle(s.Width(s.Fill), s.MaxWidth(stageMaxWidth), s.AlignSelf(s.Center), s.Padding(28, 36, 64, 36), s.Gap(docSectionGap), s.MinWidth(0)).
@@ -235,69 +291,26 @@ func renderDocStage(state *galleryState, page *docPage, reset int) {
 func renderStageTabBar(state *galleryState) {
 	tokens := kit.CurrentTokens()
 
-	tabBtn := func(idx int, label string, icon func() *ui.SVG) {
-		active := func() bool { return state.viewTab.Get() == idx }
-		ui.ButtonBase().Role(ui.RoleTab).Label(label).Selected(active).
-			BaseStyle(
-				s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6),
-				s.MinHeight(38), s.Padding(0, 4, 8, 4), s.Cursor(s.CursorPointer),
-				s.BorderWidth(0, 0, 2, 0),
-			).
-			Style(s.Dynamic(func() s.Attr {
-				t := tokens()
-				if active() {
-					return s.Of(
-						s.TextColor(t.Foreground),
-						s.FontWeight(kit.TypeScale.LabelWeight),
-						s.BorderColor(t.Foreground),
-					)
-				}
-				return s.Of(
-					s.TextColor(t.TextMuted),
-					s.FontWeight(kit.TypeScale.BodyWeight),
-					s.BorderColor(s.Transparent),
-					s.Hover(s.TextColor(t.Foreground)),
-				)
-			})).
-			OnClick(func() { state.viewTab.Set(idx) }).
-			Children(func() {
-				ui.Icon(icon()).BaseStyle(s.Size(15), s.NoShrink(true)).AccessHidden(true)
-				ui.Text(label).BaseStyle(s.FontSize(kit.TypeScale.SM), s.NoWrap(true))
-			})
+	tabChoice := func(label string, icon func() *ui.SVG) kit.Choice {
+		return kit.Choice{
+			Label: label,
+			Override: kit.Override{
+				Leading: func() { ui.Icon(icon()).BaseStyle(s.Size(15), s.NoShrink(true)).AccessHidden(true) },
+				Style:   []s.Attr{s.MinHeight(38), s.Height(38), s.Padding(0, 4, 8, 4)},
+			},
+		}
 	}
-
-	widthBtn := func(idx int, label string, icon func() *ui.SVG) {
-		active := func() bool { return state.previewWidth.Get() == idx }
-		ui.ButtonBase().Role(ui.RoleRadio).Label("Viewport "+label).Checked(active).
-			BaseStyle(
-				s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(5),
-				s.MinHeight(28), s.Height(28), s.Padding(0, 8), s.Radius(8),
-				s.Cursor(s.CursorPointer),
-			).
-			Style(s.Dynamic(func() s.Attr {
-				t := tokens()
-				if active() {
-					return s.Of(
-						s.Background(t.Surface),
-						s.TextColor(t.Foreground),
-						s.BorderWidth(1),
-						s.BorderColor(t.Border),
-						t.Shadows.RestingAttr(),
-					)
-				}
-				return s.Of(
-					s.Background(s.Transparent),
-					s.TextColor(t.TextMuted),
-					s.BorderWidth(1),
-					s.BorderColor(s.Transparent),
-					s.Hover(s.TextColor(t.Foreground)),
-				)
-			})).
-			OnClick(func() { state.previewWidth.Set(idx) }).
-			Children(func() {
-				ui.Icon(icon()).BaseStyle(s.Size(13), s.NoShrink(true)).AccessHidden(true)
-				ui.Text(label).BaseStyle(s.FontSize(kit.TypeScale.XS), s.FontFeatures("tnum"), s.NoWrap(true))
-			})
+	vpChoice := func(label string, icon func() *ui.SVG) kit.Choice {
+		return kit.Choice{
+			Label: label,
+			Override: kit.Override{
+				Leading: func() { ui.Icon(icon()).BaseStyle(s.Size(13), s.NoShrink(true)).AccessHidden(true) },
+				Style: []s.Attr{
+					s.MinHeight(26), s.Height(26), s.Padding(0, 8), s.Radius(8),
+					s.FontSize(kit.TypeScale.XS), s.FontFeatures("tnum"),
+				},
+			},
+		}
 	}
 
 	ui.Row().
@@ -307,9 +320,13 @@ func renderStageTabBar(state *galleryState) {
 		).
 		Style(s.Dynamic(func() s.Attr { return s.BorderColor(tokens().Border) })).
 		Children(func() {
-			ui.Row().Role(ui.RoleTabList).BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(18)).Children(func() {
-				tabBtn(0, "Preview", lucide.Eye)
-				tabBtn(1, "Code", lucide.Code2)
+			kit.TabsUnderline(state.viewTab, kit.Choices{
+				Label: "Documentation view",
+				Style: []s.Attr{s.BorderWidth(0), s.Gap(18), s.AlignSelf(s.End)},
+				Items: []kit.Choice{
+					tabChoice("Preview", lucide.Eye),
+					tabChoice("Code", lucide.Code2),
+				},
 			})
 			ui.Spacer()
 			ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(10), s.Wrap(true), s.Padding(0, 0, 8, 0)).Children(func() {
@@ -319,18 +336,15 @@ func renderStageTabBar(state *galleryState) {
 						Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
 				})
 
-				ui.Row().
-					BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(2), s.Padding(2), s.Radius(10), s.BorderWidth(1)).
-					Style(s.Dynamic(func() s.Attr {
-						t := tokens()
-						return s.Of(s.Background(t.SurfaceMuted), s.BorderColor(t.Border))
-					})).
-					Hidden(func() bool { return state.viewTab.Get() != 0 }).
-					Children(func() {
-						widthBtn(0, "Full", lucide.Monitor)
-						widthBtn(1, "680", lucide.Tablet)
-						widthBtn(2, "400", lucide.Smartphone)
-					})
+				kit.SegmentedControl(state.previewWidth, kit.Choices{
+					Label: "Preview viewport",
+					Style: []s.Attr{s.Padding(2), s.Radius(10), s.AlignSelf(s.Center)},
+					Items: []kit.Choice{
+						vpChoice("Full", lucide.Monitor),
+						vpChoice("680", lucide.Tablet),
+						vpChoice("400", lucide.Smartphone),
+					},
+				}).Hidden(func() bool { return state.viewTab.Get() != 0 })
 
 				kit.Button("Reset", kit.ButtonOptions{
 					Variant: kit.Ghost,

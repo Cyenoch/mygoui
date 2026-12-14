@@ -1,11 +1,6 @@
 package gallery
 
-import (
-	"slices"
-	"strings"
-
-	"github.com/egoist/mygo/ui"
-)
+import "strings"
 
 const defaultImportCmd = "go get github.com/Cyenoch/mygoui"
 
@@ -125,6 +120,26 @@ func (c *galleryCatalog) find(id string) *docPage {
 	return nil
 }
 
+func (p *docPage) hasSection(id string) bool {
+	if p == nil {
+		return false
+	}
+	switch id {
+	case "preview":
+		return true
+	case "variants":
+		return p.Variants != nil
+	case "when-to-use":
+		return len(p.WhenToUse) > 0 || len(p.WhenNotToUse) > 0
+	case "api":
+		return len(p.API) > 0
+	case "keyboard":
+		return len(p.Keyboard) > 0 || p.A11yNote != ""
+	default:
+		return false
+	}
+}
+
 func (p *docPage) matches(query, filter string) bool {
 	if filter == "Core" && p.Tag != "Core" {
 		return false
@@ -184,7 +199,3 @@ func Categories() []string {
 	}
 	return names
 }
-
-// Ensure no unused import when ui is referenced by helper signatures.
-var _ = slices.Contains[[]string, string]
-var _ = ui.RoleButton

@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"github.com/Cyenoch/mygoicons/catalog"
-	"github.com/Cyenoch/mygoicons/lucide"
 	kit "github.com/Cyenoch/mygoui"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -115,9 +114,13 @@ func renderIconsView(state *galleryState) {
 		return out
 	}, nil)
 
+	colsMemo := ui.NewMemo(func() int {
+		return columnsForWidth(winSize.Get().Width)
+	})
+
 	gridRows := ui.NewMemoFunc(func() []iconGridRow {
 		items := filteredIcons.Get()
-		cols := columnsForWidth(winSize.Get().Width)
+		cols := colsMemo.Get()
 		rows := make([]iconGridRow, 0, (len(items)+cols-1)/cols)
 		for i := 0; i < len(items); i += cols {
 			end := min(i+cols, len(items))
@@ -157,23 +160,14 @@ func renderIconsView(state *galleryState) {
 						ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6), s.Wrap(true)).Children(func() {
 							for _, gf := range iconCategoryFilters {
 								label := gf.Label
-								active := func() bool { return state.iconGroup.Get() == label }
-								ui.ButtonBase().Role(ui.RoleRadio).Label("Icon group "+label).Checked(active).
-									BaseStyle(
-										s.MinHeight(32), s.Height(32), s.Padding(0, 12), s.Radius(999),
-										s.BorderWidth(1), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer),
-									).
-									Style(s.Dynamic(func() s.Attr {
-										t := tokens()
-										if active() {
-											return s.Of(s.Background(t.Foreground), s.BorderColor(t.Foreground), s.TextColor(t.Background))
-										}
-										return s.Of(s.Background(t.Surface), s.BorderColor(t.Border), s.TextColor(t.TextSecondary), s.Hover(s.TextColor(t.Foreground), s.BorderColor(t.BorderStrong)))
-									})).
-									OnClick(func() { state.iconGroup.Set(label) }).
-									Children(func() {
-										ui.Text(label).BaseStyle(s.FontSize(kit.TypeScale.XS), s.FontWeight(kit.TypeScale.LabelWeight))
-									})
+								renderPillOption(pillOption{
+									Label:     label,
+									AriaLabel: "Icon group " + label,
+									Height:    32,
+									PaddingX:  12,
+									Active:    func() bool { return state.iconGroup.Get() == label },
+									OnClick:   func() { state.iconGroup.Set(label) },
+								})
 							}
 						})
 					})
@@ -246,5 +240,3 @@ func renderIconsView(state *galleryState) {
 				})
 		})
 }
-
-var _ = lucide.Copy
