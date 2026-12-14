@@ -38,10 +38,19 @@ func TestContrast(t *testing.T) {
 			}
 			if accent == kit.Neutral {
 				for _, surface := range []s.Color{palette.Background, palette.Surface, palette.SurfaceRaised, palette.SurfaceMuted} {
-					for _, ink := range []s.Color{palette.Foreground, palette.TextSecondary, palette.TextMuted, palette.Danger, palette.Success, palette.Warning, palette.Info} {
+					for _, ink := range []s.Color{palette.Foreground, palette.TextSecondary, palette.Danger, palette.Success, palette.Warning, palette.Info} {
 						check(ink, surface)
 					}
+					foreground, background := luminance(palette.TextMuted), luminance(surface)
+					if ratio := (max(foreground, background) + .05) / (min(foreground, background) + .05); ratio < 3.5 {
+						t.Errorf("dark=%v accent=%v TextMuted contrast %.2f for %v on %v", dark, accent, ratio, palette.TextMuted, surface)
+					}
 				}
+			}
+			// Control glyph on Control.On stays legible across every accent (uiarc uses white on mid-tones >= 2.5:1, dark ink on Amber).
+			fgLum, bgLum := luminance(palette.Control.Glyph), luminance(palette.Control.On)
+			if ratio := (max(fgLum, bgLum) + .05) / (min(fgLum, bgLum) + .05); ratio < 2.5 {
+				t.Errorf("dark=%v accent=%v Control.Glyph contrast %.2f for %v on %v", dark, accent, ratio, palette.Control.Glyph, palette.Control.On)
 			}
 		}
 	}
@@ -304,4 +313,179 @@ func BenchmarkRetainedButton(b *testing.B) {
 		disabled.Set(!disabled.Peek())
 		tester.Frame()
 	}
+}
+
+func TestControlTokensMatchUiarc(t *testing.T) {
+	for _, isDark := range []bool{false, true} {
+		for accent := kit.Neutral; accent <= kit.Rose; accent++ {
+			p := kit.Palette(isDark, accent)
+			for _, field := range []struct {
+				name string
+				c    s.Color
+			}{
+				{"Control.On", p.Control.On},
+				{"Control.Glyph", p.Control.Glyph},
+				{"Control.Track", p.Control.Track},
+				{"Control.TrackHover", p.Control.TrackHover},
+				{"Control.Thumb", p.Control.Thumb},
+				{"Control.ThumbOn", p.Control.ThumbOn},
+				{"Control.Fill", p.Control.Fill},
+				{"Control.OnSubtle", p.Control.OnSubtle},
+				{"AccentBorder", p.AccentBorder},
+				{"SurfaceHover", p.SurfaceHover},
+			} {
+				if field.c.A == 0 {
+					t.Errorf("dark=%v accent=%v: %s has zero alpha", isDark, accent, field.name)
+				}
+			}
+			for i, sh := range p.Control.ThumbShadow {
+				if sh.Color.A == 0 {
+					t.Errorf("dark=%v accent=%v: Control.ThumbShadow[%d] has zero alpha", isDark, accent, i)
+				}
+			}
+			if p.Control.Track == p.Control.TrackHover {
+				t.Errorf("dark=%v: Control.Track == Control.TrackHover", isDark)
+			}
+		}
+	}
+
+	lightNeutral := kit.Palette(false, kit.Neutral)
+	if lightNeutral.Control.Thumb != s.Hex("#ffffff") || lightNeutral.Control.ThumbOn != s.Hex("#ffffff") || lightNeutral.Control.Glyph != s.Hex("#ffffff") {
+		t.Fatalf("light neutral thumbs/glyph must be white, got %+v", lightNeutral.Control)
+	}
+
+	darkNeutral := kit.Palette(true, kit.Neutral)
+	if luminance(darkNeutral.Control.On) <= luminance(darkNeutral.Control.ThumbOn) {
+		t.Fatalf("dark neutral must invert: bright Control.On (%v) with dark Control.ThumbOn (%v)", darkNeutral.Control.On, darkNeutral.Control.ThumbOn)
+	}
+	if darkNeutral.Control.Fill == darkNeutral.Control.On {
+		t.Fatalf("dark neutral Control.Fill (%v) must stay mid-grey distinct from Control.On (%v)", darkNeutral.Control.Fill, darkNeutral.Control.On)
+	}
+	if luminance(darkNeutral.Control.Thumb) <= 0.85 {
+		t.Fatalf("dark neutral off Control.Thumb must stay near-white, got %v", darkNeutral.Control.Thumb)
+	}
+
+	darkViolet := kit.Palette(true, kit.Violet)
+	if darkViolet.Control.On != s.Hex("#8a66ff") || darkViolet.Control.Glyph != s.Hex("#ffffff") || darkViolet.Control.ThumbOn != s.Hex("#ffffff") {
+		t.Fatalf("dark violet controls mismatch uiarc: got %+v", darkViolet.Control)
+	}
+
+	lightAmber := kit.Palette(false, kit.Amber)
+	darkAmber := kit.Palette(true, kit.Amber)
+	if lightAmber.Control.Glyph != s.Hex("#2a1c03") || darkAmber.Control.Glyph != s.Hex("#241803") {
+		t.Fatalf("amber Control.Glyph must stay dark ink, got light=%v dark=%v", lightAmber.Control.Glyph, darkAmber.Control.Glyph)
+	}
+}
+
+func TestSurfaceAndBorderTiers(t *testing.T) {
+	light := kit.Palette(false, kit.Neutral)
+	if light.Background != light.Surface || light.Surface != light.SurfaceRaised {
+		t.Fatalf("light Background/Surface/SurfaceRaised must match pure white, got %v/%v/%v", light.Background, light.Surface, light.SurfaceRaised)
+	}
+	if light.SurfaceMuted == light.Surface || luminance(light.SurfaceMuted) >= luminance(light.Surface) {
+		t.Fatalf("light SurfaceMuted (%v) must be darker than Surface (%v)", light.SurfaceMuted, light.Surface)
+	}
+	if !(luminance(light.BorderSubtle) > luminance(light.Border) && luminance(light.Border) > luminance(light.BorderStrong)) {
+		t.Fatalf("light borders must descend: subtle=%v border=%v strong=%v", light.BorderSubtle, light.Border, light.BorderStrong)
+	}
+	if light.TextMuted != kit.NeutralScale()[7] {
+		t.Fatalf("light TextMuted %v != NeutralScale()[7] %v", light.TextMuted, kit.NeutralScale()[7])
+	}
+
+	dark := kit.Palette(true, kit.Neutral)
+	if !(luminance(dark.Background) < luminance(dark.Surface) && luminance(dark.Surface) < luminance(dark.SurfaceRaised) && luminance(dark.SurfaceRaised) < luminance(dark.SurfaceMuted)) {
+		t.Fatalf("dark 4-tier surfaces must ascend strictly: bg=%v surf=%v raised=%v muted=%v", dark.Background, dark.Surface, dark.SurfaceRaised, dark.SurfaceMuted)
+	}
+	if !(luminance(dark.BorderSubtle) < luminance(dark.Border) && luminance(dark.Border) < luminance(dark.BorderStrong)) {
+		t.Fatalf("dark borders must ascend: subtle=%v border=%v strong=%v", dark.BorderSubtle, dark.Border, dark.BorderStrong)
+	}
+	if dark.TextMuted != s.Oklch(.64, 0, 0) {
+		t.Fatalf("dark TextMuted %v != oklch(64%% 0 0)", dark.TextMuted)
+	}
+}
+
+func TestThemeFocusAndRadiusAndMotion(t *testing.T) {
+	for _, isDark := range []bool{false, true} {
+		for accent := kit.Neutral; accent <= kit.Rose; accent++ {
+			palette := kit.Palette(isDark, accent)
+			theme := palette.Theme()
+			if theme.Focus == palette.AccentStrong {
+				t.Fatalf("dark=%v accent=%v: theme.Focus must not equal AccentStrong (%v)", isDark, accent, palette.AccentStrong)
+			}
+			if accent != kit.Neutral && theme.Focus == palette.Accent {
+				t.Fatalf("dark=%v accent=%v: theme.Focus must not equal colored Accent (%v)", isDark, accent, palette.Accent)
+			}
+			if theme.Focus.R != theme.Focus.G || theme.Focus.G != theme.Focus.B || theme.Focus.A != 255 {
+				t.Fatalf("dark=%v accent=%v: theme.Focus must be opaque neutral gray, got %v", isDark, accent, theme.Focus)
+			}
+			if theme.Radius != 6 {
+				t.Fatalf("dark=%v accent=%v: theme.Radius = %v, want 6", isDark, accent, theme.Radius)
+			}
+			if theme.FontSize != 14 || theme.Spacing != 4 {
+				t.Fatalf("dark=%v accent=%v: FontSize=%v Spacing=%v, want 14/4", isDark, accent, theme.FontSize, theme.Spacing)
+			}
+		}
+	}
+
+	m := kit.MotionTokens()
+	if m.Spring.Responsive.Spring.Stiffness != 520 || m.Spring.Responsive.Spring.Damping != 44 {
+		t.Fatalf("Responsive spring = %+v, want stiffness 520 damping 44", m.Spring.Responsive.Spring)
+	}
+	if m.Spring.Gentle.Spring.Stiffness != 340 || m.Spring.Gentle.Spring.Damping != 34 {
+		t.Fatalf("Gentle spring = %+v, want stiffness 340 damping 34", m.Spring.Gentle.Spring)
+	}
+	if m.Blur != (kit.Blurs{Subtle: 2, Soft: 4, Text: 8}) {
+		t.Fatalf("Blur = %+v, want {2, 4, 8}", m.Blur)
+	}
+}
+
+func TestNestedThemeScopeDynamicTokens(t *testing.T) {
+	window := kit.NewAppearance(false, kit.Blue)
+	outer := ui.NewSignal(kit.Palette(true, kit.Violet).Theme())
+	inner := ui.NewSignal(kit.Palette(false, kit.Neutral).Theme())
+	showDeferred := ui.NewSignal(false)
+
+	tester := ui.NewTesterWith(func() {
+		kit.KitProvider(window, func() {
+			wt := kit.CurrentTokens()
+			ui.Box().Style(s.Size(40), s.Background(func() s.Color { return wt().Control.On }))
+			kit.ThemeScope(outer, func() {
+				ot := kit.CurrentTokens()
+				ui.Box().Style(s.Size(40), s.Background(func() s.Color { return ot().SurfaceRaised }))
+				ui.Box().Style(s.Size(40), s.Background(func() s.Color { return ot().Control.On }))
+				ui.Box().Style(s.Size(40)).Draw(func(p *ui.Painter, r ui.Rect) {
+					p.Fill(r, kit.TokensOf(p.Theme()).Control.Glyph, 0)
+				})
+				kit.ThemeScope(inner, func() {
+					it := kit.CurrentTokens()
+					ui.Box().Style(s.Size(40), s.Background(func() s.Color { return it().Control.On }))
+					ui.Show(showDeferred.Get, func() {
+						dt := kit.CurrentTokens()
+						ui.Box().Style(s.Size(40), s.Background(func() s.Color { return dt().Control.Glyph }))
+					})
+				}).Style(s.Width(40), s.Height(80))
+			}).Style(s.Width(40), s.Height(200))
+		})
+	}, 120, 260, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+
+	// Initial state: window=Light+Blue, outer=Dark+Violet, inner=Light+Neutral.
+	checkColor(t, tester, 20, 20, kit.Palette(false, kit.Blue).Control.On)
+	checkColor(t, tester, 20, 60, kit.Palette(true, kit.Violet).SurfaceRaised)
+	checkColor(t, tester, 20, 100, kit.Palette(true, kit.Violet).Control.On)
+	checkColor(t, tester, 20, 140, kit.Palette(true, kit.Violet).Control.Glyph)
+	checkColor(t, tester, 20, 180, kit.Palette(false, kit.Neutral).Control.On)
+
+	// Mutate outer -> Dark+Amber, inner -> Dark+Violet, and reveal deferred child.
+	outer.Set(kit.Palette(true, kit.Amber).Theme())
+	inner.Set(kit.Palette(true, kit.Violet).Theme())
+	showDeferred.Set(true)
+	tester.Frame()
+
+	checkColor(t, tester, 20, 20, kit.Palette(false, kit.Blue).Control.On)
+	checkColor(t, tester, 20, 60, kit.Palette(true, kit.Amber).SurfaceRaised)
+	checkColor(t, tester, 20, 100, kit.Palette(true, kit.Amber).Control.On)
+	checkColor(t, tester, 20, 140, kit.Palette(true, kit.Amber).Control.Glyph)
+	checkColor(t, tester, 20, 180, kit.Palette(true, kit.Violet).Control.On)
+	checkColor(t, tester, 20, 220, kit.Palette(true, kit.Violet).Control.Glyph)
 }

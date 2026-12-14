@@ -1,6 +1,8 @@
 package mygoui
 
 import (
+	"sync"
+
 	"github.com/Cyenoch/mygoicons/lucide"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -27,6 +29,58 @@ type Appearance struct {
 func NewAppearance(isDark bool, accent Accent) *Appearance {
 	return &Appearance{Dark: ui.NewSignal(isDark), Accent: ui.NewSignal(accent),
 		ReduceMotion: ui.NewSignal(false), Reveal: ui.NewSignal(Crossfade), Spacing: ui.NewSignal[float32](4)}
+}
+
+var tokenScopes struct {
+	mu    sync.RWMutex
+	stack []func() Tokens
+	byRef map[*ui.Theme]func() Tokens
+}
+
+func pushTokenScope(reader func() Tokens) func() {
+	tokenScopes.mu.Lock()
+	tokenScopes.stack = append(tokenScopes.stack, reader)
+	tokenScopes.mu.Unlock()
+	return func() {
+		tokenScopes.mu.Lock()
+		if len(tokenScopes.stack) > 0 {
+			tokenScopes.stack = tokenScopes.stack[:len(tokenScopes.stack)-1]
+		}
+		tokenScopes.mu.Unlock()
+	}
+}
+
+func peekTokenScope() func() Tokens {
+	tokenScopes.mu.RLock()
+	defer tokenScopes.mu.RUnlock()
+	if len(tokenScopes.stack) == 0 {
+		return nil
+	}
+	return tokenScopes.stack[len(tokenScopes.stack)-1]
+}
+
+// CurrentTokens returns a reactive Tokens reader bound to the nearest KitProvider
+// or ThemeScope (including nested ThemeScopes), falling back to TokensOf(ui.Current().Theme()).
+// Call inside a view or component builder, and invoke the returned reader inside bindings.
+func CurrentTokens() func() Tokens {
+	if scoped := peekTokenScope(); scoped != nil {
+		return scoped
+	}
+	window := ui.Current()
+	return func() Tokens {
+		theme := window.Theme()
+		tokenScopes.mu.RLock()
+		reader := tokenScopes.byRef[theme]
+		tokenScopes.mu.RUnlock()
+		if reader != nil {
+			return reader()
+		}
+		return TokensOf(theme)
+	}
+}
+
+func windowTokensFallback() Tokens {
+	return TokensOf(ui.Current().Theme())
 }
 
 // KitProvider owns the window theme and motion settings for its lifetime.
@@ -75,11 +129,17 @@ func KitProvider(appearance *Appearance, content func()) ui.Element {
 		progress.Get()
 		root.Repaint()
 	})
+	windowTokens := ui.NewMemo(func() Tokens {
+		return Palette(appearance.Dark.Get(), appearance.Accent.Get())
+	})
 	return root.DrawOver(func(painter *ui.Painter, bounds ui.Rect) {
 		if value := progress.Peek(); value < 1 && !painter.ReduceMotion() {
 			drawReveal(painter, bounds, previous, reveal, value)
 		}
-	}).Children(content)
+	}).Children(func() {
+		defer pushTokenScope(windowTokens.Get)()
+		content()
+	})
 }
 
 func drawReveal(painter *ui.Painter, bounds ui.Rect, previous s.Color, reveal Reveal, value float32) {
@@ -103,9 +163,69 @@ func drawReveal(painter *ui.Painter, bounds ui.Rect, previous s.Color, reveal Re
 	}
 }
 
-// ThemeScope keeps native controls and their overlays in the local theme.
+// ThemeScope keeps native controls, overlays, and scoped Tokens in the local theme.
 func ThemeScope[Theme ui.ThemeValue](theme Theme, content func()) ui.Element {
-	return ui.Themed(theme).Children(content)
+	parent := peekTokenScope()
+	if parent == nil {
+		parent = windowTokensFallback
+	}
+	var reader func() Tokens
+	var trackTheme func() *ui.Theme
+	switch value := any(theme).(type) {
+	case *ui.Theme:
+		if value == nil {
+			reader = parent
+		} else {
+			resolved := TokensOf(value)
+			reader = func() Tokens { return resolved }
+		}
+	case func() *ui.Theme:
+		reader = func() Tokens {
+			if local := value(); local != nil {
+				return TokensOf(local)
+			}
+			return parent()
+		}
+	case *ui.Signal[*ui.Theme]:
+		trackTheme = value.Get
+	case *ui.Memo[*ui.Theme]:
+		trackTheme = value.Get
+	case *ui.Async[*ui.Theme]:
+		trackTheme = value.Get
+	}
+	if trackTheme != nil {
+		memo := ui.NewMemo(func() Tokens {
+			if local := trackTheme(); local != nil {
+				return TokensOf(local)
+			}
+			return parent()
+		})
+		reader = memo.Get
+		var registered []*ui.Theme
+		ui.Watch(trackTheme, func(current, _ *ui.Theme) {
+			if current == nil {
+				return
+			}
+			tokenScopes.mu.Lock()
+			if tokenScopes.byRef == nil {
+				tokenScopes.byRef = map[*ui.Theme]func() Tokens{}
+			}
+			tokenScopes.byRef[current] = reader
+			tokenScopes.mu.Unlock()
+			registered = append(registered, current)
+		})
+		ui.OnCleanup(func() {
+			tokenScopes.mu.Lock()
+			for _, ref := range registered {
+				delete(tokenScopes.byRef, ref)
+			}
+			tokenScopes.mu.Unlock()
+		})
+	}
+	return ui.Themed(theme).Children(func() {
+		defer pushTokenScope(reader)()
+		content()
+	})
 }
 
 func ThemeSwitch(appearance *Appearance, override Override) ui.Element {

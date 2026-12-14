@@ -10,12 +10,14 @@ type Durations struct{ Instant, Fast, Exit, Standard, Considered time.Duration }
 type Easings struct{ Enter, Exit, Standard, InOut ui.Easing }
 type Springs struct{ Responsive, Gentle, Snappy, Smooth, Morph ui.Animation }
 type Staggers struct{ Char, Word, Line, Item time.Duration }
+type Blurs struct{ Subtle, Soft, Text float32 }
 
 type Motion struct {
 	Duration Durations
 	Ease     Easings
 	Spring   Springs
 	Stagger  Staggers
+	Blur     Blurs
 }
 
 const ms = time.Millisecond
@@ -27,11 +29,12 @@ var defaults = Motion{
 		Standard: ui.CubicBezier(.22, 1, .36, 1), InOut: ui.CubicBezier(.65, 0, .35, 1),
 	},
 	Spring: Springs{
-		Responsive: ui.Animation{Spring: ui.SpringOptions{Stiffness: 520, Damping: 46}},
-		Gentle:     ui.Animation{Spring: ui.SpringOptions{Stiffness: 340, Damping: 37}},
+		Responsive: ui.Animation{Spring: ui.SpringOptions{Stiffness: 520, Damping: 44}},
+		Gentle:     ui.Animation{Spring: ui.SpringOptions{Stiffness: 340, Damping: 34}},
 		Snappy:     spring(260 * ms), Smooth: spring(400 * ms), Morph: spring(420 * ms),
 	},
 	Stagger: Staggers{16 * ms, 40 * ms, 80 * ms, 35 * ms},
+	Blur:    Blurs{Subtle: 2, Soft: 4, Text: 8},
 }
 
 func spring(period time.Duration) ui.Animation {
