@@ -358,7 +358,9 @@ func (v *iconStudio) sidebar(drawer *ui.Signal[bool]) {
 			ui.Text("Categories").BaseStyle(s.FontWeight(600), s.FontSize(13), s.Grow(1))
 			v.tool("Multiple categories", lucide.SquareCheck(), multi.Get, func() { multi.Set(!multi.Get()) })
 		})
-		ui.ScrollView().BaseStyle(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Overflow(s.Scroll)).Children(func() {
+		scroll := ui.ScrollView().BaseStyle(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Overflow(s.Scroll))
+		iconScrollFade(scroll, drawer != nil)
+		scroll.Children(func() {
 			for _, cat := range v.categories {
 				row(v.category(cat), nil, func() int { return v.results.Get().counts[cat] }, func() bool { return slices.Contains(strings.Split(g.iconGroup.Get(), ","), cat) }, func() {
 					v.selectCategory(cat, multi.Get() || v.window.Modifiers()&ui.Shift != 0)

@@ -214,31 +214,44 @@ func scrollArea(options ScrollAreaOptions, background func() s.Color, content fu
 				el.ScrollbarInsets(s.Pad(inset))
 			}
 		}
-		size := el.Size()
-		depth := func(distance, span float32) float32 {
-			d := min(fadeDepth, span/2, float32(math.Round(float64(distance)*2))/2)
-			if d <= 0.5 {
-				return 0
-			}
-			return d
-		}
-		scrollFade(el, background, func() [4]float32 {
-			b := size.Get()
-			var d [4]float32
-			if vertical {
-				y := state.Y()
-				d[0], d[1] = depth(y, b.Height), depth(state.MaxY()-y, b.Height)
-			}
-			if horizontal {
-				x := state.X()
-				d[2], d[3] = depth(x, b.Width), depth(state.MaxX()-x, b.Width)
-			}
-			return d
-		})
+		scrollFade(el, background, scrollFadeDepths(el, state, fadeDepth, vertical, horizontal))
 	}
 
 	if content != nil {
 		el.Children(content)
 	}
 	return el
+}
+
+func scrollFadeDepths(el ui.Element, state *ui.ScrollState, fadeDepth float32, vertical, horizontal bool) func() [4]float32 {
+	size := el.Size()
+	depth := func(distance, span float32) float32 {
+		d := min(fadeDepth, span/2, float32(math.Round(float64(distance)*2))/2)
+		if d <= 0.5 {
+			return 0
+		}
+		return d
+	}
+	return func() [4]float32 {
+		b := size.Get()
+		var d [4]float32
+		if vertical {
+			y := state.Y()
+			d[0], d[1] = depth(y, b.Height), depth(state.MaxY()-y, b.Height)
+		}
+		if horizontal {
+			x := state.X()
+			d[2], d[3] = depth(x, b.Width), depth(state.MaxX()-x, b.Width)
+		}
+		return d
+	}
+}
+
+// FadeScrollEdges adds ScrollArea's vertical overlay to a self-scrolling
+// viewport such as a GridView or List. The background must be opaque.
+// It owns the element's scroll tracking and DrawOver slot.
+func FadeScrollEdges(el ui.Element, background func() s.Color) {
+	state := ui.NewScrollState()
+	el.TrackScroll(state).ScrollbarInsets(s.Pad(10, 0))
+	scrollFade(el, background, scrollFadeDepths(el, state, defaultScrollFadeSize, true, false))
 }

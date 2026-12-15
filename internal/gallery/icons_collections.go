@@ -143,7 +143,7 @@ func collectionGrid(entries map[string]collectionInfo, store iconStore, builtin 
 		return prefixes
 	}, slices.Equal)
 	ui.Show(func() bool { return len(filtered.Get()) == 0 }, func() { ui.Text("No collections match these filters") })
-	ui.GridView(filtered, func(p string) string { return p }, func(p string, row ui.ListRow) {
+	grid := ui.GridView(filtered, func(p string) string { return p }, func(p string, row ui.ListRow) {
 		i := entries[p]
 		el := row.Element()
 		el.Style(s.Direction(s.Vertical), s.Padding(14), s.Gap(8), s.Radius(12), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(s.Palette.Surface), s.Overflow(s.Clip), s.Cursor(s.CursorPointer), s.Hover(s.Background(s.Palette.SurfaceHover))).OnClick(func() { open(p, "") })
@@ -166,6 +166,7 @@ func collectionGrid(entries map[string]collectionInfo, store iconStore, builtin 
 		}
 		ui.Text(note).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Width(s.Fill))
 	}).CellSize(270, 158).ItemLabel(func(p string) string { return entries[p].Name }).OnActivate(func(p string) { open(p, "") }).Style(s.Gap(12), s.Width(s.Fill), s.Grow(1), s.MinHeight(0))
+	iconScrollFade(grid.Element, false)
 }
 func sampleGraphic(d drawing, size float32) {
 	if d.svg == nil {
@@ -269,7 +270,7 @@ func searchGrid(hits []IconKey, builtin *iconIndex, store iconStore, open func(s
 		}
 	})
 	activate := func(key string) { p, id, _ := strings.Cut(key, ":"); open(p, id) }
-	ui.GridView(keys, func(key string) string { return key }, func(key string, row ui.ListRow) {
+	grid := ui.GridView(keys, func(key string) string { return key }, func(key string, row ui.ListRow) {
 		row.Element().Style(s.Direction(s.Vertical), s.Gap(10), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer), s.Radius(10), s.Hover(s.Background(s.Palette.SurfaceHover))).OnClick(func() { activate(key) })
 		p, id, _ := strings.Cut(key, ":")
 		if p == "lucide" {
@@ -305,4 +306,5 @@ func searchGrid(hits []IconKey, builtin *iconIndex, store iconStore, open func(s
 		}
 		ui.Row().Style(s.Direction(s.Horizontal), s.Gap(10)).Children(func() { store.libraryActions(key, key, 28) })
 	}).CellSize(145, 118).ItemLabel(func(k string) string { return k }).OnActivate(activate).Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Gap(6))
+	iconScrollFade(grid.Element, false)
 }

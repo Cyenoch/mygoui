@@ -458,3 +458,29 @@ func TestAutoPreviewContrast(t *testing.T) {
 		}
 	}
 }
+
+func TestIconGridScrollFadeFollowsTheme(t *testing.T) {
+	tt := inspectIcon(t, "", 1440, false)
+	grid, ok := tt.Find("Lucide icon grid")
+	if !ok {
+		t.Fatal("missing grid")
+	}
+	tt.Scroll(grid.Center(), 0, 240)
+	for _, dark := range []bool{false, true} {
+		if dark {
+			if err := tt.Click("Dark mode"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		tt.MoveTo(ui.Point{X: grid.X + 18, Y: grid.Y + 32})
+		tt.Advance(400 * time.Millisecond)
+		img := tt.Image()
+		x, y := int(grid.X)+18, int(grid.Y)
+		bg := int(img.RGBAAt(x, y-4).G)
+		edge := int(img.RGBAAt(x, y+1).G)
+		row := int(img.RGBAAt(x, y+32).G)
+		if (bg < 128) != dark || edge < bg-2 || edge > bg+2 || row == edge {
+			t.Fatalf("dark=%v, background %d, faded top %d, hovered row %d", dark, bg, edge, row)
+		}
+	}
+}

@@ -108,7 +108,7 @@ func (v *iconStudio) renderBag(batch iconBatch, problem error) {
 			items[key] = item
 		}
 	}
-	ui.List(keys, func(key string) string { return key }, func(key string, row ui.ListRow) {
+	list := ui.List(keys, func(key string) string { return key }, func(key string, row ui.ListRow) {
 		item := items[key]
 		row.Element().Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(10), s.Padding(0, 6))
 		var d drawing
@@ -130,6 +130,7 @@ func (v *iconStudio) renderBag(batch iconBatch, problem error) {
 		}
 		v.tool("Remove "+label, lucide.X(), nil, func() { v.bag.Set(toggleID(v.bag.Peek(), key)) })
 	}).RowHeight(58).Style(s.Width(s.Fill), s.Height(func() float32 { return min(float32(len(items)*58), v.window.Size().Get().Height*.38) }))
+	iconScrollFade(list.Element, true)
 	if problem != nil {
 		ui.Text("Export blocked").Style(s.FontWeight(600))
 		ui.Text(problem.Error()).Selectable().Style(s.FontSize(13), s.NoWrap(false), s.Width(s.Fill))

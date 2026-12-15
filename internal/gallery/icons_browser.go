@@ -5,10 +5,20 @@ import (
 	"time"
 
 	"github.com/Cyenoch/mygoicons/lucide"
+	kit "github.com/Cyenoch/mygoui"
 	"github.com/Cyenoch/mygoui/internal/iconcatalog"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
+
+func iconScrollFade(el ui.Element, raised bool) {
+	if raised {
+		tokens := kit.CurrentTokens()
+		kit.FadeScrollEdges(el, func() s.Color { return tokens().SurfaceRaised })
+		return
+	}
+	kit.FadeScrollEdges(el, func() s.Color { return s.Palette.Background })
+}
 
 func (v *iconStudio) browser() {
 	type mode struct {
@@ -69,6 +79,7 @@ func (v *iconStudio) browser() {
 			v.grid, scroll = grid.Element, grid.ScrollTo
 		}
 		grid := v.grid
+		iconScrollFade(grid, false)
 		grid.Label(v.title()+" icon grid").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).OnKey(func(k ui.KeyEvent) bool {
 			if k.Key == ui.KeyC && (k.Mods == ui.Cmd || k.Mods == ui.Ctrl) && v.cursor.Get() != "" {
 				v.copyGo(v.item(v.cursor.Get()))

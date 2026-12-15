@@ -133,7 +133,9 @@ func (v *iconStudio) inspector(id string, docked bool) {
 			v.tool("Toggle bag", lucide.ShoppingBag(), func() bool { return slices.Contains(v.bag.Get(), key) }, func() { v.bag.Set(toggleID(v.bag.Peek(), key)) })
 			v.tool("Close inspector", lucide.X(), nil, closePanel)
 		})
-		ui.ScrollView().BaseStyle(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Overflow(s.Scroll)).Children(func() {
+		scroll := ui.ScrollView().BaseStyle(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Overflow(s.Scroll))
+		iconScrollFade(scroll, !docked)
+		scroll.Children(func() {
 			ui.Column().BaseStyle(s.Width(s.Fill), s.Padding(0, 16, 24, 16), s.Gap(12)).Children(func() {
 				if ic.Legacy {
 					ui.Text("Legacy").Style(s.FontWeight(600), s.FontSize(13))
