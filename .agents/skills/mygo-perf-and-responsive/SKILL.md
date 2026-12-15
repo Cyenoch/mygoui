@@ -27,6 +27,12 @@ description: >-
   - For a matching opaque background set `FadeEdges: true, FadeColor: s.Palette.Surface` (or `s.Palette.Background`). `DrawOver` paints smooth gradient strips without a framebuffer. Omit `FadeColor` over images, gradients or Vibrancy to fade the composited layer via `ColorEffect`.
   - The 36-card Chrome WebGL 2 prototype (390×844, DPR 3, M5 Pro) measured median synchronous wheel RAF times of 0.7 ms for a matching solid overlay and 2.6 ms for `ColorEffect` on a checkerboard. Profile the actual screen on target hardware.
   - Keep the scrolling viewport rectangular and round the fixed outer frame. `Element.Mask` over moving rounded clips can miss the GPU mask cache every frame, forcing CPU `raster.ClipMask` and large RGBA uploads. Both fade paths replace that mask.
+  - Guard empty rects and clamp `DrawOver` / shader strip depths to `r.W/2` and `r.H/2` (viewport shrink repaints one frame before `el.Size()` updates); detach `el.Effect(nil)` whenever an effect is a no-op so idle containers allocate zero offscreen FBOs.
+- **Read scoped theme in reactive callbacks & resolve stage-local ink**:
+  - `window.Theme()` ignores enclosing `ThemeScope`; use the scoped `currentTheme()` helper inside `ui.Watch` / `Effect` callbacks.
+  - Initialize `ColorWell` bindings from the effective opaque foreground (never zero `s.Color{}` with `alpha=0`), and resolve `Auto` preview ink against a preview stage's own light/dark background rather than the outer app theme.
+- **Frame-slice >16 ms CPU init on WASM**:
+  - Go `js/wasm` runs single-threaded on the browser main thread; drive heavy index unpacking through a single state enum (`Cold → Building(offset) → Ready | Failed`) + `ui.OnFrame` in ~1–2 ms slices, returning `false` when idle/done and cancelling in `ui.OnCleanup`.
 - **Batch dense styled text & memoize tokenization (`CodeBlock`)**:
   - Never create `O(tokens)` `ui.Element` nodes. Cache lexing on source text alone so theme switches only recolor without retokenizing.
   - Render code via batched `ui.Spans` (~8 lines per batch balances low node count with off-screen scroll culling; observed 40-line nodes `219 → 44`, theme allocs `2,380 → 179`).
@@ -53,7 +59,12 @@ description: >-
 ## 4. Web/WASM Build and Browser History (GitHub Pages Compatible)
 
 - Limit `GOFLAGS='-gcflags=github.com/Cyenoch/mygoui/...=-l'` to the Gallery web build. Keep engine and runtime inlining for scrolling performance.
-- Run `go run ./cmd/webdist -dir dist/web` after the build. Keep full icon catalogs out of WASM, fetch the hashed JSON on entry, and parse SVGs only in visible rows.
+- Run `go run ./cmd/webdist -dir dist/web` after the build. Keep secondary datasets (`icons-catalog.<hash>.json`, `icons-shapes.<hash>.bin`) and desktop-only stdlib (`archive/zip`) out of WASM via build tags (verify with `GOOS=js GOARCH=wasm go list -deps ./cmd/gallery`), lazy-fetch with SRI only when the feature opens, and parse SVGs only in visible rows.
+- **Verified non-goals for universal-browser GitHub Pages builds**: avoid `-gcflags=all=-l` (scroll P95 `1.9 → 8.6 ms`), a second WASM entrypoint (+5.17 MB gzip), `wasm-opt -Oz` (increases Brotli size), `DecompressionStream` as sole loader (breaks iOS 15–16.3), and TinyGo (fails Go 1.27 stdlib maps).
+- **Streaming WASM loader & Safari/Firefox browser guards**:
+  - Reuse one `<head>` `fetch()` Promise for `WebAssembly.instantiateStreaming`; when metering progress via `ReadableStream`, preserve `Content-Type: application/wasm`, use build-injected uncompressed byte length as denominator (not compressed `Content-Length`), and fall back to the raw `Response` when streams are unavailable.
+  - If `#loader` is removed after canvas ready, `fail(error)` must re-attach `if (!loader.isConnected) document.body.append(loader)` and format non-Error rejections (`error?.message || String(error)`).
+  - Never call `URL.revokeObjectURL(url)` synchronously after `a.click()` (aborts Safari/Firefox downloads); defer revocation via `setTimeout` (~1000 ms) and `.Release()` the `js.FuncOf` on both success and error paths.
 
 - Keep a pure Go hash route codec (`route.go`: `#/components/<slug>`, `#/blocks/<slug>`, `#/screens/<slug>`, `#/icons`) with strict allowlist validation and safe fallback, unit-tested on all platforms.
 - Bridge `window.history.pushState`/`replaceState` and `popstate`/`hashchange` in a thin `//go:build js && wasm` file:
@@ -67,3 +78,6 @@ description: >-
 - **Row background tests**: Sample the blank right padding relative to each text box or use the most frequent background pixel in the row. Compare highlighted and ordinary rows. A hard-coded x coordinate can land on a glyph or ClearType fringe as font metrics vary across platforms.
 - **Cross-OS click scrolling**: Font metrics vary across Windows, Linux and macOS; always scroll targets into the visible stage band before `tester.Click`.
 - **Platform nuances**: Use `t.TempDir()` + `filepath.Join` for file paths; check `AccessDisabled` vs `Disabled` on Windows drawn menus (`menusReachUnavailable`); run `go tool mygo vet` one package directory per invocation.
+- **Deterministic async & frame-sliced tests**:
+  - `ui.Tester.Advance()` steps its simulated clock without waiting for background goroutines; wrap `Context.Post`/goroutine UI tests in `testing/synctest` (`synctest.Test` + `synctest.Wait()` + `tester.Frame()`).
+  - Never wait a fixed `tester.Advance(1*time.Second)` for wall-clock-budgeted `ui.OnFrame` init (slow `-race`/Windows CI can need 180+ frames); step in a bounded frame loop (e.g. `<= 256` frames) until state is `Ready`.
