@@ -255,6 +255,64 @@ func TestDarkModeBlackSwatchHasVisibleRim(test *testing.T) {
 	}
 }
 
+func TestCalendarFitsNarrowSidebarWithoutClipping(t *testing.T) {
+	start := time.Date(2026, time.October, 6, 0, 0, 0, 0, time.UTC)
+	weekdays := []string{"Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"}
+	for _, sidebarW := range []float32{228, 248, 260, 280, 300, 360} {
+		date := ui.NewSignal(start)
+		tester := ui.NewTesterWith(func() {
+			ui.Column().Label("Sidebar host").
+				Style(style.Width(sidebarW), style.Padding(10), style.Overflow(style.Clip)).
+				Children(func() {
+					kit.Calendar(date, "Sidebar calendar")
+				})
+		}, 480, 520, ui.TesterOptions{ReduceMotion: true, Now: start})
+		checkRetained(t, tester)
+		tester.Frame()
+
+		hostRect, okH := tester.Find("Sidebar host")
+		calNode, okC := tester.AccessByRole(ui.RoleTable, "Sidebar calendar")
+		if !okH || !okC {
+			t.Fatalf("width %.0f: missing host=%v or calendar=%v", sidebarW, okH, okC)
+		}
+		if calNode.Bounds.X+calNode.Bounds.W > hostRect.X+hostRect.W+0.5 {
+			t.Fatalf("width %.0f: calendar %+v overflows host %+v", sidebarW, calNode.Bounds, hostRect)
+		}
+		for _, label := range []string{"October 2026", "Previous month", "Today", "Next month"} {
+			r, ok := tester.Find(label)
+			if !ok {
+				t.Fatalf("width %.0f: missing header item %q (texts=%v)", sidebarW, label, tester.Texts())
+			}
+			if r.X < calNode.Bounds.X-0.5 || r.X+r.W > calNode.Bounds.X+calNode.Bounds.W+0.5 {
+				t.Fatalf("width %.0f: header item %q %+v clipped by calendar %+v", sidebarW, label, r, calNode.Bounds)
+			}
+		}
+		var prevDayRight float32 = -1
+		for _, wd := range weekdays {
+			colNode, ok := tester.AccessByRole(ui.RoleColumnHeader, wd)
+			if !ok {
+				t.Fatalf("width %.0f: missing weekday header %q", sidebarW, wd)
+			}
+			if colNode.Bounds.W <= 0 || colNode.Bounds.X+colNode.Bounds.W > calNode.Bounds.X+calNode.Bounds.W+0.5 {
+				t.Fatalf("width %.0f: weekday %q %+v overflows calendar %+v", sidebarW, wd, colNode.Bounds, calNode.Bounds)
+			}
+			if prevDayRight >= 0 && colNode.Bounds.X < prevDayRight-0.5 {
+				t.Fatalf("width %.0f: weekday %q %+v overlaps previous column right %.1f", sidebarW, wd, colNode.Bounds, prevDayRight)
+			}
+			prevDayRight = colNode.Bounds.X + colNode.Bounds.W
+		}
+		for _, dayName := range []string{"October 1, 2026", "October 3, 2026", "October 10, 2026", "October 31, 2026"} {
+			btn, ok := tester.AccessByRole(ui.RoleButton, dayName)
+			if !ok {
+				t.Fatalf("width %.0f: missing day %q", sidebarW, dayName)
+			}
+			if btn.Bounds.W <= 0 || btn.Bounds.X+btn.Bounds.W > calNode.Bounds.X+calNode.Bounds.W+0.5 {
+				t.Fatalf("width %.0f: day %q %+v overflows calendar %+v", sidebarW, dayName, btn.Bounds, calNode.Bounds)
+			}
+		}
+	}
+}
+
 func BenchmarkRetainedColorWell(bench *testing.B) {
 	colors := [...]style.Color{style.Hex("#7747ff"), style.Hex("#0562ef")}
 	tint := ui.NewSignal(colors[0])

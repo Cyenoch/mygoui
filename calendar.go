@@ -74,13 +74,18 @@ const (
 var (
 	calendarCardFace = style.Of(
 		style.NoShrink(true), style.AlignSelf(style.Start),
+		style.Width(style.Fit), style.MaxWidth(style.Percent(100)),
 		style.Padding(16), style.Gap(10), style.Radius(Radii.Panel), style.BorderWidth(1),
 	)
 	calendarBareFace = style.Of(
-		style.NoShrink(true), style.AlignSelf(style.Start), style.Gap(10),
+		style.NoShrink(true), style.AlignSelf(style.Start),
+		style.Width(style.Fit), style.MaxWidth(style.Percent(100)),
+		style.Gap(10),
 	)
 	calendarHeadFace = style.Of(
-		choiceRow, style.Justify(style.SpaceBetween), style.MinHeight(34), style.Gap(12),
+		style.Direction(style.Horizontal), style.Align(style.Center), style.Justify(style.SpaceBetween),
+		style.Width(style.Fill), style.MinWidth(0), style.MinHeight(34),
+		style.Wrap(true), style.Gap(8),
 	)
 	calendarNavBtnFace = style.Of(
 		buttonStyle, style.Size(30), style.MinHeight(30), style.Padding(0),
@@ -91,11 +96,13 @@ var (
 		style.Radius(Radii.Pill), style.BorderWidth(1), style.FontSize(TypeScale.XS), buttonPress,
 	)
 	calendarWeekRowFace = style.Of(
-		style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(0),
+		style.Direction(style.Horizontal), style.Align(style.Center),
+		style.Width(style.Fill), style.MinWidth(0), style.Gap(0),
 	)
 	calendarWeekdayFace = style.Of(
-		choiceRow, style.Justify(style.Center),
-		style.Width(calendarCellW), style.Height(24),
+		style.Direction(style.Horizontal), style.Align(style.Center), style.Justify(style.Center),
+		style.Grow(1), style.Basis(calendarCellW), style.Shrink(1),
+		style.MinWidth(0), style.MaxWidth(calendarCellW), style.Height(24),
 		style.FontSize(TypeScale.XS), style.FontWeight(TypeScale.LabelWeight),
 	)
 	colorPickerPanelFace = style.Of(
@@ -300,7 +307,7 @@ func renderMonthGrid(
 		first := calFirstOf(monthVal())
 		return calDayNumber(first) - int64((int(first.Weekday())-int(region.FirstWeekday)+7)%7)
 	})
-	ui.Column().BaseStyle(style.Gap(4)).Children(func() {
+	ui.Column().BaseStyle(style.MinWidth(0), style.Gap(4)).Children(func() {
 		if showSubheading != nil {
 			ui.Show(showSubheading, func() {
 				ui.Text(func() string {
@@ -321,7 +328,7 @@ func renderMonthGrid(
 					Role(ui.RoleColumnHeader)
 			}
 		})
-		ui.Column().BaseStyle(style.Gap(4)).Children(func() {
+		ui.Column().BaseStyle(style.MinWidth(0), style.Gap(4)).Children(func() {
 			for w := range 6 {
 				ui.Row().BaseStyle(calendarWeekRowFace).Role(ui.RoleRow).Children(func() {
 					for d := range 7 {
@@ -329,7 +336,12 @@ func renderMonthGrid(
 						offset := int64(w*7 + d)
 						dayFn := func() int64 { return monthStart.Get() + offset }
 						stateFn := ui.NewMemo(func() calCellState { return cellState(col, dayFn(), monthVal()) }).Get
-						slot := ui.Box().BaseStyle(style.Width(calendarCellW), style.Height(calendarCellH), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true))
+						slot := ui.Box().BaseStyle(
+							style.Grow(1), style.Basis(calendarCellW), style.Shrink(1),
+							style.MinWidth(0), style.MaxWidth(calendarCellW),
+							style.Height(style.Auto), style.AspectRatio(1),
+							style.Align(style.Center), style.Justify(style.Center), style.Padding(1),
+						)
 						slot.Children(func() {
 							// Range band behind the circular disc, inset at endpoints so it stays flush inside the disc rim.
 							ui.Show(func() bool { s := stateFn(); return s.inRange && (!s.hideOutside || s.inMonth) }, func() {
@@ -362,8 +374,10 @@ func renderMonthGrid(
 
 							btn := ui.ButtonBase().Role(ui.RoleButton).
 								BaseStyle(
-									choiceRow, style.Justify(style.Center),
-									style.Size(calendarDiscSize), style.Radius(Radii.Pill), style.BorderWidth(1),
+									style.Direction(style.Horizontal), style.Align(style.Center), style.Justify(style.Center),
+									style.Width(style.Fill), style.MaxWidth(calendarDiscSize),
+									style.Height(style.Auto), style.AspectRatio(1),
+									style.Radius(Radii.Pill), style.BorderWidth(1),
 									style.FontSize(TypeScale.SM), style.FontFeatures("tnum"),
 									style.Cursor(style.CursorPointer), style.Pressed(style.Scale(.93)),
 									choiceMotion,

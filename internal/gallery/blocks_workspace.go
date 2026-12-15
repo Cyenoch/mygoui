@@ -614,7 +614,7 @@ func renderTeamAccessBlock() {
 					ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8)).Children(func() {
 						kit.Select(bulkRole, roles[1:], kit.SelectOptions{
 							Label:   "Bulk role",
-							Trigger: kit.Override{Style: []s.Attr{s.MinHeight(28), s.Height(28), s.Width(104)}},
+							Trigger: kit.Override{Style: []s.Attr{s.MinHeight(28), s.Height(28), s.MinWidth(0), s.Width(116)}},
 							OnChange: func(nextRole string) {
 								list := slices.Clone(members.Peek())
 								changed := 0
@@ -639,9 +639,9 @@ func renderTeamAccessBlock() {
 
 		cols := []ui.TableColumn{
 			{Title: "Member", MinWidth: 180},
-			{Title: "Role", Width: 128},
+			{Title: "Role", Width: 140, MinWidth: 136},
 			{Title: "Status", Width: 92},
-			{Title: "Actions", Width: 138, Align: s.End},
+			{Title: "Actions", Width: 176, MinWidth: 168, Align: s.End},
 		}
 		filteredIDs := ui.NewMemoFunc(func() []string {
 			rows := filtered.Get()
@@ -651,7 +651,7 @@ func renderTeamAccessBlock() {
 			}
 			return out
 		}, slices.Equal[[]string])
-		tableViewport(550, func() {
+		tableViewport(600, func() {
 			tbl := galleryIDTable(filteredIDs, cols, func(memberID string, col int) {
 				var row teamMemberRow
 				for _, m := range filtered.Peek() {
@@ -679,7 +679,7 @@ func renderTeamAccessBlock() {
 					roleSig := ui.NewSignal(row.Role)
 					kit.Select(roleSig, roles, kit.SelectOptions{
 						Label:   "Role for " + row.Name,
-						Trigger: kit.Override{Style: []s.Attr{s.MinHeight(30), s.Height(30), s.Width(116)}},
+						Trigger: kit.Override{Style: []s.Attr{s.MinHeight(30), s.Height(30), s.MinWidth(0), s.Width(s.Fill)}},
 						OnChange: func(next string) {
 							if next != row.Role {
 								updateRole(row.ID, next)

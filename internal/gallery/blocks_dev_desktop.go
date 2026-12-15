@@ -1460,78 +1460,87 @@ func renderEnvSecretsManagerBlock() {
 			{Title: "Key", MinWidth: 160, Sortable: true},
 			{Title: "Value", MinWidth: 180},
 			{Title: "Updated", Width: 88, Align: s.End},
-			{Title: "Actions", Width: 140, Align: s.End},
+			{Title: "Actions", Width: 212, MinWidth: 204, Align: s.End},
 		}
-		galleryIDTable(filteredIDs, cols, func(id string, col int) {
-			row := findVar(id)
-			switch col {
-			case 0:
-				ui.Text(row.Key).BaseStyle(s.Font("monospace"), s.FontSize(12), s.FontWeight(kit.TypeScale.LabelWeight), s.SingleLine(true)).
-					Style(s.TextColor(func() s.Color { return tokens().Foreground }))
-			case 1:
-				ui.Text(func() string {
-					if revealed.Get()[id] {
-						return row.Value
-					}
-					return maskVal(row.Value)
-				}).BaseStyle(s.Font("monospace"), s.FontSize(11.5), s.SingleLine(true)).
-					Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
-			case 2:
-				ui.Text(row.Updated).BaseStyle(s.FontSize(kit.TypeScale.XS)).
-					Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
-			case 3:
-				ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.End), s.Gap(4)).Children(func() {
-					kit.Button(func() string {
+		tableViewport(652, func() {
+			galleryIDTable(filteredIDs, cols, func(id string, col int) {
+				row := findVar(id)
+				switch col {
+				case 0:
+					ui.Text(row.Key).BaseStyle(s.Font("monospace"), s.FontSize(12), s.FontWeight(kit.TypeScale.LabelWeight), s.SingleLine(true)).
+						Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+				case 1:
+					ui.Text(func() string {
 						if revealed.Get()[id] {
-							return "Hide"
+							return row.Value
 						}
-						return "Show"
-					}, kit.ButtonOptions{
-						Variant: kit.Ghost,
-						Size:    kit.Small,
-						Override: kit.Override{
-							Style: []s.Attr{s.MinHeight(24), s.Height(24), s.Padding(0, 6)},
-						},
-					}).Label("Toggle reveal " + row.Key).OnClick(func() {
-						next := map[string]bool{}
-						for k, v := range revealed.Peek() {
-							next[k] = v
-						}
-						next[id] = !next[id]
-						revealed.Set(next)
-					})
-					kit.CopyButton("Copy", func() string { return row.Value }, kit.CopyOptions{NotifyToast: true})
-					kit.Button("Delete", kit.ButtonOptions{
-						Variant: kit.Ghost,
-						Size:    kit.Small,
-						Override: kit.Override{
-							Style: []s.Attr{s.MinHeight(24), s.Height(24), s.Padding(0, 6)},
-						},
-					}).Label("Delete " + row.Key).OnClick(func() {
-						prev := slices.Clone(vars.Peek())
-						vars.Set(slices.DeleteFunc(slices.Clone(prev), func(v envVar) bool { return v.ID == id }))
-						win.AddToast(ui.Toast{
-							Title:  "Removed " + row.Key,
-							Action: "Undo",
-							OnAction: func() {
-								vars.Set(prev)
+						return maskVal(row.Value)
+					}).BaseStyle(s.Font("monospace"), s.FontSize(11.5), s.SingleLine(true)).
+						Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
+				case 2:
+					ui.Text(row.Updated).BaseStyle(s.FontSize(kit.TypeScale.XS)).
+						Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+				case 3:
+					ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.End), s.Gap(4)).Children(func() {
+						kit.Button(func() string {
+							if revealed.Get()[id] {
+								return "Hide"
+							}
+							return "Show"
+						}, kit.ButtonOptions{
+							Variant: kit.Ghost,
+							Size:    kit.Small,
+							Override: kit.Override{
+								Style: []s.Attr{s.MinHeight(24), s.Height(24), s.Padding(0, 6)},
+							},
+						}).Label("Toggle reveal " + row.Key).OnClick(func() {
+							next := map[string]bool{}
+							for k, v := range revealed.Peek() {
+								next[k] = v
+							}
+							next[id] = !next[id]
+							revealed.Set(next)
+						})
+						kit.CopyButton("Copy", func() string { return row.Value }, kit.CopyOptions{
+							NotifyToast: true,
+							Button: kit.ButtonOptions{
+								Variant:  kit.Ghost,
+								Size:     kit.Small,
+								Override: kit.Override{Style: []s.Attr{s.MinHeight(24), s.Height(24), s.Padding(0, 6)}},
 							},
 						})
+						kit.Button("Delete", kit.ButtonOptions{
+							Variant: kit.Ghost,
+							Size:    kit.Small,
+							Override: kit.Override{
+								Style: []s.Attr{s.MinHeight(24), s.Height(24), s.Padding(0, 6)},
+							},
+						}).Label("Delete " + row.Key).OnClick(func() {
+							prev := slices.Clone(vars.Peek())
+							vars.Set(slices.DeleteFunc(slices.Clone(prev), func(v envVar) bool { return v.ID == id }))
+							win.AddToast(ui.Toast{
+								Title:  "Removed " + row.Key,
+								Action: "Undo",
+								OnAction: func() {
+									vars.Set(prev)
+								},
+							})
+						})
 					})
-				})
-			}
-		}, kit.TableOptions{
-			Label:     "Environment variables table",
-			RowHeight: 44,
-			Style:     []s.Attr{s.Width(s.Fill), s.Height(210)},
-			Empty: func() {
-				kit.EmptyState("No variables in scope", kit.NoticeOptions{
-					Description: "Clear your filter or add a new environment secret.",
-					Override: kit.Override{Trailing: func() {
-						kit.Button("Clear search", kit.ButtonOptions{Size: kit.Small}).OnClick(func() { query.Set("") })
-					}},
-				})
-			},
+				}
+			}, kit.TableOptions{
+				Label:     "Environment variables table",
+				RowHeight: 44,
+				Style:     []s.Attr{s.Width(s.Fill), s.Height(210)},
+				Empty: func() {
+					kit.EmptyState("No variables in scope", kit.NoticeOptions{
+						Description: "Clear your filter or add a new environment secret.",
+						Override: kit.Override{Trailing: func() {
+							kit.Button("Clear search", kit.ButtonOptions{Size: kit.Small}).OnClick(func() { query.Set("") })
+						}},
+					})
+				},
+			})
 		})
 
 		kit.Dialog(addOpen, kit.ModalOptions{

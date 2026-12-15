@@ -1114,7 +1114,7 @@ func renderMarketTerminalScreen() {
 						{Title: "Last price", Width: 92, Align: s.End},
 						{Title: "Market value", Width: 112, Align: s.End},
 						{Title: "Day", Width: 76, Align: s.End},
-						{Title: "Action", Width: 76, Align: s.End},
+						{Title: "Action", Width: 92, Align: s.End},
 					}
 					galleryIDTable(posIDs, cols, func(sym string, col int) {
 						q := findQuote(sym)
@@ -1162,7 +1162,7 @@ func renderMarketTerminalScreen() {
 						{Title: "Type", Width: 80},
 						{Title: "Price", Width: 92, Align: s.End},
 						{Title: "Status", Width: 90},
-						{Title: "Actions", Width: 150, Align: s.End},
+						{Title: "Actions", Width: 160, Align: s.End},
 					}
 					galleryIDTable(orderIDs, cols, func(ordID string, col int) {
 						var ord marketOrder

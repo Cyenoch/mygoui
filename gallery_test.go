@@ -1825,4 +1825,235 @@ func TestGalleryBatch3BlocksAndScreens(t *testing.T) {
 			}
 		}
 	})
+
+	t.Run("WeekCalendarSidebarZeroClip", func(t *testing.T) {
+		weekdays := []string{"Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"}
+		for _, vp := range [][2]float32{{1440, 900}, {1024, 768}} {
+			tt := ui.NewTesterWith(func() {
+				gallery.ViewWith(gallery.Options{Section: "Screens", Page: "WeekCalendar"})
+			}, vp[0], vp[1], ui.TesterOptions{ReduceMotion: true})
+			checkRetained(t, tt)
+			tt.Frame()
+
+			calNode, okC := tt.AccessByRole(ui.RoleTable, "Mini month calendar")
+			if !okC {
+				t.Fatalf("%gx%g: missing Mini month calendar", vp[0], vp[1])
+			}
+			if calNode.Bounds.W < 240 || calNode.Bounds.X+calNode.Bounds.W > vp[0] {
+				t.Fatalf("%gx%g: Mini month calendar invalid bounds %+v", vp[0], vp[1], calNode.Bounds)
+			}
+			titleRect, okTitle := tt.Find("October 2026")
+			prevRect, okPrev := tt.Find("Previous month")
+			nextRect, okNext := tt.Find("Next month")
+			if !okTitle || !okPrev || !okNext {
+				t.Fatalf("%gx%g: missing calendar header controls title=%v prev=%v next=%v", vp[0], vp[1], okTitle, okPrev, okNext)
+			}
+			var todayRect ui.Rect
+			for _, info := range tt.AccessAll() {
+				if info.Role == ui.RoleButton && info.Name == "Today" &&
+					info.Bounds.X >= calNode.Bounds.X-0.5 && info.Bounds.X+info.Bounds.W <= calNode.Bounds.X+calNode.Bounds.W+0.5 &&
+					info.Bounds.Y >= calNode.Bounds.Y && info.Bounds.Y <= calNode.Bounds.Y+80 {
+					todayRect = info.Bounds
+					break
+				}
+			}
+			if todayRect.W < 45 {
+				t.Fatalf("%gx%g: Today button inside Mini month calendar missing or clipped: %+v (cal=%+v)", vp[0], vp[1], todayRect, calNode.Bounds)
+			}
+			for _, pair := range []struct {
+				name string
+				r    ui.Rect
+			}{
+				{"October 2026", titleRect},
+				{"Previous month", prevRect},
+				{"Today", todayRect},
+				{"Next month", nextRect},
+			} {
+				if pair.r.X < calNode.Bounds.X+15 || pair.r.X+pair.r.W > calNode.Bounds.X+calNode.Bounds.W-15 {
+					t.Fatalf("%gx%g: header %q %+v encroaches calendar card padding %+v", vp[0], vp[1], pair.name, pair.r, calNode.Bounds)
+				}
+			}
+			if math.Abs(float64(titleRect.Center().Y-todayRect.Center().Y)) > 4 ||
+				titleRect.X+titleRect.W > prevRect.X+0.5 ||
+				prevRect.X+prevRect.W > todayRect.X+0.5 ||
+				todayRect.X+todayRect.W > nextRect.X+0.5 {
+				t.Fatalf("%gx%g: calendar header row misaligned/overlapping: title=%+v prev=%+v today=%+v next=%+v",
+					vp[0], vp[1], titleRect, prevRect, todayRect, nextRect)
+			}
+			var prevColRight float32 = -1
+			for _, wd := range weekdays {
+				colNode, ok := tt.AccessByRole(ui.RoleColumnHeader, wd)
+				if !ok {
+					t.Fatalf("%gx%g: missing weekday header %q", vp[0], vp[1], wd)
+				}
+				if colNode.Bounds.W < 28 || colNode.Bounds.X+colNode.Bounds.W > calNode.Bounds.X+calNode.Bounds.W-15 {
+					t.Fatalf("%gx%g: weekday %q %+v clipped/overflows calendar %+v", vp[0], vp[1], wd, colNode.Bounds, calNode.Bounds)
+				}
+				if prevColRight >= 0 && colNode.Bounds.X < prevColRight-0.5 {
+					t.Fatalf("%gx%g: weekday %q %+v overlaps previous column right %.1f", vp[0], vp[1], wd, colNode.Bounds, prevColRight)
+				}
+				prevColRight = colNode.Bounds.X + colNode.Bounds.W
+			}
+			for _, dayName := range []string{"October 3, 2026", "October 10, 2026", "October 17, 2026", "October 31, 2026"} {
+				btn, ok := tt.AccessByRole(ui.RoleButton, dayName)
+				if !ok {
+					t.Fatalf("%gx%g: missing Saturday/end day %q", vp[0], vp[1], dayName)
+				}
+				if btn.Bounds.W < 26 || math.Abs(float64(btn.Bounds.W-btn.Bounds.H)) > 1.0 ||
+					btn.Bounds.X+btn.Bounds.W > calNode.Bounds.X+calNode.Bounds.W-15 {
+					t.Fatalf("%gx%g: day %q %+v clipped/distorted in calendar %+v", vp[0], vp[1], dayName, btn.Bounds, calNode.Bounds)
+				}
+			}
+		}
+	})
+
+	t.Run("TeamAccessMembersTableZeroClip", func(t *testing.T) {
+		for _, vp := range [][2]float32{{1440, 900}, {640, 900}} {
+			tt := ui.NewTesterWith(func() {
+				gallery.ViewWith(gallery.Options{Section: "Blocks", Page: "TeamAccess"})
+			}, vp[0], vp[1], ui.TesterOptions{ReduceMotion: true})
+			checkRetained(t, tt)
+			tt.Frame()
+
+			tblNode, okT := tt.AccessByRole(ui.RoleTable, "Team members")
+			if !okT {
+				t.Fatalf("%gx%g: missing Team members table", vp[0], vp[1])
+			}
+			if vp[0] < 700 {
+				// Narrow viewport uses tableViewport horizontal ScrollArea; scroll right on the header so Actions is in view.
+				if hdr, okH := tt.AccessByRole(ui.RoleColumnHeader, "Role"); okH {
+					tt.Scroll(hdr.Bounds.Center(), 500, 0)
+					tt.Advance(time.Second)
+				}
+			}
+			roleCol, okRC := tt.AccessByRole(ui.RoleColumnHeader, "Role")
+			statusCol, okSC := tt.AccessByRole(ui.RoleColumnHeader, "Status")
+			actionsCol, okAC := tt.AccessByRole(ui.RoleColumnHeader, "Actions")
+			if !okRC || !okSC || !okAC {
+				t.Fatalf("%gx%g: missing column headers role=%v status=%v actions=%v", vp[0], vp[1], okRC, okSC, okAC)
+			}
+
+			for _, member := range []string{"Elena Rostova", "Marcus Chen", "Sora Takahashi", "Devon Brooks"} {
+				sel, ok := tt.AccessByRole(ui.RolePopUpButton, "Role for "+member)
+				if !ok {
+					t.Fatalf("%gx%g: missing Role selector for %s", vp[0], vp[1], member)
+				}
+				if sel.Bounds.W < 110 || sel.Bounds.X < roleCol.Bounds.X+9.5 || sel.Bounds.X+sel.Bounds.W > roleCol.Bounds.X+roleCol.Bounds.W-9.5 {
+					t.Fatalf("%gx%g: Role selector for %s %+v clipped or missing cell padding in Role column %+v", vp[0], vp[1], member, sel.Bounds, roleCol.Bounds)
+				}
+				if sel.Bounds.X+sel.Bounds.W > statusCol.Bounds.X+0.5 {
+					t.Fatalf("%gx%g: Role selector for %s %+v overlaps Status column %+v", vp[0], vp[1], member, sel.Bounds, statusCol.Bounds)
+				}
+			}
+
+			resend, okR := tt.AccessByRole(ui.RoleButton, "Resend Devon Brooks")
+			if !okR {
+				t.Fatalf("%gx%g: missing Resend Devon Brooks button", vp[0], vp[1])
+			}
+			var removeButtons []ui.AccessInfo
+			for _, info := range tt.AccessAll() {
+				if info.Role == ui.RoleButton && info.Name == "Remove" &&
+					info.Bounds.Y >= tblNode.Bounds.Y && info.Bounds.Y+info.Bounds.H <= tblNode.Bounds.Y+tblNode.Bounds.H+0.5 {
+					removeButtons = append(removeButtons, info)
+				}
+			}
+			if len(removeButtons) != 3 {
+				t.Fatalf("%gx%g: expected 3 Remove buttons in Team members table, got %d", vp[0], vp[1], len(removeButtons))
+			}
+			// Align: End row must have slack on the left (>= 10px cell pad + > 0.5px slack) so right edge is never clipped.
+			if resend.Bounds.W < 58 || resend.Bounds.X <= actionsCol.Bounds.X+10.5 || resend.Bounds.X+resend.Bounds.W > actionsCol.Bounds.X+actionsCol.Bounds.W-9.5 {
+				t.Fatalf("%gx%g: Resend button %+v clipped in Actions %+v", vp[0], vp[1], resend.Bounds, actionsCol.Bounds)
+			}
+			matchedInvitedRemove := false
+			for _, rem := range removeButtons {
+				if rem.Bounds.W < 64 || rem.Bounds.X <= actionsCol.Bounds.X+10.5 ||
+					rem.Bounds.X+rem.Bounds.W > actionsCol.Bounds.X+actionsCol.Bounds.W-9.5 ||
+					rem.Bounds.X+rem.Bounds.W > tblNode.Bounds.X+tblNode.Bounds.W+0.5 {
+					t.Fatalf("%gx%g: Remove button %+v clipped outside Actions %+v / table %+v", vp[0], vp[1], rem.Bounds, actionsCol.Bounds, tblNode.Bounds)
+				}
+				if math.Abs(float64(rem.Bounds.Center().Y-resend.Bounds.Center().Y)) < 6 {
+					matchedInvitedRemove = true
+					if resend.Bounds.X+resend.Bounds.W > rem.Bounds.X+0.5 {
+						t.Fatalf("%gx%g: Resend %+v overlaps Remove %+v", vp[0], vp[1], resend.Bounds, rem.Bounds)
+					}
+				}
+			}
+			if !matchedInvitedRemove {
+				t.Fatalf("%gx%g: could not match Remove button on Invited row with Resend %+v", vp[0], vp[1], resend.Bounds)
+			}
+		}
+	})
+
+	t.Run("SiblingCalendarsAndTablesZeroClip", func(t *testing.T) {
+		// 1. Standalone Calendar and RangeCalendar on mobile 390px viewport.
+		for _, page := range []string{"Calendar", "RangeCalendar"} {
+			tt := ui.NewTesterWith(func() {
+				gallery.ViewWith(gallery.Options{Section: "Components", Page: page})
+			}, 390, 844, ui.TesterOptions{ReduceMotion: true})
+			checkRetained(t, tt)
+			tt.Frame()
+			for _, wd := range []string{"Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"} {
+				colNode, ok := tt.AccessByRole(ui.RoleColumnHeader, wd)
+				if !ok || colNode.Bounds.W <= 0 || colNode.Bounds.X+colNode.Bounds.W > 390 {
+					t.Fatalf("%s at 390px: weekday %q out of bounds: ok=%v bounds=%+v", page, wd, ok, colNode.Bounds)
+				}
+			}
+		}
+
+		// 2. EnvSecretsManager table actions (Show + Copy + Delete).
+		envTT := ui.NewTesterWith(func() {
+			gallery.ViewWith(gallery.Options{Section: "Blocks", Page: "EnvSecretsManager"})
+		}, 1440, 900, ui.TesterOptions{ReduceMotion: true})
+		checkRetained(t, envTT)
+		envTT.Frame()
+		envTbl, okET := envTT.AccessByRole(ui.RoleTable, "Environment variables table")
+		envAct, okEA := envTT.AccessByRole(ui.RoleColumnHeader, "Actions")
+		if !okET || !okEA {
+			t.Fatalf("EnvSecretsManager missing table=%v or Actions=%v", okET, okEA)
+		}
+		for _, info := range envTT.AccessAll() {
+			if info.Role == ui.RoleButton && info.Bounds.Y >= envTbl.Bounds.Y && info.Bounds.Y+info.Bounds.H <= envTbl.Bounds.Y+envTbl.Bounds.H+0.5 {
+				if info.Bounds.W < 36 || info.Bounds.X <= envAct.Bounds.X+10.5 || info.Bounds.X+info.Bounds.W > envAct.Bounds.X+envAct.Bounds.W-9.5 {
+					t.Fatalf("EnvSecretsManager action %q %+v clipped in Actions %+v", info.Name, info.Bounds, envAct.Bounds)
+				}
+			}
+		}
+
+		// 3. MarketTerminal Positions & Orders action buttons.
+		portTT := ui.NewTesterWith(func() {
+			gallery.ViewWith(gallery.Options{Section: "Screens", Page: "MarketTerminal"})
+		}, 1440, 900, ui.TesterOptions{ReduceMotion: true})
+		checkRetained(t, portTT)
+		portTT.Frame()
+		clickInStage(t, portTT, "Positions")
+		portTT.Frame()
+		posTbl, okPT := portTT.AccessByRole(ui.RoleTable, "Portfolio positions")
+		posAct, okPA := portTT.AccessByRole(ui.RoleColumnHeader, "Action")
+		if !okPT || !okPA {
+			t.Fatalf("MarketTerminal missing Positions table=%v or Action=%v", okPT, okPA)
+		}
+		for _, info := range portTT.AccessAll() {
+			if info.Role == ui.RoleButton && strings.HasPrefix(info.Name, "Trade ") &&
+				info.Bounds.Y >= posTbl.Bounds.Y && info.Bounds.Y+info.Bounds.H <= posTbl.Bounds.Y+posTbl.Bounds.H+0.5 {
+				if info.Bounds.W < 58 || info.Bounds.X <= posAct.Bounds.X+10.5 || info.Bounds.X+info.Bounds.W > posAct.Bounds.X+posAct.Bounds.W-9.5 {
+					t.Fatalf("MarketTerminal action %q %+v clipped in Action %+v", info.Name, info.Bounds, posAct.Bounds)
+				}
+			}
+		}
+		clickInStage(t, portTT, "Orders")
+		portTT.Frame()
+		ordTbl, okOT := portTT.AccessByRole(ui.RoleTable, "Orders ledger")
+		ordAct, okOA := portTT.AccessByRole(ui.RoleColumnHeader, "Actions")
+		if !okOT || !okOA {
+			t.Fatalf("MarketTerminal missing Orders table=%v or Actions=%v", okOT, okOA)
+		}
+		for _, info := range portTT.AccessAll() {
+			if info.Role == ui.RoleButton && (strings.HasPrefix(info.Name, "Fill ") || strings.HasPrefix(info.Name, "Cancel ")) &&
+				info.Bounds.Y >= ordTbl.Bounds.Y && info.Bounds.Y+info.Bounds.H <= ordTbl.Bounds.Y+ordTbl.Bounds.H+0.5 {
+				if info.Bounds.W < 40 || info.Bounds.X <= ordAct.Bounds.X+10.5 || info.Bounds.X+info.Bounds.W > ordAct.Bounds.X+ordAct.Bounds.W-9.5 {
+					t.Fatalf("MarketTerminal action %q %+v clipped in Actions %+v", info.Name, info.Bounds, ordAct.Bounds)
+				}
+			}
+		}
+	})
 }
