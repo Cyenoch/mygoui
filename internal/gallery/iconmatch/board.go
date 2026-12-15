@@ -19,6 +19,8 @@ type Board struct {
 	ink       byte
 }
 
+func (b *Board) Drawing() bool { return b.state == drawing }
+
 func (b *Board) save() {
 	if len(b.history) == 128 {
 		b.history = b.history[1:]

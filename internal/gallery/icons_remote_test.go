@@ -43,6 +43,7 @@ func TestStaleCollection(t *testing.T) {
 }
 
 func TestCrossCollectionSearch(t *testing.T) {
+	isolateAssetCache(t)
 	api := iconAPI{get: func(_ context.Context, endpoint string, _ int) (webResponse, error) {
 		switch endpoint {
 		case apiBase + "search?query=ice+cream&limit=64":

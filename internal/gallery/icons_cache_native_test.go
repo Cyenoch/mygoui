@@ -20,6 +20,8 @@ func isolateIcons(t *testing.T) {
 		t.Setenv(k, t.TempDir())
 	}
 }
+
+func isolateAssetCache(t *testing.T) { isolateIcons(t) }
 func TestIconCacheEviction(t *testing.T) {
 	isolateIcons(t)
 	data := []byte(`{"prefix":"test"}`)

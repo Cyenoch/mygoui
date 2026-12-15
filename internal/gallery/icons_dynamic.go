@@ -110,6 +110,7 @@ func collectionButton(g *galleryState) {
 }
 func iconWorkspace(g *galleryState, builtin *iconIndex) {
 	store := builtin.openStore()
+	semantic := semanticResource(g.iconQuery)
 	ui.DynamicOn(g.iconScope.Get, func(scope string) {
 		switch scope {
 		case "":
@@ -125,9 +126,9 @@ func iconWorkspace(g *galleryState, builtin *iconIndex) {
 					}
 				})
 			}
-			ui.Show(resolved, func() { renderIconGrid(g, builtin, store) })
+			ui.Show(resolved, func() { renderIconGrid(g, builtin, store, semantic) })
 		case overview:
-			collectionOverview(g, store, builtin)
+			collectionOverview(g, store, builtin, semantic)
 		default:
 			state, start := iconLoader()
 			retry := func() { start(scope, "", 0) }
@@ -144,7 +145,7 @@ func iconWorkspace(g *galleryState, builtin *iconIndex) {
 					if st.phase == stale {
 						loadError(st.err, retry)
 					}
-					renderIconGrid(g, st.data.index, store)
+					renderIconGrid(g, st.data.index, store, semantic)
 				}
 			})
 		}

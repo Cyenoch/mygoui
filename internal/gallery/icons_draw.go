@@ -107,7 +107,6 @@ func (v *iconStudio) drawPanel() {
 	compact := func() bool { return v.window.Size().Get().Width < 850 }
 	hits := ui.NewSignalFunc([]int(nil), slices.Equal)
 	var rank iconmatch.Ranking
-	var last time.Time
 	refresh := func() {
 		st := v.shapes.Peek()
 		if st.index == nil {
@@ -115,25 +114,102 @@ func (v *iconStudio) drawPanel() {
 			hits.Set(nil)
 			return
 		}
-		hits.Set(rank.Match(st.index, &v.board.Pixels, v.results.Peek().allowed.has))
-		last = v.window.Now()
+		results := v.results.Peek()
+		matches := rank.Match(st.index, &v.board.Pixels, results.allowed.has)
+		if len(matches) > 1 && v.state.iconQuery.Peek() != "" {
+			visual := make([]string, len(matches))
+			for j, i := range matches {
+				visual[j] = v.ids[i]
+			}
+			for j, id := range jointMatches(results.ids[:min(256, len(results.ids))], visual) {
+				matches[j] = v.byID[id]
+			}
+		}
+		hits.Set(matches)
 	}
+	v.sketchPad(compact, refresh, func() {}, func() {}, v.shapeProgress, func(canvas ui.Element) {
+		type matchInput struct {
+			done    int
+			allowed iconBits
+			edit    int
+			text    []string
+		}
+		ui.WatchFunc(func() matchInput {
+			results := v.results.Get()
+			var text []string
+			if v.state.iconQuery.Get() != "" {
+				text = results.ids[:min(256, len(results.ids))]
+			}
+			return matchInput{v.shapes.Get().done, results.allowed, v.edits.Get(), text}
+		}, func(a, b matchInput) {
+			if !slices.Equal(a.allowed, b.allowed) {
+				rank = iconmatch.Ranking{}
+			}
+			if a.edit != b.edit {
+				canvas.Repaint()
+			}
+			refresh()
+		}, func(a, b matchInput) bool {
+			return a.done == b.done && a.edit == b.edit && slices.Equal(a.allowed, b.allowed) && slices.Equal(a.text, b.text)
+		})
+		ui.Column().Style(s.MinWidth(0), s.Grow(1), s.Gap(6), s.Justify(s.Center), s.When(compact, s.Width(s.Fill), s.Grow(0), s.MinHeight(174))).Children(func() {
+			ui.Show(func() bool { st := v.shapes.Get(); return st.phase == shapeIndexing && len(hits.Get()) > 0 }, func() {
+				ui.Text(func() string {
+					return "Live · " + formatIntComma(v.shapes.Get().done) + "/" + formatIntComma(len(v.ids))
+				}).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.FontFeatures("tnum"))
+			})
+			ui.Show(func() bool { return len(hits.Get()) > 0 }, func() {
+				for row := range 3 {
+					ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Width(s.Fill), s.Gap(4)).Children(func() {
+						for col := range 4 {
+							pos := row*4 + col
+							ui.Box().BaseStyle(s.Grow(1), s.Basis(0), s.MinWidth(0)).Children(func() {
+								ui.DynamicOn(func() int {
+									ids := hits.Get()
+									if pos < len(ids) {
+										return ids[pos]
+									}
+									return -1
+								}, func(i int) {
+									if i >= 0 {
+										v.matchCell(v.items[i], compact)
+									}
+								})
+							})
+						}
+					})
+				}
+			}, func() {
+				ui.Show(func() bool { return len(v.results.Get().ids) > 0 }, func() {
+					ui.Text("Sketch an icon").Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.TextAlign(s.Center), s.Width(s.Fill))
+				})
+			})
+		})
+	})
+}
+
+func (v *iconStudio) sketchPad(compact func() bool, refresh, interrupt, settled, progress func(), beside func(ui.Element)) {
+	var last time.Time
 	loop := ui.OnFrame(func(f ui.Frame) bool {
 		if f.Now.Sub(last) < 50*time.Millisecond {
 			return true
 		}
 		refresh()
+		last = f.Now
 		return false
 	})
 	loop.Stop()
 	ui.OnCleanup(func() { loop.Stop(); v.board.Cancel() })
 	var canvas ui.Element
-	finish := func() { loop.Stop(); canvas.Repaint(); refresh() }
+	finish := func() { loop.Stop(); canvas.Repaint(); refresh(); settled() }
 	radius := ui.NewSignal(4)
 	erase := ui.NewSignal(false)
 	size := func() float32 {
 		if compact() {
 			return min(216, v.window.Size().Get().Height*.26)
+		}
+		if beside == nil {
+			return 320
 		}
 		return 244
 	}
@@ -151,17 +227,25 @@ func (v *iconStudio) drawPanel() {
 			v.tool("Clear drawing", lucide.Trash2(), nil, func() { v.board.Clear(); finish() })
 			v.tool("Close drawing", lucide.X(), nil, func() { v.setPanel(browseIcons) })
 		})
-		v.shapeProgress()
+		progress()
 		ui.Row().Style(s.Direction(s.Horizontal), s.Width(s.Fill), s.Gap(14), s.Align(s.Center), s.When(compact, s.Direction(s.Vertical), s.Gap(8))).Children(func() {
 			canvas = ui.Box().Label("Drawing canvas").Style(s.Size(size), s.NoShrink(true), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(10), s.Overflow(s.Clip))
-			canvas.Draw(func(p *ui.Painter, r ui.Rect) { paintSketch(p, r, &v.board.Pixels) })
+			canvas.Draw(func(p *ui.Painter, r ui.Rect) {
+				if beside == nil {
+					paintCheckerboardCells(p, r, 12, s.Palette.Surface, s.Palette.SurfaceHover)
+				}
+				paintSketch(p, r, &v.board.Pixels)
+			})
 			canvas.OnPointer(func(e ui.PointerEvent) {
 				bounds := canvas.Bounds()
 				const side = iconmatch.Side
 				point := iconmatch.Point{X: min(side-1, max(0, int(e.X*side/bounds.W))), Y: min(side-1, max(0, int(e.Y*side/bounds.H)))}
 				switch e.Kind {
 				case ui.PointerPress:
+					interrupt()
 					v.board.Begin(point, radius.Peek(), erase.Peek())
+					refresh()
+					last = v.window.Now()
 				case ui.PointerMove:
 					if !v.board.Move(point) {
 						return
@@ -180,57 +264,9 @@ func (v *iconStudio) drawPanel() {
 				canvas.Repaint()
 				loop.Start()
 			})
-			type matchInput struct {
-				done    int
-				allowed iconBits
-				edit    int
+			if beside != nil {
+				beside(canvas)
 			}
-			ui.WatchFunc(func() matchInput {
-				return matchInput{v.shapes.Get().done, v.results.Get().allowed, v.edits.Get()}
-			}, func(a, b matchInput) {
-				if !slices.Equal(a.allowed, b.allowed) {
-					rank = iconmatch.Ranking{}
-				}
-				if a.edit != b.edit {
-					canvas.Repaint()
-				}
-				refresh()
-			}, func(a, b matchInput) bool {
-				return a.done == b.done && a.edit == b.edit && slices.Equal(a.allowed, b.allowed)
-			})
-			ui.Column().Style(s.MinWidth(0), s.Grow(1), s.Gap(6), s.Justify(s.Center), s.When(compact, s.Width(s.Fill), s.Grow(0), s.MinHeight(174))).Children(func() {
-				ui.Show(func() bool { st := v.shapes.Get(); return st.phase == shapeIndexing && len(hits.Get()) > 0 }, func() {
-					ui.Text(func() string {
-						return "Live · " + formatIntComma(v.shapes.Get().done) + "/" + formatIntComma(len(v.ids))
-					}).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.FontFeatures("tnum"))
-				})
-				ui.Show(func() bool { return len(hits.Get()) > 0 }, func() {
-					for row := range 3 {
-						ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Width(s.Fill), s.Gap(4)).Children(func() {
-							for col := range 4 {
-								pos := row*4 + col
-								ui.Box().BaseStyle(s.Grow(1), s.Basis(0), s.MinWidth(0)).Children(func() {
-									ui.DynamicOn(func() int {
-										ids := hits.Get()
-										if pos < len(ids) {
-											return ids[pos]
-										}
-										return -1
-									}, func(i int) {
-										if i >= 0 {
-											v.matchCell(v.items[i], compact)
-										}
-									})
-								})
-							}
-						})
-					}
-				}, func() {
-					ui.Show(func() bool { return len(v.results.Get().ids) > 0 }, func() {
-						ui.Text("Sketch an icon").Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.TextAlign(s.Center), s.Width(s.Fill))
-					})
-				})
-			})
 		})
 	})
 }

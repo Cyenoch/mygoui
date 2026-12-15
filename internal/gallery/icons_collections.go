@@ -2,7 +2,6 @@ package gallery
 
 import (
 	"context"
-	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -13,9 +12,12 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func collectionOverview(g *galleryState, store iconStore, builtin *iconIndex) {
+func collectionOverview(g *galleryState, store iconStore, builtin *iconIndex, semantic *ui.Signal[*semanticIndex]) {
 	w := ui.Current()
 	directory, start := iconLoader()
+	v := &iconStudio{iconIndex: builtin, iconStore: store, state: g, window: w, panel: ui.NewSignal(browseIcons)}
+	v.setupShapes()
+	v.startShapes()
 	retry := func() { start(overview, "", 0) }
 	ui.OnCleanup(w.After(0, retry))
 	ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Padding(16), s.Gap(14)).Children(func() {
@@ -31,6 +33,7 @@ func collectionOverview(g *galleryState, store iconStore, builtin *iconIndex) {
 				}
 				return ""
 			}).Style(s.FontSize(14), s.TextColor(s.Palette.TextMuted))
+			v.tool("Draw to Match", lucide.PencilLine(), v.sketching, v.togglePanel(drawIcons))
 			kit.SearchInput(g.iconQuery, kit.InputOptions{Label: "Search all collections", Placeholder: "Search all icons", Style: []s.Attr{s.Height(44), s.Grow(1), s.Basis(280), s.MinWidth(0)}}).MaxLength(maxQueryRunes)
 		})
 		open := func(p, id string) {
@@ -40,51 +43,38 @@ func collectionOverview(g *galleryState, store iconStore, builtin *iconIndex) {
 			}
 			g.applyRoute(route{section: "Icons", scope: p, id: id})
 		}
-		ui.DynamicOn(func() string { return strings.TrimSpace(g.iconQuery.Get()) }, func(q string) {
-			if q != "" {
-				search, submit := iconLoader()
-				limit := 64
-				run := func() { submit(fmt.Sprintf("%s/%d", q, limit), q, limit) }
-				ui.OnCleanup(w.After(250*time.Millisecond, run))
-				ui.DynamicOn(search.Get, func(st loadState) {
-					switch st.phase {
-					case failed:
-						loadError(st.err, run)
-					case ready:
-						if len(st.data.hits) == 0 {
-							kit.EmptyState("No icons found", kit.NoticeOptions{Description: "Try English or search Lucide for Chinese terms.", Override: kit.Override{Trailing: func() {
-								kit.Button("Search Lucide", kit.ButtonOptions{}).OnClick(func() { g.applyRoute(route{section: "Icons", query: q}) })
-							}}})
-							return
+		text := v.allText(semantic)
+		ui.Show(v.sketching, func() { v.allDraw(text, open) }, func() {
+			ui.Show(func() bool { return strings.TrimSpace(g.iconQuery.Get()) != "" }, func() {
+				keys := ui.NewMemoFunc(func() []string { return text.Get().keys }, slices.Equal)
+				ui.Show(func() bool { return len(keys.Get()) > 0 }, func() { v.searchGrid(keys, open) }, func() {
+					ui.Text(func() string {
+						if text.Get().phase == fetching {
+							return "Searching…"
 						}
-						searchGrid(st.data.hits, builtin, store, open)
-						if limit == 64 && len(st.data.hits) >= 64 {
-							kit.Button("Load more", kit.ButtonOptions{Variant: kit.Secondary}).OnClick(func() { limit = 128; run() })
-						}
-					default:
-						ui.Text("Searching…")
-					}
+						return "No icons found"
+					})
 				})
-				return
-			}
-			ui.DynamicOn(directory.Get, func(st loadState) {
-				if st.phase == failed || st.phase == stale {
-					loadError(st.err, retry)
-				}
-				entries := map[string]collectionInfo{}
-				if st.data != nil {
-					for k, v := range st.data.directory {
-						entries[k] = v
+			}, func() {
+				ui.DynamicOn(directory.Get, func(st loadState) {
+					if st.phase == failed || st.phase == stale {
+						loadError(st.err, retry)
 					}
-				}
-				local := entries["lucide"]
-				local.Name = "Lucide"
-				local.Author.Name = "Lucide contributors"
-				local.License.SPDX = "ISC / MIT"
-				local.Total = len(builtin.ids)
-				local.Samples = []string{"house", "search", "camera", "star", "heart", "layers"}
-				entries["lucide"] = local
-				collectionGrid(entries, store, builtin, open)
+					entries := map[string]collectionInfo{}
+					if st.data != nil {
+						for k, v := range st.data.directory {
+							entries[k] = v
+						}
+					}
+					local := entries["lucide"]
+					local.Name = "Lucide"
+					local.Author.Name = "Lucide contributors"
+					local.License.SPDX = "ISC / MIT"
+					local.Total = len(builtin.ids)
+					local.Samples = []string{"house", "search", "camera", "star", "heart", "layers"}
+					entries["lucide"] = local
+					collectionGrid(entries, store, builtin, open)
+				})
 			})
 		})
 	})
@@ -298,23 +288,52 @@ func fetchPreviews(ctx context.Context, w *ui.Context, prefix string, ids []stri
 		}
 	}()
 }
-func searchGrid(hits []IconKey, builtin *iconIndex, store iconStore, open func(string, string)) {
+func (v *iconStudio) searchGrid(keys *ui.Memo[[]string], open func(string, string)) {
 	w := ui.Current()
 	ctx, stop := context.WithCancel(context.Background())
 	ui.OnCleanup(stop)
-	keys := make([]string, len(hits))
-	for i, k := range hits {
-		keys[i] = k.String()
-	}
 	pending := map[string][]string{}
 	signals := map[string]*ui.Signal[*drawing]{}
+	type previewBatch struct {
+		keys []string
+		stop context.CancelFunc
+	}
+	var batches []previewBatch
+	ui.WatchFunc(keys.Get, func(next, _ []string) {
+		for key := range signals {
+			if !slices.Contains(next, key) {
+				delete(signals, key)
+			}
+		}
+		batches = slices.DeleteFunc(batches, func(batch previewBatch) bool {
+			for _, key := range batch.keys {
+				if signals[key] != nil {
+					return false
+				}
+			}
+			batch.stop()
+			return true
+		})
+	}, slices.Equal)
 	var cancel func()
 	flush := func() {
 		for p, ids := range pending {
-			fetchPreviews(ctx, w, p, ids, func(result map[string]drawing) {
+			ids = slices.DeleteFunc(ids, func(id string) bool { return signals[p+":"+id] == nil })
+			if len(ids) == 0 {
+				continue
+			}
+			job, cancelBatch := context.WithCancel(ctx)
+			var active []string
+			for _, id := range ids {
+				active = append(active, p+":"+id)
+			}
+			batches = append(batches, previewBatch{active, cancelBatch})
+			fetchPreviews(job, w, p, ids, func(result map[string]drawing) {
 				for _, id := range ids {
 					d := result[id]
-					signals[p+":"+id].Set(&d)
+					if signal := signals[p+":"+id]; signal != nil {
+						signal.Set(&d)
+					}
 				}
 			})
 		}
@@ -325,13 +344,50 @@ func searchGrid(hits []IconKey, builtin *iconIndex, store iconStore, open func(s
 			cancel()
 		}
 	})
-	activate := func(key string) { p, id, _ := strings.Cut(key, ":"); open(p, id) }
+	selected := ui.NewSignal("")
+	activate := selected.Set
+	ui.DynamicOn(selected.Get, func(key string) {
+		if key == "" {
+			return
+		}
+		p, id, _ := strings.Cut(key, ":")
+		show := ui.NewSignal(true)
+		ui.Watch(show.Get, func(on, _ bool) {
+			if !on {
+				selected.Set("")
+			}
+		})
+		signal := signals[key]
+		kit.Dialog(show, kit.ModalOptions{Label: "Icon details", Title: id, Description: p, Style: []s.Attr{s.Width(350)}}, func() {
+			ui.Row().Style(s.Width(s.Fill), s.Height(140), s.Justify(s.Center), s.Align(s.Center)).Children(func() {
+				if signal != nil {
+					ui.DynamicOn(signal.Get, func(d *drawing) {
+						if d != nil {
+							sampleGraphic(*d, 96)
+						}
+					})
+				} else if ic := v.item(id); p == "lucide" && ic.SVG != nil {
+					sampleGraphic(drawing{svg: ic.SVG(), mono: true}, 96)
+				}
+			})
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
+				v.libraryActions(key, key, 36)
+				v.button("Copy ID", func() { v.copy("ID", key, "") })
+				if signal != nil {
+					ui.Show(func() bool { return signal.Get() != nil && signal.Get().raw != "" }, func() { v.button("Copy SVG", func() { v.copy("SVG", signal.Peek().raw, "") }) })
+				} else if p == "lucide" {
+					v.button("Copy SVG", func() { v.copy("SVG", v.item(id).Source, id) })
+				}
+			})
+			kit.Button("Open collection", kit.ButtonOptions{}).Style(s.Width(s.Fill)).OnClick(func() { open(p, id) })
+		})
+	})
 	grid := ui.GridView(keys, func(key string) string { return key }, func(key string, row ui.ListRow) {
 		row.Element().Style(s.Direction(s.Vertical), s.Gap(10), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer), s.Radius(10), s.Hover(s.Background(s.Palette.SurfaceHover))).OnClick(func() { activate(key) })
 		p, id, _ := strings.Cut(key, ":")
 		if p == "lucide" {
 			var d drawing
-			if ic := builtin.item(id); ic.SVG != nil {
+			if ic := v.item(id); ic.SVG != nil {
 				d = drawing{svg: ic.SVG(), mono: true}
 			}
 			sampleGraphic(d, 32)
@@ -344,7 +400,7 @@ func searchGrid(hits []IconKey, builtin *iconIndex, store iconStore, open func(s
 				if cancel != nil {
 					cancel()
 				}
-				cancel = w.After(time.Millisecond, flush)
+				cancel = w.After(45*time.Millisecond, flush)
 			}
 			ui.DynamicOn(signal.Get, func(d *drawing) {
 				if d != nil {
@@ -354,13 +410,13 @@ func searchGrid(hits []IconKey, builtin *iconIndex, store iconStore, open func(s
 		}
 		ui.Text(key).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Width(s.Fill), s.TextAlign(s.Center))
 		if p == "lucide" {
-			id = builtin.canonical(id)
+			id = v.canonical(id)
 			if id == "" {
 				return
 			}
 			key = "lucide:" + id
 		}
-		ui.Row().Style(s.Direction(s.Horizontal), s.Gap(10)).Children(func() { store.libraryActions(key, key, 28) })
+		ui.Row().Style(s.Direction(s.Horizontal), s.Gap(10)).Children(func() { v.libraryActions(key, key, 28) })
 	}).CellSize(145, 118).ItemLabel(func(k string) string { return k }).OnActivate(activate).Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Gap(6))
 	iconScrollFade(grid.Element, false)
 }

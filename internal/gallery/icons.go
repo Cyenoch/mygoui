@@ -49,7 +49,7 @@ type iconStudio struct {
 	pauseShapes        func()
 }
 
-func renderIconGrid(g *galleryState, c *iconIndex, store iconStore) {
+func renderIconGrid(g *galleryState, c *iconIndex, store iconStore, semantic *ui.Signal[*semanticIndex]) {
 	w := ui.Current()
 	width := "2"
 	if c.pack != nil {
@@ -69,6 +69,7 @@ func renderIconGrid(g *galleryState, c *iconIndex, store iconStore) {
 		v.dynamic = map[string]iconPreview{}
 		v.deferCell = v.cellQueue()
 	}
+	dense := ui.NewMemoFunc(func() []string { return semantic.Get().keys(strings.TrimSpace(g.iconQuery.Get()), c.prefix) }, slices.Equal)
 	v.results = ui.NewMemoFunc(func() iconResults {
 		var scope []string
 		switch v.scope.Get() {
@@ -79,7 +80,7 @@ func renderIconGrid(g *galleryState, c *iconIndex, store iconStore) {
 		case "Legacy":
 			scope = c.legacy
 		}
-		return c.filter(g.iconQuery.Get(), g.iconGroup.Get(), scope)
+		return c.hybrid(g.iconQuery.Get(), g.iconGroup.Get(), scope, dense.Get())
 	}, nil)
 	v.setupShapes()
 	phone := func() bool { return w.Size().Get().Width < 600 }

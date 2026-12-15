@@ -33,7 +33,12 @@ func fetchIconData(ctx context.Context, endpoint string, limit int) (webResponse
 	return r, err
 }
 
-var shapeKey = regexp.MustCompile(`^shapes\.[0-9a-f]{64}$`)
+var shapeKey = regexp.MustCompile(`^(shapes|asset|preview)\.[0-9a-f]{64}$`)
+
+func binaryKey(key string) bool {
+	prefix, ok := strings.CutPrefix(key, "ids.")
+	return ok && validPrefix(prefix) || shapeKey.MatchString(key)
+}
 
 func cachePath(key string) (string, error) {
 	dir, err := os.UserCacheDir()
@@ -41,7 +46,7 @@ func cachePath(key string) (string, error) {
 		return "", err
 	}
 	name := "directory.bin"
-	if shapeKey.MatchString(key) {
+	if binaryKey(key) {
 		name = key + ".bin"
 	} else if key != overview {
 		if !validPrefix(key) {
@@ -92,7 +97,7 @@ func cacheFiles() ([]os.FileInfo, error) {
 	}
 	var out []os.FileInfo
 	for _, f := range files {
-		if !f.Type().IsRegular() || f.Name() != "directory.bin" && cachedPrefix(f.Name()) == "" && !(strings.HasSuffix(f.Name(), ".bin") && shapeKey.MatchString(strings.TrimSuffix(f.Name(), ".bin"))) {
+		if !f.Type().IsRegular() || f.Name() != "directory.bin" && cachedPrefix(f.Name()) == "" && !(strings.HasSuffix(f.Name(), ".bin") && binaryKey(strings.TrimSuffix(f.Name(), ".bin"))) {
 			continue
 		}
 		info, err := f.Info()

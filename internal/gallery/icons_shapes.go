@@ -211,7 +211,7 @@ func (v *iconStudio) setupShapes() {
 			loaded(nil, fmt.Errorf("Empty collection"))
 			return
 		}
-		digest := fmt.Sprintf("%x", sha256.Sum256([]byte(sanitizerVersion+"\n"+v.prefix+"\n"+v.digest+"\n"+strings.Join(v.ids, "\n"))))
+		digest := v.shapeDigest()
 		go func() {
 			data, _, err := cached("shapes." + digest)
 			v.window.Post(func() {
@@ -220,6 +220,7 @@ func (v *iconStudio) setupShapes() {
 				}
 				if err == nil && data != nil {
 					if idx, e := iconmatch.Open(data, len(v.ids), digest); e == nil {
+						go v.saveShapeIDs(digest, st.generation)
 						cacheKey = ""
 						begin(idx)
 						return
@@ -242,10 +243,35 @@ func (v *iconStudio) setupShapes() {
 	})
 }
 
+func (c *iconIndex) shapeDigest() string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(sanitizerVersion+"\n"+c.prefix+"\n"+c.digest+"\n"+strings.Join(c.ids, "\n"))))
+}
+
 func (v *iconStudio) saveShapes(key string, data []byte, generation uint64) {
 	cacheMu.Lock()
 	err := cacheWrite(key, cacheBytes(data, time.Now()))
 	cacheMu.Unlock()
+	if err == nil {
+		v.saveShapeIDs(strings.TrimPrefix(key, "shapes."), generation)
+		return
+	}
+	v.shapeCacheError(err, generation)
+}
+
+// The overview needs only canonical names and descriptors, even for large SVG packs.
+func (v *iconStudio) saveShapeIDs(digest string, generation uint64) {
+	key := "ids." + v.prefix
+	if b, _, err := cached(key); err == nil && len(b) > 64 && string(b[:64]) == digest {
+		return
+	}
+	b := []byte(digest + "\n" + strings.Join(v.ids, "\n"))
+	cacheMu.Lock()
+	err := cacheWrite(key, cacheBytes(b, time.Now()))
+	cacheMu.Unlock()
+	v.shapeCacheError(err, generation)
+}
+
+func (v *iconStudio) shapeCacheError(err error, generation uint64) {
 	if err != nil {
 		v.window.Post(func() {
 			if v.shapes.Peek().generation == generation {

@@ -3,6 +3,7 @@ package gallery
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -35,6 +36,14 @@ type iconAPI struct {
 var remote = iconAPI{get: fetchIconData}
 
 func (api *iconAPI) request(ctx context.Context, endpoint string, limit int) (webResponse, error) {
+	r, err := api.download(ctx, endpoint, limit)
+	if err == nil && !bytes.HasPrefix(bytes.TrimSpace(r.body), []byte("{")) {
+		err = errors.New("invalid Iconify response")
+	}
+	return r, err
+}
+
+func (api *iconAPI) download(ctx context.Context, endpoint string, limit int) (webResponse, error) {
 	u, err := url.Parse(endpoint)
 	if err != nil {
 		return webResponse{}, err
@@ -71,8 +80,8 @@ func (api *iconAPI) request(ctx context.Context, endpoint string, limit int) (we
 	if r.status != 200 {
 		return r, fmt.Errorf("%s: HTTP %d", u.Host, r.status)
 	}
-	if len(r.body) > limit || !bytes.HasPrefix(bytes.TrimSpace(r.body), []byte("{")) {
-		return r, errors.New("invalid Iconify response")
+	if len(r.body) > limit {
+		return r, errors.New("oversized response")
 	}
 	return r, nil
 }
@@ -160,11 +169,7 @@ func (api *iconAPI) partial(ctx context.Context, prefix string, ids []string) (m
 		if n == 0 {
 			return nil, errors.New("oversized query")
 		}
-		r, err := api.request(ctx, endpoint, maxPack)
-		if err != nil {
-			return nil, err
-		}
-		p, err := decodePack(prefix, r.body)
+		p, err := api.previewPack(ctx, prefix, endpoint)
 		if err != nil {
 			return nil, err
 		}
@@ -181,4 +186,31 @@ func (api *iconAPI) partial(ctx context.Context, prefix string, ids []string) (m
 		return nil, errors.New("no static previews available for " + prefix)
 	}
 	return out, nil
+}
+
+func (api *iconAPI) previewPack(ctx context.Context, prefix, endpoint string) (*iconPack, error) {
+	key := fmt.Sprintf("preview.%x", sha256.Sum256([]byte(endpoint)))
+	b, stamp, err := cached(key)
+	if err == nil && b != nil && time.Since(stamp) < cacheTTL(prefix) {
+		if pack, e := decodePack(prefix, b); e == nil {
+			return pack, nil
+		}
+	}
+	r, err := api.request(ctx, endpoint, maxDirectory)
+	if err != nil {
+		return nil, err
+	}
+	pack, err := decodePack(prefix, r.body)
+	if err != nil {
+		return nil, err
+	}
+	cacheMu.Lock()
+	defer cacheMu.Unlock()
+	if err = ctx.Err(); err != nil {
+		return nil, err
+	}
+	if err = cacheWrite(key, cacheBytes(r.body, time.Now())); err != nil {
+		return nil, err
+	}
+	return pack, nil
 }

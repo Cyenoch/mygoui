@@ -6,7 +6,7 @@ import (
 	"errors"
 	"image"
 	"math"
-	"slices"
+	"math/bits"
 )
 
 //go:generate go run -tags iconmatch_generate generate.go
@@ -33,9 +33,10 @@ func Header(count int, digest string) []byte {
 
 type Index struct {
 	data    []byte
-	rows    [][2]feature
+	rows    []mask
+	ink     []uint16
 	ready   []bool
-	order   []int
+	order   []uint16
 	offset  int
 	skipped int
 }
@@ -92,7 +93,7 @@ type feature struct {
 }
 
 func newIndex(data []byte, count int) *Index {
-	return &Index{data: data, rows: make([][2]feature, count), ready: make([]bool, count), order: make([]int, 0, count)}
+	return &Index{data: data, rows: make([]mask, count), ink: make([]uint16, count), ready: make([]bool, count), order: make([]uint16, 0, count)}
 }
 
 func NewDynamic(count int, digest string) *Index {
@@ -128,10 +129,11 @@ func (idx *Index) Expand(i int) {
 	if d == (Descriptor{}) {
 		idx.skipped++
 	} else {
-		idx.rows[i] = [2]feature{expand(d, false), expand(d, true)}
+		f := expand(d, false)
+		idx.rows[i], idx.ink[i] = f.bitmap(), uint16(f.total)
 	}
 	idx.ready[i] = true
-	idx.order = append(idx.order, i)
+	idx.order = append(idx.order, uint16(i))
 }
 
 // Step expands a bounded batch from an existing MGIS file.
@@ -199,56 +201,126 @@ func (q *feature) score(f *feature) int {
 	return int(int64(gray)*100000/int64(q.norm*f.norm)) + int(int64(edge)*40000/int64(q.edgeNorm*f.edgeNorm)) - 4*aspect*aspect - min(10000, 35*max(ink, -ink))
 }
 
-// Ranking scores only newly published rows for an unchanged query and filter.
-// Each view owns one ranking and resets it when its filter changes.
+// Pooled ink levels and gradient signs use the mygoui-shapes IVF projection.
+type mask [4]uint64
+
+func (f *feature) bitmap() (m mask) {
+	for i := range 64 {
+		j := i/8*32 + i%8*2
+		gray := int(f.pixels[j]) + int(f.pixels[j+1]) + int(f.pixels[j+16]) + int(f.pixels[j+17])
+		level := gray * 200 / f.norm
+		if level > 30 {
+			m[0] |= 1 << i
+		}
+		if level > 58 {
+			m[1] |= 1 << i
+		}
+		if int(f.edges[i])*253/f.edgeNorm > 6 {
+			m[2] |= 1 << i
+		}
+		if int(f.edges[i+64])*253/f.edgeNorm > 6 {
+			m[3] |= 1 << i
+		}
+	}
+	return m
+}
+
+type candidate struct{ score, id int }
+
+func (a candidate) worse(b candidate) bool {
+	return a.score < b.score || a.score == b.score && a.id > b.id
+}
+
+// Ranking retains only the best coarse candidates as workers publish batches.
+// Each view resets it on filter changes. Canonical IDs break ties at both stages.
 type Ranking struct {
-	query       Descriptor
-	scores, ids [12]int
-	n, scanned  int
+	query      Descriptor
+	heap       [256]candidate
+	n, scanned int
+}
+
+func (r *Ranking) offer(c candidate) {
+	if r.n < len(r.heap) {
+		j := r.n
+		r.n++
+		for j > 0 && c.worse(r.heap[(j-1)/2]) {
+			r.heap[j] = r.heap[(j-1)/2]
+			j = (j - 1) / 2
+		}
+		r.heap[j] = c
+		return
+	}
+	if !r.heap[0].worse(c) {
+		return
+	}
+	j := 0
+	for 2*j+1 < r.n {
+		child := 2*j + 1
+		if child+1 < r.n && r.heap[child+1].worse(r.heap[child]) {
+			child++
+		}
+		if !r.heap[child].worse(c) {
+			break
+		}
+		r.heap[j] = r.heap[child]
+		j = child
+	}
+	r.heap[j] = c
 }
 
 func (idx *Index) Match(img *Raster, include func(int) bool) []int {
 	return new(Ranking).Match(idx, img, include)
 }
 func (r *Ranking) Match(idx *Index, img *Raster, include func(int) bool) []int {
-	d := img.Describe()
-	if d == (Descriptor{}) {
-		return nil
-	}
-	if d != r.query {
-		*r = Ranking{query: d}
-	}
-	q := expand(d, false)
-	return r.top(idx, &q, include, 12)
+	return r.top(idx, img.Describe(), include, 12)
 }
 func (idx *Index) Similar(i int, include func(int) bool) []int {
 	return new(Ranking).Similar(idx, i, include)
 }
 func (r *Ranking) Similar(idx *Index, i int, include func(int) bool) []int {
-	if idx.rows[i][0].total == 0 {
+	if !idx.Ready(i) {
 		return nil
 	}
-	return r.top(idx, &idx.rows[i][0], func(j int) bool { return j != i && (include == nil || include(j)) }, 6)
+	return r.top(idx, *idx.descriptor(i), func(j int) bool { return j != i && (include == nil || include(j)) }, 6)
 }
-func (r *Ranking) top(idx *Index, q *feature, include func(int) bool, k int) []int {
-	for _, i := range idx.order[r.scanned:] {
-		row := &idx.rows[i]
-		if row[0].total == 0 || include != nil && !include(i) {
+func (r *Ranking) top(idx *Index, d Descriptor, include func(int) bool, k int) []int {
+	if d == (Descriptor{}) {
+		return nil
+	}
+	if r.query != d {
+		*r = Ranking{query: d}
+	}
+	q := expand(d, false)
+	a := q.bitmap()
+	for _, id := range idx.order[r.scanned:] {
+		i := int(id)
+		if idx.ink[i] == 0 || include != nil && !include(i) {
 			continue
 		}
-		score := max(q.score(&row[0]), q.score(&row[1])-1200)
-		pos := r.n
-		for pos > 0 && (r.scores[pos-1] < score || r.scores[pos-1] == score && r.ids[pos-1] > i) {
+		m := idx.rows[i]
+		dist := bits.OnesCount64(a[0]^m[0]) + bits.OnesCount64(a[1]^m[1]) + bits.OnesCount64(a[2]^m[2]) + bits.OnesCount64(a[3]^m[3])
+		aspect := q.ratio - int(int8(idx.descriptor(i)[64]))
+		delta := q.total - int(idx.ink[i])
+		r.offer(candidate{-dist*95 - aspect*aspect - min(2500, 9*abs(delta)), i})
+	}
+	r.scanned = len(idx.order)
+	var scores [12]int
+	ids := make([]int, 0, k)
+	for _, c := range r.heap[:r.n] {
+		row := *idx.descriptor(c.id)
+		normal, shift := expand(row, false), expand(row, true)
+		score := max(q.score(&normal), q.score(&shift)-1200)
+		pos := len(ids)
+		for pos > 0 && (scores[pos-1] < score || scores[pos-1] == score && ids[pos-1] > c.id) {
 			pos--
 		}
 		if pos == k {
 			continue
 		}
-		r.n = min(k, r.n+1)
-		copy(r.scores[pos+1:r.n], r.scores[pos:])
-		copy(r.ids[pos+1:r.n], r.ids[pos:])
-		r.scores[pos], r.ids[pos] = score, i
+		ids = ids[:min(k, len(ids)+1)]
+		copy(scores[pos+1:], scores[pos:])
+		copy(ids[pos+1:], ids[pos:])
+		scores[pos], ids[pos] = score, c.id
 	}
-	r.scanned = len(idx.order)
-	return slices.Clone(r.ids[:r.n])
+	return ids
 }

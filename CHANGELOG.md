@@ -2,6 +2,13 @@
 
 All notable changes to **MyGo UI** are documented in this file.
 
+## [v0.5.10](https://github.com/Cyenoch/mygoui/compare/v0.5.9...v0.5.10) — 2026-12-15
+
+
+### Features
+
+- **icons:** Add 538k-icon neural Draw to Match, bilingual search and a compact matcher ([v0.5.10](https://github.com/Cyenoch/mygoui/commit/v0.5.10))
+
 ## [v0.5.9](https://github.com/Cyenoch/mygoui/compare/v0.5.8...v0.5.9) — 2026-12-15
 
 
@@ -14,6 +21,11 @@ All notable changes to **MyGo UI** are documented in this file.
 ### Bug Fixes
 
 - **kit:** Eliminate root layout shifts, add Scaffold spring collapse, Select.OnChange, ScrollArea.FadeColorFunc, and flush CommandPalette headers ([b1b3f64](https://github.com/Cyenoch/mygoui/commit/b1b3f64510e5dd15c8066f9aae25109a81b412c2))
+
+
+### Documentation
+
+- **release:** Overhaul README with MyGo UI showcase, fix NumberInput/Steps layout, add git-cliff changelog, bump v0.5.9 ([9d28d0b](https://github.com/Cyenoch/mygoui/commit/9d28d0be8351e39aa4bb696ebd631c391971efb0))
 
 ## [v0.5.8](https://github.com/Cyenoch/mygoui/compare/v0.5.7...v0.5.8) — 2026-12-15
 

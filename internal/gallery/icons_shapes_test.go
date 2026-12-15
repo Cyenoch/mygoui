@@ -3,12 +3,49 @@
 package gallery
 
 import (
+	"context"
 	"fmt"
 	"testing"
 	"testing/synctest"
+	"time"
 
+	"github.com/Cyenoch/mygoui/internal/gallery/iconmatch"
 	"github.com/egoist/mygo/ui"
 )
+
+func TestCachedCollectionSketch(t *testing.T) {
+	isolateIcons(t)
+	b := []byte(`{"prefix":"test","icons":{"home":{"body":"<path fill='currentColor' d='M0 0H16V16Z'/>"}}}`)
+	snap, err := decodeSnapshot("test", b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := snap.index
+	d := c.shapeDigest()
+	idx := iconmatch.NewDynamic(1, d)
+	idx.Append([]int{0}, []iconmatch.Descriptor{c.describe(0)})
+	for key, data := range map[string][]byte{"test": b, "shapes." + d: idx.Bytes()} {
+		if err := cacheWrite(key, cacheBytes(data, time.Now())); err != nil {
+			t.Fatal(err)
+		}
+	}
+	synctest.Test(t, func(t *testing.T) {
+		tt := ui.NewTester(func() {
+			v := &iconStudio{iconIndex: c, window: ui.Current(), panel: ui.NewSignal(drawIcons), state: &galleryState{iconID: ui.NewSignal("")}}
+			v.setupShapes()
+		}, 390, 844)
+		defer tt.Close()
+		for range 4 {
+			synctest.Wait()
+			tt.Frame()
+		}
+		var sets []localShapes
+		cachedShapes(context.Background(), func(s localShapes) { sets = append(sets, s) })
+		if len(sets) != 1 || sets[0].prefix != "test" || sets[0].ids[0] != "home" || sets[0].index.Skipped() != 0 {
+			t.Fatal(sets)
+		}
+	})
+}
 
 func TestDynamicShapes(t *testing.T) {
 	isolateIcons(t)
@@ -108,7 +145,7 @@ func TestLiveDrawingScope(t *testing.T) {
 		var query *ui.Signal[string]
 		tt := ui.NewTester(func() {
 			query = ui.NewSignal("")
-			v = &iconStudio{iconIndex: c, window: ui.Current(), state: &galleryState{iconID: ui.NewSignal("")}, panel: ui.NewSignal(drawIcons), edits: ui.NewSignal(0), stroke: ui.NewSignal(""), dynamic: map[string]iconPreview{}}
+			v = &iconStudio{iconIndex: c, window: ui.Current(), state: &galleryState{iconID: ui.NewSignal(""), iconQuery: query}, panel: ui.NewSignal(drawIcons), edits: ui.NewSignal(0), stroke: ui.NewSignal(""), dynamic: map[string]iconPreview{}}
 			v.results = ui.NewMemoFunc(func() iconResults { return c.filter(query.Get(), "", nil) }, nil)
 			v.setupShapes()
 			v.drawPanel()

@@ -29,6 +29,9 @@
 终端 命令 命令行 terminal cli shell console:terminal square-terminal command
 数据库 数据库管理 database sql db:database database-zap database-backup table
 云 云端 云服务 cloud:cloud cloud-upload cloud-download cloud-cog
+云同步:cloud-sync cloud-check cloud-upload cloud-download cloud
+安全锁:lock shield-lock lock-keyhole shield-check
+日历提醒:calendar-clock calendar-check calendar bell
 服务器 主机 后端 server backend host:server server-cog hard-drive database
 网络 联网 互联网 连接 网络连接 network internet connectivity:network globe wifi ethernet-port cable
 链接 网址 超链接 链接地址 url hyperlink link:link link-2 external-link unlink

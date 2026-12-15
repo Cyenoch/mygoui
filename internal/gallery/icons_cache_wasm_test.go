@@ -9,6 +9,12 @@ import (
 	"testing"
 )
 
+func isolateAssetCache(t *testing.T) {
+	if !js.Global().Get("indexedDB").Truthy() {
+		t.Skip("requires browser IndexedDB")
+	}
+}
+
 func TestBrowserIconCache(t *testing.T) {
 	if !js.Global().Get("indexedDB").Truthy() {
 		t.Skip("requires browser IndexedDB")
