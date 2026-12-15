@@ -28,7 +28,7 @@ var (
 	svgID        = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,160}$`)
 	svgColor     = regexp.MustCompile(`^(#[a-fA-F0-9]{3,4}|#[a-fA-F0-9]{6}|#[a-fA-F0-9]{8}|rgba?\([0-9., %]+\)|black|white|red|green|blue|azure|navy|transparent|currentColor|none)$`)
 	svgNumbers   = regexp.MustCompile(`^[-+]?(?:[0-9]*\.[0-9]+|[0-9]+\.?)(?:[eE][-+]?[0-9]+)?`)
-	svgTransform = regexp.MustCompile(`^(?:(?:matrix|rotate|translate|scale|skewX|skewY)\([0-9eE., +\-]+\)[ ,]*)+$`)
+	svgTransform = regexp.MustCompile(`^(matrix|rotate|translate|scale|skewX|skewY)\s*\(([0-9eE.,+\s-]+)\)`)
 )
 
 func number(s string) bool {
@@ -55,6 +55,54 @@ func geometry(value, allowed string) bool {
 	}
 	return true
 }
+func validTransform(value string) bool {
+	if len(value) >= 1024 {
+		return false
+	}
+	for {
+		fn := svgTransform.FindStringSubmatch(strings.TrimSpace(value))
+		if fn == nil {
+			return false
+		}
+		n := 0
+		for part := range strings.SplitSeq(fn[2], ",") {
+			args := strings.Fields(part)
+			if len(args) == 0 {
+				return false
+			}
+			for _, arg := range args {
+				if !number(arg) {
+					return false
+				}
+				n++
+			}
+		}
+		switch fn[1] {
+		case "matrix":
+			if n != 6 {
+				return false
+			}
+		case "rotate":
+			if n != 1 && n != 3 {
+				return false
+			}
+		case "scale", "translate":
+			if n > 2 {
+				return false
+			}
+		case "skewX", "skewY":
+			if n != 1 {
+				return false
+			}
+		}
+		value = strings.TrimSpace(strings.TrimSpace(value)[len(fn[0]):])
+		if value == "" {
+			return true
+		}
+		value = strings.TrimPrefix(value, ",")
+	}
+}
+
 func validSVGAttribute(name, value string) bool {
 	switch name {
 	case "id":
@@ -68,7 +116,7 @@ func validSVGAttribute(name, value string) bool {
 	case "points", "viewBox", "stroke-dasharray":
 		return geometry(value, " ,\n\t\r")
 	case "transform", "gradientTransform":
-		return len(value) < 1024 && svgTransform.MatchString(value) && geometry(value, "matrixolesknwXY() ,")
+		return validTransform(value)
 	case "stroke-linejoin":
 		return value == "round" || value == "bevel" || value == "miter"
 	case "stroke-linecap":
@@ -186,7 +234,8 @@ func safeDrawing(body string, box viewBox, palette bool) (drawing, error) {
 				if a.Name.Space == "xmlns" && name == "xlink" && value == "http://www.w3.org/1999/xlink" || a.Name.Space == "" && name == "xmlns" && value == "http://www.w3.org/2000/svg" {
 					continue
 				}
-				if a.Name.Space != "" && !(name == "href" && a.Name.Space == "http://www.w3.org/1999/xlink") {
+				// Iconify fragments can rely on the omitted root's xlink declaration.
+				if a.Name.Space != "" && !(name == "href" && (a.Name.Space == "xlink" || a.Name.Space == "http://www.w3.org/1999/xlink")) {
 					return drawing{}, errors.New("unknown SVG namespace")
 				}
 				var ref string

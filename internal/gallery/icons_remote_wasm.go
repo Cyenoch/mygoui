@@ -54,52 +54,124 @@ func fetchIconData(ctx context.Context, endpoint string, limit int) (r webRespon
 	}
 }
 
-type idbListeners []func()
+// Value.Get/Set bypass the WASM exception bridge. Use Reflect for IDB
+// properties whose getters or setters can throw, including request.result.
+func idbGet(target js.Value, name string) js.Value {
+	return js.Global().Get("Reflect").Call("get", target, name)
+}
+
+func idbTry(fn func()) (err error) {
+	defer browserError(&err)
+	fn()
+	return nil
+}
+
+func idbError(target js.Value) error {
+	return fmt.Errorf("IndexedDB: %s", js.Global().Get("String").Invoke(idbGet(target, "error")).String())
+}
+
+type idbPhase uint8
+
+const (
+	idbPending idbPhase = iota
+	idbBlocked
+	idbFinished
+)
+
+type idbListeners struct {
+	phase  idbPhase
+	remove []func()
+	done   chan error
+}
 
 func (l *idbListeners) close() {
-	for _, remove := range *l {
+	removals := l.remove
+	l.remove = nil
+	for _, remove := range removals {
 		remove()
 	}
 }
-func (l *idbListeners) on(target js.Value, event string, callback func()) {
-	fn := js.FuncOf(func(js.Value, []js.Value) any { callback(); return nil })
-	*l = append(*l, func() { target.Set(event, js.Null()); fn.Release() })
-	target.Set(event, fn)
+
+func (l *idbListeners) finish(err error) {
+	previous := l.phase
+	l.phase = idbFinished
+	l.close()
+	switch previous {
+	case idbPending:
+		l.done <- err
+	case idbBlocked:
+		if err != nil {
+			js.Global().Get("console").Call("warn", err.Error())
+		}
+	}
 }
+
+func (l *idbListeners) on(target js.Value, event string, callback func()) {
+	fn := js.FuncOf(func(js.Value, []js.Value) any {
+		if l.phase != idbFinished {
+			if err := idbTry(callback); err != nil {
+				l.finish(err)
+			}
+		}
+		return nil
+	})
+	set := func(value any) { js.Global().Get("Reflect").Call("set", target, event, value) }
+	l.remove = append(l.remove, func() {
+		defer fn.Release()
+		if err := idbTry(func() { set(js.Null()) }); err != nil {
+			js.Global().Get("console").Call("warn", err.Error())
+		}
+	})
+	set(fn)
+}
+
+func (l *idbListeners) run(tx js.Value, callback func()) {
+	if err := idbTry(callback); err != nil {
+		abortErr := idbTry(func() { tx.Call("abort") })
+		l.finish(errors.Join(err, abortErr))
+	}
+}
+
 func openIDB() (db js.Value, err error) {
 	defer browserError(&err)
-	factory := js.Global().Get("Reflect").Call("get", js.Global(), "indexedDB")
+	factory := idbGet(js.Global(), "indexedDB")
 	if !factory.Truthy() {
 		return db, errors.New("IndexedDB unavailable")
 	}
 	req := factory.Call("open", "mygoui.iconify", 1)
-	var listeners idbListeners
+	// A blocked open cannot be cancelled. Leave its terminal handlers in place
+	// to close a late connection, without holding a waiting goroutine.
 	blocked := errors.New("IndexedDB blocked")
-	done := make(chan error, 1)
-	listeners.on(req, "onupgradeneeded", func() {
-		var failure error
-		defer func() {
-			if failure != nil {
-				req.Get("transaction").Call("abort")
-			}
-		}()
-		defer browserError(&failure)
-		req.Get("result").Call("createObjectStore", "entries").Call("createIndex", "lastAccess", "lastAccess")
-	})
-	listeners.on(req, "onblocked", func() { done <- blocked; req.Set("onblocked", js.Null()) })
-	listeners.on(req, "onerror", func() { listeners.close(); done <- errors.New(req.Get("error").String()) })
-	listeners.on(req, "onsuccess", func() { listeners.close(); done <- nil })
-	if err = <-done; err != nil {
-		if err == blocked {
-			go func() {
-				if <-done == nil {
-					req.Get("result").Call("close")
-				}
-			}()
+	listeners := idbListeners{done: make(chan error, 1)}
+	defer func() {
+		if err != blocked {
+			listeners.close()
 		}
+	}()
+	listeners.on(req, "onupgradeneeded", func() {
+		listeners.run(idbGet(req, "transaction"), func() {
+			idbGet(req, "result").Call("createObjectStore", "entries").Call("createIndex", "lastAccess", "lastAccess")
+		})
+	})
+	listeners.on(req, "onblocked", func() {
+		if listeners.phase != idbPending {
+			return
+		}
+		js.Global().Get("Reflect").Call("set", req, "onblocked", js.Null())
+		listeners.phase = idbBlocked
+		listeners.done <- blocked
+	})
+	listeners.on(req, "onerror", func() { listeners.finish(idbError(req)) })
+	listeners.on(req, "onsuccess", func() {
+		if listeners.phase == idbBlocked {
+			idbGet(req, "result").Call("close")
+		}
+		listeners.finish(nil)
+	})
+	if err = <-listeners.done; err != nil {
 		return db, err
 	}
-	return req.Get("result"), nil
+	return idbGet(req, "result"), nil
 }
 
 type cacheOp uint8
@@ -118,26 +190,16 @@ func idbTransaction(op cacheOp, key string, b []byte) (result []byte, keys []str
 		return nil, nil, err
 	}
 	defer db.Call("close")
-	var listeners idbListeners
+	listeners := idbListeners{done: make(chan error, 1)}
 	defer listeners.close()
 	listeners.on(db, "onversionchange", func() { db.Call("close") })
 	tx := db.Call("transaction", "entries", "readwrite")
 	store := tx.Call("objectStore", "entries")
-	done := make(chan error, 1)
-	listeners.on(tx, "oncomplete", func() { done <- nil })
-	listeners.on(tx, "onabort", func() {
-		done <- fmt.Errorf("IndexedDB: %s", js.Global().Get("String").Invoke(tx.Get("error")).String())
-	})
+	listeners.on(tx, "oncomplete", func() { listeners.finish(nil) })
+	listeners.on(tx, "onabort", func() { listeners.finish(idbError(tx)) })
 	onSuccess := func(req js.Value, cb func(js.Value)) {
 		listeners.on(req, "onsuccess", func() {
-			var e error
-			defer func() {
-				if e != nil {
-					tx.Call("abort")
-				}
-			}()
-			defer browserError(&e)
-			cb(req.Get("result"))
+			listeners.run(tx, func() { cb(idbGet(req, "result")) })
 		})
 	}
 	switch op {
@@ -146,13 +208,13 @@ func idbTransaction(op cacheOp, key string, b []byte) (result []byte, keys []str
 			if !row.Truthy() || row.Type() != js.TypeObject {
 				return
 			}
-			value := row.Get("bytes")
+			value := idbGet(row, "bytes")
 			if !value.InstanceOf(js.Global().Get("Uint8Array")) || value.Length() > maxPack+cacheHeader {
 				return
 			}
 			result = make([]byte, value.Length())
 			js.CopyBytesToGo(result, value)
-			row.Set("lastAccess", time.Now().UnixMilli())
+			js.Global().Get("Reflect").Call("set", row, "lastAccess", time.Now().UnixMilli())
 			store.Call("put", row, key)
 		})
 	case listEntries:
@@ -174,8 +236,8 @@ func idbTransaction(op cacheOp, key string, b []byte) (result []byte, keys []str
 			if !cursor.Truthy() {
 				return
 			}
-			if cursor.Get("primaryKey").String() != key {
-				value := cursor.Get("value").Get("bytes")
+			if idbGet(cursor, "primaryKey").String() != key {
+				value := idbGet(idbGet(cursor, "value"), "bytes")
 				if value.InstanceOf(js.Global().Get("Uint8Array")) {
 					used += value.Length()
 				}
@@ -186,7 +248,7 @@ func idbTransaction(op cacheOp, key string, b []byte) (result []byte, keys []str
 			cursor.Call("continue")
 		})
 	}
-	err = <-done
+	err = <-listeners.done
 	return result, keys, err
 }
 
@@ -194,16 +256,21 @@ func idbTransaction(op cacheOp, key string, b []byte) (result []byte, keys []str
 var memoryEntries map[string][]byte
 var accessOrder []string
 
+func quotaExceeded(err error) bool {
+	var e js.Error
+	return errors.As(err, &e) && e.Get("name").String() == "QuotaExceededError" || strings.Contains(err.Error(), "QuotaExceeded")
+}
 func webCache(op cacheOp, key string, b []byte) ([]byte, []string, error) {
 	var warning error
 	if memoryEntries == nil {
 		data, keys, err := idbTransaction(op, key, b)
-		if err != nil && op == writeEntry && strings.Contains(err.Error(), "QuotaExceeded") {
+		if err != nil && op == writeEntry && quotaExceeded(err) {
 			if _, _, e := idbTransaction(trimEntries, key, b); e == nil {
 				data, keys, err = idbTransaction(op, key, b)
 			}
 		}
-		if err == nil {
+		// Only the lastAccess update can exhaust quota after a successful get.
+		if err == nil || op == readEntry && data != nil && quotaExceeded(err) {
 			return data, keys, nil
 		}
 		warning = err

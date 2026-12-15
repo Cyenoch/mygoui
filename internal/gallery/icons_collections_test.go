@@ -47,3 +47,18 @@ func TestLibraryUpgrade(t *testing.T) {
 		t.Fatal(lib, err)
 	}
 }
+
+func TestIconCategoryMembership(t *testing.T) {
+	p, err := decodePack("test", []byte(`{"prefix":"test","icons":{"home":{"body":"<path/>"}},"categories":{"Places":["home","home"],"Buildings":["home"]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := p.index()
+	var labels []string
+	for _, key := range c.item("home").Categories {
+		labels = append(labels, c.category(key))
+	}
+	if !slices.Equal(labels, []string{"Buildings", "Places"}) {
+		t.Fatal(labels)
+	}
+}

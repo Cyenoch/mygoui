@@ -220,6 +220,7 @@ func (p *iconPack) index() *iconIndex {
 			cats = append(cats, key)
 		}
 		slices.Sort(cats)
+		cats = slices.Compact(cats)
 		for _, key := range cats {
 			tags = append(tags, labels[key])
 		}

@@ -75,3 +75,32 @@ func TestIconStrokeRules(t *testing.T) {
 		}
 	}
 }
+
+func TestIconScaleTransforms(t *testing.T) {
+	for _, body := range []string{
+		`<g transform="translate(24 0) scale(-1 1)"><path fill="currentColor" d="M0 0H8V8Z"/></g>`,
+		`<defs><linearGradient id="g" gradientTransform="scale(.5)"><stop stop-color="#f00"/></linearGradient></defs><rect width="8" height="8" fill="url(#g)"/>`,
+	} {
+		if _, err := safeDrawing(body, viewBox{0, 0, 24, 24}, false); err != nil {
+			t.Error(err)
+		}
+	}
+	for _, value := range []string{"scale(1) evil(2)", "scale(1e999)", "scale(1 2 3)", "rotate(1 2)", "scale(1) url(#p)"} {
+		if _, err := safeDrawing(`<path transform="`+value+`" d="M0 0H8V8Z"/>`, viewBox{0, 0, 24, 24}, false); err == nil {
+			t.Error(value)
+		}
+	}
+}
+
+func TestIconXLinkFragment(t *testing.T) {
+	const defs = `<defs><path id="p" d="M0 0H8V8Z"/></defs>`
+	d, err := safeDrawing(defs+`<use xlink:href="#p"/>`, viewBox{0, 0, 24, 24}, false)
+	if err != nil || !strings.Contains(d.raw, `<use href="#p"`) {
+		t.Error(d.raw, err)
+	}
+	for _, ref := range []string{`<use xmlns:xlink="http://evil" xlink:href="#p"/>`, `<use xlink:href="https://example.org/#p"/>`, `<use xlink:href="#absent"/>`, `<use href="#p" xlink:href="#p"/>`} {
+		if _, err := safeDrawing(defs+ref, viewBox{0, 0, 24, 24}, false); err == nil {
+			t.Error(ref)
+		}
+	}
+}

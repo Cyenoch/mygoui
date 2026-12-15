@@ -163,6 +163,9 @@ func (c *iconIndex) openStore() iconStore {
 	return store
 }
 func (v *iconStudio) remember(id string) {
+	if _, ok := v.byID[id]; !ok {
+		return
+	}
 	ids := appendIDs([]string{v.prefix + ":" + id}, v.recent.Get()...)
 	v.recent.Set(ids[:min(len(ids), 32)])
 }

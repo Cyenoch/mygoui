@@ -69,7 +69,8 @@ func TestIconCollectionNavigation(t *testing.T) {
 	remote.get = func(context.Context, string, int) (webResponse, error) { return webResponse{}, errors.New("offline") }
 	synctest.Test(t, func(t *testing.T) {
 		hash := "#/icons"
-		h := &browserHistory{read: func() string { return hash }, write: func(s string, b bool) { hash = s }, listen: func(func()) {}}
+		var pop func()
+		h := &browserHistory{read: func() string { return hash }, write: func(s string, b bool) { hash = s }, listen: func(fn func()) { pop = fn }}
 		tt := ui.NewTesterWith(func() { viewWith(Options{}, h) }, 390, 844, ui.TesterOptions{ReduceMotion: true})
 		defer tt.Close()
 		click := func(label string) {
@@ -95,6 +96,18 @@ func TestIconCollectionNavigation(t *testing.T) {
 		}
 		if _, ok := tt.Find("Copy ui.MustParseSVG(...)"); !ok {
 			t.Fatal("dynamic inspector missing")
+		}
+		hash = "#/icons/collections/tabler/nonexistent"
+		pop()
+		tt.Frame()
+		click("Copy ID")
+		data, err := readIcons()
+		if err != nil {
+			t.Fatal(err)
+		}
+		lib, err := desktopIcons.upgrade(data)
+		if err != nil || len(lib.Recent) != 1 || lib.Recent[0] != "tabler:home" {
+			t.Fatal(lib.Recent, err)
 		}
 	})
 }
