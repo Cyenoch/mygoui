@@ -6,8 +6,8 @@
       body { margin: 0; }
       #loader { position: fixed; inset: 0; z-index: 1; display: grid; place-items: center;
         background: var(--bg); color: var(--ink); font: 15px system-ui, sans-serif; transition: opacity 160ms; }
-      #loader header { position: absolute; inset: 0 0 auto; padding: 18px 24px; border-bottom: 1px solid var(--line); }
-      #loader small { margin-left: 8px; opacity: .75; }
+      #loader header { position: absolute; inset: 0 0 auto; padding: 16px 24px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 8px; }
+      #loader small { margin-left: 4px; opacity: .75; }
       #loader section { width: min(320px, 80vw); text-align: center; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
       progress { width: 100%; height: 6px; border: 0; border-radius: 3px; overflow: hidden; background: var(--line); accent-color: var(--accent); }
       progress::-webkit-progress-bar { background: var(--line); }
@@ -16,7 +16,7 @@
       #loader button { min-height: 44px; padding: 0 20px; font: inherit; cursor: pointer; }
       @media (prefers-reduced-motion: reduce) { #loader { transition: none; } }
     </style>
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5'/%3E%3Cpath d='M3 8 12 3 21 8 12 13Z M3 12 12 17 21 12 M3 16 12 21 21 16' fill='none' stroke='white' stroke-width='1.5'/%3E%3C/svg%3E" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 24'%3E%3Crect x='2.2' y='7.8' width='4.2' height='12.4' rx='2.1' transform='rotate(-10 4.3 14)' fill='%235FA8D3'/%3E%3Crect x='7.1' y='4.2' width='4.2' height='15.4' rx='2.1' transform='rotate(-4 9.2 11.9)' fill='%23EE7B8B'/%3E%3Crect x='11.9' y='2.4' width='4.2' height='17.2' rx='2.1' transform='rotate(2 14 11)' fill='%23D4A64A'/%3E%3Crect x='16.7' y='4.6' width='4.2' height='15' rx='2.1' transform='rotate(6 18.8 12.1)' fill='%2352B256'/%3E%3Crect x='21.5' y='7.6' width='4.2' height='12.4' rx='2.1' transform='rotate(11 23.6 13.8)' fill='%238A86C0'/%3E%3C/svg%3E" />
     <script>
       const WASM_RAW_BYTES = {{bytes}}
       window.__MYGOUI_ASSETS__ = {
@@ -37,7 +37,7 @@
           const bar = document.querySelector('progress')
           if (!bar || bar.hidden || bar.value === 100) return
           bar.value = Math.min(100, Math.floor(bytes * 100 / WASM_RAW_BYTES))
-          document.querySelector('#status').textContent = 'Loading mygoui… ' + bar.value + '%'
+          document.querySelector('#status').textContent = 'Loading MyGo UI… ' + bar.value + '%'
         }
         return new Response(new ReadableStream({
           async pull(controller) {
@@ -56,7 +56,7 @@
         const { instance } = await WebAssembly.instantiateStreaming(wasmPromise, go.importObject)
         if (bar.value < 100) {
           bar.value = 100
-          label.textContent = 'Loading mygoui… 100%'
+          label.textContent = 'Loading MyGo UI… 100%'
           await new Promise(requestAnimationFrame)
         }
         label.textContent = 'Starting…'
@@ -74,10 +74,10 @@
   </head>
   <body>
     <main id="loader">
-      <header><strong>mygoui</strong><small>v{{version}}</small></header>
+      <header><svg width="22" height="19" viewBox="0 0 28 24" aria-hidden="true"><rect x="2.2" y="7.8" width="4.2" height="12.4" rx="2.1" transform="rotate(-10 4.3 14)" fill="#5FA8D3"/><rect x="7.1" y="4.2" width="4.2" height="15.4" rx="2.1" transform="rotate(-4 9.2 11.9)" fill="#EE7B8B"/><rect x="11.9" y="2.4" width="4.2" height="17.2" rx="2.1" transform="rotate(2 14 11)" fill="#D4A64A"/><rect x="16.7" y="4.6" width="4.2" height="15" rx="2.1" transform="rotate(6 18.8 12.1)" fill="#52B256"/><rect x="21.5" y="7.6" width="4.2" height="12.4" rx="2.1" transform="rotate(11 23.6 13.8)" fill="#8A86C0"/></svg><strong>MyGo UI</strong><small>v{{version}}</small></header>
       <section>
-        <p id="status" role="status">Loading mygoui… 0%</p>
-        <progress max="100" value="0" aria-label="Download mygoui"></progress>
+        <p id="status" role="status">Loading MyGo UI… 0%</p>
+        <progress max="100" value="0" aria-label="Download MyGo UI"></progress>
         <button hidden onclick="location.reload()">Retry</button>
       </section>
     </main>
@@ -91,7 +91,7 @@
         loader.style.removeProperty('opacity')
         loader.style.removeProperty('pointer-events')
         const message = error?.message || String(error)
-        label.textContent = 'mygoui failed. ' + message
+        label.textContent = 'MyGo UI failed. ' + message
         bar.hidden = true
         loader.querySelector('button').hidden = false
       }

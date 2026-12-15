@@ -245,8 +245,24 @@ func (v *iconStudio) preview(ic iconcatalog.Item) {
 			})
 		}
 		canvas.Children(func() {
-			ui.Box().Style(s.Rotate(func() float32 { return float32(v.angle.Get()) })).Children(func() {
-				v.graphic(ic).Style(s.Size(func() float32 { return float32(v.zoom.Get()) }), s.TextColor(v.previewInk), s.ScaleX(func() float32 { return float32(v.x.Get()) }), s.ScaleY(func() float32 { return float32(v.y.Get()) }))
+			var plate iconPlate
+			if v.pack != nil {
+				plate = v.previewFor(ic.ID).plate
+			}
+			isDarkCanvas := func() bool {
+				switch bg {
+				case "Dark":
+					return true
+				case "Light":
+					return false
+				default:
+					return v.tokens().Dark
+				}
+			}
+			renderIconWithPlate(plate, isDarkCanvas, 12, 14, func() {
+				ui.Box().Style(s.Rotate(func() float32 { return float32(v.angle.Get()) })).Children(func() {
+					v.graphic(ic).Style(s.Size(func() float32 { return float32(v.zoom.Get()) }), s.TextColor(v.previewInk), s.ScaleX(func() float32 { return float32(v.x.Get()) }), s.ScaleY(func() float32 { return float32(v.y.Get()) }))
+				})
 			})
 		})
 	})

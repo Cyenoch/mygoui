@@ -15,12 +15,21 @@ import (
 
 const maxDrawing = 256 << 10
 
+type iconPlate uint8
+
+const (
+	plateNone  iconPlate = iota
+	plateDark            // fixed-light icon (e.g. pure white) needs dark plate in light mode
+	plateLight           // fixed-dark icon (e.g. pure black) needs light plate in dark mode
+)
+
 type viewBox struct{ left, top, width, height float64 }
 type drawing struct {
 	raw    string
 	box    viewBox
 	mono   bool
 	stroke string
+	plate  iconPlate
 	svg    *ui.SVG
 }
 
@@ -187,6 +196,156 @@ func safeDrawing(body string, box viewBox, palette bool) (drawing, error) {
 	return d.parse()
 }
 
+type colorVisibilityTracker struct {
+	sawFixed   bool
+	sawCurrent bool
+	allLight   bool
+	allDark    bool
+}
+
+func newColorVisibilityTracker() colorVisibilityTracker {
+	return colorVisibilityTracker{allLight: true, allDark: true}
+}
+
+func (t *colorVisibilityTracker) observe(val string) {
+	if val == "" || val == "none" || val == "transparent" || strings.HasPrefix(val, "url(") {
+		return
+	}
+	if val == "currentColor" {
+		t.sawCurrent = true
+		return
+	}
+	lum, solid := parseSVGLuminance(val)
+	if !solid {
+		return
+	}
+	t.sawFixed = true
+	if lum <= 0.78 {
+		t.allLight = false
+	}
+	if lum >= 0.08 {
+		t.allDark = false
+	}
+}
+
+func (t colorVisibilityTracker) plate(mono bool) iconPlate {
+	if mono || !t.sawFixed || t.sawCurrent {
+		return plateNone
+	}
+	if t.allLight {
+		return plateDark
+	}
+	if t.allDark {
+		return plateLight
+	}
+	return plateNone
+}
+
+func srgbLuminance(r, g, b float64) float64 {
+	lin := func(c float64) float64 {
+		if c <= 0.04045 {
+			return c / 12.92
+		}
+		return math.Pow((c+0.055)/1.055, 2.4)
+	}
+	return 0.2126*lin(r) + 0.7152*lin(g) + 0.0722*lin(b)
+}
+
+func parseSVGLuminance(val string) (float64, bool) {
+	val = strings.ToLower(strings.TrimSpace(val))
+	switch val {
+	case "white":
+		return 1, true
+	case "black":
+		return 0, true
+	case "red":
+		return srgbLuminance(1, 0, 0), true
+	case "green":
+		return srgbLuminance(0, 128.0/255.0, 0), true
+	case "blue":
+		return srgbLuminance(0, 0, 1), true
+	case "navy":
+		return srgbLuminance(0, 0, 128.0/255.0), true
+	case "azure":
+		return srgbLuminance(240.0/255.0, 1, 1), true
+	}
+	if strings.HasPrefix(val, "#") {
+		hex := val[1:]
+		hexByte := func(s string) (float64, bool) {
+			v, err := strconv.ParseUint(s, 16, 8)
+			return float64(v) / 255.0, err == nil
+		}
+		hexNibble := func(b byte) (float64, bool) {
+			v, err := strconv.ParseUint(string(b), 16, 8)
+			return float64(v*17) / 255.0, err == nil
+		}
+		switch len(hex) {
+		case 3, 4:
+			if len(hex) == 4 {
+				if a, ok := hexNibble(hex[3]); !ok || a == 0 {
+					return 0, false
+				}
+			}
+			r, okR := hexNibble(hex[0])
+			g, okG := hexNibble(hex[1])
+			b, okB := hexNibble(hex[2])
+			if okR && okG && okB {
+				return srgbLuminance(r, g, b), true
+			}
+		case 6, 8:
+			if len(hex) == 8 {
+				if a, ok := hexByte(hex[6:8]); !ok || a == 0 {
+					return 0, false
+				}
+			}
+			r, okR := hexByte(hex[0:2])
+			g, okG := hexByte(hex[2:4])
+			b, okB := hexByte(hex[4:6])
+			if okR && okG && okB {
+				return srgbLuminance(r, g, b), true
+			}
+		}
+		return 0, false
+	}
+	if strings.HasPrefix(val, "rgb(") || strings.HasPrefix(val, "rgba(") {
+		open := strings.IndexByte(val, '(')
+		close := strings.LastIndexByte(val, ')')
+		if open < 0 || close <= open {
+			return 0, false
+		}
+		parts := strings.Split(val[open+1:close], ",")
+		if len(parts) < 3 {
+			return 0, false
+		}
+		if len(parts) >= 4 {
+			aStr := strings.TrimSpace(parts[3])
+			if strings.HasSuffix(aStr, "%") {
+				if a, err := strconv.ParseFloat(strings.TrimSuffix(aStr, "%"), 64); err == nil && a <= 0 {
+					return 0, false
+				}
+			} else if a, err := strconv.ParseFloat(aStr, 64); err == nil && a <= 0 {
+				return 0, false
+			}
+		}
+		parseChan := func(part string) (float64, bool) {
+			p := strings.TrimSpace(part)
+			if strings.HasSuffix(p, "%") {
+				v, err := strconv.ParseFloat(strings.TrimSuffix(p, "%"), 64)
+				return max(0, min(1, v/100.0)), err == nil
+			}
+			v, err := strconv.ParseFloat(p, 64)
+			return max(0, min(1, v/255.0)), err == nil
+		}
+		r, okR := parseChan(parts[0])
+		g, okG := parseChan(parts[1])
+		b, okB := parseChan(parts[2])
+		if okR && okG && okB {
+			return srgbLuminance(r, g, b), true
+		}
+	}
+	return 0, false
+}
+
 func sanitizeDrawing(body string, box viewBox, palette bool) (drawing, error) {
 	if len(body) > maxDrawing || box.width <= 0 || box.height <= 0 || box.width > 1e5 || box.height > 1e5 || math.Abs(box.left) > 1e5 || math.Abs(box.top) > 1e5 {
 		return drawing{}, errors.New("invalid icon size")
@@ -195,6 +354,8 @@ func sanitizeDrawing(body string, box viewBox, palette bool) (drawing, error) {
 	stack := []*svgNode{root}
 	ids := map[string]*svgNode{}
 	d := drawing{box: box, mono: !palette}
+	colors := newColorVisibilityTracker()
+	maskClipDepth := 0
 	var clean strings.Builder
 	dec := xml.NewDecoder(strings.NewReader(body))
 	nodes := 0
@@ -224,7 +385,10 @@ func sanitizeDrawing(body string, box viewBox, palette bool) (drawing, error) {
 				if parent != root {
 					return drawing{}, errors.New("nested SVG definitions")
 				}
-			case "linearGradient", "radialGradient", "stop", "mask", "clipPath", "use":
+			case "mask", "clipPath":
+				d.mono = false
+				maskClipDepth++
+			case "linearGradient", "radialGradient", "stop", "use":
 				d.mono = false
 			case "path", "rect", "ellipse", "circle", "line", "polyline", "polygon":
 				shape = true
@@ -233,6 +397,7 @@ func sanitizeDrawing(body string, box viewBox, palette bool) (drawing, error) {
 			}
 			clean.WriteString("<" + tag)
 			seen := map[string]bool{}
+			stopColor := ""
 			for _, a := range t.Attr {
 				name, value := a.Name.Local, a.Value
 				if seen[name] {
@@ -275,6 +440,8 @@ func sanitizeDrawing(body string, box viewBox, palette bool) (drawing, error) {
 					n.stroke = value
 				case "stroke-width":
 					n.width = value
+				case "stop-color":
+					stopColor = value
 				}
 				clean.WriteString(" " + name + `="`)
 				if err := xml.EscapeText(&clean, []byte(value)); err != nil {
@@ -283,6 +450,17 @@ func sanitizeDrawing(body string, box viewBox, palette bool) (drawing, error) {
 				clean.WriteByte('"')
 			}
 			clean.WriteByte('>')
+			if maskClipDepth == 0 {
+				if tag == "stop" && stopColor != "" {
+					colors.observe(stopColor)
+				}
+				if shape {
+					if tag != "line" {
+						colors.observe(n.fill)
+					}
+					colors.observe(n.stroke)
+				}
+			}
 			if shape {
 				if tag != "line" && n.fill != "none" && n.fill != "currentColor" || n.stroke != "none" && n.stroke != "currentColor" {
 					d.mono = false
@@ -296,6 +474,9 @@ func sanitizeDrawing(body string, box viewBox, palette bool) (drawing, error) {
 				}
 			}
 		case xml.EndElement:
+			if (t.Name.Local == "mask" || t.Name.Local == "clipPath") && maskClipDepth > 0 {
+				maskClipDepth--
+			}
 			stack = stack[:len(stack)-1]
 			clean.WriteString("</" + t.Name.Local + ">")
 		case xml.Comment:
@@ -317,6 +498,7 @@ func sanitizeDrawing(body string, box viewBox, palette bool) (drawing, error) {
 	if d.stroke == "mixed" || !d.mono {
 		d.stroke = ""
 	}
+	d.plate = colors.plate(d.mono)
 	d.raw = box.document(clean.String(), 0)
 	return d, nil
 }

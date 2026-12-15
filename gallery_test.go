@@ -2,6 +2,7 @@ package mygoui_test
 
 import (
 	"math"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -1018,35 +1019,64 @@ func TestGalleryScreensInteractiveFlows(t *testing.T) {
 			t.Fatalf("missing numeric Shares readout 10 beside Stepper, texts=%v", tt.Texts())
 		}
 
-		// Switch to AAPL, then click Orders in sidebar: active symbol must stay AAPL (never reset to NVDA).
+		// Switch to AAPL, switch to Orders ledger, then back to Trade: active symbol must stay AAPL.
 		if err := tt.Click("AAPL"); err != nil {
 			t.Fatal(err)
 		}
 		tt.Frame()
+		if !tt.HasText("Trade AAPL") || !tt.HasText("$268.14") {
+			t.Fatalf("clicking AAPL did not switch ticker, texts=%v", tt.Texts())
+		}
 		if err := tt.Click("Orders"); err != nil {
 			t.Fatal(err)
 		}
 		tt.Frame()
+		if !tt.HasText("Orders & executions") {
+			t.Fatalf("clicking Orders in sidebar did not open Orders ledger, texts=%v", tt.Texts())
+		}
+		if err := tt.Click("Trade"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
 		if !tt.HasText("Trade AAPL") || !tt.HasText("$268.14") {
-			t.Fatalf("clicking Orders in sidebar reset activeSymbol away from AAPL, texts=%v", tt.Texts())
+			t.Fatalf("returning to Trade reset activeSymbol away from AAPL, texts=%v", tt.Texts())
 		}
 
-		// Place Buy 10 AAPL -> deducts $2,681.40 from $24,860.35 -> $22,178.95, then Cancel ord-3 -> refunds to $24,860.35.
+		// Market Buy 10 AAPL -> fills immediately, increases AAPL held 45 -> 55, deducts $2,681.40 -> $22,178.95.
 		clickInStage(t, tt, "Buy 10 AAPL")
 		tt.Frame()
-		if !tt.HasExactText("Buy 10 AAPL") || !tt.HasExactText("Market @ $268.14") || !tt.HasExactText("$22,178.95") {
-			t.Fatalf("submitting order did not append Buy 10 AAPL or update buyingPower, texts=%v", tt.Texts())
-		}
-		clickInStage(t, tt, "Cancel ord-3")
-		tt.Frame()
-		if tt.HasExactText("Market @ $268.14") || !tt.HasExactText("$24,860.35") {
-			t.Fatalf("canceling ord-3 did not remove order and refund buyingPower to $24,860.35, texts=%v", tt.Texts())
+		if !tt.HasText("55 shares held") || !tt.HasExactText("$22,178.95") {
+			t.Fatalf("market Buy 10 AAPL did not fill position and update buyingPower, texts=%v", tt.Texts())
 		}
 
-		// Switch to META ($742.60, 12 held): 4th Buy 10 META must fail buyingPower check; 2nd Sell 10 META must fail held check.
+		// Place Limit Buy 10 AAPL -> goes to Open orders ($19,497.95), then Cancel in Orders refunds to $22,178.95.
+		clickInStage(t, tt, "Limit")
+		tt.Frame()
+		clickInStage(t, tt, "Buy 10 AAPL")
+		tt.Frame()
+		if !tt.HasExactText("$19,497.95") {
+			t.Fatalf("limit Buy 10 AAPL did not reserve buyingPower, texts=%v", tt.Texts())
+		}
+		if err := tt.Click("Orders"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		clickInStage(t, tt, "Cancel ord-4")
+		tt.Frame()
+		if err := tt.Click("Trade"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if !tt.HasExactText("$22,178.95") {
+			t.Fatalf("canceling ord-4 did not refund buyingPower to $22,178.95, texts=%v", tt.Texts())
+		}
+
+		// Switch back to Market, META ($742.60, 12 held): 3rd Buy 10 META fails buyingPower; 4th Sell 10 META fails held check.
+		clickInStage(t, tt, "Market")
+		tt.Frame()
 		clickInStage(t, tt, "META")
 		tt.Frame()
-		for range 4 {
+		for range 3 {
 			clickInStage(t, tt, "Buy 10 META")
 			tt.Frame()
 		}
@@ -1055,7 +1085,7 @@ func TestGalleryScreensInteractiveFlows(t *testing.T) {
 		}
 		clickInStage(t, tt, "Sell")
 		tt.Frame()
-		for range 2 {
+		for range 4 {
 			clickInStage(t, tt, "Sell 10 META")
 			tt.Frame()
 		}
@@ -1072,13 +1102,21 @@ func TestGalleryScreensInteractiveFlows(t *testing.T) {
 		checkRetained(t, tt)
 		tt.Frame()
 
-		if err := tt.Click("Move CHK-221 right"); err != nil {
-			t.Fatal(err)
+		cardRect, okC := tt.Find("CHK-221")
+		todoCardsRect, okTC := tt.Find("Todo cards")
+		if !okC || !okTC {
+			t.Fatalf("missing initial CHK-221 or Todo cards rect: card=%v todoCards=%v", cardRect, todoCardsRect)
 		}
+		start := ui.Point{X: cardRect.X + cardRect.W/2, Y: cardRect.Y + cardRect.H/2}
+		target := ui.Point{X: todoCardsRect.X + todoCardsRect.W/2, Y: todoCardsRect.Y + 40}
+		tt.Press(start, 0)
+		tt.MoveTo(ui.Point{X: start.X + 12, Y: start.Y})
+		tt.MoveTo(target)
+		tt.Release(target)
 		tt.Frame()
 		backlogRect, okB := tt.Find("Backlog")
 		todoRect, okT := tt.Find("Todo")
-		cardRect, okC := tt.Find("CHK-221")
+		cardRect, okC = tt.Find("CHK-221")
 		if !okB || !okT || !okC || cardRect.X < todoRect.X-20 || cardRect.X <= backlogRect.X+40 {
 			t.Fatalf("CHK-221 did not move into Todo column: backlog=%v todo=%v card=%v", backlogRect, todoRect, cardRect)
 		}
@@ -1301,7 +1339,7 @@ func TestGalleryPhoneNavigationAndMetricControls(t *testing.T) {
 	for _, w := range []float32{390, 320} {
 		tt.Resize(w, 844)
 		tt.Advance(time.Second)
-		for _, label := range []string{"Toggle sidebar", "mygoui Home", "Search", "Appearance", "Dark mode", "Components", "Blocks", "Screens", "Icons", "Fullscreen preview", "Reset", "Select metric", "Line", "Bar", "24h", "7d", "30d"} {
+		for _, label := range []string{"Toggle sidebar", "MyGo UI Home", "Search", "Appearance", "Dark mode", "GitHub", "Components", "Blocks", "Screens", "Icons", "Fullscreen preview", "Reset", "Select metric", "Line", "Bar", "24h", "7d", "30d"} {
 			r, ok := tt.Find(label)
 			if !ok || r.X < 0 || r.X+r.W > w || r.Y+r.H > 844 {
 				t.Fatalf("%s outside %.0f viewport %v", label, w, r)
@@ -1338,4 +1376,309 @@ func TestGalleryShortFullscreenSettingsScroll(t *testing.T) {
 	if save, ok := tt.AccessByRole(ui.RoleButton, "Save changes"); !ok || save.Offscreen || save.Bounds.H < 30 || save.Bounds.Y+save.Bounds.H > 624 {
 		t.Fatalf("save button clipped at end of dialog: %v", save.Bounds)
 	}
+}
+
+func TestGalleryBrandGitHubFrameAndStageNesting(t *testing.T) {
+	tt := ui.NewTesterWith(gallery.View, 1440, 900, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tt)
+	tt.Frame()
+
+	if !tt.HasExactText("MyGo") || !tt.HasExactText("UI") {
+		t.Fatalf("missing MyGo UI brand mark in topbar, texts=%v", tt.Texts())
+	}
+	if err := tt.Click("GitHub"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !slices.Contains(tt.OpenedURLs(), "https://github.com/Cyenoch/mygoui") {
+		t.Fatalf("clicking GitHub button did not open repo URL, got %v", tt.OpenedURLs())
+	}
+
+	// Phone mode switches to unified iPhone 18 Pro Max frame across Components, Blocks, and Screens.
+	if err := tt.Click("Phone viewport"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if _, ok := tt.Find("iPhone 18 Pro Max preview frame"); !ok || !tt.HasExactText("9:41") || !tt.HasText("Live · iPhone 18 Pro Max") {
+		t.Fatalf("expected iPhone 18 Pro Max preview frame, 9:41, and status copy, texts=%v", tt.Texts())
+	}
+
+	if err := tt.Click("Blocks"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("KPI drilldown"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if _, ok := tt.Find("iPhone 18 Pro Max preview frame"); !ok || !tt.HasText("Live block · iPhone 18 Pro Max") {
+		t.Fatalf("expected iPhone 18 Pro Max preview frame & block label inside Blocks phone preview, texts=%v", tt.Texts())
+	}
+
+	if err := tt.Click("Screens"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("Market terminal"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(250 * time.Millisecond)
+	frameRect, okF := tt.Find("iPhone 18 Pro Max preview frame")
+	if !okF || !tt.HasText("Live screen · iPhone 18 Pro Max") {
+		t.Fatalf("expected iPhone 18 Pro Max preview frame & screen label inside Screens phone preview, texts=%v", tt.Texts())
+	}
+	if priceRect, okP := tt.Find("$212.04"); !okP || priceRect.X+priceRect.W > frameRect.X+frameRect.W {
+		t.Fatalf("MarketTerminal price clipped in iPhone 18 PM phone preview: frame=%v price=%v", frameRect, priceRect)
+	}
+	if err := tt.Click("Blocks"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("KPI drilldown"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+
+	if err := tt.Click("Dark mode"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if _, ok := tt.Find("iPhone 18 Pro Max preview frame"); !ok {
+		t.Fatalf("expected iPhone 18 Pro Max preview frame after toggling Dark mode")
+	}
+
+	// Desktop Blocks preview renders cleanly without losing interactive preview content.
+	if err := tt.Click("Desktop viewport"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("Monthly recurring revenue") {
+		t.Fatalf("expected Block preview content directly in desktop Blocks stage, texts=%v", tt.Texts())
+	}
+}
+
+func TestGalleryKanbanHorizontalScrollAndDragDropDetails(t *testing.T) {
+	tt := ui.NewTesterWith(func() {
+		gallery.ViewWith(gallery.Options{Section: "Screens", Page: "KanbanBoard"})
+	}, 1280, 860, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tt)
+	tt.Frame()
+
+	// All 4 fixed 284px columns must share a single horizontal baseline (no wrapping).
+	bRect, okB := tt.Find("Backlog")
+	tRect, okT := tt.Find("Todo")
+	pRect, okP := tt.Find("In progress")
+	rRect, okR := tt.Find("In review")
+	if !okB || !okT || !okP || !okR {
+		t.Fatalf("missing Kanban columns: b=%v t=%v p=%v r=%v", okB, okT, okP, okR)
+	}
+	if math.Abs(float64(bRect.Y-tRect.Y)) > 4 || math.Abs(float64(bRect.Y-pRect.Y)) > 4 || math.Abs(float64(bRect.Y-rRect.Y)) > 4 {
+		t.Fatalf("Kanban columns wrapped vertically instead of horizontal strip: b=%v t=%v p=%v r=%v", bRect, tRect, pRect, rRect)
+	}
+	if !(bRect.X < tRect.X && tRect.X < pRect.X && pRect.X < rRect.X) {
+		t.Fatalf("Kanban columns out of horizontal order: b=%v t=%v p=%v r=%v", bRect, tRect, pRect, rRect)
+	}
+
+	// Drag both Backlog cards to Todo so Backlog becomes empty, then drag CHK-221 back into empty Backlog.
+	for _, id := range []string{"CHK-221", "CHK-222"} {
+		cR, okC := tt.Find(id)
+		todoR, okTC := tt.Find("Todo cards")
+		if !okC || !okTC {
+			t.Fatalf("missing %s or Todo cards: %v %v", id, okC, okTC)
+		}
+		start := ui.Point{X: cR.X + cR.W/2, Y: cR.Y + cR.H/2}
+		dst := ui.Point{X: todoR.X + todoR.W/2, Y: todoR.Y + 40}
+		tt.Press(start, 0)
+		tt.MoveTo(ui.Point{X: start.X + 10, Y: start.Y})
+		tt.MoveTo(dst)
+		tt.Release(dst)
+		tt.Frame()
+	}
+	if !tt.HasText("Drop issues here") {
+		t.Fatalf("expected empty Backlog column placeholder after moving all cards out, texts=%v", tt.Texts())
+	}
+
+	c221, ok221 := tt.Find("CHK-221")
+	emptyBacklog, okEB := tt.Find("Backlog cards")
+	if !ok221 || !okEB {
+		t.Fatalf("missing CHK-221 or Backlog cards drop zone: %v %v", ok221, okEB)
+	}
+	start := ui.Point{X: c221.X + c221.W/2, Y: c221.Y + c221.H/2}
+	dst := ui.Point{X: emptyBacklog.X + emptyBacklog.W/2, Y: emptyBacklog.Y + 40}
+	tt.Press(start, 0)
+	tt.MoveTo(ui.Point{X: start.X - 10, Y: start.Y})
+	tt.MoveTo(dst)
+	tt.Release(dst)
+	tt.Frame()
+	bNow, _ := tt.Find("Backlog")
+	tNow, _ := tt.Find("Todo")
+	c221Now, _ := tt.Find("CHK-221")
+	if c221Now.X >= tNow.X-10 || c221Now.X < bNow.X-20 {
+		t.Fatalf("CHK-221 did not drop back into empty Backlog: b=%v t=%v card=%v", bNow, tNow, c221Now)
+	}
+
+	// Escape cancels an active drag without moving card.
+	c222Before, _ := tt.Find("CHK-222")
+	dragStart := ui.Point{X: c222Before.X + c222Before.W/2, Y: c222Before.Y + c222Before.H/2}
+	tt.Press(dragStart, 0)
+	tt.MoveTo(ui.Point{X: dragStart.X + 140, Y: dragStart.Y})
+	tt.Frame()
+	tt.Key(0, ui.KeyEscape)
+	tt.Release(ui.Point{X: dragStart.X + 140, Y: dragStart.Y})
+	tt.Frame()
+	c222After, _ := tt.Find("CHK-222")
+	if math.Abs(float64(c222After.X-c222Before.X)) > 15 {
+		t.Fatalf("Escape cancel moved CHK-222 unexpectedly: before=%v after=%v", c222Before, c222After)
+	}
+
+	// Short click (< 4 DIP) opens card detail Drawer where status/title edits persist.
+	if err := tt.Click("CHK-221"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if _, ok := tt.Find("Kanban issue drawer"); !ok {
+		t.Fatalf("tapping CHK-221 did not open Kanban issue drawer, texts=%v", tt.Texts())
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+
+	// Switching project in sidebar updates cards.
+	if err := tt.Click("iOS 4.2"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("IOS-104") || tt.HasText("CHK-221") {
+		t.Fatalf("switching sidebar project to iOS 4.2 did not update Kanban cards, texts=%v", tt.Texts())
+	}
+}
+
+func TestGalleryBlocksAndScreensDeepInteractivity(t *testing.T) {
+	// 1. PlanBilling: dynamic quota update on plan switch & invoice receipt preview
+	t.Run("PlanBillingQuotaAndInvoice", func(t *testing.T) {
+		tt := ui.NewTesterWith(func() {
+			gallery.ViewWith(gallery.Options{Section: "Blocks", Page: "PlanBilling"})
+		}, 1440, 900, ui.TesterOptions{ReduceMotion: true})
+		checkRetained(t, tt)
+		tt.Frame()
+
+		if !tt.HasText("13 / 15 M") {
+			t.Fatalf("expected Team plan 15M monthly events quota initially, texts=%v", tt.Texts())
+		}
+		clickInStage(t, tt, "Select Enterprise")
+		tt.Frame()
+		if !tt.HasText("13 / 100 M") || !tt.HasText("Enterprise active") {
+			t.Fatalf("switching to Enterprise plan did not update UsageMeter quota or badge, texts=%v", tt.Texts())
+		}
+		clickInStage(t, tt, "Receipt INV-2026-09")
+		tt.Frame()
+		if !tt.HasText("Paid") || !tt.HasText("INV-2026-09") {
+			t.Fatalf("clicking Receipt did not open invoice preview dialog, texts=%v", tt.Texts())
+		}
+	})
+
+	// 2. MetricExplorer: StatCard metrics react to 24h vs 30d timeframe
+	t.Run("MetricExplorerTimeframeStats", func(t *testing.T) {
+		tt := ui.NewTesterWith(func() {
+			gallery.ViewWith(gallery.Options{Section: "Blocks", Page: "MetricExplorer"})
+		}, 1440, 900, ui.TesterOptions{ReduceMotion: true})
+		checkRetained(t, tt)
+		tt.Frame()
+
+		if !tt.HasText("2,443 req/s") {
+			t.Fatalf("expected initial 7d rolling mean 2,443 req/s, texts=%v", tt.Texts())
+		}
+		clickInStage(t, tt, "24h")
+		tt.Frame()
+		if tt.HasText("2,443 req/s") {
+			t.Fatalf("clicking 24h did not update MetricExplorer StatCards away from 7d mean, texts=%v", tt.Texts())
+		}
+		clickInStage(t, tt, "30d")
+		tt.Frame()
+		if tt.HasText("2,443 req/s") {
+			t.Fatalf("clicking 30d did not update MetricExplorer StatCards away from 7d mean, texts=%v", tt.Texts())
+		}
+	})
+
+	// 3. DesktopShellInspector: sidebar view switch + Drain node toggle
+	t.Run("DesktopShellInspectorViewsAndDrain", func(t *testing.T) {
+		tt := ui.NewTesterWith(func() {
+			gallery.ViewWith(gallery.Options{Section: "Blocks", Page: "DesktopShellInspector"})
+		}, 1440, 900, ui.TesterOptions{ReduceMotion: true})
+		checkRetained(t, tt)
+		tt.Frame()
+
+		clickInStage(t, tt, "Drain node")
+		tt.Frame()
+		if !tt.HasText("Uncordon node") {
+			t.Fatalf("clicking Drain node did not toggle node action to Uncordon node, texts=%v", tt.Texts())
+		}
+		clickInStage(t, tt, "Metrics")
+		tt.Frame()
+		if !tt.HasText("Section: Metrics") {
+			t.Fatalf("switching Inspector sidebar to Metrics did not update view, texts=%v", tt.Texts())
+		}
+		clickInStage(t, tt, "Security")
+		tt.Frame()
+		if !tt.HasText("Section: Security") {
+			t.Fatalf("switching Inspector sidebar to Security did not update view, texts=%v", tt.Texts())
+		}
+	})
+
+	// 4. DesktopSettings: Clear cache mutates local cache readout to 0 MB
+	t.Run("DesktopSettingsClearCache", func(t *testing.T) {
+		tt := ui.NewTesterWith(func() {
+			gallery.ViewWith(gallery.Options{Section: "Screens", Page: "DesktopSettings"})
+		}, 1440, 900, ui.TesterOptions{ReduceMotion: true})
+		checkRetained(t, tt)
+		tt.Frame()
+
+		clickInStage(t, tt, "Privacy")
+		tt.Frame()
+		clickInStage(t, tt, "Clear cache")
+		tt.Frame()
+		if !tt.HasText("0 MB") {
+			t.Fatalf("clicking Clear cache did not clear local cache to 0 MB, texts=%v", tt.Texts())
+		}
+	})
+
+	// 5. AccountHealth: Review drawer modifies account health state and chart
+	t.Run("AccountHealthReviewDrawer", func(t *testing.T) {
+		tt := ui.NewTesterWith(func() {
+			gallery.ViewWith(gallery.Options{Section: "Blocks", Page: "AccountHealth"})
+		}, 1440, 900, ui.TesterOptions{ReduceMotion: true})
+		checkRetained(t, tt)
+		tt.Frame()
+
+		clickInStage(t, tt, "Review Vesper Media")
+		tt.Frame()
+		clickInStage(t, tt, "Schedule QBR & mark healthy")
+		tt.Frame()
+		if !tt.HasText("QBR scheduled for Vesper Media") {
+			t.Fatalf("AccountHealth Review drawer action did not update health state, texts=%v", tt.Texts())
+		}
+	})
+
+	// 6. MetricsDashboard: sidebar pages + Export CSV/JSON dialog
+	t.Run("MetricsDashboardSidebarAndExport", func(t *testing.T) {
+		tt := ui.NewTesterWith(func() {
+			gallery.ViewWith(gallery.Options{Section: "Screens", Page: "MetricsDashboard"})
+		}, 1440, 900, ui.TesterOptions{ReduceMotion: true})
+		checkRetained(t, tt)
+		tt.Frame()
+
+		if err := tt.Click("Pages"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if !tt.HasText("Pages breakdown") {
+			t.Fatalf("clicking Pages sidebar item did not switch MetricsDashboard view, texts=%v", tt.Texts())
+		}
+		if err := tt.Click("Export"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if !tt.HasText("Export analytics report") {
+			t.Fatalf("clicking Export did not open export dialog, texts=%v", tt.Texts())
+		}
+	})
 }

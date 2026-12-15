@@ -23,6 +23,42 @@ var (
 	revealNames = []string{"Crossfade", "Eclipse", "Split", "Rise"}
 )
 
+var mygoUIMarkSVG = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 24"><rect x="2.2" y="7.8" width="4.2" height="12.4" rx="2.1" transform="rotate(-10 4.3 14)" fill="#5FA8D3"/><rect x="7.1" y="4.2" width="4.2" height="15.4" rx="2.1" transform="rotate(-4 9.2 11.9)" fill="#EE7B8B"/><rect x="11.9" y="2.4" width="4.2" height="17.2" rx="2.1" transform="rotate(2 14 11)" fill="#D4A64A"/><rect x="16.7" y="4.6" width="4.2" height="15.0" rx="2.1" transform="rotate(6 18.8 12.1)" fill="#52B256"/><rect x="21.5" y="7.6" width="4.2" height="12.4" rx="2.1" transform="rotate(11 23.6 13.8)" fill="#8A86C0"/></svg>`))
+
+var githubMarkSVG = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z"/></svg>`))
+
+const mygoGitHubURL = "https://github.com/Cyenoch/mygoui"
+
+func renderMyGoUIBrandMark(tokens func() kit.Tokens) {
+	ui.Image(mygoUIMarkSVG).BaseStyle(s.Width(22), s.Height(19), s.NoShrink(true)).AccessHidden(true)
+	ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.NoShrink(true)).Children(func() {
+		ui.Text("MyGo").BaseStyle(
+			s.FontSize(15), s.FontWeight(kit.TypeScale.HeadingWeight),
+			s.LetterSpacing(-0.35), s.NoWrap(true),
+		).Style(s.When(phone, s.FontSize(14))).Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+		ui.Box().
+			BaseStyle(
+				s.Padding(1, 5), s.Radius(6), s.BorderWidth(1),
+				s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+			).
+			Style(s.Dynamic(func() s.Attr {
+				t := tokens()
+				bg := s.Hex("#5FA8D3").Alpha(0.14)
+				border := s.Hex("#8A86C0").Alpha(0.45)
+				ink := s.Hex("#3B6E9C")
+				if t.Dark {
+					bg = s.Hex("#5FA8D3").Alpha(0.20)
+					border = s.Hex("#8A86C0").Alpha(0.55)
+					ink = s.Hex("#8FD0F4")
+				}
+				return s.Of(s.Background(bg), s.BorderColor(border), s.TextColor(ink))
+			})).
+			Children(func() {
+				ui.Text("UI").BaseStyle(s.FontSize(10), s.FontWeight(kit.TypeScale.HeadingWeight), s.LetterSpacing(0.2), s.NoWrap(true))
+			})
+	})
+}
+
 func renderTabs(state *galleryState) {
 	tokens := kit.CurrentTokens()
 	for _, section := range []string{"Components", "Blocks", "Screens", "Icons"} {
@@ -32,19 +68,18 @@ func renderTabs(state *galleryState) {
 				s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center),
 				s.Height(52), s.MinHeight(52), s.Padding(0, 6), s.NoShrink(true),
 				s.BorderWidth(0, 0, 2, 0), s.Cursor(s.CursorPointer),
+				s.FontWeight(kit.TypeScale.LabelWeight),
 			).Style(s.When(phone, s.Height(36), s.MinHeight(36), s.Padding(0, 3))).
 			Style(s.Dynamic(func() s.Attr {
 				t := tokens()
 				if active() {
 					return s.Of(
 						s.TextColor(t.Foreground),
-						s.FontWeight(kit.TypeScale.LabelWeight),
 						s.BorderColor(t.Foreground),
 					)
 				}
 				return s.Of(
 					s.TextColor(t.TextSecondary),
-					s.FontWeight(kit.TypeScale.BodyWeight),
 					s.BorderColor(s.Transparent),
 					s.Hover(s.TextColor(t.Foreground)),
 				)
@@ -87,10 +122,11 @@ func renderTopBar(state *galleryState) {
 
 	kit.TitleBar(kit.TitleBarOptions{
 		Label:     "Gallery navigation",
-		Style:     []s.Attr{s.When(phone, s.Padding(0, 10), s.Gap(4))},
+		Style:     []s.Attr{s.When(phone, s.Padding(0, 8), s.Gap(4))},
 		MinHeight: 52,
 		Leading: func() {
 			ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.NoShrink(true)).
+				Style(s.When(phone, s.Gap(4))).
 				Hidden(func() bool { return state.activeSection.Get() == "Icons" }).
 				Children(func() {
 					kit.Button("Toggle sidebar", kit.ButtonOptions{
@@ -110,7 +146,10 @@ func renderTopBar(state *galleryState) {
 									}).BaseStyle(s.Size(16), s.NoShrink(true))
 								},
 							},
-							Style: []s.Attr{s.Size(34), s.MinHeight(34), s.Padding(0), s.Radius(10), s.AlignSelf(s.Center)},
+							Style: []s.Attr{
+								s.Size(34), s.MinHeight(34), s.Padding(0), s.Radius(10), s.AlignSelf(s.Center),
+								s.When(phone, s.Size(30), s.MinHeight(30)),
+							},
 						},
 					}).OnClick(func() {
 						if isCompact() {
@@ -121,12 +160,13 @@ func renderTopBar(state *galleryState) {
 					})
 				})
 
-			ui.ButtonBase().Role(ui.RoleButton).Label("mygoui Home").
+			ui.ButtonBase().Role(ui.RoleButton).Label("MyGo UI Home").
 				BaseStyle(
-					s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8),
+					s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(7),
 					s.MinHeight(34), s.Padding(0, 8, 0, 4), s.Radius(10),
 					s.NoShrink(true), s.Cursor(s.CursorPointer),
 				).
+				Style(s.When(phone, s.Gap(5), s.Padding(0, 4, 0, 2), s.MinHeight(30))).
 				Style(s.Dynamic(func() s.Attr {
 					t := tokens()
 					return s.Of(s.TextColor(t.Foreground), s.Hover(s.Background(t.SurfaceMuted)))
@@ -137,12 +177,7 @@ func renderTopBar(state *galleryState) {
 					state.selectPage("TreeTable")
 				}).
 				Children(func() {
-					ui.Icon(lucide.Layers()).BaseStyle(s.Size(17), s.NoShrink(true)).
-						Style(s.TextColor(func() s.Color { return tokens().Foreground })).AccessHidden(true)
-					ui.Text("mygoui").BaseStyle(
-						s.FontSize(15), s.FontWeight(kit.TypeScale.LabelWeight),
-						s.LetterSpacing(-0.3), s.NoWrap(true),
-					)
+					renderMyGoUIBrandMark(tokens)
 				})
 
 			ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.NoShrink(true)).
@@ -160,97 +195,135 @@ func renderTopBar(state *galleryState) {
 				}).Hidden(phone)
 		},
 		Trailing: func() {
-			// uiarc-style Search trigger: [🔍 Search    ⌘K]
-			searchBtn := ui.ButtonBase().Role(ui.RoleButton).Label("Search").
-				BaseStyle(
-					s.Direction(s.Horizontal), s.Align(s.Center),
-					s.Height(34), s.MinHeight(34), s.Padding(0, 8, 0, 10), s.Gap(8),
-					s.Radius(10), s.BorderWidth(1), s.AlignSelf(s.Center),
-					s.NoShrink(true), s.Cursor(s.CursorPointer),
-				).
-				Style(s.Dynamic(func() s.Attr {
-					t := tokens()
-					w := float32(200)
-					if isCompact() {
-						w = 84
-						if phone() {
-							w = 34
-						}
-					} else if isNarrowBar() {
-						w = 148
-					}
-					bg := t.Surface
-					if t.Dark {
-						bg = t.SurfaceMuted
-					}
-					return s.Of(
-						s.Width(w),
-						s.Background(bg),
-						s.BorderColor(t.Border),
-						s.TextColor(t.TextMuted),
-						s.Hover(s.BorderColor(t.BorderStrong), s.TextColor(t.TextSecondary)),
-					)
-				})).
-				OnClick(func() {
-					state.palette.Open.Set(true)
-				}).
+			ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.NoShrink(true)).
+				Style(s.When(phone, s.Gap(4))).
 				Children(func() {
-					ui.Icon(lucide.Search()).BaseStyle(s.Size(14), s.NoShrink(true)).
-						Style(s.TextColor(func() s.Color { return tokens().TextMuted })).AccessHidden(true)
-					ui.Text("Search").Hidden(phone).BaseStyle(s.FontSize(13), s.NoWrap(true)).
-						Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
-					ui.Spacer().Hidden(phone)
-					ui.Row().BaseStyle(s.Align(s.Center), s.NoShrink(true)).
-						Hidden(isCompact).
+					// Search trigger: [🔍 Search    ⌘K]
+					ui.ButtonBase().Role(ui.RoleButton).Label("Search").
+						BaseStyle(
+							s.Direction(s.Horizontal), s.Align(s.Center),
+							s.Height(34), s.MinHeight(34), s.Padding(0, 8, 0, 10), s.Gap(8),
+							s.Radius(10), s.BorderWidth(1), s.AlignSelf(s.Center),
+							s.NoShrink(true), s.Cursor(s.CursorPointer),
+						).
+						Style(s.Dynamic(func() s.Attr {
+							t := tokens()
+							w := float32(200)
+							h := float32(34)
+							pad := s.Padding(0, 8, 0, 10)
+							if phone() {
+								w, h = 30, 30
+								pad = s.Padding(0)
+							} else if isCompact() {
+								w = 84
+							} else if isNarrowBar() {
+								w = 148
+							}
+							bg := t.Surface
+							if t.Dark {
+								bg = t.SurfaceMuted
+							}
+							attrs := []s.Attr{
+								s.Width(w), s.Height(h), s.MinHeight(h), pad,
+								s.Background(bg),
+								s.BorderColor(t.Border),
+								s.TextColor(t.TextMuted),
+								s.Hover(s.BorderColor(t.BorderStrong), s.TextColor(t.TextSecondary)),
+							}
+							if phone() {
+								attrs = append(attrs, s.Justify(s.Center), s.Gap(0))
+							}
+							return s.Of(attrs...)
+						})).
+						OnClick(func() {
+							state.palette.Open.Set(true)
+						}).
 						Children(func() {
-							kit.KbdSubtle(ui.KeyShortcut{Mods: ui.Cmd, Key: ui.KeyK}, kit.Override{})
+							ui.Icon(lucide.Search()).BaseStyle(s.Size(14), s.NoShrink(true)).
+								Style(s.TextColor(func() s.Color { return tokens().TextMuted })).AccessHidden(true)
+							ui.Text("Search").Hidden(phone).BaseStyle(s.FontSize(13), s.NoWrap(true)).
+								Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+							ui.Spacer().Hidden(phone)
+							ui.Row().BaseStyle(s.Align(s.Center), s.NoShrink(true)).
+								Hidden(isCompact).
+								Children(func() {
+									kit.KbdSubtle(ui.KeyShortcut{Mods: ui.Cmd, Key: ui.KeyK}, kit.Override{})
+								})
 						})
+
+					// Single Appearance Popover trigger
+					appearanceBtn := ui.ButtonBase().Role(ui.RoleButton).Label("Appearance").
+						BaseStyle(
+							s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center),
+							s.Height(34), s.MinHeight(34), s.Radius(10), s.BorderWidth(1),
+							s.AlignSelf(s.Center), s.NoShrink(true), s.Cursor(s.CursorPointer),
+						).
+						Style(s.Dynamic(func() s.Attr {
+							t := tokens()
+							pad := s.Padding(0, 11)
+							gap := s.Gap(7)
+							w := s.Width(s.Auto)
+							h := float32(34)
+							if phone() {
+								h = 30
+								w = s.Width(30)
+								pad = s.Padding(0)
+								gap = s.Gap(0)
+							} else if isCompact() {
+								w = s.Width(34)
+								pad = s.Padding(0)
+								gap = s.Gap(0)
+							}
+							return s.Of(
+								w, s.Height(h), s.MinHeight(h), pad, gap,
+								s.Background(t.Surface),
+								s.BorderColor(t.Border),
+								s.TextColor(t.Foreground),
+								s.Hover(s.Background(t.SurfaceMuted), s.BorderColor(t.BorderStrong)),
+							)
+						})).
+						OnClick(func() {
+							state.appearanceOpen.Set(!state.appearanceOpen.Peek())
+						}).
+						Children(func() {
+							ui.Icon(lucide.SlidersHorizontal()).BaseStyle(s.Size(14), s.NoShrink(true)).AccessHidden(true)
+							ui.Text("Appearance").BaseStyle(s.FontSize(13), s.FontWeight(kit.TypeScale.LabelWeight), s.NoWrap(true)).
+								Hidden(isCompact)
+						})
+
+					renderAppearancePopover(appearanceBtn, state)
+
+					kit.ThemeSwitch(state.appearance, kit.Override{
+						Style: []s.Attr{
+							s.Size(34), s.MinHeight(34), s.Radius(10), s.AlignSelf(s.Center),
+							s.When(phone, s.Size(30), s.MinHeight(30)),
+						},
+					})
+
+					githubBtn := ui.ButtonBase().Role(ui.RoleButton).Label("GitHub").
+						BaseStyle(
+							s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center),
+							s.Size(34), s.MinHeight(34), s.Radius(10), s.BorderWidth(1),
+							s.AlignSelf(s.Center), s.NoShrink(true), s.Cursor(s.CursorPointer),
+						).
+						Style(s.When(phone, s.Size(30), s.MinHeight(30))).
+						Style(s.Dynamic(func() s.Attr {
+							t := tokens()
+							return s.Of(
+								s.Background(t.Surface),
+								s.BorderColor(t.Border),
+								s.TextColor(t.Foreground),
+								s.Hover(s.Background(t.SurfaceMuted), s.BorderColor(t.BorderStrong)),
+							)
+						})).
+						OnClick(func() {
+							ui.Current().OpenURL(mygoGitHubURL)
+						}).
+						Children(func() {
+							ui.Icon(githubMarkSVG).BaseStyle(s.Size(15), s.NoShrink(true)).AccessHidden(true)
+						})
+					kit.Tooltip(githubBtn, "GitHub", kit.Override{})
 				})
-			_ = searchBtn
-
-			// Single Appearance Popover trigger
-			appearanceBtn := ui.ButtonBase().Role(ui.RoleButton).Label("Appearance").
-				BaseStyle(
-					s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center),
-					s.Height(34), s.MinHeight(34), s.Radius(10), s.BorderWidth(1),
-					s.AlignSelf(s.Center), s.NoShrink(true), s.Cursor(s.CursorPointer),
-				).
-				Style(s.Dynamic(func() s.Attr {
-					t := tokens()
-					pad := s.Padding(0, 11)
-					gap := s.Gap(7)
-					if isCompact() {
-						pad = s.Padding(0)
-						gap = s.Gap(0)
-					}
-					w := s.Width(s.Auto)
-					if isCompact() {
-						w = s.Width(34)
-					}
-					return s.Of(
-						w, pad, gap,
-						s.Background(t.Surface),
-						s.BorderColor(t.Border),
-						s.TextColor(t.Foreground),
-						s.Hover(s.Background(t.SurfaceMuted), s.BorderColor(t.BorderStrong)),
-					)
-				})).
-				OnClick(func() {
-					state.appearanceOpen.Set(!state.appearanceOpen.Peek())
-				}).
-				Children(func() {
-					ui.Icon(lucide.SlidersHorizontal()).BaseStyle(s.Size(14), s.NoShrink(true)).AccessHidden(true)
-					ui.Text("Appearance").BaseStyle(s.FontSize(13), s.FontWeight(kit.TypeScale.LabelWeight), s.NoWrap(true)).
-						Hidden(isCompact)
-				})
-
-			renderAppearancePopover(appearanceBtn, state)
-
-			kit.ThemeSwitch(state.appearance, kit.Override{
-				Style: []s.Attr{
-					s.Size(34), s.MinHeight(34), s.Radius(10), s.AlignSelf(s.Center),
-				},
-			})
 		},
 	})
 	ui.Show(phone, func() { renderMobileTabs(state) })

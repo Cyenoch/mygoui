@@ -66,7 +66,7 @@ func renderScreensOverview(state *galleryState) {
 			// Header matching Screens reference layout (breadcrumb + "Screens 6" + subtitle)
 			ui.Column().BaseStyle(s.Width(s.Fill), s.Gap(10), s.MinWidth(0)).Children(func() {
 				kit.Breadcrumb(
-					[]string{"mygoui", "Screens"},
+					[]string{"MyGo UI", "Screens"},
 					"Screens overview breadcrumb",
 					func(idx int) {
 						if idx == 0 {
@@ -85,7 +85,7 @@ func renderScreensOverview(state *galleryState) {
 						BaseStyle(s.FontSize(28), s.FontWeight(kit.TypeScale.BodyWeight), s.FontFeatures("tnum"), s.LineHeight(1.15)).
 						Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
 				})
-				ui.Text("Complete app views, from a trading desk to a kanban board, shown at a real desktop size. Built from mygoui components.").
+				ui.Text("Complete app views, from a trading desk to a kanban board, shown at a real desktop size. Built from MyGo UI components.").
 					BaseStyle(s.FontSize(15), s.LineHeight(1.5), s.MaxWidth(680)).
 					Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
 			})

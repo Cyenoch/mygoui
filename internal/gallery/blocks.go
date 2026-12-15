@@ -117,7 +117,7 @@ func renderBlocksOverview(state *galleryState) {
 		).Style(pageSpacing()).
 		Children(func() {
 			kit.PageHeaderWith("Blocks", kit.PageHeaderOptions{
-				Breadcrumb:    []string{"mygoui", "Blocks"},
+				Breadcrumb:    []string{"MyGo UI", "Blocks"},
 				BreadcrumbFor: "Blocks overview breadcrumb",
 				OnBreadcrumb: func(idx int) {
 					if idx == 0 {
@@ -126,7 +126,7 @@ func renderBlocksOverview(state *galleryState) {
 						state.selectPage("TreeTable")
 					}
 				},
-				Description: "Fourteen interactive Web & Desktop application blocks built from core mygoui primitives and M0 tokens.",
+				Description: "Fourteen interactive Web & Desktop application blocks built from core MyGo UI primitives and M0 tokens.",
 				Override: kit.Override{
 					Trailing: func() {
 						kit.BadgeWith(fmt.Sprintf("%d blocks", len(state.catalog.AllBlocks)), kit.BadgeOptions{

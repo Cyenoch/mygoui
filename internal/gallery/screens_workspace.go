@@ -73,7 +73,13 @@ func renderAIWorkbenchScreen() {
 
 	collapsed := ui.NewSignal(false)
 	model := ui.NewSignal("Hydrogen 4")
-	inspectorTab := ui.NewSignal(0) // 0=Tool trace, 1=Token budget
+	inspectorTab := ui.NewSignal(0)  // 0=Tool trace, 1=Token budget
+	traceViewMode := ui.NewSignal(0) // 0=Steps, 1=Raw JSON
+	sessionQuery := ui.NewSignal("")
+	patchApplied := ui.NewSignal(false)
+	showDiff := ui.NewSignal(false)
+	renameOpen := ui.NewSignal(false)
+	renameDraft := ui.NewSignal("")
 	activeThreadID := ui.NewSignal("th-1")
 	threadSeq := 4
 	msgSeq := 10
@@ -141,6 +147,21 @@ shell.Style(s.FocusWithin(s.BorderColor(t.Foreground)))`,
 		},
 	}, nil)
 
+	filteredThreads := ui.NewMemoFunc(func() []aiThread {
+		q := strings.ToLower(strings.TrimSpace(sessionQuery.Get()))
+		all := threads.Get()
+		if q == "" {
+			return all
+		}
+		var out []aiThread
+		for _, th := range all {
+			if strings.Contains(strings.ToLower(th.Title+" "+th.Filename), q) {
+				out = append(out, th)
+			}
+		}
+		return out
+	}, nil)
+
 	peekThread := func() aiThread {
 		id := activeThreadID.Peek()
 		list := threads.Peek()
@@ -172,19 +193,6 @@ shell.Style(s.FocusWithin(s.BorderColor(t.Foreground)))`,
 	activeMessages := ui.NewMemoFunc(func() []kit.ChatMessage {
 		return currentThread().Messages
 	}, nil)
-
-	type traceKey struct {
-		ThreadID string
-		MsgCount int
-		Model    string
-	}
-	traceMemo := ui.NewMemoFunc(func() []traceKey {
-		th := currentThread()
-		return []traceKey{{ThreadID: th.ID, MsgCount: len(th.Messages), Model: model.Get()}}
-	}, nil)
-	codeKeyMemo := ui.NewMemoFunc(func() []string {
-		return []string{activeThreadID.Get()}
-	}, slices.Equal[[]string])
 
 	sendPrompt := func(prompt string) {
 		trimmed := strings.TrimSpace(prompt)
@@ -243,53 +251,92 @@ shell.Style(s.FocusWithin(s.BorderColor(t.Foreground)))`,
 		cur = append([]aiThread{newTh}, cur...)
 		threads.Set(cur)
 		activeThreadID.Set(id)
+		patchApplied.Set(false)
 		win.AddToast(ui.Toast{Title: "Started " + newTh.Title})
 	}
 
-	screenWindowFrame(680, func() {
-		kit.Scaffold(kit.ScaffoldOptions{
-			Embedded:          true,
-			FullWidthTitleBar: true,
-			SidebarWidth:      ui.NewSignal[float32](216),
-			SidebarLimits:     ui.SplitLimits{FirstMin: 170, FirstMax: 260, SecondMin: 260},
-			SidebarCollapsed:  collapsed,
-			CompactWidth:      900,
-			TitleBar: kit.TitleBarOptions{
-				Style:     []s.Attr{s.When(phone, s.Wrap(true), s.Padding(8), s.Gap(6))},
-				Embedded:  true,
-				MinHeight: 46,
-				Leading: func() {
-					kit.SidebarToggle(collapsed, "Toggle AI workbench sidebar", kit.Override{})
-					ui.Text("AI Workbench").BaseStyle(s.FontSize(13.5), s.FontWeight(kit.TypeScale.HeadingWeight), s.SingleLine(true)).
-						Style(s.TextColor(func() s.Color { return tokens().Foreground }))
-				},
-				Trailing: func() {
-					kit.Select(model, []string{"Hydrogen 4", "Neon 4", "Flash Lite"}, kit.SelectOptions{
-						Label:   "Workbench model",
-						Trigger: kit.Override{Style: []s.Attr{s.MinWidth(124), s.MinHeight(30), s.Height(30)}},
-					})
-					kit.Button("New thread", kit.ButtonOptions{
-						Variant: kit.Secondary,
-						Size:    kit.Small,
-						Override: kit.Override{
-							Leading: func() { ui.Icon(lucide.Plus()).BaseStyle(s.Size(13)).AccessHidden(true) },
-							Style:   []s.Attr{s.MinHeight(30), s.Height(30), s.Radius(9)},
-						},
-					}).OnClick(createNewThread)
-				},
+	deleteActiveThread := func() {
+		id := activeThreadID.Peek()
+		cur := slices.DeleteFunc(slices.Clone(threads.Peek()), func(t aiThread) bool { return t.ID == id })
+		threads.Set(cur)
+		if len(cur) > 0 {
+			activeThreadID.Set(cur[0].ID)
+		} else {
+			activeThreadID.Set("")
+		}
+		win.AddToast(ui.Toast{Title: "Deleted session"})
+	}
+
+	screenAppScaffold(screenScaffoldConfig{
+		Height:            680,
+		FullWidthTitleBar: true,
+		SidebarWidth:      ui.NewSignal[float32](216),
+		SidebarLimits:     ui.SplitLimits{FirstMin: 170, FirstMax: 260, SecondMin: 260},
+		SidebarCollapsed:  collapsed,
+		ScrollContent:     true,
+		ScrollLabel:       "AI workbench body",
+		TitleBar: kit.TitleBarOptions{
+			Style:     []s.Attr{s.When(phone, s.Wrap(true), s.Padding(8), s.Gap(6))},
+			Embedded:  true,
+			MinHeight: 46,
+			Leading: func() {
+				kit.SidebarToggle(collapsed, "Toggle AI workbench sidebar", kit.Override{})
+				ui.Text("AI Workbench").BaseStyle(s.FontSize(13.5), s.FontWeight(kit.TypeScale.HeadingWeight), s.SingleLine(true)).
+					Style(s.TextColor(func() s.Color { return tokens().Foreground }))
 			},
-			Sidebar: func() {
-				screenEmbeddedSidebar(activeThreadID, "AI sessions", nil, func() {
-					ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Padding(10, 12)).Children(func() {
-						ui.Text(func() string { return fmt.Sprintf("%d sessions", len(threads.Get())) }).
-							BaseStyle(s.FontSize(11), s.FontFeatures("tnum")).
-							Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
-						kit.BadgeWith("Local", kit.BadgeOptions{Tone: kit.BadgeSuccess, Size: kit.Small, Pill: true})
+			Trailing: func() {
+				kit.Select(model, []string{"Hydrogen 4", "Neon 4", "Flash Lite"}, kit.SelectOptions{
+					Label:   "Workbench model",
+					Trigger: kit.Override{Style: []s.Attr{s.MinWidth(124), s.MinHeight(30), s.Height(30)}},
+				})
+				kit.Button("New thread", kit.ButtonOptions{
+					Variant: kit.Secondary,
+					Size:    kit.Small,
+					Override: kit.Override{
+						Leading: func() { ui.Icon(lucide.Plus()).BaseStyle(s.Size(13)).AccessHidden(true) },
+						Style:   []s.Attr{s.MinHeight(30), s.Height(30), s.Radius(9)},
+					},
+				}).OnClick(createNewThread)
+			},
+		},
+		Sidebar: func() {
+			screenEmbeddedSidebar(activeThreadID, "AI sessions", func() {
+				ui.Box().BaseStyle(s.Width(s.Fill), s.Padding(8, 10, 4, 10)).Children(func() {
+					kit.SearchInput(sessionQuery, kit.InputOptions{
+						Label:       "Search sessions",
+						Placeholder: "Search sessions...",
+						Style:       []s.Attr{s.Width(s.Fill), s.MinHeight(30), s.Height(30)},
 					})
+				})
+			}, func() {
+				ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Padding(10, 12)).Children(func() {
+					ui.Text(func() string { return fmt.Sprintf("%d sessions", len(threads.Get())) }).
+						BaseStyle(s.FontSize(11), s.FontFeatures("tnum")).
+						Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+					kit.BadgeWith("Local", kit.BadgeOptions{Tone: kit.BadgeSuccess, Size: kit.Small, Pill: true})
+				})
+			}, func() {
+				screenSidebarHeading("Sessions")
+				ui.Show(func() bool { return len(filteredThreads.Get()) == 0 }, func() {
+					ui.Text("No matching sessions").BaseStyle(s.FontSize(12), s.Padding(8, 10)).
+						Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
 				}, func() {
-					screenSidebarHeading("Sessions")
-					ui.For(threads, func(th aiThread) string { return th.ID }, func(th aiThread) {
-						t := th
+					filteredThreadIDs := ui.NewMemoFunc(func() []string {
+						rows := filteredThreads.Get()
+						out := make([]string, len(rows))
+						for i, th := range rows {
+							out[i] = th.ID
+						}
+						return out
+					}, slices.Equal[[]string])
+					galleryIDList(filteredThreadIDs, func(threadID string) {
+						var t aiThread
+						for _, th := range filteredThreads.Peek() {
+							if th.ID == threadID {
+								t = th
+								break
+							}
+						}
 						kit.SidebarItem(t.ID, t.Title, kit.SidebarItemOptions{
 							Icon: lucide.MessageSquare(),
 							Trailing: func() {
@@ -306,167 +353,235 @@ shell.Style(s.FocusWithin(s.BorderColor(t.Foreground)))`,
 						})
 					})
 				})
-			},
-			Content: func() {
-				kit.ScrollArea(kit.ScrollAreaOptions{
-					FadeEdges: true,
-					FadeColor: s.Palette.Background,
-					Label:     "AI workbench body",
-					Style:     []s.Attr{s.Grow(1), s.Width(s.Fill), s.MinHeight(0)},
-				}, func() {
-					ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Wrap(true), s.Align(s.Start), s.Width(s.Fill), s.Padding(14), s.Gap(14), s.MinWidth(0)).Children(func() {
-						// Center conversation + code artifact
-						ui.Column().BaseStyle(s.Grow(1), s.Basis(380), s.MinWidth(260), s.Gap(12)).Children(func() {
-							ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Wrap(true), s.Width(s.Fill), s.Gap(8)).Children(func() {
-								ui.Text(func() string { return currentThread().Title }).
-									BaseStyle(s.FontSize(15), s.FontWeight(kit.TypeScale.HeadingWeight)).
-									Style(s.TextColor(func() s.Color { return tokens().Foreground }))
-								ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Gap(6), s.Wrap(true)).Children(func() {
-									for _, prompt := range []string{"Run benchmark", "Explain trace"} {
-										p := prompt
-										kit.Button(p, kit.ButtonOptions{
-											Variant: kit.Secondary,
-											Size:    kit.Small,
-											Override: kit.Override{
-												Leading: func() { ui.Icon(lucide.Sparkles()).BaseStyle(s.Size(12)).AccessHidden(true) },
-												Style:   []s.Attr{s.MinHeight(26), s.Height(26), s.Radius(999), s.Padding(0, 10)},
-											},
-										}).OnClick(func() { sendPrompt(p) })
-									}
-								})
-							})
-
-							kit.ChatThread(activeMessages, kit.ChatThreadOptions{
-								Label:       "Workbench conversation",
-								Placeholder: "Ask about traces, diffs, or benchmarks...",
-								Height:      292,
-								OnSend:      sendPrompt,
-							})
-
-							kit.SurfaceMuted(func() {
-								kit.MarkdownView(func() string { return currentThread().ContextMD }, kit.MarkdownOptions{})
-								ui.For(codeKeyMemo, func(id string) string { return id }, func(_ string) {
-									th := peekThread()
-									kit.CodeBlock(th.Snippet, kit.CodeBlockOptions{
-										Filename:    th.Filename,
-										LineNumbers: true,
-										Wrap:        true,
-										NotifyToast: true,
-									})
-								})
-							}, s.Width(s.Fill), s.Padding(12), s.Gap(8), s.Radius(12))
-						})
-
-						// Right inspector: Tool trace (JSONViewer) | Token budget (UsageMeter)
-						ui.Column().BaseStyle(s.Grow(1), s.Basis(248), s.MinWidth(220), s.MaxWidth(340), s.Gap(12)).Children(func() {
-							kit.Surface(func() {
-								kit.TabsUnderline(inspectorTab, kit.Choices{
-									Label: "Workbench inspector tabs",
-									Style: []s.Attr{s.Width(s.Fill), s.Gap(14)},
-									Items: []kit.Choice{
-										{Label: "Tool trace", Override: kit.Override{Style: []s.Attr{s.MinHeight(32), s.Height(32), s.Padding(0, 2, 6, 2), s.FontSize(12.5)}}},
-										{Label: "Token budget", Override: kit.Override{Style: []s.Attr{s.MinHeight(32), s.Height(32), s.Padding(0, 2, 6, 2), s.FontSize(12.5)}}},
-									},
-								})
-
-								ui.Show(func() bool { return inspectorTab.Get() == 0 }, func() {
-									ui.For(traceMemo, func(k traceKey) string {
-										return fmt.Sprintf("%s:%d:%s", k.ThreadID, k.MsgCount, k.Model)
-									}, func(k traceKey) {
-										th := peekThread()
-										payload := map[string]any{
-											"thread": th.ID,
-											"model":  k.Model,
-											"steps":  th.TraceSteps,
-										}
-										rawTrace, _ := json.Marshal(payload)
-										kit.JSONViewer(rawTrace, kit.JSONViewerOptions{
-											RootName:           "trace",
-											DefaultExpandDepth: 2,
-											MaxHeight:          360,
-											Label:              "Tool call trace",
-										})
-									})
-								}, func() {
-									ui.Column().BaseStyle(s.Width(s.Fill), s.Gap(14)).Children(func() {
-										kit.UsageMeter(func() float64 { return currentThread().TokensUsed }, kit.UsageMeterOptions{
-											Label:    "Context window",
-											Max:      128,
-											Unit:     "K",
-											WarnAt:   0.75,
-											DangerAt: 0.92,
-										})
-										kit.UsageMeter(func() float64 { return float64(len(currentThread().TraceSteps)) * 12 }, kit.UsageMeterOptions{
-											Label:    "Tool call budget",
-											Max:      100,
-											Unit:     "calls",
-											WarnAt:   0.80,
-											DangerAt: 0.95,
-										})
-										kit.PropertyList(func() {
-											kit.KeyValue("Active model", model, kit.Override{})
-											kit.Separator()
-											kit.KeyValue("Trace steps", func() string {
-												return fmt.Sprintf("%d", len(currentThread().TraceSteps))
-											}, kit.Override{})
-											kit.Separator()
-											kit.KeyValue("Cache hit", "84.2%", kit.Override{})
-											kit.Separator()
-											kit.KeyValue("Latency p50", "38 ms", kit.Override{})
-										}, s.Padding(10, 12), s.Gap(8), s.Radius(10))
-									})
-								})
-							}, s.Width(s.Fill), s.Padding(14), s.Gap(12), s.Radius(12))
-						})
+			})
+		},
+		Content: func() {
+			ui.Show(func() bool { return len(threads.Get()) == 0 }, func() {
+				ui.Box().BaseStyle(s.Width(s.Fill), s.Padding(32)).Children(func() {
+					kit.EmptyState("No active sessions", kit.NoticeOptions{
+						Description: "Start a new AI workbench thread to inspect traces and code artifacts.",
+						Override: kit.Override{Trailing: func() {
+							kit.Button("New thread", kit.ButtonOptions{Variant: kit.Primary}).OnClick(createNewThread)
+						}},
 					})
 				})
-			},
-		})
+			}, func() {
+				screenSplitLayout(func() {
+					// Center conversation + code artifact
+					ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Wrap(true), s.Width(s.Fill), s.Gap(8)).Children(func() {
+						ui.Text(func() string { return currentThread().Title }).
+							BaseStyle(s.FontSize(15), s.FontWeight(kit.TypeScale.HeadingWeight)).
+							Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+						ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Gap(6), s.Wrap(true), s.Align(s.Center)).Children(func() {
+							for _, prompt := range []string{"Run benchmark", "Explain trace"} {
+								p := prompt
+								kit.Button(p, kit.ButtonOptions{
+									Variant: kit.Secondary,
+									Size:    kit.Small,
+									Override: kit.Override{
+										Leading: func() { ui.Icon(lucide.Sparkles()).BaseStyle(s.Size(12)).AccessHidden(true) },
+										Style:   []s.Attr{s.MinHeight(26), s.Height(26), s.Radius(999), s.Padding(0, 10)},
+									},
+								}).OnClick(func() { sendPrompt(p) })
+							}
+							kit.Button("Rename", kit.ButtonOptions{Variant: kit.Ghost, Size: kit.Small}).OnClick(func() {
+								renameDraft.Set(peekThread().Title)
+								renameOpen.Set(true)
+							})
+							kit.Button("Delete", kit.ButtonOptions{Variant: kit.Ghost, Size: kit.Small}).OnClick(deleteActiveThread)
+						})
+					})
+
+					kit.ChatThread(activeMessages, kit.ChatThreadOptions{
+						Label:       "Workbench conversation",
+						Placeholder: "Ask about traces, diffs, or benchmarks...",
+						Height:      292,
+						OnSend:      sendPrompt,
+					})
+
+					kit.SurfaceMuted(func() {
+						ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Width(s.Fill), s.Wrap(true), s.Gap(8)).Children(func() {
+							kit.MarkdownView(func() string { return currentThread().ContextMD }, kit.MarkdownOptions{})
+							ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Gap(6), s.NoShrink(true)).Children(func() {
+								galleryTogglePill(showDiff, "Diff", lucide.GitCompareArrows, s.Height(26), s.MinHeight(26))
+								kit.Button(func() string {
+									if patchApplied.Get() {
+										return "Applied"
+									}
+									return "Apply patch"
+								}, kit.ButtonOptions{Variant: kit.Primary, Size: kit.Small}).
+									Disabled(patchApplied.Get).
+									OnClick(func() {
+										patchApplied.Set(true)
+										cur := slices.Clone(threads.Peek())
+										for i := range cur {
+											if cur[i].ID == activeThreadID.Peek() {
+												cur[i].TokensUsed = min(128, cur[i].TokensUsed+1.8)
+												break
+											}
+										}
+										threads.Set(cur)
+										win.AddToast(ui.Toast{Title: "Applied patch to " + peekThread().Filename, Type: "success"})
+									})
+							})
+						})
+						galleryKeyedView(func() string {
+							return fmt.Sprintf("%s:%v", activeThreadID.Get(), showDiff.Get())
+						}, func(_ string) {
+							th := peekThread()
+							if showDiff.Peek() {
+								kit.DiffViewer("// before\nfunc init() {}", th.Snippet, kit.DiffViewerOptions{
+									Filename:  th.Filename,
+									Language:  "go",
+									MaxHeight: 200,
+								})
+								return
+							}
+							kit.CodeBlock(th.Snippet, kit.CodeBlockOptions{
+								Filename:    th.Filename,
+								LineNumbers: true,
+								Wrap:        true,
+								NotifyToast: true,
+							})
+						})
+					}, s.Width(s.Fill), s.Padding(12), s.Gap(8), s.Radius(12))
+				}, func() {
+					// Right inspector: Tool trace (Steps / Raw JSON) | Token budget (UsageMeter)
+					kit.Surface(func() {
+						kit.TabsUnderline(inspectorTab, kit.Choices{
+							Label: "Workbench inspector tabs",
+							Style: []s.Attr{s.Width(s.Fill), s.Gap(14)},
+							Items: []kit.Choice{
+								{Label: "Tool trace", Override: kit.Override{Style: []s.Attr{s.MinHeight(32), s.Height(32), s.Padding(0, 2, 6, 2), s.FontSize(12.5)}}},
+								{Label: "Token budget", Override: kit.Override{Style: []s.Attr{s.MinHeight(32), s.Height(32), s.Padding(0, 2, 6, 2), s.FontSize(12.5)}}},
+							},
+						})
+
+						ui.Show(func() bool { return inspectorTab.Get() == 0 }, func() {
+							blockSegmentedControl(traceViewMode, "Trace view mode", "Steps", "Raw JSON")
+							ui.Show(func() bool { return traceViewMode.Get() == 0 }, func() {
+								stepIDs := ui.NewMemoFunc(func() []string {
+									steps := currentThread().TraceSteps
+									out := make([]string, len(steps))
+									for i, st := range steps {
+										out[i] = fmt.Sprintf("%s:%v:%v", currentThread().ID, st["tool"], st["duration_ms"])
+									}
+									return out
+								}, slices.Equal[[]string])
+								ui.Column().BaseStyle(s.Width(s.Fill), s.Gap(8)).Children(func() {
+									galleryIDList(stepIDs, func(key string) {
+										var st map[string]any
+										th := peekThread()
+										for _, cand := range th.TraceSteps {
+											if fmt.Sprintf("%s:%v:%v", th.ID, cand["tool"], cand["duration_ms"]) == key {
+												st = cand
+												break
+											}
+										}
+										if st == nil {
+											return
+										}
+										kit.SurfaceMuted(func() {
+											ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Width(s.Fill)).Children(func() {
+												ui.Text(fmt.Sprintf("%v", st["tool"])).BaseStyle(s.Font("monospace"), s.FontSize(12), s.FontWeight(kit.TypeScale.LabelWeight)).
+													Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+												kit.BadgeWith(fmt.Sprintf("%vms", st["duration_ms"]), kit.BadgeOptions{Tone: kit.BadgeSuccess, Size: kit.Small, Pill: true})
+											})
+										}, s.Width(s.Fill), s.Padding(8, 10), s.Radius(9))
+									})
+								})
+							}, func() {
+								galleryKeyedView(func() string {
+									th := currentThread()
+									return fmt.Sprintf("%s:%d:%s", th.ID, len(th.TraceSteps), model.Get())
+								}, func(_ string) {
+									th := peekThread()
+									payload := map[string]any{
+										"thread": th.ID,
+										"model":  model.Peek(),
+										"steps":  th.TraceSteps,
+									}
+									rawTrace, _ := json.Marshal(payload)
+									kit.JSONViewer(rawTrace, kit.JSONViewerOptions{
+										RootName:           "trace",
+										DefaultExpandDepth: 2,
+										MaxHeight:          320,
+										Label:              "Tool call trace",
+									})
+								})
+							})
+						}, func() {
+							ui.Column().BaseStyle(s.Width(s.Fill), s.Gap(14)).Children(func() {
+								kit.UsageMeter(func() float64 { return currentThread().TokensUsed }, kit.UsageMeterOptions{
+									Label:    "Context window",
+									Max:      128,
+									Unit:     "K",
+									WarnAt:   0.75,
+									DangerAt: 0.92,
+								})
+								kit.UsageMeter(func() float64 { return float64(len(currentThread().TraceSteps)) * 12 }, kit.UsageMeterOptions{
+									Label:    "Tool call budget",
+									Max:      100,
+									Unit:     "calls",
+									WarnAt:   0.80,
+									DangerAt: 0.95,
+								})
+								kit.PropertyList(func() {
+									kit.KeyValue("Active model", model, kit.Override{})
+									kit.Separator()
+									kit.KeyValue("Trace steps", func() string {
+										return fmt.Sprintf("%d", len(currentThread().TraceSteps))
+									}, kit.Override{})
+									kit.Separator()
+									kit.KeyValue("Cache hit", "84.2%", kit.Override{})
+									kit.Separator()
+									kit.KeyValue("Latency p50", "38 ms", kit.Override{})
+								}, s.Padding(10, 12), s.Gap(8), s.Radius(10))
+							})
+						})
+					}, s.Width(s.Fill), s.Padding(14), s.Gap(12), s.Radius(12))
+				}, 380, 248)
+			})
+		},
+	})
+
+	kit.Dialog(renameOpen, kit.ModalOptions{
+		Title: "Rename session",
+		Label: "Rename session dialog",
+		Style: []s.Attr{s.Width(360)},
+		Footer: func() {
+			kit.Button("Cancel", kit.ButtonOptions{Variant: kit.Secondary}).OnClick(func() { renameOpen.Set(false) })
+			kit.Button("Save title", kit.ButtonOptions{Variant: kit.Primary}).OnClick(func() {
+				t := strings.TrimSpace(renameDraft.Peek())
+				if t == "" {
+					return
+				}
+				cur := slices.Clone(threads.Peek())
+				for i := range cur {
+					if cur[i].ID == activeThreadID.Peek() {
+						cur[i].Title = t
+						break
+					}
+				}
+				threads.Set(cur)
+				renameOpen.Set(false)
+			})
+		},
+	}, func() {
+		kit.TextInput(renameDraft, kit.InputOptions{Label: "Session title"})
 	})
 }
 
 type settingsSnapshot struct {
-	WorkspaceName      string
-	Region             string
-	LaunchAtLogin      bool
-	AutoUpdate         bool
-	Domains            []string
-	Density            int
-	FontScale          string
-	TranslucentSidebar bool
-	ReduceMotion       bool
-	CmdPaletteKey      ui.KeyShortcut
-	InspectorKey       ui.KeyShortcut
-	NewWindowKey       ui.KeyShortcut
-	DesktopBanners     bool
-	SoundAlerts        bool
-	DigestFreq         string
-	DNDSchedule        bool
-	Telemetry          bool
-	CrashReports       bool
-	AuditRetention     string
+	strs  [5]string
+	bools [8]bool
+	dens  int
+	doms  []string
+	keys  [3]ui.KeyShortcut
 }
 
 func (a settingsSnapshot) equals(b settingsSnapshot) bool {
-	return a.WorkspaceName == b.WorkspaceName &&
-		a.Region == b.Region &&
-		a.LaunchAtLogin == b.LaunchAtLogin &&
-		a.AutoUpdate == b.AutoUpdate &&
-		slices.Equal(a.Domains, b.Domains) &&
-		a.Density == b.Density &&
-		a.FontScale == b.FontScale &&
-		a.TranslucentSidebar == b.TranslucentSidebar &&
-		a.ReduceMotion == b.ReduceMotion &&
-		a.CmdPaletteKey == b.CmdPaletteKey &&
-		a.InspectorKey == b.InspectorKey &&
-		a.NewWindowKey == b.NewWindowKey &&
-		a.DesktopBanners == b.DesktopBanners &&
-		a.SoundAlerts == b.SoundAlerts &&
-		a.DigestFreq == b.DigestFreq &&
-		a.DNDSchedule == b.DNDSchedule &&
-		a.Telemetry == b.Telemetry &&
-		a.CrashReports == b.CrashReports &&
-		a.AuditRetention == b.AuditRetention
+	return a.strs == b.strs && a.bools == b.bools && a.dens == b.dens && a.keys == b.keys && slices.Equal(a.doms, b.doms)
 }
 
 func renderDesktopSettingsScreen() {
@@ -476,6 +591,8 @@ func renderDesktopSettingsScreen() {
 	collapsed := ui.NewSignal(false)
 	category := ui.NewSignal("General")
 	query := ui.NewSignal("")
+	cacheSizeMB := ui.NewSignal(142)
+	cacheNote := ui.NewSignal("Clear local preview thumbnails (142 MB)")
 
 	// Editable preferences signals
 	workspaceName := ui.NewSignal("Acme Desktop")
@@ -502,85 +619,73 @@ func renderDesktopSettingsScreen() {
 	crashReports := ui.NewSignal(true)
 	auditRetention := ui.NewSignal("30 days")
 
+	strSigs := [5]*ui.Signal[string]{workspaceName, region, fontScale, digestFreq, auditRetention}
+	boolSigs := [8]*ui.Signal[bool]{launchAtLogin, autoUpdate, translucentSidebar, reduceMotion, desktopBanners, soundAlerts, dndSchedule, telemetry}
+	keySigs := [3]*ui.Signal[ui.KeyShortcut]{cmdPaletteKey, inspectorKey, newWindowKey}
+
 	readSnapshot := func(peek bool) settingsSnapshot {
-		readStr := func(sig *ui.Signal[string]) string {
+		var snap settingsSnapshot
+		for i, sig := range strSigs {
 			if peek {
-				return sig.Peek()
+				snap.strs[i] = sig.Peek()
+			} else {
+				snap.strs[i] = sig.Get()
 			}
-			return sig.Get()
 		}
-		readBool := func(sig *ui.Signal[bool]) bool {
+		for i, sig := range boolSigs {
 			if peek {
-				return sig.Peek()
+				snap.bools[i] = sig.Peek()
+			} else {
+				snap.bools[i] = sig.Get()
 			}
-			return sig.Get()
 		}
-		readInt := func(sig *ui.Signal[int]) int {
+		// crashReports tracked explicitly alongside boolSigs
+		if peek {
+			snap.dens = density.Peek()
+			snap.doms = slices.Clone(domains.Peek())
+		} else {
+			snap.dens = density.Get()
+			snap.doms = slices.Clone(domains.Get())
+		}
+		for i, sig := range keySigs {
 			if peek {
-				return sig.Peek()
+				snap.keys[i] = sig.Peek()
+			} else {
+				snap.keys[i] = sig.Get()
 			}
-			return sig.Get()
 		}
-		readKey := func(sig *ui.Signal[ui.KeyShortcut]) ui.KeyShortcut {
-			if peek {
-				return sig.Peek()
+		if peek {
+			if crashReports.Peek() {
+				snap.dens += 10
 			}
-			return sig.Get()
+		} else {
+			if crashReports.Get() {
+				snap.dens += 10
+			}
 		}
-		dom := domains.Peek()
-		if !peek {
-			dom = domains.Get()
-		}
-		return settingsSnapshot{
-			WorkspaceName:      readStr(workspaceName),
-			Region:             readStr(region),
-			LaunchAtLogin:      readBool(launchAtLogin),
-			AutoUpdate:         readBool(autoUpdate),
-			Domains:            slices.Clone(dom),
-			Density:            readInt(density),
-			FontScale:          readStr(fontScale),
-			TranslucentSidebar: readBool(translucentSidebar),
-			ReduceMotion:       readBool(reduceMotion),
-			CmdPaletteKey:      readKey(cmdPaletteKey),
-			InspectorKey:       readKey(inspectorKey),
-			NewWindowKey:       readKey(newWindowKey),
-			DesktopBanners:     readBool(desktopBanners),
-			SoundAlerts:        readBool(soundAlerts),
-			DigestFreq:         readStr(digestFreq),
-			DNDSchedule:        readBool(dndSchedule),
-			Telemetry:          readBool(telemetry),
-			CrashReports:       readBool(crashReports),
-			AuditRetention:     readStr(auditRetention),
-		}
+		return snap
 	}
 
-	saved := ui.NewSignalFunc(readSnapshot(true), (settingsSnapshot).equals)
+	defaultsSnap := readSnapshot(true)
+	saved := ui.NewSignalFunc(defaultsSnap, (settingsSnapshot).equals)
 
 	isDirty := ui.NewMemo(func() bool {
 		return !readSnapshot(false).equals(saved.Get())
 	})
 
-	resetPrefs := func() {
-		s := saved.Peek()
-		workspaceName.Set(s.WorkspaceName)
-		region.Set(s.Region)
-		launchAtLogin.Set(s.LaunchAtLogin)
-		autoUpdate.Set(s.AutoUpdate)
-		domains.Set(slices.Clone(s.Domains))
-		density.Set(s.Density)
-		fontScale.Set(s.FontScale)
-		translucentSidebar.Set(s.TranslucentSidebar)
-		reduceMotion.Set(s.ReduceMotion)
-		cmdPaletteKey.Set(s.CmdPaletteKey)
-		inspectorKey.Set(s.InspectorKey)
-		newWindowKey.Set(s.NewWindowKey)
-		desktopBanners.Set(s.DesktopBanners)
-		soundAlerts.Set(s.SoundAlerts)
-		digestFreq.Set(s.DigestFreq)
-		dndSchedule.Set(s.DNDSchedule)
-		telemetry.Set(s.Telemetry)
-		crashReports.Set(s.CrashReports)
-		auditRetention.Set(s.AuditRetention)
+	applySnapshot := func(s settingsSnapshot) {
+		for i, sig := range strSigs {
+			sig.Set(s.strs[i])
+		}
+		for i, sig := range boolSigs {
+			sig.Set(s.bools[i])
+		}
+		crashReports.Set(s.dens >= 10)
+		density.Set(s.dens % 10)
+		domains.Set(slices.Clone(s.doms))
+		for i, sig := range keySigs {
+			sig.Set(s.keys[i])
+		}
 	}
 
 	savePrefs := func() {
@@ -588,13 +693,19 @@ func renderDesktopSettingsScreen() {
 		win.AddToast(ui.Toast{Title: "Preferences saved", Type: "success"})
 	}
 
-	settingRow := func(title, desc string, control func()) {
+	settingRow := func(title string, desc any, control func()) {
 		ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Wrap(true), s.Width(s.Fill), s.Gap(12)).Children(func() {
 			ui.Column().BaseStyle(s.Grow(1), s.Basis(220), s.MinWidth(180), s.Gap(2)).Children(func() {
 				ui.Text(title).BaseStyle(s.FontSize(13), s.FontWeight(kit.TypeScale.LabelWeight)).
 					Style(s.TextColor(func() s.Color { return tokens().Foreground }))
-				if desc != "" {
-					ui.Text(desc).BaseStyle(s.FontSize(11.5), s.LineHeight(1.4)).
+				switch d := desc.(type) {
+				case string:
+					if d != "" {
+						ui.Text(d).BaseStyle(s.FontSize(11.5), s.LineHeight(1.4)).
+							Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+					}
+				case *ui.Signal[string]:
+					ui.Text(d).BaseStyle(s.FontSize(11.5), s.LineHeight(1.4)).
 						Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
 				}
 			})
@@ -638,49 +749,74 @@ func renderDesktopSettingsScreen() {
 		return false
 	})
 
-	screenWindowFrame(680, func() {
-		kit.Scaffold(kit.ScaffoldOptions{
-			Embedded:          true,
-			FullWidthTitleBar: true,
-			SidebarWidth:      ui.NewSignal[float32](184),
-			SidebarLimits:     ui.SplitLimits{FirstMin: 150, FirstMax: 220, SecondMin: 260},
-			SidebarCollapsed:  collapsed,
-			CompactWidth:      900,
-			TitleBar: kit.TitleBarOptions{
-				Style:     []s.Attr{s.When(phone, s.Wrap(true), s.Padding(8), s.Gap(6))},
-				Embedded:  true,
-				MinHeight: 46,
-				Leading: func() {
-					kit.SidebarToggle(collapsed, "Toggle preferences sidebar", kit.Override{})
-					ui.Text("Preferences").BaseStyle(s.FontSize(13.5), s.FontWeight(kit.TypeScale.HeadingWeight), s.SingleLine(true)).
-						Style(s.TextColor(func() s.Color { return tokens().Foreground }))
-				},
-				Trailing: func() {
-					kit.SearchInput(query, kit.InputOptions{
-						Label:       "Filter settings",
-						Placeholder: "Search preferences...",
-						Style:       []s.Attr{s.Width(190), s.MinHeight(30), s.Height(30)},
-					})
-				},
+	screenAppScaffold(screenScaffoldConfig{
+		Height:            680,
+		FullWidthTitleBar: true,
+		SidebarWidth:      ui.NewSignal[float32](184),
+		SidebarLimits:     ui.SplitLimits{FirstMin: 150, FirstMax: 220, SecondMin: 260},
+		SidebarCollapsed:  collapsed,
+		TitleBar: kit.TitleBarOptions{
+			Style:     []s.Attr{s.When(phone, s.Wrap(true), s.Padding(8), s.Gap(6))},
+			Embedded:  true,
+			MinHeight: 46,
+			Leading: func() {
+				kit.SidebarToggle(collapsed, "Toggle preferences sidebar", kit.Override{})
+				ui.Text("Preferences").BaseStyle(s.FontSize(13.5), s.FontWeight(kit.TypeScale.HeadingWeight), s.SingleLine(true)).
+					Style(s.TextColor(func() s.Color { return tokens().Foreground }))
 			},
-			Sidebar: func() {
-				screenEmbeddedSidebar(category, "Preferences categories", nil, nil, func() {
-					kit.SidebarItem("General", "General", kit.SidebarItemOptions{Icon: lucide.SlidersHorizontal()})
-					kit.SidebarItem("Appearance", "Appearance", kit.SidebarItemOptions{Icon: lucide.Palette()})
-					kit.SidebarItem("Shortcuts", "Shortcuts", kit.SidebarItemOptions{Icon: lucide.Keyboard()})
-					kit.SidebarItem("Notifications", "Notifications", kit.SidebarItemOptions{Icon: lucide.Bell()})
-					kit.SidebarItem("Privacy", "Privacy", kit.SidebarItemOptions{Icon: lucide.ShieldCheck()})
+			Trailing: func() {
+				kit.SearchInput(query, kit.InputOptions{
+					Label:       "Filter settings",
+					Placeholder: "Search preferences...",
+					Style:       []s.Attr{s.Width(190), s.MinHeight(30), s.Height(30)},
+				})
+				kit.Button("Defaults", kit.ButtonOptions{Variant: kit.Ghost, Size: kit.Small}).OnClick(func() {
+					applySnapshot(defaultsSnap)
+					win.AddToast(ui.Toast{Title: "Restored default preferences"})
 				})
 			},
-			Content: func() {
-				ui.Column().BaseStyle(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
-					kit.ScrollArea(kit.ScrollAreaOptions{
-						FadeEdges: true,
-						FadeColor: s.Palette.Background,
-						Label:     "Preferences form",
-						Style:     []s.Attr{s.Width(s.Fill), s.Grow(1), s.MinHeight(0)},
-					}, func() {
-						ui.Column().BaseStyle(s.Width(s.Fill), s.Padding(18), s.Gap(16), s.MinWidth(0)).Children(func() {
+		},
+		Sidebar: func() {
+			ui.Box().
+				BaseStyle(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).
+				Style(s.Dynamic(func() s.Attr {
+					t := tokens()
+					if translucentSidebar.Get() {
+						return s.Background(t.SurfaceMuted.Alpha(0.72))
+					}
+					return s.Background(s.Transparent)
+				})).
+				Children(func() {
+					screenEmbeddedSidebar(category, "Preferences categories", nil, nil, func() {
+						kit.SidebarItem("General", "General", kit.SidebarItemOptions{Icon: lucide.SlidersHorizontal()})
+						kit.SidebarItem("Appearance", "Appearance", kit.SidebarItemOptions{Icon: lucide.Palette()})
+						kit.SidebarItem("Shortcuts", "Shortcuts", kit.SidebarItemOptions{Icon: lucide.Keyboard()})
+						kit.SidebarItem("Notifications", "Notifications", kit.SidebarItemOptions{Icon: lucide.Bell()})
+						kit.SidebarItem("Privacy", "Privacy", kit.SidebarItemOptions{Icon: lucide.ShieldCheck()})
+					})
+				})
+		},
+		Content: func() {
+			ui.Column().BaseStyle(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
+				kit.ScrollArea(kit.ScrollAreaOptions{
+					FadeEdges: true,
+					FadeColor: s.Palette.Background,
+					Label:     "Preferences form",
+					Style:     []s.Attr{s.Width(s.Fill), s.Grow(1), s.MinHeight(0)},
+				}, func() {
+					ui.Column().
+						BaseStyle(s.Width(s.Fill), s.MinWidth(0)).
+						Style(s.Dynamic(func() s.Attr {
+							switch density.Get() {
+							case 0:
+								return s.Of(s.Padding(12), s.Gap(10))
+							case 2:
+								return s.Of(s.Padding(22), s.Gap(20))
+							default:
+								return s.Of(s.Padding(18), s.Gap(16))
+							}
+						})).
+						Children(func() {
 							ui.Show(func() bool { return !hasAnyMatch.Get() }, func() {
 								kit.EmptyState("No matching preferences", kit.NoticeOptions{
 									Description: "Try a different keyword or clear the search filter.",
@@ -828,46 +964,37 @@ func renderDesktopSettingsScreen() {
 										})
 									})
 									kit.Separator()
-									settingRow("Cached build previews", "Clear local preview thumbnails (142 MB)", func() {
-										kit.Button("Clear cache", kit.ButtonOptions{
+									settingRow("Cached build previews", cacheNote, func() {
+										kit.Button(func() string {
+											if cacheSizeMB.Get() == 0 {
+												return "Cleared"
+											}
+											return "Clear cache"
+										}, kit.ButtonOptions{
 											Variant: kit.Secondary,
 											Size:    kit.Small,
-										}).OnClick(notifyAction("Cleared 142 MB local cache"))
+										}).Disabled(func() bool { return cacheSizeMB.Get() == 0 }).OnClick(func() {
+											cacheSizeMB.Set(0)
+											cacheNote.Set("Local preview cache cleared (0 MB · just now)")
+											win.AddToast(ui.Toast{Title: "Cleared 142 MB local cache", Type: "success"})
+										})
 									})
 								})
 							})
 						})
-					})
-
-					// Persistent dirty-state Save / Reset bar
-					ui.Row().
-						BaseStyle(
-							s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween),
-							s.Width(s.Fill), s.Padding(10, 16), s.BorderWidth(1, 0, 0, 0), s.Gap(10), s.NoShrink(true),
-						).
-						Style(s.Dynamic(func() s.Attr {
-							t := tokens()
-							return s.Of(s.Background(t.Surface), s.BorderColor(t.Border))
-						})).
-						Children(func() {
-							ui.Show(isDirty, func() {
-								kit.BadgeWith("Unsaved changes", kit.BadgeOptions{Tone: kit.BadgeWarning, Pill: true, Dot: true})
-							}, func() {
-								kit.BadgeWith("All preferences saved", kit.BadgeOptions{Tone: kit.BadgeSuccess, Pill: true})
-							})
-							ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.NoShrink(true)).Children(func() {
-								kit.Button("Reset", kit.ButtonOptions{
-									Variant: kit.Ghost,
-									Size:    kit.Small,
-								}).Label("Reset preferences").Disabled(func() bool { return !isDirty.Get() }).OnClick(resetPrefs)
-								kit.Button("Save changes", kit.ButtonOptions{
-									Variant: kit.Primary,
-									Size:    kit.Small,
-								}).Disabled(func() bool { return !isDirty.Get() }).OnClick(savePrefs)
-							})
-						})
 				})
-			},
-		})
+
+				galleryDirtyBar(galleryDirtyBarConfig{
+					IsDirty:      isDirty.Get,
+					CleanText:    "All preferences saved",
+					DirtyText:    "Unsaved changes",
+					DiscardLabel: "Reset",
+					SaveLabel:    "Save changes",
+					OnDiscard:    func() { applySnapshot(saved.Peek()) },
+					OnSave:       savePrefs,
+					BottomFooter: true,
+				})
+			})
+		},
 	})
 }

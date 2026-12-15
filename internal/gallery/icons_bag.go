@@ -113,7 +113,7 @@ func (v *iconStudio) renderBag(batch iconBatch, problem error) {
 		row.Element().Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(10), s.Padding(0, 6))
 		var d drawing
 		if item.raw != "" {
-			d, _ = (drawing{raw: item.raw, mono: item.mono}).parse()
+			d, _ = (drawing{raw: item.raw, mono: item.mono, plate: item.plate}).parse()
 		}
 		sampleGraphic(d, 25)
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Align(s.Start), s.Gap(3)).Children(func() {

@@ -3,6 +3,7 @@ package gallery
 import (
 	"cmp"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/Cyenoch/mygoicons/lucide"
@@ -232,6 +233,9 @@ func renderKPIDrilldownBlock() {
 		return specs[0]
 	}
 
+	selectedSegment := ui.NewSignal("")
+	drawerOpen := ui.NewSignal(false)
+
 	breakdownMemo := ui.NewMemoFunc(func() []kpiBreakdownRow {
 		sp := findSpec(selectedKPI.Get())
 		return kit.TableRows(sp.Rows, nil, sortOrder.Get(), func(col string, a, b kpiBreakdownRow) int {
@@ -281,7 +285,10 @@ func renderKPIDrilldownBlock() {
 							Leading: func() { ui.Icon(lucide.ArrowLeft()).BaseStyle(s.Size(14)).AccessHidden(true) },
 							Style:   []s.Attr{s.MinHeight(30), s.Height(30), s.Radius(9), s.Padding(0, 10)},
 						},
-					}).OnClick(func() { selectedKPI.Set("") })
+					}).OnClick(func() {
+						drawerOpen.Set(false)
+						selectedKPI.Set("")
+					})
 					ui.Text(func() string { return findSpec(selectedKPI.Get()).Title }).
 						BaseStyle(s.FontSize(15), s.FontWeight(kit.TypeScale.HeadingWeight), s.SingleLine(true)).
 						Style(s.TextColor(func() s.Color { return tokens().Foreground }))
@@ -289,36 +296,7 @@ func renderKPIDrilldownBlock() {
 			})
 
 			ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.Wrap(true), s.MinWidth(0), s.MaxWidth(s.Fill)).Children(func() {
-				ui.ButtonBase().Role(ui.RoleToggleButton).Label("Compare").Checked(compare).
-					BaseStyle(
-						s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6),
-						s.Height(32), s.MinHeight(32), s.Padding(0, 11), s.Radius(10),
-						s.BorderWidth(1), s.NoShrink(true), s.Cursor(s.CursorPointer),
-						ui.Animate(&ui.Transition{Animation: kit.MotionTokens().Spring.Snappy, Colors: true}),
-					).
-					Style(s.Dynamic(func() s.Attr {
-						t := tokens()
-						if compare.Get() {
-							return s.Of(
-								s.Background(t.SurfaceMuted),
-								s.BorderColor(t.Foreground),
-								s.TextColor(t.Foreground),
-								s.FontWeight(kit.TypeScale.LabelWeight),
-							)
-						}
-						return s.Of(
-							s.Background(t.Surface),
-							s.BorderColor(t.Border),
-							s.TextColor(t.TextSecondary),
-							s.Hover(s.BorderColor(t.BorderStrong), s.TextColor(t.Foreground)),
-						)
-					})).
-					OnClick(func() { compare.Set(!compare.Peek()) }).
-					Children(func() {
-						ui.Icon(lucide.GitCompareArrows()).BaseStyle(s.Size(14), s.NoShrink(true)).AccessHidden(true)
-						ui.Text("Compare").BaseStyle(s.FontSize(kit.TypeScale.XS), s.NoWrap(true))
-					})
-
+				galleryTogglePill(compare, "Compare", lucide.GitCompareArrows, s.Height(32), s.MinHeight(32), s.Radius(10))
 				blockSegmentedControl(period, "KPI time window", "7 days", "30 days", "90 days")
 			})
 		})
@@ -337,76 +315,43 @@ func renderKPIDrilldownBlock() {
 						idx := max(0, min(len(card.Periods)-1, period.Get()))
 						return card.Periods[idx]
 					}
-					ui.ButtonBase().Role(ui.RoleButton).Label(card.Title).
-						BaseStyle(
-							s.Direction(s.Vertical), s.Align(s.Stretch),
-							s.Grow(1), s.Basis(290), s.MinWidth(240),
-							s.Padding(13, 15, 11, 15), s.Gap(8), s.Radius(12), s.BorderWidth(1),
-							s.Cursor(s.CursorPointer),
-							ui.Animate(&ui.Transition{Animation: kit.MotionTokens().Spring.Snappy, Colors: true}),
-						).
-						Style(s.Dynamic(func() s.Attr {
-							t := tokens()
-							return s.Of(
-								s.Background(t.Surface),
-								s.BorderColor(t.Border),
-								s.Hover(s.Background(t.SurfaceMuted), s.BorderColor(t.BorderStrong)),
-							)
-						})).
-						OnClick(func() {
+					galleryKPICard(galleryKPICardOptions{
+						Title:    card.Title,
+						Value:    func() string { return curPeriod().Value },
+						Delta:    func() string { return curPeriod().Delta },
+						Dir:      func() int { return curPeriod().Dir },
+						Positive: func() bool { return curPeriod().Positive },
+						Basis:    290,
+						MinWidth: 240,
+						OnClick: func() {
+							selectedSegment.Set("")
 							selectedKPI.Set(card.ID)
-						}).
-						Children(func() {
-							ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Width(s.Fill)).Children(func() {
-								ui.Text(card.Title).BaseStyle(s.FontSize(kit.TypeScale.SM), s.FontWeight(kit.TypeScale.BodyWeight)).
-									Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
-								ui.Show(compare.Get, func() {
-									ui.Text(func() string { return "vs " + curPeriod().Prior }).
-										BaseStyle(s.FontSize(11), s.FontFeatures("tnum"), s.NoWrap(true)).
-										Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+						},
+						Body: func() {
+							galleryKeyedView(func() string {
+								return fmt.Sprintf("%d", max(0, min(2, period.Get())))
+							}, func(_ string) {
+								pi := max(0, min(2, period.Peek()))
+								kit.Sparkline(card.Periods[pi].Spark, kit.SparklineOptions{
+									Label:  card.Title + " trend",
+									Tone:   kit.BadgeNeutral,
+									Height: 54,
+									Area:   true,
+									Style:  []s.Attr{s.Width(s.Fill)},
 								})
 							})
-
-							ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Baseline), s.Gap(10), s.Wrap(true)).Children(func() {
-								ui.Text(func() string { return curPeriod().Value }).
-									BaseStyle(
-										s.FontSize(26), s.FontWeight(kit.TypeScale.HeadingWeight),
-										s.FontFeatures("tnum"), s.LetterSpacing(-0.5), s.NoWrap(true),
-									).
-									Style(s.TextColor(func() s.Color { return tokens().Foreground }))
-
-								renderDeltaInline(
-									func() string { return curPeriod().Delta },
-									func() int { return curPeriod().Dir },
-									func() bool { return curPeriod().Positive },
-									tokens,
-								)
-							})
-
-							for pIdx := range 3 {
-								pi := pIdx
-								ui.Show(func() bool { return period.Get() == pi }, func() {
-									kit.Sparkline(card.Periods[pi].Spark, kit.SparklineOptions{
-										Label:  card.Title + " trend",
-										Tone:   kit.BadgeNeutral,
-										Height: 54,
-										Area:   true,
-										Style:  []s.Attr{s.Width(s.Fill)},
-									})
-								})
-							}
-						})
+						},
+					})
 				}
 			})
 		}, func() {
-			// Drilldown expanded view: LineChart (with optional Compare overlay) + breakdown DataTable
+			// Drilldown expanded view: LineChart (with optional Compare overlay) + clickable breakdown DataTable
 			ui.Column().BaseStyle(
 				s.Width(s.Fill), s.Gap(16), s.MinWidth(0),
 				ui.Animate(&ui.Transition{Animation: kit.MotionTokens().Spring.Smooth, Opacity: true, Pose: true}),
 				s.Enter(s.Opacity(0), s.Y(4)),
 				s.Exit(s.Opacity(0)),
 			).Children(func() {
-				// Summary strip for the drilled KPI
 				curStats := func() kpiPeriodStats {
 					sp := findSpec(selectedKPI.Get())
 					idx := max(0, min(len(sp.Periods)-1, period.Get()))
@@ -432,40 +377,28 @@ func renderKPIDrilldownBlock() {
 					})
 				})
 
-				// Full-width period comparison LineChart
-				for _, sp := range specs {
-					card := sp
-					ui.Show(func() bool { return selectedKPI.Get() == card.ID }, func() {
-						for pIdx := range 3 {
-							pi := pIdx
-							ui.Show(func() bool { return period.Get() == pi }, func() {
-								pts := buildLinePoints(card.Periods[pi].Current, card.Periods[pi].Baseline, pi)
-								ui.Show(compare.Get, func() {
-									kit.LineChart(pts, []kit.LineSeries{
-										{Key: "current", Label: "Current (" + periodLabels[pi] + ")"},
-										{Key: "prior", Label: "Prior period", Dashed: true},
-									}, kit.LineChartOptions{
-										Title:    card.Title + " · Period comparison",
-										Subtitle: "Click legend pills to isolate current vs prior baseline",
-										Unit:     card.Unit,
-										Height:   230,
-									})
-								}, func() {
-									kit.LineChart(pts, []kit.LineSeries{
-										{Key: "current", Label: "Current (" + periodLabels[pi] + ")"},
-									}, kit.LineChartOptions{
-										Title:    card.Title + " · " + periodLabels[pi],
-										Subtitle: "Enable Compare to overlay the previous period",
-										Unit:     card.Unit,
-										Height:   230,
-									})
-								})
-							})
-						}
+				galleryKeyedView(func() string {
+					return fmt.Sprintf("%s:%d:%v", selectedKPI.Get(), period.Get(), compare.Get())
+				}, func(_ string) {
+					card := findSpec(selectedKPI.Peek())
+					pi := max(0, min(2, period.Peek()))
+					pts := buildLinePoints(card.Periods[pi].Current, card.Periods[pi].Baseline, pi)
+					series := []kit.LineSeries{{Key: "current", Label: "Current (" + periodLabels[pi] + ")"}}
+					title := card.Title + " · " + periodLabels[pi]
+					subtitle := "Enable Compare to overlay the previous period"
+					if compare.Peek() {
+						series = append(series, kit.LineSeries{Key: "prior", Label: "Prior period", Dashed: true})
+						title = card.Title + " · Period comparison"
+						subtitle = "Click legend pills to isolate current vs prior baseline"
+					}
+					kit.LineChart(pts, series, kit.LineChartOptions{
+						Title:    title,
+						Subtitle: subtitle,
+						Unit:     card.Unit,
+						Height:   230,
 					})
-				}
+				})
 
-				// Breakdown DataTable
 				cols := []ui.TableColumn{
 					{Title: "Segment", MinWidth: 140, Sortable: true},
 					{Title: "Current", Width: 96, Align: s.End, Sortable: true},
@@ -473,7 +406,22 @@ func renderKPIDrilldownBlock() {
 					{Title: "Change", Width: 96, Align: s.End},
 					{Title: "Share", Width: 76, Align: s.End},
 				}
-				tbl := kit.DataTable(breakdownMemo, func(r kpiBreakdownRow) string { return r.Segment }, cols, func(r kpiBreakdownRow, col int) {
+				breakdownIDs := ui.NewMemoFunc(func() []string {
+					rows := breakdownMemo.Get()
+					out := make([]string, len(rows))
+					for i, r := range rows {
+						out[i] = r.Segment
+					}
+					return out
+				}, slices.Equal[[]string])
+				tbl := galleryIDTable(breakdownIDs, cols, func(seg string, col int) {
+					var r kpiBreakdownRow
+					for _, row := range breakdownMemo.Peek() {
+						if row.Segment == seg {
+							r = row
+							break
+						}
+					}
 					switch col {
 					case 0:
 						ui.Text(r.Segment).BaseStyle(s.FontSize(kit.TypeScale.SM), s.FontWeight(kit.TypeScale.LabelWeight), s.SingleLine(true)).
@@ -501,7 +449,67 @@ func renderKPIDrilldownBlock() {
 					RowHeight: 42,
 					Style:     []s.Attr{s.Width(s.Fill), s.Height(210)},
 				})
-				tbl.Sort(sortOrder)
+				tbl.Sort(sortOrder).Select(selectedSegment).OnActivate(func(seg string) {
+					selectedSegment.Set(seg)
+					drawerOpen.Set(true)
+				})
+
+				ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Width(s.Fill)).Children(func() {
+					demoMutedNote("Select or double-click any segment row to inspect 6-month trajectory and top accounts.")
+					kit.Button("Inspect segment", kit.ButtonOptions{Variant: kit.Secondary, Size: kit.Small}).
+						Disabled(func() bool { return selectedSegment.Get() == "" }).
+						OnClick(func() { drawerOpen.Set(true) })
+				})
+			})
+		})
+
+		kit.Drawer(drawerOpen, kit.ModalOptions{
+			Title: "Segment breakdown",
+			Label: "Segment detail drawer",
+			Style: []s.Attr{s.Width(380), s.MaxWidth(s.Percent(92))},
+		}, func() {
+			sp := findSpec(selectedKPI.Get())
+			segName := selectedSegment.Get()
+			if segName == "" && len(sp.Rows) > 0 {
+				segName = sp.Rows[0].Segment
+			}
+			var row kpiBreakdownRow
+			for _, r := range sp.Rows {
+				if r.Segment == segName {
+					row = r
+					break
+				}
+			}
+			ui.Column().BaseStyle(s.Width(s.Fill), s.Gap(14)).Children(func() {
+				ui.Text(sp.Title+" · "+row.Segment).BaseStyle(s.FontSize(16), s.FontWeight(kit.TypeScale.HeadingWeight)).
+					Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+				kit.PropertyList(func() {
+					kit.KeyValue("Current period", row.Current, kit.Override{})
+					kit.Separator()
+					kit.KeyValue("Prior period", row.Prior, kit.Override{})
+					kit.Separator()
+					kit.KeyValue("Period delta", row.Change, kit.Override{})
+					kit.Separator()
+					kit.KeyValue("Portfolio share", row.Share, kit.Override{})
+				})
+				kit.SurfaceMuted(func() {
+					ui.Text("6-month trend").BaseStyle(s.FontSize(kit.TypeScale.XS), s.FontWeight(kit.TypeScale.LabelWeight)).
+						Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
+					kit.Sparkline([]float64{row.NumVal * 0.84, row.NumVal * 0.88, row.NumVal * 0.91, row.NumVal * 0.94, row.NumVal * 0.97, row.NumVal}, kit.SparklineOptions{
+						Label:  row.Segment + " 6-month trend",
+						Tone:   kit.BadgeSuccess,
+						Height: 64,
+						Area:   true,
+						Style:  []s.Attr{s.Width(s.Fill)},
+					})
+				}, s.Width(s.Fill), s.Padding(12), s.Gap(8), s.Radius(12))
+				kit.SurfaceMuted(func() {
+					ui.Text("Top contributing accounts").BaseStyle(s.FontSize(kit.TypeScale.XS), s.FontWeight(kit.TypeScale.LabelWeight)).
+						Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
+					for i, acct := range []string{"Northstar Labs", "Boreal Analytics", "Kestrel Systems"} {
+						kit.KeyValue(fmt.Sprintf("%d. %s", i+1, acct), fmt.Sprintf("%.1f%% share", 42.0-float64(i)*11.5), kit.Override{})
+					}
+				}, s.Width(s.Fill), s.Padding(12), s.Gap(8), s.Radius(12))
 			})
 		})
 	})
@@ -516,12 +524,13 @@ const (
 )
 
 type uptimeService struct {
-	ID       string
-	Name     string
-	Uptime   string
-	Latency  string
-	Days     [30]uptimeDayStatus
-	Degraded bool
+	ID         string
+	Name       string
+	Uptime     string
+	Latency    string
+	Days       [30]uptimeDayStatus
+	P95History []float64
+	Degraded   bool
 }
 
 func renderUptimeStatusBlock() {
@@ -529,13 +538,51 @@ func renderUptimeStatusBlock() {
 	simDegraded := ui.NewSignal(false)
 	selectedSvc := ui.NewSignal(0)
 	selectedDay := ui.NewSignal(29)
+	reportOpen := ui.NewSignal(false)
+	incTitle := ui.NewSignal("")
+	incService := ui.NewSignal("Inference Pool")
+	incSeverity := ui.NewSignal("Warning")
+	incErr := ui.NewSignal("")
+	incSeq := 3
+
+	incidents := ui.NewSignalFunc([]kit.TimelineItem{
+		{
+			ID:          "inc-1",
+			Title:       "Inference Pool queue autoscaler lag",
+			Time:        "6 days ago",
+			Tone:        kit.TimelineWarning,
+			Description: "Resolved in 11 minutes by pre-warming GPU worker standby capacity.",
+			Expandable:  true,
+			Content: func() {
+				demoMutedNote("Root cause: cold container image pull during 3.2x traffic burst. Mitigation: pinned regional registry mirror.")
+			},
+		},
+		{
+			ID:          "inc-2",
+			Title:       "Webhooks delivery backoff in eu-west-1",
+			Time:        "12 days ago",
+			Tone:        kit.TimelineDanger,
+			Description: "Outage lasted 18 minutes; all queued events replayed with zero loss.",
+			Expandable:  true,
+			Content: func() {
+				demoMutedNote("Root cause: TLS handshake timeout against upstream NAT gateway. Mitigation: dual-zone egress failover.")
+			},
+		},
+		{
+			ID:          "inc-3",
+			Title:       "Scheduled Edge CDN certificate rotation",
+			Time:        "21 days ago",
+			Tone:        kit.TimelineSuccess,
+			Description: "Completed across 24 PoPs with zero dropped connections.",
+		},
+	}, nil)
 
 	services := []uptimeService{
-		{ID: "api", Name: "API Gateway", Uptime: "99.99%", Latency: "34 ms"},
-		{ID: "infer", Name: "Inference Pool", Uptime: "99.94%", Latency: "118 ms", Degraded: true},
-		{ID: "socket", Name: "Realtime Socket", Uptime: "99.98%", Latency: "21 ms"},
-		{ID: "hooks", Name: "Webhooks", Uptime: "99.91%", Latency: "64 ms", Degraded: true},
-		{ID: "cdn", Name: "Edge CDN", Uptime: "100.0%", Latency: "12 ms"},
+		{ID: "api", Name: "API Gateway", Uptime: "99.99%", Latency: "34 ms", P95History: []float64{33, 35, 34, 36, 33, 32, 34, 35, 34, 33, 34, 36, 35, 34, 34}},
+		{ID: "infer", Name: "Inference Pool", Uptime: "99.94%", Latency: "118 ms", Degraded: true, P95History: []float64{98, 104, 110, 128, 114, 108, 112, 118, 146, 121, 115, 112, 119, 124, 118}},
+		{ID: "socket", Name: "Realtime Socket", Uptime: "99.98%", Latency: "21 ms", P95History: []float64{20, 21, 22, 20, 19, 21, 22, 21, 20, 21, 20, 22, 21, 20, 21}},
+		{ID: "hooks", Name: "Webhooks", Uptime: "99.91%", Latency: "64 ms", Degraded: true, P95History: []float64{58, 61, 63, 66, 60, 62, 68, 72, 190, 94, 66, 64, 63, 65, 64}},
+		{ID: "cdn", Name: "Edge CDN", Uptime: "100.0%", Latency: "12 ms", P95History: []float64{12, 11, 12, 13, 12, 12, 11, 12, 12, 13, 12, 11, 12, 12, 12}},
 	}
 	for i := range services {
 		for d := range 30 {
@@ -559,6 +606,14 @@ func renderUptimeStatusBlock() {
 
 	blockFrame(func() {
 		blockHeaderBar("Service health", "30-day rolling availability across regional clusters", func() {
+			kit.Button("Report incident", kit.ButtonOptions{
+				Variant: kit.Secondary,
+				Size:    kit.Small,
+			}).OnClick(func() {
+				incTitle.Set("")
+				incErr.Set("")
+				reportOpen.Set(true)
+			})
 			kit.Button(func() string {
 				if simDegraded.Get() {
 					return "Restore nominal"
@@ -577,12 +632,12 @@ func renderUptimeStatusBlock() {
 		ui.Show(simDegraded.Get, func() {
 			kit.Alert("Partial service degradation active", kit.NoticeOptions{
 				Tone:        kit.WarningTone,
-				Description: "Inference Pool elevated queue time and Webhooks retry backlog detected in us-east-1.",
+				Description: "Inference Pool queue latency elevated in us-east-1.",
 			})
 		}, func() {
 			kit.Alert("All systems operational", kit.NoticeOptions{
 				Tone:        kit.SuccessTone,
-				Description: "All 5 core services healthy across 24 edge locations over the last 30 days.",
+				Description: "All 5 core services healthy across 24 edge locations.",
 			})
 		})
 
@@ -594,59 +649,69 @@ func renderUptimeStatusBlock() {
 
 				kit.SurfaceMuted(func() {
 					ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Width(s.Fill), s.Gap(8)).Children(func() {
-						ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8)).Children(func() {
-							ui.Text(service.Name).BaseStyle(s.FontSize(kit.TypeScale.SM), s.FontWeight(kit.TypeScale.LabelWeight)).
+						ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.Grow(1), s.MinWidth(0)).Children(func() {
+							ui.Text(service.Name).BaseStyle(s.FontSize(kit.TypeScale.SM), s.FontWeight(kit.TypeScale.LabelWeight), s.SingleLine(true), s.MinWidth(0)).
 								Style(s.TextColor(func() s.Color { return tokens().Foreground }))
-							ui.Show(isDegradedNow, func() {
-								kit.BadgeWith("Degraded", kit.BadgeOptions{Tone: kit.BadgeWarning, Size: kit.Small, Pill: true})
-							}, func() {
-								kit.BadgeWith("Operational", kit.BadgeOptions{Tone: kit.BadgeSuccess, Size: kit.Small, Pill: true})
-							})
+							ui.Text(func() string {
+								if isDegradedNow() {
+									return "Degraded"
+								}
+								return "Operational"
+							}).BaseStyle(s.FontSize(11), s.FontWeight(kit.TypeScale.LabelWeight), s.Padding(2, 7), s.Radius(999), s.NoShrink(true)).
+								Style(s.Dynamic(func() s.Attr {
+									t := tokens()
+									if isDegradedNow() {
+										return s.Of(s.Background(t.Warning.Alpha(0.16)), s.TextColor(t.Warning))
+									}
+									return s.Of(s.Background(t.Success.Alpha(0.16)), s.TextColor(t.Success))
+								}))
 						})
 						ui.Text(func() string {
 							if isDegradedNow() {
 								return "99.42% · elevated"
 							}
 							return service.Uptime + " · " + service.Latency
-						}).BaseStyle(s.FontSize(kit.TypeScale.XS), s.FontFeatures("tnum")).
+						}).BaseStyle(s.FontSize(kit.TypeScale.XS), s.FontFeatures("tnum"), s.NoShrink(true)).
 							Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
 					})
 
-					// 30-day interactive status bars
-					ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(3), s.Width(s.Fill)).Children(func() {
-						for d := range 30 {
-							dayIdx := d
-							isChosen := func() bool { return selectedSvc.Get() == idx && selectedDay.Get() == dayIdx }
-							ui.ButtonBase().Role(ui.RoleButton).
-								Label(fmt.Sprintf("%s day %d", service.Name, dayIdx+1)).
-								BaseStyle(s.Grow(1), s.Height(22), s.Radius(3), s.BorderWidth(1), s.Cursor(s.CursorPointer)).
-								Style(s.Dynamic(func() s.Attr {
-									t := tokens()
-									st := dayStatusFor(idx, dayIdx)
-									col := t.Success
-									switch st {
-									case uptimeDegraded:
-										col = t.Warning
-									case uptimeOutage:
-										col = t.Danger
-									}
-									border := s.Transparent
-									if isChosen() {
-										border = t.Foreground
-									}
-									return s.Of(s.Background(col), s.BorderColor(border), s.Hover(s.Opacity(.82)))
-								})).
-								OnClick(func() {
-									selectedSvc.Set(idx)
-									selectedDay.Set(dayIdx)
-								})
-						}
+					// 30-day interactive status bars inside horizontal FadeEdges container for narrow viewports
+					galleryHorizontalScroll(service.Name+" 30-day uptime bars", s.Palette.SurfaceHover, func() {
+						ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(3), s.Width(s.Fill), s.MinWidth(320)).Children(func() {
+							for d := range 30 {
+								dayIdx := d
+								isChosen := func() bool { return selectedSvc.Get() == idx && selectedDay.Get() == dayIdx }
+								ui.ButtonBase().Role(ui.RoleButton).
+									Label(fmt.Sprintf("%s day %d", service.Name, dayIdx+1)).
+									BaseStyle(s.Grow(1), s.MinWidth(8), s.Height(22), s.Radius(3), s.BorderWidth(1), s.Cursor(s.CursorPointer)).
+									Style(s.Dynamic(func() s.Attr {
+										t := tokens()
+										st := dayStatusFor(idx, dayIdx)
+										col := t.Success
+										switch st {
+										case uptimeDegraded:
+											col = t.Warning
+										case uptimeOutage:
+											col = t.Danger
+										}
+										border := s.Transparent
+										if isChosen() {
+											border = t.Foreground
+										}
+										return s.Of(s.Background(col), s.BorderColor(border), s.Hover(s.Opacity(.82)))
+									})).
+									OnClick(func() {
+										selectedSvc.Set(idx)
+										selectedDay.Set(dayIdx)
+									})
+							}
+						})
 					})
 				}, s.Width(s.Fill), s.Padding(12, 14), s.Gap(8), s.Radius(12))
 			}
 		})
 
-		// Selected day detail panel
+		// Selected day detail panel + 30-day p95 latency Sparkline
 		kit.Surface(func() {
 			ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Width(s.Fill), s.Wrap(true), s.Gap(8)).Children(func() {
 				ui.Text(func() string {
@@ -669,42 +734,78 @@ func renderUptimeStatusBlock() {
 				}).BaseStyle(s.FontSize(kit.TypeScale.XS), s.FontFeatures("tnum")).
 					Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
 			})
-		}, s.Width(s.Fill), s.Padding(12, 14), s.Radius(12))
+			galleryKeyedView(func() string {
+				return fmt.Sprintf("svc:%d", max(0, min(len(services)-1, selectedSvc.Get())))
+			}, func(_ string) {
+				si := max(0, min(len(services)-1, selectedSvc.Peek()))
+				kit.Sparkline(services[si].P95History, kit.SparklineOptions{
+					Label:  services[si].Name + " p95 latency",
+					Tone:   kit.BadgeInfo,
+					Height: 42,
+					Area:   true,
+					Style:  []s.Attr{s.Width(s.Fill)},
+				})
+			})
+		}, s.Width(s.Fill), s.Padding(12, 14), s.Gap(8), s.Radius(12))
 
 		// Recent incidents Timeline
 		ui.Text("Recent incidents").BaseStyle(s.FontSize(kit.TypeScale.SM), s.FontWeight(kit.TypeScale.HeadingWeight)).
 			Style(s.TextColor(func() s.Color { return tokens().Foreground }))
-		kit.Timeline([]kit.TimelineItem{
-			{
-				ID:          "inc-1",
-				Title:       "Inference Pool queue autoscaler lag",
-				Time:        "6 days ago",
-				Tone:        kit.TimelineWarning,
-				Description: "Resolved in 11 minutes by pre-warming GPU worker standby capacity.",
-				Expandable:  true,
-				Content: func() {
-					demoMutedNote("Root cause: cold container image pull during 3.2x traffic burst. Mitigation: pinned regional registry mirror.")
-				},
+		galleryKeyedView(func() string {
+			return fmt.Sprintf("inc:%d", len(incidents.Get()))
+		}, func(_ string) {
+			kit.Timeline(incidents.Peek(), kit.TimelineOptions{Label: "Incident timeline"})
+		})
+
+		kit.Dialog(reportOpen, kit.ModalOptions{
+			Title:       "Report service incident",
+			Description: "Log a live availability or latency event to the status timeline.",
+			Label:       "Report incident dialog",
+			Style:       []s.Attr{s.Width(420), s.MaxWidth(s.Percent(92))},
+			Footer: func() {
+				kit.Button("Cancel", kit.ButtonOptions{Variant: kit.Secondary}).OnClick(func() { reportOpen.Set(false) })
+				kit.Button("Publish incident", kit.ButtonOptions{Variant: kit.Primary}).OnClick(func() {
+					title := strings.TrimSpace(incTitle.Peek())
+					if title == "" {
+						incErr.Set("Enter a short incident summary.")
+						return
+					}
+					incErr.Set("")
+					tone := kit.TimelineWarning
+					if incSeverity.Peek() == "Outage" {
+						tone = kit.TimelineDanger
+					}
+					incSeq++
+					cur := incidents.Peek()
+					next := make([]kit.TimelineItem, 0, len(cur)+1)
+					next = append(next, kit.TimelineItem{
+						ID:          fmt.Sprintf("inc-%d", incSeq),
+						Title:       incService.Peek() + ": " + title,
+						Time:        "Just now",
+						Tone:        tone,
+						Description: fmt.Sprintf("Severity: %s · Investigating telemetry and regional edge logs.", incSeverity.Peek()),
+					})
+					next = append(next, cur...)
+					incidents.Set(next)
+					simDegraded.Set(true)
+					reportOpen.Set(false)
+					ui.Current().AddToast(ui.Toast{Title: "Published incident to timeline"})
+				})
 			},
-			{
-				ID:          "inc-2",
-				Title:       "Webhooks delivery backoff in eu-west-1",
-				Time:        "12 days ago",
-				Tone:        kit.TimelineDanger,
-				Description: "Outage lasted 18 minutes; all queued events replayed with zero loss.",
-				Expandable:  true,
-				Content: func() {
-					demoMutedNote("Root cause: TLS handshake timeout against upstream NAT gateway. Mitigation: dual-zone egress failover.")
-				},
-			},
-			{
-				ID:          "inc-3",
-				Title:       "Scheduled Edge CDN certificate rotation",
-				Time:        "21 days ago",
-				Tone:        kit.TimelineSuccess,
-				Description: "Completed across 24 PoPs with zero dropped connections.",
-			},
-		}, kit.TimelineOptions{Label: "Incident timeline"})
+		}, func() {
+			ui.Column().BaseStyle(s.Width(s.Fill), s.Gap(12)).Children(func() {
+				kit.Field("Affected service", kit.FieldOptions{}, func() {
+					kit.Select(incService, []string{"API Gateway", "Inference Pool", "Realtime Socket", "Webhooks", "Edge CDN"}, kit.SelectOptions{Label: "Affected service"})
+				})
+				kit.Field("Severity", kit.FieldOptions{}, func() {
+					kit.Select(incSeverity, []string{"Warning", "Outage"}, kit.SelectOptions{Label: "Incident severity"})
+				})
+				kit.Field("Summary", kit.FieldOptions{}, func() {
+					kit.TextInput(incTitle, kit.InputOptions{Label: "Incident summary", Placeholder: "e.g. Elevated 502 rate in us-east-1"})
+				})
+				renderFieldError(incErr)
+			})
+		})
 	})
 }
 
@@ -723,19 +824,24 @@ func renderMetricExplorerBlock() {
 	metric := ui.NewSignal("Request throughput")
 	chartMode := ui.NewSignal(0) // 0=Line, 1=Bar
 	rangeIdx := ui.NewSignal(1)  // 0=24h, 1=7d, 2=30d
+	elevatedOnly := ui.NewSignal(false)
+	selectedWindow := ui.NewSignal("")
 	sortOrder := ui.NewSignal(ui.SortOrder{})
 
 	type metricSeriesSpec struct {
 		Unit string
-		Avg  string
-		Peak string
-		P95  string
+		Avg  [3]string // 24h, 7d, 30d
+		Peak [3]string
+		P95  [3]string
 		Vals [3][]float64
 		Base [3][]float64
 	}
 	specMap := map[string]metricSeriesSpec{
 		"Request throughput": {
-			Unit: "req/s", Avg: "2,180 req/s", Peak: "3,420 req/s", P95: "2,980 req/s",
+			Unit: "req/s",
+			Avg:  [3]string{"2,324 req/s", "2,443 req/s", "2,389 req/s"},
+			Peak: [3]string{"3,120 req/s", "3,420 req/s", "3,420 req/s"},
+			P95:  [3]string{"2,890 req/s", "2,980 req/s", "3,210 req/s"},
 			Vals: [3][]float64{
 				{1480, 1620, 1940, 2280, 2640, 2410, 2890, 3120},
 				{1640, 1890, 2040, 2380, 2740, 2980, 3420},
@@ -748,7 +854,10 @@ func renderMetricExplorerBlock() {
 			},
 		},
 		"P95 latency": {
-			Unit: "ms", Avg: "42 ms", Peak: "68 ms", P95: "54 ms",
+			Unit: "ms",
+			Avg:  [3]string{"42 ms", "49 ms", "47 ms"},
+			Peak: [3]string{"49 ms", "68 ms", "58 ms"},
+			P95:  [3]string{"46 ms", "62 ms", "55 ms"},
 			Vals: [3][]float64{
 				{38, 41, 44, 49, 46, 42, 39, 37},
 				{44, 48, 52, 68, 51, 43, 40},
@@ -761,7 +870,10 @@ func renderMetricExplorerBlock() {
 			},
 		},
 		"Error rate": {
-			Unit: "%", Avg: "0.18%", Peak: "0.42%", P95: "0.31%",
+			Unit: "%",
+			Avg:  [3]string{"0.18%", "0.23%", "0.22%"},
+			Peak: [3]string{"0.24%", "0.42%", "0.31%"},
+			P95:  [3]string{"0.21%", "0.36%", "0.29%"},
 			Vals: [3][]float64{
 				{0.21, 0.19, 0.17, 0.24, 0.18, 0.15, 0.14, 0.13},
 				{0.28, 0.22, 0.19, 0.42, 0.21, 0.16, 0.14},
@@ -781,10 +893,11 @@ func renderMetricExplorerBlock() {
 		}
 		return specMap[metrics[0]]
 	}
+	curRange := func() int { return max(0, min(2, rangeIdx.Get())) }
 
 	tableRows := ui.NewMemoFunc(func() []metricBucketRow {
 		sp := curSpec()
-		ri := max(0, min(2, rangeIdx.Get()))
+		ri := curRange()
 		vals := sp.Vals[ri]
 		base := sp.Base[ri]
 		rows := make([]metricBucketRow, len(vals))
@@ -792,9 +905,11 @@ func renderMetricExplorerBlock() {
 			b := base[i]
 			diff := v - b
 			status := "Healthy"
-			if metric.Get() == "Error rate" && v > 0.30 {
+			if metric.Get() == "Error rate" && v > 0.25 {
 				status = "Elevated"
-			} else if metric.Get() == "P95 latency" && v > 60 {
+			} else if metric.Get() == "P95 latency" && v > 50 {
+				status = "Elevated"
+			} else if metric.Get() == "Request throughput" && v > 2900 {
 				status = "Elevated"
 			}
 			rows[i] = metricBucketRow{
@@ -811,7 +926,10 @@ func renderMetricExplorerBlock() {
 				rows[i].Delta = fmt.Sprintf("%+.0f", diff)
 			}
 		}
-		return kit.TableRows(rows, nil, sortOrder.Get(), func(col string, a, b metricBucketRow) int {
+		onlyEl := elevatedOnly.Get()
+		return kit.TableRows(rows, func(r metricBucketRow) bool {
+			return !onlyEl || r.Status == "Elevated"
+		}, sortOrder.Get(), func(col string, a, b metricBucketRow) int {
 			switch col {
 			case "Window":
 				return strings.Compare(a.Bucket, b.Bucket)
@@ -829,64 +947,55 @@ func renderMetricExplorerBlock() {
 				Label:   "Select metric",
 				Trigger: kit.Override{Style: []s.Attr{s.MinWidth(175)}},
 			})
+			galleryTogglePill(elevatedOnly, "Elevated only", lucide.AlertTriangle, s.Height(32), s.MinHeight(32))
 			blockSegmentedControl(chartMode, "Chart style", "Line", "Bar")
 			blockSegmentedControl(rangeIdx, "Time range", "24h", "7d", "30d")
 		})
 
-		ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Wrap(true), s.Gap(12), s.Width(s.Fill)).Children(func() {
-			kit.StatCard("Rolling mean", func() string { return curSpec().Avg }, kit.StatOptions{
-				Caption: "Selected metric average",
-				Card:    kit.CardOptions{Style: []s.Attr{s.Grow(1), s.Basis(180), s.Padding(14)}},
-			})
-			kit.StatCard("Observed peak", func() string { return curSpec().Peak }, kit.StatOptions{
-				Caption: "Highest bucket sample",
-				Card:    kit.CardOptions{Style: []s.Attr{s.Grow(1), s.Basis(180), s.Padding(14)}},
-			})
-			kit.StatCard("95th percentile", func() string { return curSpec().P95 }, kit.StatOptions{
-				Caption: "Steady-state envelope",
-				Card:    kit.CardOptions{Style: []s.Attr{s.Grow(1), s.Basis(180), s.Padding(14)}},
-			})
+		galleryStatStrip([]galleryStatItem{
+			{Label: "Rolling mean", Value: func() string { return curSpec().Avg[curRange()] }, Caption: "Selected metric average", Basis: 180},
+			{Label: "Observed peak", Value: func() string { return curSpec().Peak[curRange()] }, Caption: "Highest bucket sample", Basis: 180},
+			{Label: "95th percentile", Value: func() string { return curSpec().P95[curRange()] }, Caption: "Steady-state envelope", Basis: 180},
 		})
 
-		for _, mName := range metrics {
-			name := mName
+		galleryKeyedView(func() string {
+			return fmt.Sprintf("%s:%d:%d", metric.Get(), curRange(), chartMode.Get())
+		}, func(_ string) {
+			name := metric.Peek()
 			sp := specMap[name]
-			ui.Show(func() bool { return metric.Get() == name }, func() {
-				for rIdx := range 3 {
-					ri := rIdx
-					ui.Show(func() bool { return rangeIdx.Get() == ri }, func() {
-						vals := sp.Vals[ri]
-						base := sp.Base[ri]
-						ui.Show(func() bool { return chartMode.Get() == 0 }, func() {
-							pts := make([]kit.LinePoint, len(vals))
-							for i := range vals {
-								lbl := fmt.Sprintf("T%d", i+1)
-								pts[i] = kit.LinePoint{Label: lbl, AxisLabel: lbl, Values: map[string]float64{"val": vals[i], "base": base[i]}}
-							}
-							kit.LineChart(pts, []kit.LineSeries{
-								{Key: "val", Label: name},
-								{Key: "base", Label: "Baseline", Dashed: true},
-							}, kit.LineChartOptions{
-								Title:  name,
-								Unit:   sp.Unit,
-								Height: 210,
-							})
-						}, func() {
-							bars := make([]kit.BarDatum, len(vals))
-							for i := range vals {
-								bars[i] = kit.BarDatum{Label: fmt.Sprintf("T%d", i+1), Value: vals[i]}
-							}
-							kit.BarChart(bars, kit.BarChartOptions{
-								Title:       name,
-								Unit:        sp.Unit,
-								ShowAverage: true,
-								Height:      210,
-							})
-						})
-					})
+			if sp.Unit == "" {
+				sp = specMap[metrics[0]]
+			}
+			ri := max(0, min(2, rangeIdx.Peek()))
+			vals := sp.Vals[ri]
+			base := sp.Base[ri]
+			if chartMode.Peek() == 0 {
+				pts := make([]kit.LinePoint, len(vals))
+				for i := range vals {
+					lbl := fmt.Sprintf("T%d", i+1)
+					pts[i] = kit.LinePoint{Label: lbl, AxisLabel: lbl, Values: map[string]float64{"val": vals[i], "base": base[i]}}
 				}
+				kit.LineChart(pts, []kit.LineSeries{
+					{Key: "val", Label: name},
+					{Key: "base", Label: "Baseline", Dashed: true},
+				}, kit.LineChartOptions{
+					Title:  name,
+					Unit:   sp.Unit,
+					Height: 210,
+				})
+				return
+			}
+			bars := make([]kit.BarDatum, len(vals))
+			for i := range vals {
+				bars[i] = kit.BarDatum{Label: fmt.Sprintf("T%d", i+1), Value: vals[i]}
+			}
+			kit.BarChart(bars, kit.BarChartOptions{
+				Title:       name,
+				Unit:        sp.Unit,
+				ShowAverage: true,
+				Height:      210,
 			})
-		}
+		})
 
 		cols := []ui.TableColumn{
 			{Title: "Window", MinWidth: 120, Sortable: true},
@@ -895,7 +1004,22 @@ func renderMetricExplorerBlock() {
 			{Title: "Delta", Width: 86, Align: s.End},
 			{Title: "Status", Width: 96, Align: s.End},
 		}
-		tbl := kit.DataTable(tableRows, func(r metricBucketRow) string { return r.Bucket }, cols, func(r metricBucketRow, col int) {
+		tableIDs := ui.NewMemoFunc(func() []string {
+			rows := tableRows.Get()
+			out := make([]string, len(rows))
+			for i, r := range rows {
+				out[i] = r.Bucket
+			}
+			return out
+		}, slices.Equal[[]string])
+		tbl := galleryIDTable(tableIDs, cols, func(bucket string, col int) {
+			var r metricBucketRow
+			for _, row := range tableRows.Peek() {
+				if row.Bucket == bucket {
+					r = row
+					break
+				}
+			}
 			switch col {
 			case 0:
 				ui.Text(r.Bucket).BaseStyle(s.FontSize(kit.TypeScale.SM), s.FontWeight(kit.TypeScale.LabelWeight)).
@@ -920,8 +1044,28 @@ func renderMetricExplorerBlock() {
 			Label:     "Metric buckets",
 			RowHeight: 40,
 			Style:     []s.Attr{s.Width(s.Fill), s.Height(210)},
+			Empty: func() {
+				kit.EmptyState("No elevated windows", kit.NoticeOptions{
+					Description: "All buckets in this timeframe remained within baseline bounds.",
+					Override: kit.Override{Trailing: func() {
+						kit.Button("Show all windows", kit.ButtonOptions{Size: kit.Small}).OnClick(func() { elevatedOnly.Set(false) })
+					}},
+				})
+			},
 		})
-		tbl.Sort(sortOrder)
+		tbl.Sort(sortOrder).Select(selectedWindow)
+
+		ui.Show(func() bool { return selectedWindow.Get() != "" }, func() {
+			kit.SurfaceMuted(func() {
+				ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Width(s.Fill), s.Wrap(true), s.Gap(8)).Children(func() {
+					ui.Text(func() string {
+						return fmt.Sprintf("%s · %s trace: upstream pool queue = 14ms · cache hit = 96.4%%", metric.Get(), selectedWindow.Get())
+					}).BaseStyle(s.FontSize(kit.TypeScale.XS), s.FontFeatures("tnum")).
+						Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
+					kit.BadgeWith("Root cause: Burst traffic", kit.BadgeOptions{Tone: kit.BadgeInfo, Size: kit.Small, Pill: true})
+				})
+			}, s.Width(s.Fill), s.Padding(10, 12), s.Radius(10))
+		})
 	})
 }
 
@@ -936,23 +1080,62 @@ type accountHealthRow struct {
 
 func renderAccountHealthBlock() {
 	tokens := kit.CurrentTokens()
-	accounts := []accountHealthRow{
+	accounts := ui.NewSignalFunc([]accountHealthRow{
 		{"acc-1", "Northstar Labs", "Enterprise", "84 / 100", "Healthy", "Oct 14"},
 		{"acc-2", "Helios Robotics", "Enterprise", "48 / 50", "At risk", "Sep 28"},
 		{"acc-3", "Kestrel Systems", "Growth", "24 / 30", "Healthy", "Nov 02"},
 		{"acc-4", "Vesper Media", "Growth", "7 / 25", "Critical", "Sep 19"},
 		{"acc-5", "Boreal Analytics", "Enterprise", "112 / 120", "Healthy", "Dec 01"},
 		{"acc-6", "Cinder AI", "Starter", "4 / 10", "At risk", "Oct 05"},
-	}
+	}, nil)
 
 	query := ui.NewSignal("")
 	filters := ui.NewSignalFunc([]kit.FilterChip(nil), nil)
 	sortOrder := ui.NewSignal(ui.SortOrder{})
+	reviewAccountID := ui.NewSignal("")
+	reviewDrawerOpen := ui.NewSignal(false)
+	actionLog := ui.NewSignalFunc(map[string]string{
+		"acc-2": "Flagged seat saturation on Oct 1",
+		"acc-4": "Dropped below 30% seat utilization",
+	}, nil)
+
+	healthCountsFrom := func(rows []accountHealthRow) (healthy, risk, critical int) {
+		for _, a := range rows {
+			switch a.Health {
+			case "Healthy":
+				healthy++
+			case "At risk":
+				risk++
+			default:
+				critical++
+			}
+		}
+		return healthy, risk, critical
+	}
+	healthCounts := func() (int, int, int) { return healthCountsFrom(accounts.Get()) }
+
+	updateAccountHealth := func(id, nextHealth, note string) {
+		list := append([]accountHealthRow(nil), accounts.Peek()...)
+		for i := range list {
+			if list[i].ID == id {
+				list[i].Health = nextHealth
+				break
+			}
+		}
+		accounts.Set(list)
+		logs := make(map[string]string, len(actionLog.Peek())+1)
+		for k, v := range actionLog.Peek() {
+			logs[k] = v
+		}
+		logs[id] = note
+		actionLog.Set(logs)
+		ui.Current().AddToast(ui.Toast{Title: note, Type: "success"})
+	}
 
 	filtered := ui.NewMemoFunc(func() []accountHealthRow {
 		q := strings.ToLower(strings.TrimSpace(query.Get()))
 		active := filters.Get()
-		return kit.TableRows(accounts, func(row accountHealthRow) bool {
+		return kit.TableRows(accounts.Get(), func(row accountHealthRow) bool {
 			if q != "" && !strings.Contains(strings.ToLower(row.Name+" "+row.Plan+" "+row.Health), q) {
 				return false
 			}
@@ -979,20 +1162,36 @@ func renderAccountHealthBlock() {
 
 	blockFrame(func() {
 		ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Wrap(true), s.Gap(14), s.Width(s.Fill), s.Align(s.Stretch)).Children(func() {
-			kit.DonutChart([]kit.DonutSlice{
-				{Key: "healthy", Label: "Healthy", Value: 184},
-				{Key: "risk", Label: "At risk", Value: 38},
-				{Key: "critical", Label: "Critical", Value: 12},
-			}, kit.DonutChartOptions{
-				Title:      "Account health",
-				Subtitle:   "234 active customer workspaces",
-				TotalLabel: "Accounts",
-				Size:       164,
-				Style:      []s.Attr{s.Grow(1), s.Basis(320), s.MinWidth(260)},
+			galleryKeyedView(func() string {
+				h, r, c := healthCounts()
+				return fmt.Sprintf("%d:%d:%d", h, r, c)
+			}, func(_ string) {
+				h, r, c := healthCountsFrom(accounts.Peek())
+				kit.DonutChart([]kit.DonutSlice{
+					{Key: "healthy", Label: "Healthy", Value: float64(h)},
+					{Key: "risk", Label: "At risk", Value: float64(r)},
+					{Key: "critical", Label: "Critical", Value: float64(c)},
+				}, kit.DonutChartOptions{
+					Title:      "Account health",
+					Subtitle:   fmt.Sprintf("%d monitored customer workspaces", h+r+c),
+					TotalLabel: "Accounts",
+					Size:       164,
+					Style:      []s.Attr{s.Grow(1), s.Basis(320), s.MinWidth(260)},
+				})
 			})
 
-			healthyPct := ui.NewSignal(79.0)
-			seatPct := ui.NewSignal(86.0)
+			healthyPct := func() float64 {
+				h, r, c := healthCounts()
+				tot := h + r + c
+				if tot == 0 {
+					return 0
+				}
+				return float64(h) / float64(tot) * 100
+			}
+			seatPct := func() float64 {
+				_, r, c := healthCounts()
+				return max(40, min(95, 76+float64(r+c)*3.5))
+			}
 			onboardPct := ui.NewSignal(92.0)
 			kit.Card("Portfolio thresholds", kit.CardOptions{
 				Description: "Adoption and retention targets across cohorts",
@@ -1037,27 +1236,52 @@ func renderAccountHealthBlock() {
 			{Title: "Renewal", Width: 76, Align: s.End},
 			{Title: "Action", Width: 84, Align: s.End},
 		}
-		tbl := kit.DataTable(filtered, func(r accountHealthRow) string { return r.ID }, cols, func(r accountHealthRow, col int) {
+		filteredIDs := ui.NewMemoFunc(func() []string {
+			rows := filtered.Get()
+			out := make([]string, len(rows))
+			for i, r := range rows {
+				out[i] = r.ID
+			}
+			return out
+		}, slices.Equal[[]string])
+		tbl := galleryIDTable(filteredIDs, cols, func(accID string, col int) {
+			var row accountHealthRow
+			for _, r := range filtered.Peek() {
+				if r.ID == accID {
+					row = r
+					break
+				}
+			}
+			liveHealth := func() string {
+				for _, a := range accounts.Get() {
+					if a.ID == accID {
+						return a.Health
+					}
+				}
+				return row.Health
+			}
 			switch col {
 			case 0:
-				ui.Text(r.Name).BaseStyle(s.FontSize(kit.TypeScale.SM), s.FontWeight(kit.TypeScale.LabelWeight), s.SingleLine(true)).
+				ui.Text(row.Name).BaseStyle(s.FontSize(kit.TypeScale.SM), s.FontWeight(kit.TypeScale.LabelWeight), s.SingleLine(true)).
 					Style(s.TextColor(func() s.Color { return tokens().Foreground }))
 			case 1:
-				ui.Text(r.Plan).BaseStyle(s.FontSize(kit.TypeScale.SM)).
+				ui.Text(row.Plan).BaseStyle(s.FontSize(kit.TypeScale.SM)).
 					Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
 			case 2:
-				ui.Text(r.Seats).BaseStyle(s.FontSize(kit.TypeScale.XS), s.FontFeatures("tnum")).
+				ui.Text(row.Seats).BaseStyle(s.FontSize(kit.TypeScale.XS), s.FontFeatures("tnum")).
 					Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
 			case 3:
-				tone := kit.BadgeSuccess
-				if r.Health == "At risk" {
-					tone = kit.BadgeWarning
-				} else if r.Health == "Critical" {
-					tone = kit.BadgeDanger
-				}
-				kit.BadgeWith(r.Health, kit.BadgeOptions{Tone: tone, Size: kit.Small, Pill: true})
+				galleryKeyedView(liveHealth, func(h string) {
+					tone := kit.BadgeSuccess
+					if h == "At risk" {
+						tone = kit.BadgeWarning
+					} else if h == "Critical" {
+						tone = kit.BadgeDanger
+					}
+					kit.BadgeWith(h, kit.BadgeOptions{Tone: tone, Size: kit.Small, Pill: true})
+				})
 			case 4:
-				ui.Text(r.Renewal).BaseStyle(s.FontSize(kit.TypeScale.XS), s.FontFeatures("tnum")).
+				ui.Text(row.Renewal).BaseStyle(s.FontSize(kit.TypeScale.XS), s.FontFeatures("tnum")).
 					Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
 			case 5:
 				kit.Button("Review", kit.ButtonOptions{
@@ -1066,7 +1290,10 @@ func renderAccountHealthBlock() {
 					Override: kit.Override{
 						Style: []s.Attr{s.MinHeight(26), s.Height(26), s.Padding(0, 8), s.Radius(8)},
 					},
-				}).OnClick(notifyAction("Opened health playbook for " + r.Name))
+				}).Label("Review " + row.Name).OnClick(func() {
+					reviewAccountID.Set(row.ID)
+					reviewDrawerOpen.Set(true)
+				})
 			}
 		}, kit.TableOptions{
 			Label:     "Account health directory",
@@ -1075,10 +1302,114 @@ func renderAccountHealthBlock() {
 			Empty: func() {
 				kit.EmptyState("No matching accounts", kit.NoticeOptions{
 					Description: "Clear active filters to view all customer accounts.",
+					Override: kit.Override{Trailing: func() {
+						kit.Button("Clear filters", kit.ButtonOptions{Size: kit.Small}).OnClick(func() {
+							query.Set("")
+							filters.Set(nil)
+						})
+					}},
 				})
 			},
 		})
 		tbl.Sort(sortOrder)
+
+		kit.Drawer(reviewDrawerOpen, kit.ModalOptions{
+			Title: "Account health review",
+			Label: "Account health playbook drawer",
+			Style: []s.Attr{s.Width(390), s.MaxWidth(s.Percent(92))},
+		}, func() {
+			galleryKeyedView(func() string {
+				id := reviewAccountID.Get()
+				health := ""
+				for _, a := range accounts.Get() {
+					if a.ID == id {
+						health = a.Health
+						break
+					}
+				}
+				return id + ":" + health
+			}, func(_ string) {
+				id := reviewAccountID.Peek()
+				var current accountHealthRow
+				for _, a := range accounts.Peek() {
+					if a.ID == id {
+						current = a
+						break
+					}
+				}
+				if current.ID == "" {
+					return
+				}
+				ui.Column().BaseStyle(s.Width(s.Fill), s.Gap(14)).Children(func() {
+					ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Width(s.Fill)).Children(func() {
+						ui.Text(current.Name).BaseStyle(s.FontSize(16), s.FontWeight(kit.TypeScale.HeadingWeight)).
+							Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+						tone := kit.BadgeSuccess
+						if current.Health == "At risk" {
+							tone = kit.BadgeWarning
+						} else if current.Health == "Critical" {
+							tone = kit.BadgeDanger
+						}
+						kit.BadgeWith(current.Health, kit.BadgeOptions{Tone: tone, Pill: true})
+					})
+
+					kit.PropertyList(func() {
+						kit.KeyValue("Plan tier", current.Plan, kit.Override{})
+						kit.Separator()
+						kit.KeyValue("Seat adoption", current.Seats, kit.Override{})
+						kit.Separator()
+						kit.KeyValue("Renewal date", current.Renewal, kit.Override{})
+						kit.Separator()
+						kit.KeyValue("Latest note", func() string {
+							if note := actionLog.Get()[current.ID]; note != "" {
+								return note
+							}
+							return "Routine weekly telemetry check"
+						}, kit.Override{})
+					})
+
+					kit.SurfaceMuted(func() {
+						ui.Text("Signal breakdown").BaseStyle(s.FontSize(kit.TypeScale.XS), s.FontWeight(kit.TypeScale.LabelWeight)).
+							Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
+						for _, sig := range []struct {
+							label string
+							val   string
+						}{
+							{"Weekly active users", "88%"},
+							{"API error budget", "99.94%"},
+							{"Support SLA compliance", "100%"},
+							{"Exec sponsor engaged", "Yes"},
+							{"Invoice delinquency", "0 days"},
+						} {
+							kit.KeyValue(sig.label, sig.val, kit.Override{})
+						}
+					}, s.Width(s.Fill), s.Padding(12), s.Gap(6), s.Radius(12))
+
+					ui.Column().BaseStyle(s.Width(s.Fill), s.Gap(8)).Children(func() {
+						kit.Button("Schedule QBR & mark healthy", kit.ButtonOptions{
+							Variant:  kit.Primary,
+							Override: kit.Override{Style: []s.Attr{s.Width(s.Fill)}},
+						}).OnClick(func() {
+							updateAccountHealth(current.ID, "Healthy", "QBR scheduled for "+current.Name)
+						})
+						ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Gap(8), s.Width(s.Fill)).Children(func() {
+							kit.Button("Send renewal reminder", kit.ButtonOptions{
+								Variant:  kit.Secondary,
+								Override: kit.Override{Style: []s.Attr{s.Grow(1), s.Basis(0)}},
+							}).OnClick(func() {
+								ui.Current().AddToast(ui.Toast{Title: "Sent renewal reminder to " + current.Name})
+							})
+							kit.Button("Flag at risk", kit.ButtonOptions{
+								Variant:  kit.Ghost,
+								Override: kit.Override{Style: []s.Attr{s.Grow(1), s.Basis(0)}},
+							}).OnClick(func() {
+								updateAccountHealth(current.ID, "At risk", "Flagged "+current.Name+" for CSM follow-up")
+							})
+						})
+					})
+				})
+			})
+		})
 	})
 }
 

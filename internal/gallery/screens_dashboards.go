@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/Cyenoch/mygoicons/lucide"
 	kit "github.com/Cyenoch/mygoui"
@@ -165,6 +166,30 @@ func renderMetricsDashboardScreen() {
 	pagesTab := ui.NewSignal(0)
 	refTab := ui.NewSignal(0)
 	geoTab := ui.NewSignal(0)
+	activeFilter := ui.NewSignal("")
+	exportOpen := ui.NewSignal(false)
+	exportFormat := ui.NewSignal("CSV")
+	inspectOpen := ui.NewSignal(false)
+	inspectTitle := ui.NewSignal("")
+	inspectMetric := ui.NewSignal("")
+	goalDialogOpen := ui.NewSignal(false)
+	newGoalName := ui.NewSignal("")
+	newGoalTarget := ui.NewSignal("2,500")
+	goalErr := ui.NewSignal("")
+
+	type goalEntry struct {
+		Name       string
+		Current    string
+		Target     string
+		Conversion string
+		Progress   float64
+	}
+	goals := ui.NewSignalFunc([]goalEntry{
+		{"Account signup", "1,926", "2,200", "3.48%", 0.88},
+		{"Workspace created", "1,412", "1,600", "2.55%", 0.88},
+		{"First API key issued", "984", "1,200", "1.78%", 0.82},
+		{"Paid checkout", "312", "400", "0.56%", 0.78},
+	}, nil)
 
 	kpis := sampleMetricsKPIs()
 	periodNames := []string{"7d", "30d", "90d"}
@@ -178,37 +203,38 @@ func renderMetricsDashboardScreen() {
 		return kpis[0]
 	}
 
-	type chartStateKey struct {
-		ID      string
-		Period  int
-		Compare bool
-	}
-	chartMemo := ui.NewMemoFunc(func() []chartStateKey {
-		return []chartStateKey{{
-			ID:      activeKPI.Get(),
-			Period:  period.Get(),
-			Compare: compare.Get(),
-		}}
-	}, nil)
-
 	breakdownCard := func(tabSig *ui.Signal[int], labelA, labelB string, rowsA, rowsB []metricsBreakdownItem) {
-		renderRows := func(rows []metricsBreakdownItem) {
+		renderRows := func(rows []metricsBreakdownItem, f string) {
 			for _, r := range rows {
 				row := r
-				ui.Column().BaseStyle(s.Width(s.Fill), s.Gap(4)).Children(func() {
-					ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Width(s.Fill), s.Gap(8)).Children(func() {
-						ui.Text(row.Name).BaseStyle(s.FontSize(12), s.SingleLine(true), s.Grow(1), s.MinWidth(0)).
-							Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
-						ui.Text(row.Count).BaseStyle(s.FontSize(12), s.FontWeight(kit.TypeScale.LabelWeight), s.FontFeatures("tnum"), s.NoShrink(true)).
-							Style(s.TextColor(func() s.Color { return tokens().Foreground }))
-					})
-					ui.Box().BaseStyle(s.Width(s.Fill), s.Height(3), s.Radius(999), s.Overflow(s.Clip)).
-						Style(s.Background(func() s.Color { return tokens().SurfaceMuted })).
-						Children(func() {
-							ui.Box().BaseStyle(s.Width(s.Percent(float32(row.Share*100))), s.Height(s.Fill), s.Radius(999)).
-								Style(s.Background(func() s.Color { return tokens().Tones.Sky.Alpha(0.75) }))
+				if f == "DACH" && labelA == "Countries" && row.Name != "Germany" && row.Name != "Switzerland" {
+					continue
+				}
+				if f == "Pricing" && labelA == "Top pages" && row.Name != "/pricing" && row.Name != "/signup" {
+					continue
+				}
+				ui.ButtonBase().Role(ui.RoleButton).Label("Filter "+row.Name).
+					BaseStyle(s.Direction(s.Vertical), s.Width(s.Fill), s.Gap(4), s.Padding(3, 4), s.Radius(6), s.Cursor(s.CursorPointer)).
+					Style(s.Hover(s.Background(s.Palette.SurfaceHover))).
+					OnClick(func() {
+						inspectTitle.Set(row.Name)
+						inspectMetric.Set(row.Count)
+						inspectOpen.Set(true)
+					}).
+					Children(func() {
+						ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Width(s.Fill), s.Gap(8)).Children(func() {
+							ui.Text(row.Name).BaseStyle(s.FontSize(12), s.SingleLine(true), s.Grow(1), s.MinWidth(0)).
+								Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
+							ui.Text(row.Count).BaseStyle(s.FontSize(12), s.FontWeight(kit.TypeScale.LabelWeight), s.FontFeatures("tnum"), s.NoShrink(true)).
+								Style(s.TextColor(func() s.Color { return tokens().Foreground }))
 						})
-				})
+						ui.Box().BaseStyle(s.Width(s.Fill), s.Height(3), s.Radius(999), s.Overflow(s.Clip)).
+							Style(s.Background(func() s.Color { return tokens().SurfaceMuted })).
+							Children(func() {
+								ui.Box().BaseStyle(s.Width(s.Percent(float32(row.Share*100))), s.Height(s.Fill), s.Radius(999)).
+									Style(s.Background(func() s.Color { return tokens().Tones.Sky.Alpha(0.75) }))
+							})
+					})
 			}
 		}
 
@@ -222,247 +248,492 @@ func renderMetricsDashboardScreen() {
 						{Label: labelB, Override: kit.Override{Style: []s.Attr{s.MinHeight(26), s.Height(26), s.Padding(0, 2, 4, 2), s.FontSize(12)}}},
 					},
 				})
-				ui.Text("Visitors").BaseStyle(s.FontSize(11)).
+				ui.Text(func() string { return findKPI(activeKPI.Get()).Label }).BaseStyle(s.FontSize(11), s.NoShrink(true)).
 					Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
 			})
-			ui.Show(func() bool { return tabSig.Get() == 0 }, func() {
-				renderRows(rowsA)
-			}, func() {
-				renderRows(rowsB)
+			galleryKeyedView(func() string {
+				return fmt.Sprintf("%d:%s", tabSig.Get(), activeFilter.Get())
+			}, func(key string) {
+				f := activeFilter.Peek()
+				if strings.HasPrefix(key, "0:") {
+					renderRows(rowsA, f)
+				} else {
+					renderRows(rowsB, f)
+				}
 			})
 		}, s.Grow(1), s.Basis(210), s.MinWidth(190), s.Padding(14), s.Gap(10), s.Radius(12))
 	}
 
-	screenWindowFrame(680, func() {
-		kit.Scaffold(kit.ScaffoldOptions{
-			Embedded:          true,
-			FullWidthTitleBar: false,
-			SidebarWidth:      ui.NewSignal[float32](184),
-			SidebarLimits:     ui.SplitLimits{FirstMin: 150, FirstMax: 230, SecondMin: 260},
-			SidebarCollapsed:  collapsed,
-			CompactWidth:      900,
-			StartBar: kit.TitleBarOptions{
-				Embedded:  true,
-				MinHeight: 46,
-				Leading: func() {
-					ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(7)).Children(func() {
-						ui.Box().BaseStyle(s.Size(18), s.Radius(5), s.Align(s.Center), s.Justify(s.Center)).
-							Style(s.Dynamic(func() s.Attr {
-								t := tokens()
-								return s.Of(s.Background(t.Foreground), s.TextColor(t.Background))
-							})).
-							Children(func() {
-								ui.Text("h").BaseStyle(s.FontSize(11), s.FontWeight(kit.TypeScale.HeadingWeight))
-							})
-						ui.Text("halden.io").BaseStyle(s.FontSize(13), s.FontWeight(kit.TypeScale.LabelWeight), s.SingleLine(true)).
-							Style(s.TextColor(func() s.Color { return tokens().Foreground }))
-					})
-				},
-			},
-			TitleBar: kit.TitleBarOptions{
-				Style:     []s.Attr{s.When(phone, s.Wrap(true), s.Padding(8), s.Gap(6))},
-				Embedded:  true,
-				MinHeight: 46,
-				Leading: func() {
-					kit.SidebarToggle(collapsed, "Toggle metrics sidebar", kit.Override{})
-					ui.Text(nav).BaseStyle(s.FontSize(14), s.FontWeight(kit.TypeScale.HeadingWeight), s.SingleLine(true)).
-						Style(s.TextColor(func() s.Color { return tokens().Foreground }))
-				},
-				Trailing: func() {
-					blockSegmentedControl(period, "Analytics time window", "7d", "30d", "90d")
-					ui.ButtonBase().Role(ui.RoleToggleButton).Label("Compare baseline").Checked(compare).
-						BaseStyle(
-							s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(5),
-							s.Height(30), s.MinHeight(30), s.Padding(0, 10), s.Radius(9),
-							s.BorderWidth(1), s.NoShrink(true), s.Cursor(s.CursorPointer),
-						).
+	dimData := map[string][]struct {
+		Name   string
+		Val    string
+		Share  string
+		Bounce string
+		Num    float64
+	}{
+		"Pages": {
+			{"/", "32,093", "41.2%", "36.4%", 32093},
+			{"/pricing", "14,940", "19.2%", "28.1%", 14940},
+			{"/product/invoicing", "8,853", "11.4%", "31.5%", 8853},
+			{"/signup", "6,640", "8.5%", "19.2%", 6640},
+			{"/docs/api", "4,120", "5.3%", "24.0%", 4120},
+		},
+		"Sources": {
+			{"Direct", "19,920", "36.0%", "38.2%", 19920},
+			{"Google", "14,940", "27.0%", "41.0%", 14940},
+			{"X / Twitter", "4,703", "8.5%", "46.8%", 4703},
+			{"Hacker News", "3,431", "6.2%", "44.1%", 3431},
+			{"GitHub", "2,656", "4.8%", "29.4%", 2656},
+		},
+		"Locations": {
+			{"United States", "18,813", "34.0%", "40.2%", 18813},
+			{"Germany", "6,087", "11.0%", "35.8%", 6087},
+			{"United Kingdom", "4,980", "9.0%", "39.1%", 4980},
+			{"Switzerland", "3,320", "6.0%", "33.4%", 3320},
+			{"Canada", "2,213", "4.0%", "41.7%", 2213},
+		},
+		"Devices": {
+			{"Desktop · macOS", "24,346", "44.0%", "34.2%", 24346},
+			{"Desktop · Windows", "13,833", "25.0%", "42.5%", 13833},
+			{"Mobile · iOS", "11,620", "21.0%", "48.0%", 11620},
+			{"Mobile · Android", "4,426", "8.0%", "51.2%", 4426},
+			{"Tablet · iPadOS", "1,108", "2.0%", "39.0%", 1108},
+		},
+	}
+
+	effectiveFilterWith := func(curNav, fallback string) string {
+		switch curNav {
+		case "Launch week":
+			return "Launch week"
+		case "Pricing page":
+			return "Pricing"
+		case "DACH visitors":
+			return "DACH"
+		default:
+			return fallback
+		}
+	}
+	effectiveFilterForNav := func(curNav string) string {
+		return effectiveFilterWith(curNav, activeFilter.Get())
+	}
+
+	screenAppScaffold(screenScaffoldConfig{
+		Height:           680,
+		SidebarWidth:     ui.NewSignal[float32](184),
+		SidebarLimits:    ui.SplitLimits{FirstMin: 150, FirstMax: 230, SecondMin: 260},
+		SidebarCollapsed: collapsed,
+		ScrollContent:    true,
+		ScrollLabel:      "Metrics workspace",
+		StartBar: &kit.TitleBarOptions{
+			Embedded:  true,
+			MinHeight: 46,
+			Leading: func() {
+				ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(7)).Children(func() {
+					ui.Box().BaseStyle(s.Size(18), s.Radius(5), s.Align(s.Center), s.Justify(s.Center)).
 						Style(s.Dynamic(func() s.Attr {
 							t := tokens()
-							if compare.Get() {
-								return s.Of(s.Background(t.SurfaceMuted), s.BorderColor(t.Foreground), s.TextColor(t.Foreground))
-							}
-							return s.Of(s.Background(t.Surface), s.BorderColor(t.Border), s.TextColor(t.TextSecondary))
+							return s.Of(s.Background(t.Foreground), s.TextColor(t.Background))
 						})).
-						OnClick(func() { compare.Set(!compare.Peek()) }).
 						Children(func() {
-							ui.Icon(lucide.GitCompareArrows()).BaseStyle(s.Size(13)).AccessHidden(true)
-							ui.Text("Compare").BaseStyle(s.FontSize(12), s.NoWrap(true))
+							ui.Text("h").BaseStyle(s.FontSize(11), s.FontWeight(kit.TypeScale.HeadingWeight))
 						})
-					kit.Button("Export", kit.ButtonOptions{
-						Variant: kit.Secondary,
-						Size:    kit.Small,
-						Override: kit.Override{
-							Leading: func() { ui.Icon(lucide.Download()).BaseStyle(s.Size(13)).AccessHidden(true) },
-							Style:   []s.Attr{s.MinHeight(30), s.Height(30), s.Radius(9)},
-						},
-					}).OnClick(notifyAction("Exported halden.io analytics CSV"))
-				},
+					ui.Text("halden.io").BaseStyle(s.FontSize(13), s.FontWeight(kit.TypeScale.LabelWeight), s.SingleLine(true)).
+						Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+				})
 			},
-			Sidebar: func() {
-				screenEmbeddedSidebar(nav, "Analytics navigation", nil, func() {
-					ui.Column().BaseStyle(s.Width(s.Fill), s.Padding(10, 12), s.Gap(8)).Children(func() {
-						kit.StatusDot(kit.StatusDotOptions{Tone: kit.BadgeSuccess, Label: "Online now · 142", Size: 7})
-						ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8)).Children(func() {
-							kit.AvatarWith("Chloe Nguyen", kit.AvatarOptions{Size: kit.AvatarSM, Status: kit.AvatarOnline})
-							ui.Column().BaseStyle(s.MinWidth(0), s.Grow(1)).Children(func() {
-								ui.Text("Chloe Nguyen").BaseStyle(s.FontSize(12), s.FontWeight(kit.TypeScale.LabelWeight), s.SingleLine(true)).
+		},
+		TitleBar: kit.TitleBarOptions{
+			Style:     []s.Attr{s.When(phone, s.Wrap(true), s.Padding(8), s.Gap(6))},
+			Embedded:  true,
+			MinHeight: 46,
+			Leading: func() {
+				kit.SidebarToggle(collapsed, "Toggle metrics sidebar", kit.Override{})
+				ui.Text(nav).BaseStyle(s.FontSize(14), s.FontWeight(kit.TypeScale.HeadingWeight), s.SingleLine(true)).
+					Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+			},
+			Trailing: func() {
+				blockSegmentedControl(period, "Analytics time window", "7d", "30d", "90d")
+				galleryTogglePill(compare, "Compare", lucide.GitCompareArrows, s.Height(30), s.MinHeight(30)).Label("Compare baseline")
+				kit.Button("Export", kit.ButtonOptions{
+					Variant: kit.Secondary,
+					Size:    kit.Small,
+					Override: kit.Override{
+						Leading: func() { ui.Icon(lucide.Download()).BaseStyle(s.Size(13)).AccessHidden(true) },
+						Style:   []s.Attr{s.MinHeight(30), s.Height(30), s.Radius(9)},
+					},
+				}).OnClick(func() { exportOpen.Set(true) })
+			},
+		},
+		Sidebar: func() {
+			screenEmbeddedSidebar(nav, "Analytics navigation", nil, func() {
+				ui.Column().BaseStyle(s.Width(s.Fill), s.Padding(10, 12), s.Gap(8)).Children(func() {
+					kit.StatusDot(kit.StatusDotOptions{Tone: kit.BadgeSuccess, Label: "Online now · 142", Size: 7})
+					ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8)).Children(func() {
+						kit.AvatarWith("Chloe Nguyen", kit.AvatarOptions{Size: kit.AvatarSM, Status: kit.AvatarOnline})
+						ui.Column().BaseStyle(s.MinWidth(0), s.Grow(1)).Children(func() {
+							ui.Text("Chloe Nguyen").BaseStyle(s.FontSize(12), s.FontWeight(kit.TypeScale.LabelWeight), s.SingleLine(true)).
+								Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+							ui.Text("chloe@halden.io").BaseStyle(s.FontSize(10.5), s.SingleLine(true)).
+								Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+						})
+					})
+				})
+			}, func() {
+				kit.SidebarItem("Overview", "Overview", kit.SidebarItemOptions{Icon: lucide.LayoutDashboard()})
+				kit.SidebarItem("Pages", "Pages", kit.SidebarItemOptions{Icon: lucide.FileText()})
+				kit.SidebarItem("Sources", "Sources", kit.SidebarItemOptions{Icon: lucide.Share2()})
+				kit.SidebarItem("Locations", "Locations", kit.SidebarItemOptions{Icon: lucide.Globe()})
+				kit.SidebarItem("Devices", "Devices", kit.SidebarItemOptions{Icon: lucide.Monitor()})
+				kit.SidebarItem("Goals", "Goals", kit.SidebarItemOptions{
+					Icon: lucide.Target(),
+					Trailing: func() {
+						kit.BadgeWith(func() string { return fmt.Sprintf("%d", len(goals.Get())) }, kit.BadgeOptions{
+							Tone: kit.BadgeNeutral,
+							Size: kit.Small,
+							Pill: true,
+						})
+					},
+				})
+
+				screenSidebarHeading("Saved views")
+				kit.SidebarItem("Launch week", "Launch week", kit.SidebarItemOptions{Icon: lucide.Bookmark()})
+				kit.SidebarItem("Pricing page", "Pricing page", kit.SidebarItemOptions{Icon: lucide.Tag()})
+				kit.SidebarItem("DACH visitors", "DACH visitors", kit.SidebarItemOptions{Icon: lucide.Compass()})
+			})
+		},
+		Content: func() {
+			ui.Column().BaseStyle(s.Width(s.Fill), s.Padding(16), s.Gap(14), s.MinWidth(0)).Children(func() {
+				ui.Show(func() bool {
+					f := effectiveFilterForNav(nav.Get())
+					return f != ""
+				}, func() {
+					ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Width(s.Fill), s.Gap(8)).Children(func() {
+						kit.BadgeWith(func() string { return "Saved view filter: " + effectiveFilterForNav(nav.Get()) }, kit.BadgeOptions{Tone: kit.BadgeInfo, Pill: true})
+						kit.Button("Reset view", kit.ButtonOptions{Variant: kit.Ghost, Size: kit.Small}).OnClick(func() {
+							activeFilter.Set("")
+							nav.Set("Overview")
+						})
+					})
+				})
+
+				curNav := nav.Get
+				ui.Show(func() bool {
+					n := curNav()
+					return n == "Pages" || n == "Sources" || n == "Locations" || n == "Devices"
+				}, func() {
+					galleryKeyedView(func() string {
+						return fmt.Sprintf("%s:%d:%s", curNav(), period.Get(), activeKPI.Get())
+					}, func(_ string) {
+						dim := nav.Peek()
+						rows := dimData[dim]
+						bars := make([]kit.BarDatum, len(rows))
+						for i, r := range rows {
+							bars[i] = kit.BarDatum{Label: r.Name, Value: r.Num}
+						}
+						kit.BarChart(bars, kit.BarChartOptions{
+							Title:       dim + " breakdown · " + periodNames[max(0, min(2, period.Peek()))],
+							Subtitle:    "Click any table row to inspect conversion and retention slice",
+							ShowAverage: true,
+							Height:      210,
+						})
+						cols := []ui.TableColumn{
+							{Title: dim, MinWidth: 160},
+							{Title: findKPI(activeKPI.Peek()).Label, Width: 100, Align: s.End},
+							{Title: "Share", Width: 80, Align: s.End},
+							{Title: "Bounce", Width: 80, Align: s.End},
+						}
+						dimIDs := make([]string, len(rows))
+						for i, r := range rows {
+							dimIDs[i] = r.Name
+						}
+						tbl := galleryStaticIDTable(dimIDs, cols, func(name string, col int) {
+							var r struct {
+								Name, Val, Share, Bounce string
+								Num                      float64
+							}
+							for _, item := range rows {
+								if item.Name == name {
+									r = item
+									break
+								}
+							}
+							switch col {
+							case 0:
+								ui.Text(r.Name).BaseStyle(s.FontSize(kit.TypeScale.SM), s.FontWeight(kit.TypeScale.LabelWeight)).
 									Style(s.TextColor(func() s.Color { return tokens().Foreground }))
-								ui.Text("chloe@halden.io").BaseStyle(s.FontSize(10.5), s.SingleLine(true)).
-									Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
-							})
+							case 1:
+								ui.Text(r.Val).BaseStyle(s.FontSize(kit.TypeScale.SM), s.FontFeatures("tnum"))
+							case 2:
+								ui.Text(r.Share).BaseStyle(s.FontSize(kit.TypeScale.XS), s.FontFeatures("tnum"))
+							case 3:
+								ui.Text(r.Bounce).BaseStyle(s.FontSize(kit.TypeScale.XS), s.FontFeatures("tnum"))
+							}
+						}, kit.TableOptions{
+							Label:     dim + " table",
+							RowHeight: 42,
+							Style:     []s.Attr{s.Width(s.Fill), s.Height(240)},
+						})
+						tbl.OnActivate(func(name string) {
+							for _, item := range rows {
+								if item.Name == name {
+									inspectTitle.Set(item.Name)
+									inspectMetric.Set(item.Val + " (" + item.Share + ")")
+									inspectOpen.Set(true)
+									break
+								}
+							}
 						})
 					})
-				}, func() {
-					kit.SidebarItem("Overview", "Overview", kit.SidebarItemOptions{Icon: lucide.LayoutDashboard()})
-					kit.SidebarItem("Pages", "Pages", kit.SidebarItemOptions{Icon: lucide.FileText()})
-					kit.SidebarItem("Sources", "Sources", kit.SidebarItemOptions{Icon: lucide.Share2()})
-					kit.SidebarItem("Locations", "Locations", kit.SidebarItemOptions{Icon: lucide.Globe()})
-					kit.SidebarItem("Devices", "Devices", kit.SidebarItemOptions{Icon: lucide.Monitor()})
-					kit.SidebarItem("Goals", "Goals", kit.SidebarItemOptions{Icon: lucide.Target(), Badge: "6"})
-
-					screenSidebarHeading("Saved views")
-					kit.SidebarItem("Launch week", "Launch week", kit.SidebarItemOptions{Icon: lucide.Bookmark()})
-					kit.SidebarItem("Pricing page", "Pricing page", kit.SidebarItemOptions{Icon: lucide.Tag()})
-					kit.SidebarItem("DACH visitors", "DACH visitors", kit.SidebarItemOptions{Icon: lucide.Compass()})
 				})
-			},
-			Content: func() {
-				kit.ScrollArea(kit.ScrollAreaOptions{
-					FadeEdges: true,
-					FadeColor: s.Palette.Background,
-					Label:     "Metrics workspace",
-					Style:     []s.Attr{s.Grow(1), s.Width(s.Fill), s.MinHeight(0)},
-				}, func() {
-					ui.Column().BaseStyle(s.Width(s.Fill), s.Padding(16), s.Gap(14), s.MinWidth(0)).Children(func() {
-						// 5 clickable KPI cards
-						ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Wrap(true), s.Gap(8), s.Width(s.Fill), s.MinWidth(0)).Children(func() {
-							for _, k := range kpis {
-								kpi := k
-								selected := func() bool { return activeKPI.Get() == kpi.ID }
-								curVal := func() string { return kpi.Values[max(0, min(2, period.Get()))] }
-								curDelta := func() string { return kpi.Deltas[max(0, min(2, period.Get()))] }
 
-								ui.ButtonBase().Role(ui.RoleRadio).Label("Metric "+kpi.Label).Checked(selected).
-									BaseStyle(
-										s.Direction(s.Vertical), s.Align(s.Start),
-										s.Grow(1), s.Basis(126), s.MinWidth(118),
-										s.Padding(11, 12), s.Gap(5), s.Radius(11), s.BorderWidth(1),
-										s.Cursor(s.CursorPointer),
-										ui.Animate(&ui.Transition{Animation: kit.MotionTokens().Spring.Snappy, Colors: true}),
-									).
-									Style(s.Dynamic(func() s.Attr {
-										t := tokens()
-										if selected() {
-											return s.Of(s.Background(t.SurfaceMuted), s.BorderColor(t.Foreground))
-										}
-										return s.Of(
-											s.Background(t.Surface),
-											s.BorderColor(t.Border),
-											s.Hover(s.Background(t.SurfaceMuted), s.BorderColor(t.BorderStrong)),
-										)
-									})).
-									OnClick(func() { activeKPI.Set(kpi.ID) }).
-									Children(func() {
-										ui.Text(kpi.Label).BaseStyle(s.FontSize(11.5), s.SingleLine(true)).
-											Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
-										ui.Text(curVal).BaseStyle(s.FontSize(20), s.FontWeight(kit.TypeScale.HeadingWeight), s.FontFeatures("tnum"), s.LetterSpacing(-0.4), s.NoWrap(true)).
+				ui.Show(func() bool { return curNav() == "Goals" }, func() {
+					kit.Surface(func() {
+						ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Width(s.Fill)).Children(func() {
+							ui.Text("Conversion goals").BaseStyle(s.FontSize(15), s.FontWeight(kit.TypeScale.HeadingWeight)).
+								Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+							kit.Button("New goal", kit.ButtonOptions{Variant: kit.Primary, Size: kit.Small}).OnClick(func() {
+								newGoalName.Set("")
+								goalErr.Set("")
+								goalDialogOpen.Set(true)
+							})
+						})
+						goalIDs := ui.NewMemoFunc(func() []string {
+							items := goals.Get()
+							out := make([]string, len(items))
+							for i, g := range items {
+								out[i] = g.Name
+							}
+							return out
+						}, slices.Equal[[]string])
+						ui.Column().BaseStyle(s.Width(s.Fill), s.Gap(10)).Children(func() {
+							galleryIDList(goalIDs, func(goalName string) {
+								var goal goalEntry
+								for _, g := range goals.Peek() {
+									if g.Name == goalName {
+										goal = g
+										break
+									}
+								}
+								kit.SurfaceMuted(func() {
+									ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Width(s.Fill)).Children(func() {
+										ui.Text(goal.Name).BaseStyle(s.FontSize(kit.TypeScale.SM), s.FontWeight(kit.TypeScale.LabelWeight)).
 											Style(s.TextColor(func() s.Color { return tokens().Foreground }))
-										renderDeltaInline(curDelta, func() int { return kpi.Dir }, func() bool { return kpi.Positive }, tokens)
+										ui.Text(fmt.Sprintf("%s / %s · %s conv.", goal.Current, goal.Target, goal.Conversion)).
+											BaseStyle(s.FontSize(kit.TypeScale.XS), s.FontFeatures("tnum")).
+											Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
 									})
-							}
-						})
-
-						// Dynamic LineChart reflecting clicked KPI card, 7d/30d/90d, and Compare toggle
-						ui.For(chartMemo, func(k chartStateKey) string {
-							return fmt.Sprintf("%s:%d:%v", k.ID, k.Period, k.Compare)
-						}, func(k chartStateKey) {
-							kpi := findKPI(k.ID)
-							pi := max(0, min(2, k.Period))
-							curVals := kpi.Current[pi]
-							priorVals := kpi.Prior[pi]
-							pts := make([]kit.LinePoint, len(curVals))
-							for i, v := range curVals {
-								lbl := fmt.Sprintf("D%d", i+1)
-								if pi == 2 {
-									lbl = fmt.Sprintf("W%d", i+1)
-								}
-								vals := map[string]float64{"current": v}
-								if i < len(priorVals) {
-									vals["prior"] = priorVals[i]
-								}
-								pts[i] = kit.LinePoint{Label: lbl, AxisLabel: lbl, Values: vals}
-							}
-							series := []kit.LineSeries{
-								{Key: "current", Label: kpi.Label + " (" + periodNames[pi] + ")"},
-							}
-							if k.Compare {
-								series = append(series, kit.LineSeries{Key: "prior", Label: "Prior period", Dashed: true})
-							}
-							kit.LineChart(pts, series, kit.LineChartOptions{
-								Title:    kpi.Label + " · " + periodNames[pi],
-								Subtitle: "Click any KPI card above to switch metric or toggle Compare for prior baseline",
-								Unit:     kpi.Unit,
-								Height:   205,
+									kit.Progress(goal.Progress, goal.Name)
+								}, s.Width(s.Fill), s.Padding(12), s.Gap(6), s.Radius(10))
 							})
 						})
+					}, s.Width(s.Fill), s.Padding(16), s.Gap(12), s.Radius(12))
+				})
 
-						// 3-column breakdown cards
-						ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Wrap(true), s.Gap(10), s.Width(s.Fill), s.Align(s.Stretch)).Children(func() {
-							breakdownCard(
-								pagesTab, "Top pages", "Entry pages",
-								[]metricsBreakdownItem{
-									{"/", "32,093", 1.0},
-									{"/pricing", "14,940", 0.56},
-									{"/product/invoicing", "8,853", 0.36},
-									{"/signup", "6,640", 0.28},
-									{"/changelog", "3,652", 0.16},
-								},
-								[]metricsBreakdownItem{
-									{"/pricing", "18,420", 1.0},
-									{"/", "15,190", 0.82},
-									{"/blog/net-30", "6,810", 0.42},
-									{"/docs/api", "4,120", 0.24},
-									{"/signup", "2,890", 0.18},
-								},
-							)
-							breakdownCard(
-								refTab, "Referrers", "Campaigns",
-								[]metricsBreakdownItem{
-									{"Direct", "19,920", 1.0},
-									{"Google", "14,940", 0.75},
-									{"X / Twitter", "4,703", 0.28},
-									{"Hacker News", "3,431", 0.22},
-									{"GitHub", "2,656", 0.18},
-								},
-								[]metricsBreakdownItem{
-									{"q4-launch-26", "9,410", 1.0},
-									{"eu-invoicing", "6,280", 0.67},
-									{"dev-newsletter", "3,890", 0.41},
-									{"partner-referral", "2,110", 0.22},
-									{"docs-cta", "1,420", 0.15},
-								},
-							)
-							breakdownCard(
-								geoTab, "Countries", "Cities",
-								[]metricsBreakdownItem{
-									{"United States", "18,813", 1.0},
-									{"Germany", "6,087", 0.36},
-									{"United Kingdom", "4,980", 0.30},
-									{"Switzerland", "3,320", 0.20},
-									{"Canada", "2,213", 0.14},
-								},
-								[]metricsBreakdownItem{
-									{"San Francisco", "5,420", 1.0},
-									{"Berlin", "3,890", 0.72},
-									{"London", "3,410", 0.63},
-									{"New York", "3,120", 0.58},
-									{"Zurich", "2,040", 0.38},
-								},
-							)
+				ui.Show(func() bool {
+					n := curNav()
+					return n == "Overview" || n == "Launch week" || n == "Pricing page" || n == "DACH visitors"
+				}, func() {
+					// 5 clickable KPI cards
+					ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Wrap(true), s.Gap(8), s.Width(s.Fill), s.MinWidth(0)).Children(func() {
+						for _, k := range kpis {
+							kpi := k
+							selected := func() bool { return activeKPI.Get() == kpi.ID }
+							curVal := func() string { return kpi.Values[max(0, min(2, period.Get()))] }
+							curDelta := func() string { return kpi.Deltas[max(0, min(2, period.Get()))] }
+
+							galleryKPICard(galleryKPICardOptions{
+								Title:     kpi.Label,
+								AriaLabel: "Metric " + kpi.Label,
+								Value:     curVal,
+								Delta:     curDelta,
+								Dir:       func() int { return kpi.Dir },
+								Positive:  func() bool { return kpi.Positive },
+								Selected:  selected,
+								Basis:     126,
+								MinWidth:  118,
+								OnClick:   func() { activeKPI.Set(kpi.ID) },
+							})
+						}
+					})
+
+					// Dynamic LineChart reflecting clicked KPI card, 7d/30d/90d, and Compare toggle
+					galleryKeyedView(func() string {
+						return fmt.Sprintf("%s:%d:%v:%s", activeKPI.Get(), period.Get(), compare.Get(), effectiveFilterForNav(nav.Get()))
+					}, func(_ string) {
+						kpi := findKPI(activeKPI.Peek())
+						pi := max(0, min(2, period.Peek()))
+						curVals := kpi.Current[pi]
+						priorVals := kpi.Prior[pi]
+						pts := make([]kit.LinePoint, len(curVals))
+						scale := 1.0
+						if f := effectiveFilterWith(nav.Peek(), activeFilter.Peek()); f == "DACH" {
+							scale = 0.22
+						} else if f == "Pricing" {
+							scale = 0.34
+						}
+						for i, v := range curVals {
+							lbl := fmt.Sprintf("D%d", i+1)
+							if pi == 2 {
+								lbl = fmt.Sprintf("W%d", i+1)
+							}
+							vals := map[string]float64{"current": v * scale}
+							if i < len(priorVals) {
+								vals["prior"] = priorVals[i] * scale
+							}
+							pts[i] = kit.LinePoint{Label: lbl, AxisLabel: lbl, Values: vals}
+						}
+						series := []kit.LineSeries{
+							{Key: "current", Label: kpi.Label + " (" + periodNames[pi] + ")"},
+						}
+						if compare.Peek() {
+							series = append(series, kit.LineSeries{Key: "prior", Label: "Prior period", Dashed: true})
+						}
+						kit.LineChart(pts, series, kit.LineChartOptions{
+							Title:    kpi.Label + " · " + periodNames[pi],
+							Subtitle: "Click any KPI card above to switch metric or toggle Compare for prior baseline",
+							Unit:     kpi.Unit,
+							Height:   205,
 						})
 					})
+
+					// 3-column breakdown cards
+					ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Wrap(true), s.Gap(10), s.Width(s.Fill), s.Align(s.Stretch)).Children(func() {
+						breakdownCard(
+							pagesTab, "Top pages", "Entry pages",
+							[]metricsBreakdownItem{
+								{"/", "32,093", 1.0},
+								{"/pricing", "14,940", 0.56},
+								{"/product/invoicing", "8,853", 0.36},
+								{"/signup", "6,640", 0.28},
+								{"/changelog", "3,652", 0.16},
+							},
+							[]metricsBreakdownItem{
+								{"/pricing", "18,420", 1.0},
+								{"/", "15,190", 0.82},
+								{"/blog/net-30", "6,810", 0.42},
+								{"/docs/api", "4,120", 0.24},
+								{"/signup", "2,890", 0.18},
+							},
+						)
+						breakdownCard(
+							refTab, "Referrers", "Campaigns",
+							[]metricsBreakdownItem{
+								{"Direct", "19,920", 1.0},
+								{"Google", "14,940", 0.75},
+								{"X / Twitter", "4,703", 0.28},
+								{"Hacker News", "3,431", 0.22},
+								{"GitHub", "2,656", 0.18},
+							},
+							[]metricsBreakdownItem{
+								{"q4-launch-26", "9,410", 1.0},
+								{"eu-invoicing", "6,280", 0.67},
+								{"dev-newsletter", "3,890", 0.41},
+								{"partner-referral", "2,110", 0.22},
+								{"docs-cta", "1,420", 0.15},
+							},
+						)
+						breakdownCard(
+							geoTab, "Countries", "Cities",
+							[]metricsBreakdownItem{
+								{"United States", "18,813", 1.0},
+								{"Germany", "6,087", 0.36},
+								{"United Kingdom", "4,980", 0.30},
+								{"Switzerland", "3,320", 0.20},
+								{"Canada", "2,213", 0.14},
+							},
+							[]metricsBreakdownItem{
+								{"San Francisco", "5,420", 1.0},
+								{"Berlin", "3,890", 0.72},
+								{"London", "3,410", 0.63},
+								{"New York", "3,120", 0.58},
+								{"Zurich", "2,040", 0.38},
+							},
+						)
+					})
 				})
-			},
+			})
+		},
+	})
+
+	kit.Dialog(exportOpen, kit.ModalOptions{
+		Title:       "Export analytics report",
+		Description: "Choose an export format for the active metric and timeframe.",
+		Label:       "Export analytics dialog",
+		Style:       []s.Attr{s.Width(420), s.MaxWidth(s.Percent(92))},
+		Footer: func() {
+			kit.Button("Cancel", kit.ButtonOptions{Variant: kit.Secondary}).OnClick(func() { exportOpen.Set(false) })
+			kit.Button("Copy export", kit.ButtonOptions{Variant: kit.Primary}).OnClick(func() {
+				k := findKPI(activeKPI.Peek())
+				pn := periodNames[max(0, min(2, period.Peek()))]
+				payload := fmt.Sprintf("metric,period,value,delta\n%s,%s,%s,%s", k.Label, pn, k.Values[max(0, min(2, period.Peek()))], k.Deltas[max(0, min(2, period.Peek()))])
+				if exportFormat.Peek() == "JSON" {
+					payload = fmt.Sprintf(`{"metric":%q,"period":%q,"value":%q}`, k.Label, pn, k.Values[max(0, min(2, period.Peek()))])
+				}
+				ui.Current().WriteClipboardThen(payload, func(_ error) {
+					exportOpen.Set(false)
+					ui.Current().AddToast(ui.Toast{Title: "Copied " + exportFormat.Peek() + " analytics export", Type: "success"})
+				})
+			})
+		},
+	}, func() {
+		ui.Column().BaseStyle(s.Width(s.Fill), s.Gap(12)).Children(func() {
+			kit.Select(exportFormat, []string{"CSV", "JSON"}, kit.SelectOptions{Label: "Export format"})
+			kit.PropertyList(func() {
+				kit.KeyValue("View", nav, kit.Override{})
+				kit.Separator()
+				kit.KeyValue("Metric", func() string { return findKPI(activeKPI.Get()).Label }, kit.Override{})
+				kit.Separator()
+				kit.KeyValue("Timeframe", func() string { return periodNames[max(0, min(2, period.Get()))] }, kit.Override{})
+			})
+		})
+	})
+
+	kit.Drawer(inspectOpen, kit.ModalOptions{
+		Title: "Segment insight",
+		Label: "Segment insight drawer",
+		Style: []s.Attr{s.Width(360), s.MaxWidth(s.Percent(92))},
+	}, func() {
+		ui.Column().BaseStyle(s.Width(s.Fill), s.Gap(12)).Children(func() {
+			ui.Text(inspectTitle).BaseStyle(s.FontSize(17), s.FontWeight(kit.TypeScale.HeadingWeight)).
+				Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+			kit.PropertyList(func() {
+				kit.KeyValue("Selected slice", inspectMetric, kit.Override{})
+				kit.Separator()
+				kit.KeyValue("Avg session", "2m 41s", kit.Override{})
+				kit.Separator()
+				kit.KeyValue("Conversion lift", "+14.2%", kit.Override{})
+			})
+			kit.Button("Filter dashboard to slice", kit.ButtonOptions{Variant: kit.Primary, Override: kit.Override{Style: []s.Attr{s.Width(s.Fill)}}}).OnClick(func() {
+				activeFilter.Set(inspectTitle.Peek())
+				inspectOpen.Set(false)
+			})
+		})
+	})
+
+	kit.Dialog(goalDialogOpen, kit.ModalOptions{
+		Title: "Create conversion goal",
+		Label: "New goal dialog",
+		Style: []s.Attr{s.Width(380)},
+		Footer: func() {
+			kit.Button("Cancel", kit.ButtonOptions{Variant: kit.Secondary}).OnClick(func() { goalDialogOpen.Set(false) })
+			kit.Button("Add goal", kit.ButtonOptions{Variant: kit.Primary}).OnClick(func() {
+				name := strings.TrimSpace(newGoalName.Peek())
+				if name == "" {
+					goalErr.Set("Enter a goal event name.")
+					return
+				}
+				goalErr.Set("")
+				goals.Set(append(slices.Clone(goals.Peek()), goalEntry{
+					Name: name, Current: "0", Target: newGoalTarget.Peek(), Conversion: "0.00%", Progress: 0.05,
+				}))
+				goalDialogOpen.Set(false)
+			})
+		},
+	}, func() {
+		ui.Column().BaseStyle(s.Width(s.Fill), s.Gap(10)).Children(func() {
+			kit.TextInput(newGoalName, kit.InputOptions{Label: "Goal name", Placeholder: "e.g. Invited teammate"})
+			kit.TextInput(newGoalTarget, kit.InputOptions{Label: "Monthly target"})
+			renderFieldError(goalErr)
 		})
 	})
 }
@@ -490,6 +761,7 @@ type marketOrder struct {
 	Symbol string
 	Shares int
 	Price  float64
+	Status string // Open, Filled, Canceled
 }
 
 func sampleMarketQuotes() []marketQuote {
@@ -579,19 +851,19 @@ func renderMarketTerminalScreen() {
 	win := ui.Current()
 	quotes := sampleMarketQuotes()
 
-	nav := ui.NewSignal("NVDA")
+	nav := ui.NewSignal("Trade")
 	activeSymbol := ui.NewSignal("NVDA")
 	collapsed := ui.NewSignal(false)
 	timeframe := ui.NewSignal(3) // 0=1D, 1=5D, 2=1M, 3=6M, 4=1Y
 	side := ui.NewSignal(0)      // 0=Buy, 1=Sell
 	orderType := ui.NewSignal(0) // 0=Market, 1=Limit
 	shares := ui.NewSignal(10.0)
-	limitPrice := ui.NewSignal(210.0)
+	limitPrice := ui.NewSignal(212.04)
 	buyingPower := ui.NewSignal(24860.35)
 	orderSeq := 2
-	openOrders := ui.NewSignalFunc([]marketOrder{
-		{ID: "ord-1", Side: "Sell", Kind: "Limit", Symbol: "MSFT", Shares: 4, Price: 545.00},
-		{ID: "ord-2", Side: "Buy", Kind: "Limit", Symbol: "AAPL", Shares: 15, Price: 262.00},
+	orders := ui.NewSignalFunc([]marketOrder{
+		{ID: "ord-1", Side: "Sell", Kind: "Limit", Symbol: "MSFT", Shares: 4, Price: 545.00, Status: "Open"},
+		{ID: "ord-2", Side: "Buy", Kind: "Limit", Symbol: "AAPL", Shares: 15, Price: 262.00, Status: "Open"},
 	}, nil)
 
 	initHoldings := make(map[string]int, len(quotes))
@@ -609,29 +881,41 @@ func renderMarketTerminalScreen() {
 		return quotes[0]
 	}
 
-	ui.Watch(nav.Get, func(cur, _ string) {
-		for _, q := range quotes {
-			if q.Symbol == cur {
-				activeSymbol.Set(cur)
-				return
+	selectTicker := func(sym string) {
+		q := findQuote(sym)
+		activeSymbol.Set(q.Symbol)
+		limitPrice.Set(q.Price)
+		nav.Set("Trade")
+	}
+
+	openOrders := ui.NewMemoFunc(func() []marketOrder {
+		var out []marketOrder
+		for _, o := range orders.Get() {
+			if o.Status == "Open" {
+				out = append(out, o)
 			}
 		}
-	})
-
-	ui.Watch(activeSymbol.Get, func(sym, prev string) {
-		if sym != prev {
-			q := findQuote(sym)
-			limitPrice.Set(q.Price)
-		}
-	})
-
-	type marketChartKey struct {
-		Symbol string
-		TF     int
-	}
-	chartMemo := ui.NewMemoFunc(func() []marketChartKey {
-		return []marketChartKey{{Symbol: activeSymbol.Get(), TF: timeframe.Get()}}
+		return out
 	}, nil)
+
+	accountEquity := func() float64 {
+		total := buyingPower.Get()
+		h := holdings.Get()
+		for _, q := range quotes {
+			total += float64(h[q.Symbol]) * q.Price
+		}
+		for _, o := range orders.Get() {
+			if o.Status != "Open" {
+				continue
+			}
+			if o.Side == "Buy" {
+				total += float64(o.Shares) * o.Price
+			} else {
+				total += float64(o.Shares) * findQuote(o.Symbol).Price
+			}
+		}
+		return total
+	}
 
 	calcExecPrice := func(sym string, ordType int, lim float64) float64 {
 		q := findQuote(sym)
@@ -647,403 +931,572 @@ func renderMarketTerminalScreen() {
 		return shares.Get() * execPrice()
 	}
 
-	screenWindowFrame(680, func() {
-		kit.Scaffold(kit.ScaffoldOptions{
-			Embedded:          true,
-			FullWidthTitleBar: false,
-			SidebarWidth:      ui.NewSignal[float32](196),
-			SidebarLimits:     ui.SplitLimits{FirstMin: 160, FirstMax: 240, SecondMin: 260},
-			SidebarCollapsed:  collapsed,
-			CompactWidth:      900,
-			StartBar: kit.TitleBarOptions{
-				Embedded:  true,
-				MinHeight: 46,
-				Leading: func() {
-					ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(7)).Children(func() {
-						ui.Icon(lucide.Briefcase()).BaseStyle(s.Size(15)).
-							Style(s.TextColor(func() s.Color { return tokens().Foreground })).AccessHidden(true)
-						ui.Text("Individual").BaseStyle(s.FontSize(13), s.FontWeight(kit.TypeScale.LabelWeight)).
-							Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+	cancelOrder := func(ordID string) {
+		cur := slices.Clone(orders.Peek())
+		idx := slices.IndexFunc(cur, func(x marketOrder) bool { return x.ID == ordID && x.Status == "Open" })
+		if idx < 0 {
+			return
+		}
+		canceled := cur[idx]
+		cur[idx].Status = "Canceled"
+		orders.Set(cur)
+		if canceled.Side == "Buy" {
+			buyingPower.Set(buyingPower.Peek() + float64(canceled.Shares)*canceled.Price)
+		} else {
+			nextH := maps.Clone(holdings.Peek())
+			nextH[canceled.Symbol] += canceled.Shares
+			holdings.Set(nextH)
+		}
+		win.AddToast(ui.Toast{Title: "Canceled " + canceled.Side + " " + canceled.Symbol})
+	}
+
+	fillLimitOrder := func(ordID string) {
+		cur := slices.Clone(orders.Peek())
+		idx := slices.IndexFunc(cur, func(x marketOrder) bool { return x.ID == ordID && x.Status == "Open" })
+		if idx < 0 {
+			return
+		}
+		ord := cur[idx]
+		cur[idx].Status = "Filled"
+		orders.Set(cur)
+		if ord.Side == "Buy" {
+			nextH := maps.Clone(holdings.Peek())
+			nextH[ord.Symbol] += ord.Shares
+			holdings.Set(nextH)
+		} else {
+			buyingPower.Set(buyingPower.Peek() + float64(ord.Shares)*ord.Price)
+		}
+		win.AddToast(ui.Toast{Title: fmt.Sprintf("Filled %s %d %s @ $%.2f", ord.Side, ord.Shares, ord.Symbol, ord.Price), Type: "success"})
+	}
+
+	screenAppScaffold(screenScaffoldConfig{
+		Height:           680,
+		SidebarWidth:     ui.NewSignal[float32](196),
+		SidebarLimits:    ui.SplitLimits{FirstMin: 160, FirstMax: 240, SecondMin: 260},
+		SidebarCollapsed: collapsed,
+		ScrollContent:    true,
+		ScrollLabel:      "Market workspace",
+		BrandIcon:        lucide.Briefcase,
+		BrandName:        "Individual",
+		TitleBar: kit.TitleBarOptions{
+			Style:     []s.Attr{s.When(phone, s.Wrap(true), s.Padding(8), s.Gap(6))},
+			Embedded:  true,
+			MinHeight: 46,
+			Leading: func() {
+				kit.SidebarToggle(collapsed, "Toggle market sidebar", kit.Override{})
+				ui.Text(func() string {
+					q := findQuote(activeSymbol.Get())
+					return q.Symbol + " · " + q.Name
+				}).BaseStyle(s.FontSize(13.5), s.FontWeight(kit.TypeScale.HeadingWeight), s.SingleLine(true)).
+					Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+			},
+			Trailing: func() {
+				ui.Text("NASDAQ · Market open").BaseStyle(s.FontSize(11.5), s.NoWrap(true)).
+					Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+			},
+		},
+		Sidebar: func() {
+			screenEmbeddedSidebar(nav, "Market watchlist", nil, func() {
+				ui.Column().BaseStyle(s.Width(s.Fill), s.Padding(10, 12), s.Gap(8)).Children(func() {
+					ui.Column().BaseStyle(s.Gap(1)).Children(func() {
+						ui.Text("Account value").BaseStyle(s.FontSize(11)).
+							Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+						ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Baseline), s.Justify(s.SpaceBetween), s.Width(s.Fill)).Children(func() {
+							ui.Text(func() string { return "$" + formatMoneyComma(accountEquity()) }).
+								BaseStyle(s.FontSize(14), s.FontWeight(kit.TypeScale.HeadingWeight), s.FontFeatures("tnum")).
+								Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+							ui.Text("+1.11%").BaseStyle(s.FontSize(11), s.FontWeight(kit.TypeScale.LabelWeight), s.FontFeatures("tnum")).
+								Style(s.TextColor(func() s.Color { return tokens().Success }))
+						})
 					})
-				},
-			},
-			TitleBar: kit.TitleBarOptions{
-				Style:     []s.Attr{s.When(phone, s.Wrap(true), s.Padding(8), s.Gap(6))},
-				Embedded:  true,
-				MinHeight: 46,
-				Leading: func() {
-					kit.SidebarToggle(collapsed, "Toggle market sidebar", kit.Override{})
-					ui.Text(func() string {
-						q := findQuote(activeSymbol.Get())
-						return q.Symbol + " · " + q.Name
-					}).BaseStyle(s.FontSize(13.5), s.FontWeight(kit.TypeScale.HeadingWeight), s.SingleLine(true)).
-						Style(s.TextColor(func() s.Color { return tokens().Foreground }))
-				},
-				Trailing: func() {
-					ui.Text("NASDAQ · Market open").BaseStyle(s.FontSize(11.5), s.NoWrap(true)).
-						Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
-				},
-			},
-			Sidebar: func() {
-				screenEmbeddedSidebar(nav, "Market watchlist", nil, func() {
-					ui.Column().BaseStyle(s.Width(s.Fill), s.Padding(10, 12), s.Gap(8)).Children(func() {
-						ui.Column().BaseStyle(s.Gap(1)).Children(func() {
-							ui.Text("Account value").BaseStyle(s.FontSize(11)).
+					ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8)).Children(func() {
+						kit.AvatarWith("Ava Mitchell", kit.AvatarOptions{Size: kit.AvatarSM, Status: kit.AvatarOnline})
+						ui.Column().BaseStyle(s.MinWidth(0), s.Grow(1)).Children(func() {
+							ui.Text("Ava Mitchell").BaseStyle(s.FontSize(12), s.FontWeight(kit.TypeScale.LabelWeight), s.SingleLine(true)).
+								Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+							ui.Text("Margin enabled").BaseStyle(s.FontSize(10.5), s.SingleLine(true)).
 								Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
-							ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Baseline), s.Justify(s.SpaceBetween), s.Width(s.Fill)).Children(func() {
-								ui.Text("$97,034.95").BaseStyle(s.FontSize(14), s.FontWeight(kit.TypeScale.HeadingWeight), s.FontFeatures("tnum")).
-									Style(s.TextColor(func() s.Color { return tokens().Foreground }))
-								ui.Text("+1.11%").BaseStyle(s.FontSize(11), s.FontWeight(kit.TypeScale.LabelWeight), s.FontFeatures("tnum")).
-									Style(s.TextColor(func() s.Color { return tokens().Success }))
-							})
-						})
-						ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8)).Children(func() {
-							kit.AvatarWith("Ava Mitchell", kit.AvatarOptions{Size: kit.AvatarSM, Status: kit.AvatarOnline})
-							ui.Column().BaseStyle(s.MinWidth(0), s.Grow(1)).Children(func() {
-								ui.Text("Ava Mitchell").BaseStyle(s.FontSize(12), s.FontWeight(kit.TypeScale.LabelWeight), s.SingleLine(true)).
-									Style(s.TextColor(func() s.Color { return tokens().Foreground }))
-								ui.Text("Margin enabled").BaseStyle(s.FontSize(10.5), s.SingleLine(true)).
-									Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
-							})
 						})
 					})
-				}, func() {
-					sidebarCountPill := func(label func() string) {
-						ui.Box().
-							BaseStyle(s.Padding(1, 7), s.Radius(999), s.BorderWidth(1), s.NoShrink(true)).
-							Style(s.Dynamic(func() s.Attr {
-								t := tokens()
-								return s.Of(s.Background(t.SurfaceMuted), s.BorderColor(t.BorderSubtle))
-							})).
-							Children(func() {
-								ui.Text(label).BaseStyle(s.FontSize(11), s.FontFeatures("tnum"), s.NoWrap(true)).
-									Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
-							})
-					}
-					kit.SidebarItem("Trade", "Trade", kit.SidebarItemOptions{Icon: lucide.CandlestickChart()})
-					kit.SidebarItem("Positions", "Positions", kit.SidebarItemOptions{
-						Icon: lucide.PieChart(),
-						Trailing: func() {
-							sidebarCountPill(func() string { return fmt.Sprintf("%d", len(quotes)) })
-						},
-					})
-					kit.SidebarItem("Orders", "Orders", kit.SidebarItemOptions{
-						Icon: lucide.ListChecks(),
-						Trailing: func() {
-							sidebarCountPill(func() string { return fmt.Sprintf("%d", len(openOrders.Get())) })
-						},
-					})
-
-					screenSidebarHeading("Watchlist")
-					for _, q := range quotes {
-						item := q
-						kit.SidebarItem(item.Symbol, item.Symbol, kit.SidebarItemOptions{
-							Trailing: func() {
-								ui.Column().BaseStyle(s.Align(s.End), s.NoShrink(true)).Children(func() {
-									ui.Text(fmt.Sprintf("%.2f", item.Price)).
-										BaseStyle(s.FontSize(11.5), s.FontFeatures("tnum"), s.FontWeight(kit.TypeScale.LabelWeight)).
-										Style(s.TextColor(func() s.Color { return tokens().Foreground }))
-									ui.Text(item.ChangePct).
-										BaseStyle(s.FontSize(10.5), s.FontFeatures("tnum")).
-										Style(s.TextColor(func() s.Color {
-											t := tokens()
-											if item.Up {
-												return t.Success
-											}
-											return t.Danger
-										}))
-								})
-							},
-						})
-					}
 				})
-			},
-			Content: func() {
-				kit.ScrollArea(kit.ScrollAreaOptions{
-					FadeEdges: true,
-					FadeColor: s.Palette.Background,
-					Label:     "Market workspace",
-					Style:     []s.Attr{s.Grow(1), s.Width(s.Fill), s.MinHeight(0)},
-				}, func() {
-					ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Wrap(true), s.Align(s.Start), s.Width(s.Fill), s.Padding(16), s.Gap(14), s.MinWidth(0)).Children(func() {
-						// Left/Main quote + chart column
-						ui.Column().BaseStyle(s.Grow(1), s.Basis(390), s.MinWidth(260), s.Gap(12)).Children(func() {
-							// Price + OHLCV summary
-							ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.End), s.Justify(s.SpaceBetween), s.Wrap(true), s.Width(s.Fill), s.Gap(10)).Children(func() {
-								ui.Column().BaseStyle(s.Gap(2)).Children(func() {
-									ui.Text(func() string { return findQuote(activeSymbol.Get()).Name }).
-										BaseStyle(s.FontSize(12)).
-										Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
-									ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Baseline), s.Gap(8)).Children(func() {
-										ui.Text(func() string {
-											return fmt.Sprintf("$%.2f", findQuote(activeSymbol.Get()).Price)
-										}).BaseStyle(s.FontSize(26), s.FontWeight(kit.TypeScale.HeadingWeight), s.FontFeatures("tnum"), s.LetterSpacing(-0.6)).
-											Style(s.TextColor(func() s.Color { return tokens().Foreground }))
-										ui.Text(func() string {
-											q := findQuote(activeSymbol.Get())
-											return fmt.Sprintf("%s (%s)", q.Change, q.ChangePct)
-										}).BaseStyle(s.FontSize(12.5), s.FontWeight(kit.TypeScale.LabelWeight), s.FontFeatures("tnum")).
-											Style(s.TextColor(func() s.Color {
-												t := tokens()
-												if findQuote(activeSymbol.Get()).Up {
-													return t.Success
-												}
-												return t.Danger
-											}))
-									})
-								})
-								blockSegmentedControl(timeframe, "Chart timeframe", "1D", "5D", "1M", "6M", "1Y")
-							})
-
-							// OHLCV bar
-							kit.SurfaceMuted(func() {
-								ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Wrap(true), s.Justify(s.SpaceBetween), s.Width(s.Fill), s.Gap(10)).Children(func() {
-									ohlcItem := func(k string, v func() string) {
-										ui.Column().BaseStyle(s.Gap(1), s.NoShrink(true)).Children(func() {
-											ui.Text(k).BaseStyle(s.FontSize(10.5)).
-												Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
-											ui.Text(v).BaseStyle(s.FontSize(12), s.FontWeight(kit.TypeScale.LabelWeight), s.FontFeatures("tnum")).
-												Style(s.TextColor(func() s.Color { return tokens().Foreground }))
-										})
-									}
-									ohlcItem("Open", func() string { return findQuote(activeSymbol.Get()).Open })
-									ohlcItem("High", func() string { return findQuote(activeSymbol.Get()).High })
-									ohlcItem("Low", func() string { return findQuote(activeSymbol.Get()).Low })
-									ohlcItem("Volume", func() string { return findQuote(activeSymbol.Get()).Volume })
-									ohlcItem("Mkt cap", func() string { return findQuote(activeSymbol.Get()).MktCap })
-								})
-							}, s.Width(s.Fill), s.Padding(10, 12), s.Radius(10))
-
-							// Dual-series Price + MA 20 LineChart
-							ui.For(chartMemo, func(k marketChartKey) string {
-								return fmt.Sprintf("%s:%d", k.Symbol, k.TF)
-							}, func(k marketChartKey) {
-								q := findQuote(k.Symbol)
-								tfNames := []string{"1D", "5D", "1M", "6M", "1Y"}
-								tf := max(0, min(len(q.Series)-1, k.TF))
-								raw := q.Series[tf]
-								pts := make([]kit.LinePoint, len(raw))
-								var sum float64
-								for i, v := range raw {
-									sum += v
-									ma := sum / float64(i+1)
-									lbl := fmt.Sprintf("T%d", i+1)
-									pts[i] = kit.LinePoint{
-										Label:     lbl,
-										AxisLabel: lbl,
-										Values:    map[string]float64{"price": v, "ma20": ma},
-									}
+			}, func() {
+				sidebarCountPill := func(label func() string) {
+					ui.Box().
+						BaseStyle(s.Padding(1, 7), s.Radius(999), s.BorderWidth(1), s.NoShrink(true)).
+						Style(s.Dynamic(func() s.Attr {
+							t := tokens()
+							return s.Of(s.Background(t.SurfaceMuted), s.BorderColor(t.BorderSubtle))
+						})).
+						Children(func() {
+							ui.Text(label).BaseStyle(s.FontSize(11), s.FontFeatures("tnum"), s.NoWrap(true)).
+								Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
+						})
+				}
+				kit.SidebarItem("Trade", "Trade", kit.SidebarItemOptions{Icon: lucide.CandlestickChart()})
+				kit.SidebarItem("Positions", "Positions", kit.SidebarItemOptions{
+					Icon: lucide.PieChart(),
+					Trailing: func() {
+						sidebarCountPill(func() string {
+							n := 0
+							for _, v := range holdings.Get() {
+								if v > 0 {
+									n++
 								}
-								kit.LineChart(pts, []kit.LineSeries{
-									{Key: "price", Label: q.Symbol + " Price"},
-									{Key: "ma20", Label: "MA 20", Dashed: true},
-								}, kit.LineChartOptions{
-									Title:       q.Symbol + " · " + tfNames[tf],
-									Subtitle:    "Price vs 20-period moving average",
-									Height:      235,
-									FormatValue: func(v float64) string { return fmt.Sprintf("$%.2f", v) },
+							}
+							return fmt.Sprintf("%d", n)
+						})
+					},
+				})
+				kit.SidebarItem("Orders", "Orders", kit.SidebarItemOptions{
+					Icon: lucide.ListChecks(),
+					Trailing: func() {
+						sidebarCountPill(func() string { return fmt.Sprintf("%d", len(openOrders.Get())) })
+					},
+				})
+
+				screenSidebarHeading("Watchlist")
+				for _, q := range quotes {
+					item := q
+					isSym := func() bool { return activeSymbol.Get() == item.Symbol }
+					ui.ButtonBase().Role(ui.RoleButton).Label(item.Symbol).
+						BaseStyle(
+							s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween),
+							s.Width(s.Fill), s.Padding(6, 10), s.Radius(8), s.Cursor(s.CursorPointer),
+						).
+						Style(s.Dynamic(func() s.Attr {
+							t := tokens()
+							if isSym() {
+								return s.Of(s.Background(t.SurfaceMuted), s.TextColor(t.Foreground))
+							}
+							return s.Of(s.Background(s.Transparent), s.TextColor(t.TextSecondary), s.Hover(s.Background(t.SurfaceHover)))
+						})).
+						OnClick(func() { selectTicker(item.Symbol) }).
+						Children(func() {
+							ui.Text(item.Symbol).BaseStyle(s.FontSize(12.5), s.FontWeight(kit.TypeScale.LabelWeight), s.NoWrap(true))
+							ui.Column().BaseStyle(s.Align(s.End), s.NoShrink(true)).Children(func() {
+								ui.Text(fmt.Sprintf("%.2f", item.Price)).
+									BaseStyle(s.FontSize(11.5), s.FontFeatures("tnum"), s.FontWeight(kit.TypeScale.LabelWeight)).
+									Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+								ui.Text(item.ChangePct).
+									BaseStyle(s.FontSize(10.5), s.FontFeatures("tnum")).
+									Style(s.TextColor(func() s.Color {
+										t := tokens()
+										if item.Up {
+											return t.Success
+										}
+										return t.Danger
+									}))
+							})
+						})
+				}
+			})
+		},
+		Content: func() {
+			ui.Show(func() bool { return nav.Get() == "Positions" }, func() {
+				posIDs := ui.NewMemoFunc(func() []string {
+					h := holdings.Get()
+					var out []string
+					for _, q := range quotes {
+						if h[q.Symbol] > 0 {
+							out = append(out, q.Symbol)
+						}
+					}
+					return out
+				}, slices.Equal[[]string])
+				ui.Column().BaseStyle(s.Width(s.Fill), s.Padding(16), s.Gap(12)).Children(func() {
+					galleryStatStrip([]galleryStatItem{
+						{Label: "Total equity", Value: func() string { return "$" + formatMoneyComma(accountEquity()) }, Basis: 160},
+						{Label: "Buying power", Value: func() string { return "$" + formatMoneyComma(buyingPower.Get()) }, Basis: 160},
+					})
+					cols := []ui.TableColumn{
+						{Title: "Symbol", MinWidth: 120},
+						{Title: "Shares", Width: 76, Align: s.End},
+						{Title: "Last price", Width: 92, Align: s.End},
+						{Title: "Market value", Width: 112, Align: s.End},
+						{Title: "Day", Width: 76, Align: s.End},
+						{Title: "Action", Width: 76, Align: s.End},
+					}
+					galleryIDTable(posIDs, cols, func(sym string, col int) {
+						q := findQuote(sym)
+						switch col {
+						case 0:
+							ui.Text(q.Symbol+" · "+q.Name).BaseStyle(s.FontSize(kit.TypeScale.SM), s.FontWeight(kit.TypeScale.LabelWeight), s.SingleLine(true))
+						case 1:
+							ui.Text(func() string { return fmt.Sprintf("%d", holdings.Get()[sym]) }).
+								BaseStyle(s.FontSize(kit.TypeScale.SM), s.FontFeatures("tnum"))
+						case 2:
+							ui.Textf("$%.2f", q.Price).BaseStyle(s.FontSize(kit.TypeScale.SM), s.FontFeatures("tnum"))
+						case 3:
+							ui.Text(func() string {
+								return "$" + formatMoneyComma(float64(holdings.Get()[sym])*q.Price)
+							}).BaseStyle(s.FontSize(kit.TypeScale.SM), s.FontWeight(kit.TypeScale.LabelWeight), s.FontFeatures("tnum"))
+						case 4:
+							kit.BadgeWith(q.ChangePct, kit.BadgeOptions{Tone: kit.BadgeSuccess, Size: kit.Small, Pill: true})
+						case 5:
+							kit.Button("Trade", kit.ButtonOptions{Variant: kit.Ghost, Size: kit.Small}).Label("Trade " + q.Symbol).OnClick(func() {
+								selectTicker(q.Symbol)
+							})
+						}
+					}, kit.TableOptions{
+						Label:     "Portfolio positions",
+						RowHeight: 44,
+						Style:     []s.Attr{s.Width(s.Fill), s.Height(360)},
+					})
+				})
+			})
+
+			ui.Show(func() bool { return nav.Get() == "Orders" }, func() {
+				orderIDs := ui.NewMemoFunc(func() []string {
+					rows := orders.Get()
+					out := make([]string, len(rows))
+					for i, o := range rows {
+						out[i] = o.ID
+					}
+					return out
+				}, slices.Equal[[]string])
+				ui.Column().BaseStyle(s.Width(s.Fill), s.Padding(16), s.Gap(12)).Children(func() {
+					ui.Text("Orders & executions").BaseStyle(s.FontSize(15), s.FontWeight(kit.TypeScale.HeadingWeight)).
+						Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+					cols := []ui.TableColumn{
+						{Title: "Order", MinWidth: 140},
+						{Title: "Type", Width: 80},
+						{Title: "Price", Width: 92, Align: s.End},
+						{Title: "Status", Width: 90},
+						{Title: "Actions", Width: 150, Align: s.End},
+					}
+					galleryIDTable(orderIDs, cols, func(ordID string, col int) {
+						var ord marketOrder
+						for _, o := range orders.Peek() {
+							if o.ID == ordID {
+								ord = o
+								break
+							}
+						}
+						liveOrd := func() marketOrder {
+							for _, o := range orders.Get() {
+								if o.ID == ordID {
+									return o
+								}
+							}
+							return ord
+						}
+						switch col {
+						case 0:
+							ui.Text(fmt.Sprintf("%s %d %s", ord.Side, ord.Shares, ord.Symbol)).BaseStyle(s.FontSize(kit.TypeScale.SM), s.FontWeight(kit.TypeScale.LabelWeight))
+						case 1:
+							ui.Text(ord.Kind).BaseStyle(s.FontSize(kit.TypeScale.XS))
+						case 2:
+							ui.Textf("$%.2f", ord.Price).BaseStyle(s.FontSize(kit.TypeScale.SM), s.FontFeatures("tnum"))
+						case 3:
+							galleryKeyedView(func() string { return liveOrd().Status }, func(st string) {
+								tone := kit.BadgeWarning
+								if st == "Filled" {
+									tone = kit.BadgeSuccess
+								} else if st == "Canceled" {
+									tone = kit.BadgeNeutral
+								}
+								kit.BadgeWith(st, kit.BadgeOptions{Tone: tone, Size: kit.Small, Pill: true})
+							})
+						case 4:
+							ui.Show(func() bool { return liveOrd().Status == "Open" }, func() {
+								ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Gap(4)).Children(func() {
+									kit.Button("Fill", kit.ButtonOptions{Variant: kit.Secondary, Size: kit.Small}).Label("Fill " + ord.ID).OnClick(func() { fillLimitOrder(ord.ID) })
+									kit.Button("Cancel", kit.ButtonOptions{Variant: kit.Ghost, Size: kit.Small}).Label("Cancel " + ord.ID).OnClick(func() { cancelOrder(ord.ID) })
+								})
+							})
+						}
+					}, kit.TableOptions{
+						Label:     "Orders ledger",
+						RowHeight: 44,
+						Style:     []s.Attr{s.Width(s.Fill), s.Height(380)},
+					})
+				})
+			})
+
+			ui.Show(func() bool { return nav.Get() != "Positions" && nav.Get() != "Orders" }, func() {
+				screenSplitLayout(func() {
+					// Price + OHLCV summary
+					ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.End), s.Justify(s.SpaceBetween), s.Wrap(true), s.Width(s.Fill), s.Gap(10)).Children(func() {
+						ui.Column().BaseStyle(s.Gap(2)).Children(func() {
+							ui.Text(func() string { return findQuote(activeSymbol.Get()).Name }).
+								BaseStyle(s.FontSize(12)).
+								Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+							ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Baseline), s.Gap(8)).Children(func() {
+								ui.Text(func() string {
+									return fmt.Sprintf("$%.2f", findQuote(activeSymbol.Get()).Price)
+								}).BaseStyle(s.FontSize(26), s.FontWeight(kit.TypeScale.HeadingWeight), s.FontFeatures("tnum"), s.LetterSpacing(-0.6)).
+									Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+								ui.Text(func() string {
+									q := findQuote(activeSymbol.Get())
+									return fmt.Sprintf("%s (%s)", q.Change, q.ChangePct)
+								}).BaseStyle(s.FontSize(12.5), s.FontWeight(kit.TypeScale.LabelWeight), s.FontFeatures("tnum")).
+									Style(s.TextColor(func() s.Color {
+										t := tokens()
+										if findQuote(activeSymbol.Get()).Up {
+											return t.Success
+										}
+										return t.Danger
+									}))
+							})
+						})
+						blockSegmentedControl(timeframe, "Chart timeframe", "1D", "5D", "1M", "6M", "1Y")
+					})
+
+					// OHLCV bar
+					kit.SurfaceMuted(func() {
+						ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Wrap(true), s.Justify(s.SpaceBetween), s.Width(s.Fill), s.Gap(10)).Children(func() {
+							ohlcItem := func(k string, v func() string) {
+								ui.Column().BaseStyle(s.Gap(1), s.NoShrink(true)).Children(func() {
+									ui.Text(k).BaseStyle(s.FontSize(10.5)).
+										Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+									ui.Text(v).BaseStyle(s.FontSize(12), s.FontWeight(kit.TypeScale.LabelWeight), s.FontFeatures("tnum")).
+										Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+								})
+							}
+							ohlcItem("Open", func() string { return findQuote(activeSymbol.Get()).Open })
+							ohlcItem("High", func() string { return findQuote(activeSymbol.Get()).High })
+							ohlcItem("Low", func() string { return findQuote(activeSymbol.Get()).Low })
+							ohlcItem("Volume", func() string { return findQuote(activeSymbol.Get()).Volume })
+							ohlcItem("Mkt cap", func() string { return findQuote(activeSymbol.Get()).MktCap })
+						})
+					}, s.Width(s.Fill), s.Padding(10, 12), s.Radius(10))
+
+					// Dual-series Price + MA 20 LineChart
+					galleryKeyedView(func() string {
+						return fmt.Sprintf("%s:%d", activeSymbol.Get(), timeframe.Get())
+					}, func(_ string) {
+						q := findQuote(activeSymbol.Peek())
+						tfNames := []string{"1D", "5D", "1M", "6M", "1Y"}
+						tf := max(0, min(len(q.Series)-1, timeframe.Peek()))
+						raw := q.Series[tf]
+						pts := make([]kit.LinePoint, len(raw))
+						var sum float64
+						for i, v := range raw {
+							sum += v
+							ma := sum / float64(i+1)
+							lbl := fmt.Sprintf("T%d", i+1)
+							pts[i] = kit.LinePoint{
+								Label:     lbl,
+								AxisLabel: lbl,
+								Values:    map[string]float64{"price": v, "ma20": ma},
+							}
+						}
+						kit.LineChart(pts, []kit.LineSeries{
+							{Key: "price", Label: q.Symbol + " Price"},
+							{Key: "ma20", Label: "MA 20", Dashed: true},
+						}, kit.LineChartOptions{
+							Title:       q.Symbol + " · " + tfNames[tf],
+							Subtitle:    "Price vs 20-period moving average",
+							Height:      235,
+							FormatValue: func(v float64) string { return fmt.Sprintf("$%.2f", v) },
+						})
+					})
+				}, func() {
+					// Right Order Ticket + Open Orders
+					kit.Surface(func() {
+						ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Width(s.Fill)).Children(func() {
+							ui.Text(func() string { return "Trade " + activeSymbol.Get() }).
+								BaseStyle(s.FontSize(14), s.FontWeight(kit.TypeScale.HeadingWeight)).
+								Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+							ui.Text(func() string { return fmt.Sprintf("%d shares held", holdings.Get()[activeSymbol.Get()]) }).
+								BaseStyle(s.FontSize(11), s.FontFeatures("tnum")).
+								Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+						})
+
+						ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Width(s.Fill), s.Gap(8), s.Wrap(true)).Children(func() {
+							blockSegmentedControl(side, "Order side", "Buy", "Sell")
+							blockSegmentedControl(orderType, "Order type", "Market", "Limit")
+						})
+
+						ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Width(s.Fill)).Children(func() {
+							ui.Text("Shares").BaseStyle(s.FontSize(12.5), s.FontWeight(kit.TypeScale.LabelWeight)).
+								Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
+							ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(10), s.NoShrink(true)).Children(func() {
+								ui.Text(func() string { return fmt.Sprintf("%.0f", shares.Get()) }).
+									BaseStyle(s.FontSize(13), s.FontWeight(kit.TypeScale.LabelWeight), s.FontFeatures("tnum"), s.NoWrap(true)).
+									Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+								kit.Stepper(shares, kit.NumberOptions{
+									Label: "Order shares",
+									Min:   1,
+									Max:   500,
+									Step:  1,
 								})
 							})
 						})
 
-						// Right Order Ticket + Open Orders
-						ui.Column().BaseStyle(s.Grow(1), s.Basis(236), s.MinWidth(220), s.MaxWidth(340), s.Gap(12)).Children(func() {
-							kit.Surface(func() {
-								ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Width(s.Fill)).Children(func() {
-									ui.Text(func() string { return "Trade " + activeSymbol.Get() }).
-										BaseStyle(s.FontSize(14), s.FontWeight(kit.TypeScale.HeadingWeight)).
-										Style(s.TextColor(func() s.Color { return tokens().Foreground }))
-									ui.Text(func() string { return fmt.Sprintf("%d shares held", holdings.Get()[activeSymbol.Get()]) }).
-										BaseStyle(s.FontSize(11), s.FontFeatures("tnum")).
-										Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+						ui.Show(func() bool { return orderType.Get() == 1 }, func() {
+							ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Width(s.Fill)).Children(func() {
+								ui.Text("Limit price").BaseStyle(s.FontSize(12.5), s.FontWeight(kit.TypeScale.LabelWeight)).
+									Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
+								kit.NumberInput(limitPrice, kit.NumberOptions{
+									Label:  "Limit price",
+									Prefix: "$",
+									Min:    1,
+									Max:    5000,
+									Step:   0.5,
+									Style:  []s.Attr{s.Width(132)},
 								})
-
-								ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Width(s.Fill), s.Gap(8), s.Wrap(true)).Children(func() {
-									blockSegmentedControl(side, "Order side", "Buy", "Sell")
-									blockSegmentedControl(orderType, "Order type", "Market", "Limit")
-								})
-
-								ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Width(s.Fill)).Children(func() {
-									ui.Text("Shares").BaseStyle(s.FontSize(12.5), s.FontWeight(kit.TypeScale.LabelWeight)).
-										Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
-									ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(10), s.NoShrink(true)).Children(func() {
-										ui.Text(func() string { return fmt.Sprintf("%.0f", shares.Get()) }).
-											BaseStyle(s.FontSize(13), s.FontWeight(kit.TypeScale.LabelWeight), s.FontFeatures("tnum"), s.NoWrap(true)).
-											Style(s.TextColor(func() s.Color { return tokens().Foreground }))
-										kit.Stepper(shares, kit.NumberOptions{
-											Label: "Order shares",
-											Min:   1,
-											Max:   500,
-											Step:  1,
-										})
-									})
-								})
-
-								ui.Show(func() bool { return orderType.Get() == 1 }, func() {
-									ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Width(s.Fill)).Children(func() {
-										ui.Text("Limit price").BaseStyle(s.FontSize(12.5), s.FontWeight(kit.TypeScale.LabelWeight)).
-											Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
-										kit.NumberInput(limitPrice, kit.NumberOptions{
-											Label:  "Limit price",
-											Prefix: "$",
-											Min:    1,
-											Max:    5000,
-											Step:   0.5,
-											Style:  []s.Attr{s.Width(132)},
-										})
-									})
-								})
-
-								kit.PropertyList(func() {
-									kit.KeyValue("Market price", func() string {
-										return fmt.Sprintf("$%.2f", findQuote(activeSymbol.Get()).Price)
-									}, kit.Override{})
-									kit.Separator()
-									ui.Show(func() bool { return side.Get() == 1 }, func() {
-										kit.KeyValue("Est. proceeds", func() string {
-											return "$" + formatMoneyComma(estTotal())
-										}, kit.Override{})
-									}, func() {
-										kit.KeyValue("Estimated cost", func() string {
-											return "$" + formatMoneyComma(estTotal())
-										}, kit.Override{})
-									})
-									kit.Separator()
-									kit.KeyValue("Buying power", func() string {
-										return "$" + formatMoneyComma(buyingPower.Get())
-									}, kit.Override{})
-								}, s.Padding(10, 12), s.Gap(8), s.Radius(10))
-
-								kit.Button(func() string {
-									verb := "Buy"
-									if side.Get() == 1 {
-										verb = "Sell"
-									}
-									return fmt.Sprintf("%s %.0f %s", verb, shares.Get(), activeSymbol.Get())
-								}, kit.ButtonOptions{
-									Variant: kit.Primary,
-									Override: kit.Override{
-										Style: []s.Attr{s.Width(s.Fill)},
-									},
-								}).OnClick(func() {
-									verb := "Buy"
-									if side.Peek() == 1 {
-										verb = "Sell"
-									}
-									kind := "Market"
-									if orderType.Peek() == 1 {
-										kind = "Limit"
-									}
-									qty := int(shares.Peek())
-									sym := activeSymbol.Peek()
-									px := calcExecPrice(sym, orderType.Peek(), limitPrice.Peek())
-									total := float64(qty) * px
-
-									if verb == "Buy" {
-										if total > buyingPower.Peek() {
-											win.AddToast(ui.Toast{
-												Title: fmt.Sprintf("Insufficient buying power ($%s needed)", formatMoneyComma(total)),
-												Type:  "error",
-											})
-											return
-										}
-										buyingPower.Set(buyingPower.Peek() - total)
-									} else {
-										held := holdings.Peek()[sym]
-										if qty > held {
-											win.AddToast(ui.Toast{
-												Title: fmt.Sprintf("Insufficient %s shares (%d held)", sym, held),
-												Type:  "error",
-											})
-											return
-										}
-										nextH := maps.Clone(holdings.Peek())
-										nextH[sym] = held - qty
-										holdings.Set(nextH)
-									}
-
-									orderSeq++
-									cur := slices.Clone(openOrders.Peek())
-									cur = append([]marketOrder{{
-										ID:     fmt.Sprintf("ord-%d", orderSeq),
-										Side:   verb,
-										Kind:   kind,
-										Symbol: sym,
-										Shares: qty,
-										Price:  px,
-									}}, cur...)
-									openOrders.Set(cur)
-									win.AddToast(ui.Toast{
-										Title: fmt.Sprintf("%s %d %s (%s @ $%.2f)", verb, qty, sym, kind, px),
-										Type:  "success",
-									})
-								})
-							}, s.Width(s.Fill), s.Padding(14), s.Gap(12), s.Radius(12))
-
-							// Open orders panel
-							kit.Surface(func() {
-								ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Width(s.Fill)).Children(func() {
-									ui.Text("Open orders").BaseStyle(s.FontSize(13), s.FontWeight(kit.TypeScale.HeadingWeight)).
-										Style(s.TextColor(func() s.Color { return tokens().Foreground }))
-									ui.Text(func() string { return fmt.Sprintf("%d", len(openOrders.Get())) }).
-										BaseStyle(s.FontSize(11.5), s.FontFeatures("tnum")).
-										Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
-								})
-								ui.Show(func() bool { return len(openOrders.Get()) == 0 }, func() {
-									ui.Text("No active orders").BaseStyle(s.FontSize(12)).
-										Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
-								}, func() {
-									ui.Column().BaseStyle(s.Width(s.Fill), s.Gap(8)).Children(func() {
-										ui.For(openOrders, func(o marketOrder) string { return o.ID }, func(o marketOrder) {
-											ord := o
-											ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Width(s.Fill), s.Padding(8, 10), s.Radius(9), s.BorderWidth(1), s.Gap(8)).
-												Style(s.Dynamic(func() s.Attr {
-													t := tokens()
-													return s.Of(s.Background(t.SurfaceMuted), s.BorderColor(t.BorderSubtle))
-												})).
-												Children(func() {
-													ui.Column().BaseStyle(s.Gap(1), s.MinWidth(0), s.Grow(1)).Children(func() {
-														ui.Text(fmt.Sprintf("%s %d %s", ord.Side, ord.Shares, ord.Symbol)).
-															BaseStyle(s.FontSize(12), s.FontWeight(kit.TypeScale.LabelWeight), s.SingleLine(true)).
-															Style(s.TextColor(func() s.Color { return tokens().Foreground }))
-														ui.Text(fmt.Sprintf("%s @ $%.2f", ord.Kind, ord.Price)).
-															BaseStyle(s.FontSize(11), s.FontFeatures("tnum"), s.SingleLine(true)).
-															Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
-													})
-													kit.Button("Cancel", kit.ButtonOptions{
-														Variant: kit.Ghost,
-														Size:    kit.Small,
-														Override: kit.Override{
-															Style: []s.Attr{s.MinHeight(24), s.Height(24), s.Padding(0, 8), s.Radius(7)},
-														},
-													}).Label("Cancel " + ord.ID).OnClick(func() {
-														cur := openOrders.Peek()
-														idx := slices.IndexFunc(cur, func(x marketOrder) bool { return x.ID == ord.ID })
-														if idx < 0 {
-															return
-														}
-														canceled := cur[idx]
-														next := slices.Delete(slices.Clone(cur), idx, idx+1)
-														openOrders.Set(next)
-														if canceled.Side == "Buy" {
-															buyingPower.Set(buyingPower.Peek() + float64(canceled.Shares)*canceled.Price)
-														} else {
-															nextH := maps.Clone(holdings.Peek())
-															nextH[canceled.Symbol] += canceled.Shares
-															holdings.Set(nextH)
-														}
-														win.AddToast(ui.Toast{Title: "Canceled " + canceled.Side + " " + canceled.Symbol})
-													})
-												})
-										})
-									})
-								})
-							}, s.Width(s.Fill), s.Padding(14), s.Gap(10), s.Radius(12))
+							})
 						})
-					})
-				})
-			},
-		})
+
+						kit.PropertyList(func() {
+							kit.KeyValue("Market price", func() string {
+								return fmt.Sprintf("$%.2f", findQuote(activeSymbol.Get()).Price)
+							}, kit.Override{})
+							kit.Separator()
+							ui.Show(func() bool { return side.Get() == 1 }, func() {
+								kit.KeyValue("Est. proceeds", func() string {
+									return "$" + formatMoneyComma(estTotal())
+								}, kit.Override{})
+							}, func() {
+								kit.KeyValue("Estimated cost", func() string {
+									return "$" + formatMoneyComma(estTotal())
+								}, kit.Override{})
+							})
+							kit.Separator()
+							kit.KeyValue("Buying power", func() string {
+								return "$" + formatMoneyComma(buyingPower.Get())
+							}, kit.Override{})
+						}, s.Padding(10, 12), s.Gap(8), s.Radius(10))
+
+						kit.Button(func() string {
+							verb := "Buy"
+							if side.Get() == 1 {
+								verb = "Sell"
+							}
+							return fmt.Sprintf("%s %.0f %s", verb, shares.Get(), activeSymbol.Get())
+						}, kit.ButtonOptions{
+							Variant: kit.Primary,
+							Override: kit.Override{
+								Style: []s.Attr{s.Width(s.Fill)},
+							},
+						}).OnClick(func() {
+							verb := "Buy"
+							if side.Peek() == 1 {
+								verb = "Sell"
+							}
+							kind := "Market"
+							if orderType.Peek() == 1 {
+								kind = "Limit"
+							}
+							qty := int(shares.Peek())
+							sym := activeSymbol.Peek()
+							px := calcExecPrice(sym, orderType.Peek(), limitPrice.Peek())
+							total := float64(qty) * px
+
+							if verb == "Buy" {
+								if total > buyingPower.Peek() {
+									win.AddToast(ui.Toast{
+										Title: fmt.Sprintf("Insufficient buying power ($%s needed)", formatMoneyComma(total)),
+										Type:  "error",
+									})
+									return
+								}
+								buyingPower.Set(buyingPower.Peek() - total)
+								if kind == "Market" {
+									nextH := maps.Clone(holdings.Peek())
+									nextH[sym] += qty
+									holdings.Set(nextH)
+								}
+							} else {
+								held := holdings.Peek()[sym]
+								if qty > held {
+									win.AddToast(ui.Toast{
+										Title: fmt.Sprintf("Insufficient %s shares (%d held)", sym, held),
+										Type:  "error",
+									})
+									return
+								}
+								nextH := maps.Clone(holdings.Peek())
+								nextH[sym] = held - qty
+								holdings.Set(nextH)
+								if kind == "Market" {
+									buyingPower.Set(buyingPower.Peek() + total)
+								}
+							}
+
+							status := "Open"
+							if kind == "Market" {
+								status = "Filled"
+							}
+							orderSeq++
+							cur := slices.Clone(orders.Peek())
+							cur = append([]marketOrder{{
+								ID:     fmt.Sprintf("ord-%d", orderSeq),
+								Side:   verb,
+								Kind:   kind,
+								Symbol: sym,
+								Shares: qty,
+								Price:  px,
+								Status: status,
+							}}, cur...)
+							orders.Set(cur)
+							win.AddToast(ui.Toast{
+								Title: fmt.Sprintf("%s %d %s (%s @ $%.2f · %s)", verb, qty, sym, kind, px, status),
+								Type:  "success",
+							})
+						})
+					}, s.Width(s.Fill), s.Padding(14), s.Gap(12), s.Radius(12))
+
+					// Open orders panel
+					kit.Surface(func() {
+						ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Width(s.Fill)).Children(func() {
+							ui.Text("Open orders").BaseStyle(s.FontSize(13), s.FontWeight(kit.TypeScale.HeadingWeight)).
+								Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+							ui.Text(func() string { return fmt.Sprintf("%d", len(openOrders.Get())) }).
+								BaseStyle(s.FontSize(11.5), s.FontFeatures("tnum")).
+								Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+						})
+						ui.Show(func() bool { return len(openOrders.Get()) == 0 }, func() {
+							ui.Text("No active orders").BaseStyle(s.FontSize(12)).
+								Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+						}, func() {
+							openOrderIDs := ui.NewMemoFunc(func() []string {
+								rows := openOrders.Get()
+								out := make([]string, len(rows))
+								for i, o := range rows {
+									out[i] = o.ID
+								}
+								return out
+							}, slices.Equal[[]string])
+							ui.Column().BaseStyle(s.Width(s.Fill), s.Gap(8)).Children(func() {
+								galleryIDList(openOrderIDs, func(ordID string) {
+									var ord marketOrder
+									for _, o := range openOrders.Peek() {
+										if o.ID == ordID {
+											ord = o
+											break
+										}
+									}
+									ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Width(s.Fill), s.Padding(8, 10), s.Radius(9), s.BorderWidth(1), s.Gap(8)).
+										Style(s.Dynamic(func() s.Attr {
+											t := tokens()
+											return s.Of(s.Background(t.SurfaceMuted), s.BorderColor(t.BorderSubtle))
+										})).
+										Children(func() {
+											ui.Column().BaseStyle(s.Gap(1), s.MinWidth(0), s.Grow(1)).Children(func() {
+												ui.Text(fmt.Sprintf("%s %d %s", ord.Side, ord.Shares, ord.Symbol)).
+													BaseStyle(s.FontSize(12), s.FontWeight(kit.TypeScale.LabelWeight), s.SingleLine(true)).
+													Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+												ui.Text(fmt.Sprintf("%s @ $%.2f", ord.Kind, ord.Price)).
+													BaseStyle(s.FontSize(11), s.FontFeatures("tnum"), s.SingleLine(true)).
+													Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+											})
+											kit.Button("Cancel", kit.ButtonOptions{
+												Variant: kit.Ghost,
+												Size:    kit.Small,
+												Override: kit.Override{
+													Style: []s.Attr{s.MinHeight(24), s.Height(24), s.Padding(0, 8), s.Radius(7)},
+												},
+											}).Label("Cancel " + ord.ID).OnClick(func() { cancelOrder(ord.ID) })
+										})
+								})
+							})
+						})
+					}, s.Width(s.Fill), s.Padding(14), s.Gap(10), s.Radius(12))
+				}, 390, 236)
+			})
+		},
 	})
 }
 

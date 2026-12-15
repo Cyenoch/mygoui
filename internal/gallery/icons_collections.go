@@ -168,16 +168,43 @@ func collectionGrid(entries map[string]collectionInfo, store iconStore, builtin 
 	}).CellSize(270, 158).ItemLabel(func(p string) string { return entries[p].Name }).OnActivate(func(p string) { open(p, "") }).Style(s.Gap(12), s.Width(s.Fill), s.Grow(1), s.MinHeight(0))
 	iconScrollFade(grid.Element, false)
 }
+func renderIconWithPlate(plate iconPlate, isDark func() bool, pad, radius float32, content func()) {
+	if plate == plateNone {
+		content()
+		return
+	}
+	ui.Box().
+		BaseStyle(
+			s.Padding(pad), s.Radius(radius), s.BorderWidth(1),
+			s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+		).
+		Style(s.Dynamic(func() s.Attr {
+			dark := isDark()
+			if plate == plateDark && !dark {
+				return s.Of(s.Background(s.Hex("#18181b")), s.BorderColor(s.Hex("#27272a")))
+			}
+			if plate == plateLight && dark {
+				return s.Of(s.Background(s.Hex("#f4f4f5")), s.BorderColor(s.Hex("#d4d4d8")))
+			}
+			return s.Of(s.Background(s.Transparent), s.BorderColor(s.Transparent))
+		})).
+		Children(content)
+}
+
 func sampleGraphic(d drawing, size float32) {
 	if d.svg == nil {
 		ui.Icon(lucide.CircleQuestionMark()).Style(s.Size(size), s.TextColor(s.Palette.TextMuted))
 		return
 	}
-	if d.mono {
-		ui.Icon(d.svg).Style(s.Size(size))
-	} else {
-		ui.Image(d.svg).Style(s.Size(size))
-	}
+	tokens := kit.CurrentTokens()
+	pad := max(float32(3), min(float32(6), size*0.18))
+	renderIconWithPlate(d.plate, func() bool { return tokens().Dark }, pad, 7, func() {
+		if d.mono {
+			ui.Icon(d.svg).Style(s.Size(size))
+		} else {
+			ui.Image(d.svg).Style(s.Size(size))
+		}
+	})
 }
 
 var previewSlots = make(chan struct{}, 3)

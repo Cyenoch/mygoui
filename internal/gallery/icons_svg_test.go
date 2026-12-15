@@ -104,3 +104,97 @@ func TestIconXLinkFragment(t *testing.T) {
 		}
 	}
 }
+
+func TestIconContrastPlateDetection(t *testing.T) {
+	cases := []struct {
+		name string
+		body string
+		want iconPlate
+	}{
+		{"pure-white-hex", `<path fill="#ffffff" d="M0 0H24V24Z"/>`, plateDark},
+		{"pure-white-short", `<path fill="#FFF" d="M0 0H24V24Z"/>`, plateDark},
+		{"pure-white-upper-rgb", `<path fill="rgb(255, 255, 255)" d="M0 0H24V24Z"/>`, plateDark},
+		{"pure-white-name", `<rect width="24" height="24" fill="white" stroke="#fafafa"/>`, plateDark},
+		{"pure-black-hex", `<path fill="#000000" d="M0 0H24V24Z"/>`, plateLight},
+		{"pure-black-upper-rgb", `<path stroke="rgb(10, 10, 12)" fill="none" d="M0 0H24V24Z"/>`, plateLight},
+		{"white-mask-dark-glyph", `<defs><mask id="m"><rect width="24" height="24" fill="white"/></mask></defs><rect width="24" height="24" fill="#09090b" mask="url(#m)"/>`, plateLight},
+		{"current-color-mono", `<path fill="currentColor" d="M0 0H24V24Z"/>`, plateNone},
+		{"multicolor-brand", `<rect width="12" height="24" fill="#5FA8D3"/><rect x="12" width="12" height="24" fill="#ffffff"/>`, plateNone},
+		{"mid-gray", `<rect width="24" height="24" fill="#808080"/>`, plateNone},
+	}
+	for _, tc := range cases {
+		d, err := safeDrawing(tc.body, viewBox{0, 0, 24, 24}, false)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if d.plate != tc.want {
+			t.Errorf("%s: got plate=%v, want %v (raw=%s)", tc.name, d.plate, tc.want, d.raw)
+		}
+		if strings.Contains(d.raw, "18181b") || strings.Contains(d.raw, "f4f4f5") {
+			t.Errorf("%s: backing plate leaked into sanitized SVG XML: %s", tc.name, d.raw)
+		}
+	}
+	for _, raw := range []string{" #FFF ", " RGB(255, 255, 255) ", " White "} {
+		if l, ok := parseSVGLuminance(raw); !ok || l <= 0.78 {
+			t.Errorf("parseSVGLuminance(%q) = (%v, %v), want > 0.78", raw, l, ok)
+		}
+	}
+	for _, raw := range []string{" #000 ", " RGB(0, 0, 0) ", " Black "} {
+		if l, ok := parseSVGLuminance(raw); !ok || l >= 0.08 {
+			t.Errorf("parseSVGLuminance(%q) = (%v, %v), want < 0.08", raw, l, ok)
+		}
+	}
+}
+
+func TestIconPlateRenderedVisibilityInLightAndDark(t *testing.T) {
+	whiteDraw, err := safeDrawing(`<circle cx="12" cy="12" r="6" fill="#ffffff"/>`, viewBox{0, 0, 24, 24}, false)
+	if err != nil || whiteDraw.plate != plateDark {
+		t.Fatalf("unexpected white drawing: plate=%v err=%v", whiteDraw.plate, err)
+	}
+	blackDraw, err := safeDrawing(`<circle cx="12" cy="12" r="6" fill="#000000"/>`, viewBox{0, 0, 24, 24}, false)
+	if err != nil || blackDraw.plate != plateLight {
+		t.Fatalf("unexpected black drawing: plate=%v err=%v", blackDraw.plate, err)
+	}
+
+	renderPlate := func(dark bool, draw drawing, plate iconPlate) (r, g, b uint8) {
+		tt := ui.NewTester(func() {
+			bg := s.Hex("#ffffff")
+			if dark {
+				bg = s.Hex("#09090b")
+			}
+			ui.Box().BaseStyle(s.Size(96), s.Align(s.Center), s.Justify(s.Center)).
+				Style(s.Background(bg)).
+				Children(func() {
+					v := iconStudio{
+						iconIndex: &iconIndex{pack: &iconPack{}},
+						stroke:    ui.NewSignal(""),
+						dynamic:   map[string]iconPreview{"sample": {drawing: draw}},
+					}
+					renderIconWithPlate(plate, func() bool { return dark }, 8, 10, func() {
+						v.graphic(iconcatalog.Item{ID: "sample"}).Style(s.Size(44))
+					})
+				})
+		}, 96, 96)
+		defer tt.Close()
+		img := tt.Image()
+		// Probe corner inside the 60x60 plate centered in 96x96 (plate spans [18..78])
+		px := img.RGBAAt(22, 22)
+		return px.R, px.G, px.B
+	}
+
+	// White glyph in light mode gets dark plate (low luminance).
+	rL, gL, bL := renderPlate(false, whiteDraw, plateDark)
+	if rL > 90 || gL > 90 || bL > 90 {
+		t.Fatalf("expected dark plate for white glyph in light mode, got rgb(%d,%d,%d)", rL, gL, bL)
+	}
+	// Black glyph in dark mode gets light plate (high luminance).
+	rD, gD, bD := renderPlate(true, blackDraw, plateLight)
+	if rD < 180 || gD < 180 || bD < 180 {
+		t.Fatalf("expected light plate for black glyph in dark mode, got rgb(%d,%d,%d)", rD, gD, bD)
+	}
+	// White glyph in dark mode should NOT add a light/opaque contrast plate (blends near dark bg).
+	rOpp, gOpp, bOpp := renderPlate(true, whiteDraw, plateDark)
+	if rOpp > 60 || gOpp > 60 || bOpp > 60 {
+		t.Fatalf("white glyph in dark mode should not render light plate, got rgb(%d,%d,%d)", rOpp, gOpp, bOpp)
+	}
+}

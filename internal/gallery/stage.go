@@ -43,12 +43,27 @@ func pageSpacing() s.Attr {
 	})
 }
 
+var (
+	iosSignalSVG  = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 12"><rect x="1" y="8" width="2.8" height="3.5" rx="1" fill="currentColor"/><rect x="5" y="6" width="2.8" height="5.5" rx="1" fill="currentColor"/><rect x="9" y="3.5" width="2.8" height="8" rx="1" fill="currentColor"/><rect x="13" y="1" width="2.8" height="10.5" rx="1" fill="currentColor"/></svg>`))
+	iosWifiSVG    = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 12"><path d="M8 9.2a1.25 1.25 0 1 1 0 2.5 1.25 1.25 0 0 1 0-2.5Zm-3.1-1.9a4.5 4.5 0 0 1 6.2 0 .8.8 0 0 1-1.1 1.15 2.9 2.9 0 0 0-4 0A.8.8 0 0 1 4.9 7.3Zm-2.5-2.5a7.9 7.9 0 0 1 11.2 0 .8.8 0 0 1-1.12 1.14 6.3 6.3 0 0 0-8.96 0A.8.8 0 0 1 2.4 4.8ZM.3 2.4a10.9 10.9 0 0 1 15.4 0 .8.8 0 0 1-1.12 1.14 9.3 9.3 0 0 0-13.16 0A.8.8 0 0 1 .3 2.4Z" fill="currentColor"/></svg>`))
+	iosBatterySVG = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 26 12"><rect x="0.8" y="1.2" width="21" height="9.6" rx="2.6" fill="none" stroke="currentColor" stroke-opacity="0.42" stroke-width="1.2"/><rect x="2.4" y="2.8" width="16.2" height="6.4" rx="1.4" fill="currentColor"/><path d="M23 4.2a1.4 1.4 0 0 1 1.3 1.4v0.8A1.4 1.4 0 0 1 23 7.8Z" fill="currentColor" fill-opacity="0.45"/></svg>`))
+)
+
 // Keep fixed columns reachable without widening the documentation stage.
 func tableViewport(minWidth float32, content func()) {
-	view := ui.ScrollView().BaseStyle(s.Width(s.Fill), s.Overflow(s.ScrollX))
-	size := view.Size()
-	view.Children(func() {
-		ui.Column().BaseStyle(s.NoShrink(true)).Style(s.Width(func() float32 { return max(minWidth, size.Get().Width) })).Children(content)
+	host := ui.Box().BaseStyle(s.Width(s.Fill), s.MinWidth(0))
+	size := host.Size()
+	host.Children(func() {
+		kit.ScrollArea(kit.ScrollAreaOptions{
+			Label:       "Table horizontal viewport",
+			Orientation: kit.ScrollHorizontal,
+			FadeEdges:   true,
+			FadeColor:   s.Palette.Surface,
+			FadeSize:    24,
+			Style:       []s.Attr{s.Width(s.Fill)},
+		}, func() {
+			ui.Column().BaseStyle(s.NoShrink(true)).Style(s.Width(func() float32 { return max(minWidth, size.Get().Width) })).Children(content)
+		})
 	})
 }
 
@@ -143,6 +158,169 @@ func renderPillOption(opt pillOption) ui.Element {
 		OnClick(opt.OnClick).
 		Children(func() {
 			ui.Text(opt.Label).BaseStyle(s.FontSize(fontSize), s.FontWeight(kit.TypeScale.LabelWeight), s.NoWrap(true))
+		})
+}
+
+func renderIPhone18ProMaxFrame(tokens func() kit.Tokens, rootSection string, page *docPage, reset int) {
+	hardwareSideBtn := func(sideRight bool, top, h float32) {
+		attrs := []s.Attr{
+			s.Position(s.Absolute), s.Top(top), s.Width(3.5), s.Height(h), s.Radius(2),
+			s.BorderWidth(0.5), s.NoShrink(true),
+		}
+		if sideRight {
+			attrs = append(attrs, s.Right(0.5))
+		} else {
+			attrs = append(attrs, s.Left(0.5))
+		}
+		ui.Box().BaseStyle(attrs...).Style(s.Dynamic(func() s.Attr {
+			t := tokens()
+			if t.Dark {
+				return s.Of(s.Background(s.Hex("#52525b")), s.BorderColor(s.Hex("#71717a")))
+			}
+			return s.Of(s.Background(s.Hex("#c4c4ca")), s.BorderColor(s.Hex("#a1a1aa")))
+		}))
+	}
+
+	contentPad := float32(14)
+	scrollPadTop, scrollPadBot := float32(8), float32(16)
+	switch rootSection {
+	case "Screens":
+		contentPad, scrollPadTop, scrollPadBot = 0, 0, 0
+	case "Blocks":
+		contentPad = 10
+	}
+
+	ui.Box().
+		Role(ui.RoleGroup).
+		Label("iPhone 18 Pro Max preview frame").
+		BaseStyle(s.Position(s.Relative), s.AlignSelf(s.Center), s.Padding(0, 4), s.MinWidth(0)).
+		Children(func() {
+			// Left physical buttons: Action button + Volume Up + Volume Down
+			hardwareSideBtn(false, 124, 22)
+			hardwareSideBtn(false, 160, 42)
+			hardwareSideBtn(false, 212, 42)
+			// Right physical button: Side / Power button
+			hardwareSideBtn(true, 172, 64)
+
+			// Outer metallic dual-ring titanium chassis
+			ui.Column().
+				BaseStyle(
+					s.Width(404), s.MaxWidth(404), s.Height(664),
+					s.Radius(50), s.BorderWidth(1.5), s.Padding(5),
+					s.NoShrink(true),
+					ui.Animate(&ui.Transition{Animation: kit.MotionTokens().Spring.Smooth, Colors: true}),
+				).
+				Style(s.Dynamic(func() s.Attr {
+					t := tokens()
+					if t.Dark {
+						return s.Of(
+							s.Background(s.Hex("#2e2e34")),
+							s.BorderColor(s.Hex("#585862")),
+							t.Shadows.FloatingAttr(),
+						)
+					}
+					return s.Of(
+						s.Background(s.Hex("#dcdce2")),
+						s.BorderColor(s.Hex("#b4b4be")),
+						t.Shadows.FloatingAttr(),
+					)
+				})).
+				Children(func() {
+					// Inner dark glass bezel ring
+					ui.Column().
+						BaseStyle(
+							s.Width(s.Fill), s.Grow(1), s.MinHeight(0),
+							s.Radius(47), s.BorderWidth(1), s.Padding(6),
+						).
+						Style(s.Dynamic(func() s.Attr {
+							t := tokens()
+							if t.Dark {
+								return s.Of(s.Background(s.Hex("#09090b")), s.BorderColor(s.Hex("#3f3f46")))
+							}
+							return s.Of(s.Background(s.Hex("#18181b")), s.BorderColor(s.Hex("#52525b")))
+						})).
+						Children(func() {
+							// Inner OLED display screen (r = 47 - 6 = 41)
+							ui.Column().
+								BaseStyle(
+									s.Width(s.Fill), s.Grow(1), s.MinHeight(0),
+									s.Radius(41), s.Overflow(s.Clip),
+								).
+								Style(s.Background(func() s.Color { return tokens().Background })).
+								Children(func() {
+									// Top iOS Status Bar: 9:41 | Dynamic Island | Signal + Wi-Fi + Battery
+									ui.Row().
+										BaseStyle(
+											s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween),
+											s.Width(s.Fill), s.Height(46), s.Padding(10, 20, 6, 20), s.NoShrink(true),
+										).
+										Children(func() {
+											ui.Box().BaseStyle(s.Width(64), s.Align(s.Start), s.Justify(s.Center)).Children(func() {
+												ui.Text("9:41").BaseStyle(
+													s.FontSize(13.5), s.FontWeight(kit.TypeScale.HeadingWeight),
+													s.FontFeatures("tnum"), s.NoWrap(true),
+												).Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+											})
+
+											// Dynamic Island capsule with subtle lens detail
+											ui.Row().
+												BaseStyle(
+													s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.End),
+													s.Width(104), s.Height(26), s.Padding(0, 9), s.Radius(999),
+													s.BorderWidth(1), s.NoShrink(true),
+												).
+												Style(s.Dynamic(func() s.Attr {
+													return s.Of(s.Background(s.Hex("#09090b")), s.BorderColor(s.Hex("#27272a")))
+												})).
+												Children(func() {
+													ui.Box().BaseStyle(s.Size(9), s.Radius(999), s.Align(s.Center), s.Justify(s.Center)).
+														Style(s.Background(s.Hex("#181828"))).
+														Children(func() {
+															ui.Box().BaseStyle(s.Size(3.5), s.Radius(999)).
+																Style(s.Background(s.Hex("#3b4a7a")))
+														})
+												})
+
+											// Signal bars + Wi-Fi + Battery
+											ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.End), s.Width(64), s.Gap(5), s.NoShrink(true)).
+												Style(s.TextColor(func() s.Color { return tokens().Foreground })).
+												Children(func() {
+													ui.Icon(iosSignalSVG).BaseStyle(s.Width(15), s.Height(10), s.NoShrink(true)).AccessHidden(true)
+													ui.Icon(iosWifiSVG).BaseStyle(s.Width(14), s.Height(10.5), s.NoShrink(true)).AccessHidden(true)
+													ui.Icon(iosBatterySVG).BaseStyle(s.Width(22), s.Height(10.5), s.NoShrink(true)).AccessHidden(true)
+												})
+										})
+
+									// Safe-area clipped scrollable viewport
+									kit.ScrollArea(kit.ScrollAreaOptions{
+										Label:       "Phone preview viewport",
+										Orientation: kit.ScrollVertical,
+										FadeEdges:   true,
+										FadeColor:   s.Palette.Background,
+										FadeSize:    14,
+										Style:       []s.Attr{s.Grow(1), s.Width(s.Fill), s.MinHeight(0)},
+									}, func() {
+										ui.Column().BaseStyle(
+											s.Width(s.Fill), s.MinWidth(0),
+											s.Padding(scrollPadTop, contentPad, scrollPadBot, contentPad), s.Gap(12),
+										).Children(func() {
+											if page.Preview != nil {
+												page.Preview(reset)
+											}
+										})
+									})
+
+									// Bottom Home Indicator safe area
+									ui.Row().BaseStyle(
+										s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center),
+										s.Width(s.Fill), s.Height(22), s.NoShrink(true),
+									).Children(func() {
+										ui.Box().BaseStyle(s.Width(128), s.Height(4.5), s.Radius(999)).
+											Style(s.Background(func() s.Color { return tokens().Foreground.Alpha(0.32) }))
+									})
+								})
+						})
+				})
 		})
 }
 
@@ -242,84 +420,43 @@ func renderDocStage(state *galleryState, rootSection string, page *docPage, rese
 					})).
 					Hidden(func() bool { return state.viewTab.Get() != 0 })
 				previewWrap.Children(func() {
-					canvas := ui.Column().
-						BaseStyle(
-							s.Width(s.Fill), s.MinWidth(0), s.MinHeight(240),
-							s.Radius(previewCanvasRad), s.BorderWidth(1),
-							s.Padding(canvasPad), s.Align(s.Center), s.Justify(s.Center),
-						).Style(s.When(compact, s.Padding(11), s.MinHeight(148))).
-						Style(s.Dynamic(func() s.Attr {
-							t := tokens()
-							if compact() && rootSection != "Components" {
-								return s.Of(s.BorderWidth(0), s.Padding(0), s.MinHeight(0))
-							}
-							bg := t.SurfaceMuted
-							if t.Dark {
-								bg = t.Background.MixOklab(t.Surface, 0.65)
-							}
-							return s.Of(s.Background(bg), s.BorderColor(t.Border))
-						}))
-					canvas.Children(func() {
-						// Outer bezel (renders double-layered rounded phone frame when Phone viewport is active)
-						outerFrame := ui.Column().
-							BaseStyle(
-								s.AlignSelf(s.Center), s.MinWidth(0),
-								ui.Animate(&ui.Transition{
-									Animation: kit.MotionTokens().Spring.Smooth,
-									Size:      true,
-									Radius:    true,
-									Colors:    true,
-								}),
-							).
-							Style(s.Dynamic(func() s.Attr {
-								t := tokens()
-								if state.previewWidth.Get() == 1 {
-									return s.Of(
-										s.Width(390), s.MaxWidth(390), s.MinHeight(640),
-										s.Radius(44), s.BorderWidth(1), s.Padding(8),
-										s.Background(t.Surface), s.BorderColor(t.Border),
-									)
-								}
-								return s.Of(
-									s.Width(s.Fill), s.MaxWidth(s.Fill), s.MinHeight(0),
-									s.Radius(0), s.BorderWidth(0), s.Padding(0),
-									s.Background(s.Transparent), s.BorderColor(s.Transparent),
-								)
-							}))
-						outerFrame.Children(func() {
-							// Concentric inner screen (r = 44 - 8 = 36)
-							innerScreen := ui.Column().
+					ui.Show(func() bool { return state.previewWidth.Get() == 1 }, func() {
+						// Phone viewport: no outer stage card border or backdrop — center iPhone 18 Pro Max cleanly on page background.
+						ui.Column().BaseStyle(s.Width(s.Fill), s.MinWidth(0), s.Padding(6, 0), s.Align(s.Center)).Children(func() {
+							renderIPhone18ProMaxFrame(tokens, rootSection, page, reset)
+						})
+					}, func() {
+						if rootSection == "Components" {
+							// Atomic components retain their single-layer preview stage card.
+							ui.Column().
 								BaseStyle(
-									s.Width(s.Fill), s.MinWidth(0), s.Gap(14),
-									ui.Animate(&ui.Transition{
-										Animation: kit.MotionTokens().Spring.Smooth,
-										Size:      true,
-										Radius:    true,
-										Colors:    true,
-									}),
-								).
+									s.Width(s.Fill), s.MinWidth(0), s.MinHeight(240),
+									s.Radius(previewCanvasRad), s.BorderWidth(1),
+									s.Padding(canvasPad), s.Align(s.Center), s.Justify(s.Center),
+								).Style(s.When(compact, s.Padding(11), s.MinHeight(148))).
 								Style(s.Dynamic(func() s.Attr {
 									t := tokens()
-									if state.previewWidth.Get() == 1 {
-										return s.Of(
-											s.Grow(1), s.MinHeight(622),
-											s.Radius(36), s.BorderWidth(1), s.Padding(24, 18),
-											s.Justify(s.Center),
-											s.Background(t.Background), s.BorderColor(t.Border),
-										)
+									bg := t.SurfaceMuted
+									if t.Dark {
+										bg = t.Background.MixOklab(t.Surface, 0.65)
 									}
-									return s.Of(
-										s.MinHeight(0),
-										s.Radius(0), s.BorderWidth(0), s.Padding(0),
-										s.Background(s.Transparent), s.BorderColor(s.Transparent),
-									)
-								}))
-							innerScreen.Children(func() {
+									return s.Of(s.Background(bg), s.BorderColor(t.Border))
+								})).
+								Children(func() {
+									ui.Column().BaseStyle(s.Width(s.Fill), s.MinWidth(0), s.Gap(14)).Children(func() {
+										if page.Preview != nil {
+											page.Preview(reset)
+										}
+									})
+								})
+						} else {
+							// Blocks & Screens already render self-contained cards/scaffolds — lay them directly without a redundant stage border.
+							ui.Column().BaseStyle(s.Width(s.Fill), s.MinWidth(0), s.Gap(14)).Children(func() {
 								if page.Preview != nil {
 									page.Preview(reset)
 								}
 							})
-						})
+						}
 					})
 				})
 
@@ -507,12 +644,22 @@ func renderStageTabBar(state *galleryState) {
 			ui.Spacer()
 			ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.Wrap(true), s.Padding(0, 0, 4, 0)).Children(func() {
 				ui.Text(func() string {
+					isPhone := state.previewWidth.Get() == 1 || state.window.Size().Get().Width < 640
 					switch state.activeSection.Get() {
 					case "Blocks":
+						if isPhone {
+							return "Live block · iPhone 18 Pro Max"
+						}
 						return "Live block · sample data"
 					case "Screens":
+						if isPhone {
+							return "Live screen · iPhone 18 Pro Max"
+						}
 						return "Live screen · desktop size"
 					default:
+						if isPhone {
+							return "Live · iPhone 18 Pro Max"
+						}
 						return "Live · keyboard ready"
 					}
 				}).Hidden(phone).BaseStyle(s.FontSize(kit.TypeScale.XS), s.NoWrap(true)).

@@ -13,7 +13,7 @@ import (
 func main() {
 	mygo.App.WhenReady(func() {
 		chrome := kit.WindowChrome{
-			Title:          "mygoui · Gallery",
+			Title:          "MyGo UI · Gallery",
 			Width:          1440,
 			Height:         900,
 			MinWidth:       720,

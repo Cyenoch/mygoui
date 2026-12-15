@@ -158,7 +158,13 @@ func (v *iconStudio) cell(ic iconcatalog.Item, row ui.ListRow, view string) {
 		el.Style(s.Direction(s.Vertical))
 	}
 	draw := func() {
-		v.graphic(ic).Style(s.Size(func() float32 { return float32(v.size.Get()) }), s.TextColor(v.ink), s.NoShrink(true)).AccessHidden(true)
+		var plate iconPlate
+		if v.pack != nil {
+			plate = v.previewFor(ic.ID).plate
+		}
+		renderIconWithPlate(plate, func() bool { return v.tokens().Dark }, 4, 8, func() {
+			v.graphic(ic).Style(s.Size(func() float32 { return float32(v.size.Get()) }), s.TextColor(v.ink), s.NoShrink(true)).AccessHidden(true)
+		})
 	}
 	if v.pack == nil {
 		draw()

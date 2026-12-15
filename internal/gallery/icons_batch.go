@@ -14,6 +14,7 @@ type bagItem struct {
 	IconKey
 	raw     string
 	mono    bool
+	plate   iconPlate
 	symbol  string
 	problem string
 }
@@ -100,7 +101,7 @@ func prepareBag(keys []string, packs map[string]*iconPack) (iconBatch, error) {
 			if err != nil {
 				item.problem = err.Error()
 			} else {
-				item.raw, item.mono = d.raw, d.mono
+				item.raw, item.mono, item.plate = d.raw, d.mono, d.plate
 				if strings.TrimSpace(set.info.Author.Name) == "" || strings.TrimSpace(set.info.license()) == "" || strings.TrimSpace(set.info.License.URL) == "" {
 					item.problem = "Missing author or license information"
 				}
