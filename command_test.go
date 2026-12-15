@@ -151,7 +151,7 @@ func TestCommandPaletteFuzzyPrefixExactEmptyIDAndHeaderSemantics(test *testing.T
 
 	// Open and enter item with empty ID "": key sentinel separation lets it execute and return "".
 	tester.Key(ui.Cmd, ui.KeyK)
-	tester.Frame()
+	tester.Advance(time.Second)
 	if hdr, found := tester.Find("Recent"); !found {
 		test.Fatal("missing group header")
 	} else {
@@ -178,5 +178,66 @@ func TestCommandPaletteFuzzyPrefixExactEmptyIDAndHeaderSemantics(test *testing.T
 	tester.Key(0, ui.KeyEnter)
 	if chosenID != "exact" {
 		test.Fatalf("expected exact match 'open' to rank first, chose %q", chosenID)
+	}
+}
+
+func TestCommandPaletteStickyHeaderFlushWithSearchBar(test *testing.T) {
+	tokens := kit.Palette(false, kit.Neutral)
+	state := command.NewState()
+	state.Height = 200
+	var g1Items, g2Items []command.Item
+	for i := range 6 {
+		g1Items = append(g1Items, command.Item{ID: "g1-" + strconv.Itoa(i), Title: "Avatar & Group " + strconv.Itoa(i)})
+	}
+	for i := range 10 {
+		g2Items = append(g2Items, command.Item{ID: "g2-" + strconv.Itoa(i), Title: "Display Item " + strconv.Itoa(i)})
+	}
+	items := kit.GroupCommands(
+		kit.CommandGroup{Label: "Avatar & Group", Items: g1Items},
+		kit.CommandGroup{Label: "Display & Feedback", Items: g2Items},
+	)
+	tester := ui.NewTesterWith(func() {
+		kit.ThemeScope(tokens.Theme(), func() {
+			kit.CommandPalette(state, items, func(string) {})
+		})
+	}, 640, 480, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(test, tester)
+
+	tester.Key(ui.Cmd, ui.KeyK)
+	tester.Advance(time.Second)
+
+	listAcc, ok := tester.AccessByRole(ui.RoleList, "Command palette")
+	if !ok {
+		test.Fatal("missing Command palette listbox")
+	}
+	// Scroll past the first group so "Display & Feedback" becomes the sticky header.
+	tester.Scroll(listAcc.Bounds.Center(), 0, 260)
+	tester.Frame()
+
+	hdrAcc, ok := tester.AccessByRole(ui.RoleHeading, "Display & Feedback")
+	if !ok {
+		test.Fatalf("missing sticky header Display & Feedback after scroll, texts=%v", tester.Texts())
+	}
+	// Sticky header container sits flush at list top (0px external gap), with internal padding centering text (~10px).
+	if got := hdrAcc.Bounds.Y - listAcc.Bounds.Y; got < 8 || got > 11 {
+		test.Fatalf("expected sticky header text flush inside 30px header at list top (0px gap), got offset=%.2f (hdr=%v list=%v)",
+			got, hdrAcc.Bounds, listAcc.Bounds)
+	}
+	// Every pixel along the top edge of the list (including left/right corners) must be solid SurfaceRaised.
+	img := tester.Image()
+	topY := int(listAcc.Bounds.Y)
+	want := tokens.SurfaceRaised
+	for y := topY; y <= topY+2; y++ {
+		for x := int(listAcc.Bounds.X) + 8; x < int(listAcc.Bounds.X+listAcc.Bounds.W)-8; x++ {
+			px := img.RGBAAt(x, y)
+			if px.R != want.R || px.G != want.G || px.B != want.B || px.A != want.A {
+				test.Fatalf("scrolled content leaked at (%d,%d) above/around sticky header (hdr=%v list=%v y165..175=%v,%v,%v,%v,%v,%v,%v,%v,%v,%v,%v): got=%v want=%v",
+					x, y, hdrAcc.Bounds, listAcc.Bounds,
+					img.RGBAAt(x, topY-2), img.RGBAAt(x, topY-1), img.RGBAAt(x, topY), img.RGBAAt(x, topY+1),
+					img.RGBAAt(x, topY+2), img.RGBAAt(x, topY+3), img.RGBAAt(x, topY+4), img.RGBAAt(x, topY+5),
+					img.RGBAAt(x, topY+6), img.RGBAAt(x, topY+10), img.RGBAAt(x, topY+15),
+					px, want)
+			}
+		}
 	}
 }

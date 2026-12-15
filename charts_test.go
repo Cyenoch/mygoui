@@ -120,8 +120,8 @@ func TestBarChartGroupedStackedAndAverage(t *testing.T) {
 	}
 	tester.Key(0, ui.KeyEnd)
 	tester.Frame()
-	if hovered != 2 || !tester.HasText("Wed · 60") {
-		t.Fatalf("expected BarChart KeyEnd readout 'Wed · 60', hovered=%d texts=%v", hovered, tester.Texts())
+	if hovered != 2 || !tester.HasText("Wed: 60") {
+		t.Fatalf("expected BarChart KeyEnd readout 'Wed: 60', hovered=%d texts=%v", hovered, tester.Texts())
 	}
 }
 
@@ -362,5 +362,112 @@ func TestChartsBoundaryAndNaNInfResilience(t *testing.T) {
 	heatTester.Frame()
 	if heatTester.HasText("2–2") || heatTester.HasText("3–3") {
 		t.Fatalf("unexpected equal-bound range in ActivityHeatmap legend: %v", heatTester.Texts())
+	}
+}
+
+func TestChartsZeroLayoutShiftOnHover(t *testing.T) {
+	lineSub := "Hourly request throughput across edge nodes and regional POPs"
+	barSub := "Weekly compute and memory allocation across clusters"
+	pts := []kit.LinePoint{
+		{Label: "08:00", Values: map[string]float64{"a": 120, "b": 45}},
+		{Label: "12:00", Values: map[string]float64{"a": 260, "b": 110}},
+		{Label: "16:00", Values: map[string]float64{"a": 195, "b": 85}},
+	}
+	bars := []kit.BarDatum{
+		{Label: "Mon", Values: map[string]float64{"cpu": 140, "mem": 80}},
+		{Label: "Tue", Values: map[string]float64{"cpu": 210, "mem": 120}},
+	}
+	heatDays := []kit.ActivityDay{
+		{Date: "2025-05-01", Count: 1},
+		{Date: "2025-05-02", Count: 5},
+		{Date: "2025-05-03", Count: 11},
+	}
+
+	tester := ui.NewTesterWith(func() {
+		ui.Column().BaseStyle(s.Padding(12), s.Width(360), s.Gap(12)).Children(func() {
+			kit.LineChart(pts, []kit.LineSeries{
+				{Key: "a", Label: "Primary"},
+				{Key: "b", Label: "Baseline"},
+			}, kit.LineChartOptions{
+				Title:    "Throughput",
+				Subtitle: lineSub,
+				Unit:     "req",
+				Height:   140,
+			})
+			kit.BarChart(bars, kit.BarChartOptions{
+				Title:    "Cluster Load",
+				Subtitle: barSub,
+				Series: []kit.BarSeries{
+					{Key: "cpu", Label: "Compute"},
+					{Key: "mem", Label: "Memory"},
+				},
+				Height: 130,
+			})
+			kit.ActivityHeatmap(heatDays, kit.ActivityHeatmapOptions{
+				Title:  "Commits",
+				Period: "May 2025",
+				Unit:   "commit",
+			})
+		})
+	}, 400, 920, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+	tester.Frame()
+
+	lineCardBefore, ok1 := tester.AccessByRole(ui.RoleGroup, "Throughput")
+	lineSubBefore, ok2 := tester.Find(lineSub)
+	barCardBefore, ok3 := tester.AccessByRole(ui.RoleGroup, "Cluster Load")
+	barSubBefore, ok4 := tester.Find(barSub)
+	heatCardBefore, ok5 := tester.AccessByRole(ui.RoleGroup, "Commits")
+	heatGridBefore, ok6 := tester.AccessByRole(ui.RoleGrid, "")
+	if !ok1 || !ok2 || !ok3 || !ok4 || !ok5 || !ok6 {
+		t.Fatalf("missing chart elements: %v %v %v %v %v %v", ok1, ok2, ok3, ok4, ok5, ok6)
+	}
+
+	// Hover LineChart plot center to trigger crosshair + structured TooltipWith.
+	linePlotX := lineCardBefore.Bounds.X + lineCardBefore.Bounds.W*0.5
+	linePlotY := lineCardBefore.Bounds.Y + lineCardBefore.Bounds.H - 60
+	tester.MoveTo(ui.Point{X: linePlotX, Y: linePlotY})
+	tester.Advance(700 * time.Millisecond)
+	if _, ok := tester.AccessByRole(ui.RoleTooltip, ""); !ok {
+		t.Fatalf("expected LineChart TooltipWith overlay on hover, texts=%v", tester.Texts())
+	}
+
+	lineCardAfter, _ := tester.AccessByRole(ui.RoleGroup, "Throughput")
+	lineSubAfter, _ := tester.Find(lineSub)
+	if lineSubAfter.Y != lineSubBefore.Y || lineSubAfter.H != lineSubBefore.H || lineCardAfter.Bounds.H != lineCardBefore.Bounds.H {
+		t.Fatalf("LineChart layout shifted on hover: sub %v->%v card %v->%v",
+			lineSubBefore, lineSubAfter, lineCardBefore.Bounds, lineCardAfter.Bounds)
+	}
+
+	// Hover BarChart plot center to trigger bar tooltip.
+	barPlotX := barCardBefore.Bounds.X + barCardBefore.Bounds.W*0.7
+	barPlotY := barCardBefore.Bounds.Y + barCardBefore.Bounds.H - 60
+	tester.MoveTo(ui.Point{X: barPlotX, Y: barPlotY})
+	tester.Advance(700 * time.Millisecond)
+	if _, ok := tester.AccessByRole(ui.RoleTooltip, ""); !ok {
+		t.Fatalf("expected BarChart TooltipWith overlay on hover, texts=%v", tester.Texts())
+	}
+	barCardAfter, _ := tester.AccessByRole(ui.RoleGroup, "Cluster Load")
+	barSubAfter, _ := tester.Find(barSub)
+	if barSubAfter.Y != barSubBefore.Y || barSubAfter.H != barSubBefore.H || barCardAfter.Bounds.H != barCardBefore.Bounds.H {
+		t.Fatalf("BarChart layout shifted on hover: sub %v->%v card %v->%v",
+			barSubBefore, barSubAfter, barCardBefore.Bounds, barCardAfter.Bounds)
+	}
+
+	// Hover ActivityHeatmap cell and legend swatch; verify card height and grid Y stay 0px invariant.
+	tester.MoveTo(ui.Point{X: heatGridBefore.Bounds.X + 6, Y: heatGridBefore.Bounds.Y + 6})
+	tester.Advance(700 * time.Millisecond)
+	if swatch, ok := tester.Find("Activity level 4"); ok {
+		tester.MoveTo(swatch.Center())
+		tester.Advance(700 * time.Millisecond)
+		if _, okTip := tester.AccessByRole(ui.RoleTooltip, ""); !okTip {
+			t.Fatalf("expected ActivityHeatmap legend swatch tooltip on hover, texts=%v", tester.Texts())
+		}
+	}
+	heatCardAfter, _ := tester.AccessByRole(ui.RoleGroup, "Commits")
+	heatGridAfter, _ := tester.AccessByRole(ui.RoleGrid, "")
+	if heatGridAfter.Bounds.Y != heatGridBefore.Bounds.Y || heatCardAfter.Bounds.H != heatCardBefore.Bounds.H {
+		t.Fatalf("ActivityHeatmap layout shifted on hover: grid %v->%v card %v->%v",
+			heatGridBefore.Bounds, heatGridAfter.Bounds, heatCardBefore.Bounds, heatCardAfter.Bounds)
 	}
 }

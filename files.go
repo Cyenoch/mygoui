@@ -24,6 +24,7 @@ type FileDropOptions struct {
 var (
 	dropzoneFace = style.Of(
 		style.Direction(style.Vertical), style.Align(style.Center), style.Justify(style.Center),
+		style.Position(style.Relative), style.Overflow(style.Clip),
 		style.NoShrink(true), style.MinHeight(96), style.Padding(24, 20), style.Gap(10),
 		style.Radius(Radii.Panel), style.BorderWidth(1), style.BorderStyle(style.Dashed),
 		style.Cursor(style.CursorPointer), style.TextAlign(style.Center),
@@ -39,6 +40,10 @@ var (
 // FileDropzone delivers dropped paths and picker results on the UI thread, and uses
 // mygo@v1.0.0-beta.13 transfer.Offer.Files to preview dragged filenames before drop.
 func FileDropzone(label string, receive func([]string, error), options FileDropOptions) ui.Element {
+	return fileDropzone(label, receive, options, nil)
+}
+
+func fileDropzone(label string, receive func([]string, error), options FileDropOptions, previewFiles *ui.Signal[[]string]) ui.Element {
 	tokens := CurrentTokens()
 	window := ui.Current()
 	if options.Pick == nil {
@@ -46,7 +51,9 @@ func FileDropzone(label string, receive func([]string, error), options FileDropO
 	}
 	fileOver := ui.NewSignal(false)
 	dataOver := ui.NewSignal(false)
-	previewFiles := ui.NewSignalFunc([]string(nil), slices.Equal)
+	if previewFiles == nil {
+		previewFiles = ui.NewSignalFunc([]string(nil), slices.Equal)
+	}
 	picking := ui.NewSignal(false)
 	over := func() bool { return fileOver.Get() || dataOver.Get() }
 
@@ -84,40 +91,6 @@ func FileDropzone(label string, receive func([]string, error), options FileDropO
 					ui.Text(hint).BaseStyle(style.FontSize(TypeScale.XS)).
 						Style(style.TextColor(func() style.Color { return tokens().TextMuted }))
 				})
-				ui.Show(func() bool { return len(previewFiles.Get()) > 0 }, func() {
-					ui.Row().BaseStyle(style.Direction(style.Horizontal), style.Wrap(true), style.Justify(style.Center), style.Gap(6), style.MarginTop(2)).Children(func() {
-						shown := ui.NewMemoFunc(func() []string {
-							list := previewFiles.Get()
-							if len(list) > 3 {
-								return list[:3]
-							}
-							return list
-						}, slices.Equal)
-						ui.For(shown, func(p string) string { return p }, func(path string) {
-							ui.Row().BaseStyle(dropPreviewChipFace).
-								Style(style.Dynamic(func() style.Attr {
-									t := tokens()
-									return style.Of(style.Background(t.Surface), style.BorderColor(t.Border), style.TextColor(t.Foreground))
-								})).
-								Children(func() {
-									ui.Icon(lucide.File()).BaseStyle(style.Size(12), style.NoShrink(true)).
-										Style(style.TextColor(func() style.Color { return tokens().TextMuted })).AccessHidden(true)
-									ui.Text(filepath.Base(path)).BaseStyle(style.SingleLine(true), style.MaxWidth(160))
-								})
-						})
-						ui.Show(func() bool { return len(previewFiles.Get()) > 3 }, func() {
-							ui.Row().BaseStyle(dropPreviewChipFace).
-								Style(style.Dynamic(func() style.Attr {
-									t := tokens()
-									return style.Of(style.Background(t.SurfaceMuted), style.BorderColor(t.Border), style.TextColor(t.TextSecondary))
-								})).
-								Children(func() {
-									ui.Text(func() string { return "+" + strconv.Itoa(len(previewFiles.Get())-3) + " more" }).
-										BaseStyle(style.FontFeatures("tnum"))
-								})
-						})
-					})
-				})
 			})
 		}
 	}
@@ -154,6 +127,47 @@ func FileDropzone(label string, receive func([]string, error), options FileDropO
 		if override.Trailing != nil {
 			override.Trailing()
 		}
+		ui.Show(func() bool { return len(previewFiles.Get()) > 0 }, func() {
+			ui.Row().PassThrough(true).BaseStyle(
+				style.Position(style.Absolute), style.Bottom(8), style.InsetStart(10), style.InsetEnd(10), style.ZIndex(2),
+				style.Direction(style.Horizontal), style.Wrap(true), style.Justify(style.Center), style.Gap(6),
+				style.Padding(5, 8), style.Radius(Radii.Control), style.BorderWidth(1),
+			).Style(style.Dynamic(func() style.Attr {
+				t := tokens()
+				return style.Of(style.Background(t.SurfaceRaised.Alpha(.94)), style.BorderColor(t.Border), t.Shadows.RaisedAttr())
+			})).Children(func() {
+				shown := ui.NewMemoFunc(func() []string {
+					list := previewFiles.Get()
+					if len(list) > 3 {
+						return list[:3]
+					}
+					return list
+				}, slices.Equal)
+				ui.For(shown, func(p string) string { return p }, func(path string) {
+					ui.Row().BaseStyle(dropPreviewChipFace).
+						Style(style.Dynamic(func() style.Attr {
+							t := tokens()
+							return style.Of(style.Background(t.Surface), style.BorderColor(t.Border), style.TextColor(t.Foreground))
+						})).
+						Children(func() {
+							ui.Icon(lucide.File()).BaseStyle(style.Size(12), style.NoShrink(true)).
+								Style(style.TextColor(func() style.Color { return tokens().TextMuted })).AccessHidden(true)
+							ui.Text(filepath.Base(path)).BaseStyle(style.SingleLine(true), style.MaxWidth(160))
+						})
+				})
+				ui.Show(func() bool { return len(previewFiles.Get()) > 3 }, func() {
+					ui.Row().BaseStyle(dropPreviewChipFace).
+						Style(style.Dynamic(func() style.Attr {
+							t := tokens()
+							return style.Of(style.Background(t.SurfaceMuted), style.BorderColor(t.Border), style.TextColor(t.TextSecondary))
+						})).
+						Children(func() {
+							ui.Text(func() string { return "+" + strconv.Itoa(len(previewFiles.Get())-3) + " more" }).
+								BaseStyle(style.FontFeatures("tnum"))
+						})
+				})
+			})
+		})
 	})
 
 	zone.OnFileDragOver(fileOver.Set).

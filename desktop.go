@@ -97,7 +97,130 @@ const (
 	splitGripThick  float32 = 4
 	splitGripLength float32 = 32
 	splitHitSlop    float64 = 7
+	splitMinPane    float32 = 40
 )
+
+type splitGripState struct {
+	hovered *ui.Signal[bool]
+	active  *ui.Signal[bool]
+	anim    *ui.Animated
+}
+
+func newSplitGrip(window *ui.Context, tokens func() Tokens, target ui.Element) *splitGripState {
+	hovered := ui.NewSignal(false)
+	active := ui.NewSignal(false)
+	anim := ui.NewAnimated(0, ui.Animation{Duration: defaults.Duration.Fast, Ease: defaults.Ease.Standard})
+	ui.Watch(func() bool {
+		return hovered.Get() || active.Get()
+	}, func(shown, _ bool) {
+		targetVal := float32(0)
+		if shown {
+			targetVal = 1
+		}
+		if window.Preferences().ReduceMotion || window.Instant() {
+			anim.Jump(targetVal)
+		} else {
+			anim.Set(targetVal)
+		}
+	})
+	ui.Effect(func() {
+		anim.Get()
+		hovered.Get()
+		active.Get()
+		tokens()
+		target.Repaint()
+	})
+	return &splitGripState{hovered: hovered, active: active, anim: anim}
+}
+
+func (g *splitGripState) progress(p *ui.Painter) float32 {
+	if p.ReduceMotion() {
+		if g.hovered.Peek() || g.active.Peek() {
+			return 1
+		}
+		return 0
+	}
+	return g.anim.Peek()
+}
+
+func paintSplitDivider(p *ui.Painter, r ui.Rect, t Tokens, vertical bool, center, prog, alphaScale float32, active, drawLine, gripAlways bool) {
+	if alphaScale <= 0.005 {
+		return
+	}
+	if drawLine || prog > 0.01 {
+		lineColor := t.Border
+		if prog > 0.01 {
+			lineColor = t.Border.MixOklab(t.BorderStrong, prog)
+		}
+		if alphaScale < 1 {
+			lineColor = lineColor.Alpha(alphaScale)
+		}
+		if vertical {
+			p.Fill(ui.Rect{X: r.X, Y: r.Y + center - 0.5, W: r.W, H: 1}, lineColor, 0)
+		} else {
+			p.Fill(ui.Rect{X: r.X + center - 0.5, Y: r.Y, W: 1, H: r.H}, lineColor, 0)
+		}
+	}
+
+	alpha := prog
+	scale := float32(0.6 + 0.4*prog)
+	if gripAlways {
+		alpha = max(alpha, 0.72)
+		if prog == 0 {
+			scale = 1
+		}
+	}
+	alpha *= alphaScale
+	if alpha <= 0.01 {
+		return
+	}
+	gripColor := t.BorderStrong.Alpha(alpha)
+	if active {
+		gripColor = t.Foreground.Alpha(alpha)
+	}
+	gripLen := min(splitGripLength*scale, max(r.H-8, 0))
+	if vertical {
+		gripLen = min(splitGripLength*scale, max(r.W-8, 0))
+	}
+	if gripLen <= 0 {
+		return
+	}
+	if vertical {
+		gx := r.X + (r.W-gripLen)/2
+		gy := r.Y + center - splitGripThick/2
+		p.Fill(ui.Rect{X: gx, Y: gy, W: gripLen, H: splitGripThick}, gripColor, splitGripThick/2)
+	} else {
+		gx := r.X + center - splitGripThick/2
+		gy := r.Y + (r.H-gripLen)/2
+		p.Fill(ui.Rect{X: gx, Y: gy, W: splitGripThick, H: gripLen}, gripColor, splitGripThick/2)
+	}
+}
+
+func clampSplitPaneWidth(v, total float32, lim ui.SplitLimits, second bool) float32 {
+	if second {
+		lim = ui.SplitLimits{
+			FirstMin:  lim.SecondMin,
+			FirstMax:  lim.SecondMax,
+			SecondMin: lim.FirstMin,
+			SecondMax: lim.FirstMax,
+		}
+	}
+	firstMin, secondMin := max(lim.FirstMin, splitMinPane), max(lim.SecondMin, splitMinPane)
+	if lim.FirstMax > 0 {
+		v = min(v, max(lim.FirstMax, firstMin))
+	}
+	if total > 0 {
+		if lim.SecondMax > 0 {
+			at := total - max(lim.SecondMax, secondMin)
+			if lim.FirstMax > 0 {
+				at = min(at, max(lim.FirstMax, firstMin))
+			}
+			v = max(v, at)
+		}
+		v = min(v, total-secondMin)
+	}
+	return max(v, firstMin)
+}
 
 func splitDividerCenter(split, firstProbe, secondProbe ui.Element, vertical bool, collapsed func() bool) (center float32, ok bool) {
 	if collapsed != nil && ui.Untrack(collapsed) {
@@ -175,31 +298,7 @@ func SplitPane(size *ui.Signal[float32], options SplitOptions, first, second fun
 		split.Collapsed(options.Collapsed)
 	}
 
-	divHovered := ui.NewSignal(false)
-	divActive := ui.NewSignal(false)
-	gripAnim := ui.NewAnimated(0, ui.Animation{Duration: defaults.Duration.Fast, Ease: defaults.Ease.Standard})
-
-	ui.Watch(func() bool {
-		return divHovered.Get() || divActive.Get()
-	}, func(shown, _ bool) {
-		target := float32(0)
-		if shown {
-			target = 1
-		}
-		if window.Preferences().ReduceMotion || window.Instant() {
-			gripAnim.Jump(target)
-		} else {
-			gripAnim.Set(target)
-		}
-	})
-
-	ui.Effect(func() {
-		gripAnim.Get()
-		divHovered.Get()
-		divActive.Get()
-		tokens()
-		split.Repaint()
-	})
+	grip := newSplitGrip(window, tokens, split.Element)
 
 	isNearDivider := func(coord float32) bool {
 		center, ok := splitDividerCenter(split.Element, firstProbe, secondProbe, options.Vertical, options.Collapsed)
@@ -214,11 +313,11 @@ func SplitPane(size *ui.Signal[float32], options SplitOptions, first, second fun
 		if options.Vertical {
 			coord = y
 		}
-		divHovered.Set(isNearDivider(coord))
+		grip.hovered.Set(isNearDivider(coord))
 	})
 	split.OnHover(func(in bool) {
 		if !in {
-			divHovered.Set(false)
+			grip.hovered.Set(false)
 		}
 	})
 	split.ObserveInput(func(ev ui.InputEvent) {
@@ -229,10 +328,10 @@ func SplitPane(size *ui.Signal[float32], options SplitOptions, first, second fun
 				coord = ev.Y
 			}
 			if isNearDivider(coord) {
-				divActive.Set(true)
+				grip.active.Set(true)
 			}
 		case ui.InputPointerUp:
-			divActive.Set(false)
+			grip.active.Set(false)
 		}
 	})
 
@@ -241,59 +340,7 @@ func SplitPane(size *ui.Signal[float32], options SplitOptions, first, second fun
 		if !ok {
 			return
 		}
-		t := TokensOf(p.Theme())
-		prog := gripAnim.Peek()
-		active := divActive.Peek()
-		if p.ReduceMotion() {
-			if divHovered.Peek() || active {
-				prog = 1
-			} else {
-				prog = 0
-			}
-		}
-		if options.Gap <= 0 || prog > 0.01 {
-			lineColor := t.Border
-			if prog > 0.01 {
-				lineColor = t.Border.MixOklab(t.BorderStrong, prog)
-			}
-			if options.Vertical {
-				p.Fill(ui.Rect{X: r.X, Y: r.Y + center - 0.5, W: r.W, H: 1}, lineColor, 0)
-			} else {
-				p.Fill(ui.Rect{X: r.X + center - 0.5, Y: r.Y, W: 1, H: r.H}, lineColor, 0)
-			}
-		}
-
-		alpha := prog
-		scale := float32(0.6 + 0.4*prog)
-		if options.GripAlways {
-			alpha = max(alpha, 0.72)
-			if prog == 0 {
-				scale = 1
-			}
-		}
-		if alpha <= 0.01 {
-			return
-		}
-		gripColor := t.BorderStrong.Alpha(alpha)
-		if active {
-			gripColor = t.Foreground.Alpha(alpha)
-		}
-		gripLen := min(splitGripLength*scale, max(r.H-8, 0))
-		if options.Vertical {
-			gripLen = min(splitGripLength*scale, max(r.W-8, 0))
-		}
-		if gripLen <= 0 {
-			return
-		}
-		if options.Vertical {
-			gx := r.X + (r.W-gripLen)/2
-			gy := r.Y + center - splitGripThick/2
-			p.Fill(ui.Rect{X: gx, Y: gy, W: gripLen, H: splitGripThick}, gripColor, splitGripThick/2)
-		} else {
-			gx := r.X + center - splitGripThick/2
-			gy := r.Y + (r.H-gripLen)/2
-			p.Fill(ui.Rect{X: gx, Y: gy, W: splitGripThick, H: gripLen}, gripColor, splitGripThick/2)
-		}
+		paintSplitDivider(p, r, TokensOf(p.Theme()), options.Vertical, center, grip.progress(p), 1, grip.active.Peek(), options.Gap <= 0, options.GripAlways)
 	})
 
 	return split

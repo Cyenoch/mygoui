@@ -302,8 +302,7 @@ var (
 	)
 	paletteGroupFace = style.Of(
 		style.Direction(style.Horizontal), style.Align(style.Center),
-		style.MinHeight(28), style.Padding(8, 10, 4, 10),
-		style.Background(style.LightDark(light.SurfaceRaised, dark.SurfaceRaised)),
+		style.MinHeight(30), style.Padding(8, 10, 4, 10), style.Radius(0),
 	)
 	paletteKbdFace = style.Of(
 		style.Direction(style.Horizontal), style.Align(style.Center), style.Justify(style.Center),
@@ -555,7 +554,8 @@ func CommandPalette[Items ui.ListValue[command.Item]](state *command.State, item
 
 		list = ui.List(shownEntries, func(e paletteEntry) string { return e.key }, func(entry paletteEntry, row ui.ListRow) {
 			if entry.isGroup {
-				row.Element().FocusRing(false).Style(paletteGroupFace)
+				row.Element().FocusRing(false).Style(paletteGroupFace).
+					Style(style.Background(func() style.Color { return tokens().SurfaceRaised }))
 				ui.Text(entry.groupLabel).BaseStyle(
 					style.FontSize(TypeScale.XS), style.FontWeight(TypeScale.LabelWeight), style.SingleLine(true),
 				).Style(style.TextColor(func() style.Color { return tokens().TextMuted })).Role(ui.RoleHeading).Level(3)
@@ -622,7 +622,7 @@ func CommandPalette[Items ui.ListValue[command.Item]](state *command.State, item
 		list.Header(func(e paletteEntry) bool { return e.isGroup })
 		list.EstimatedRowHeight(38)
 		list.KeepFocus()
-		list.Label(label).Style(style.Height(height), style.MinHeight(0), style.Padding(6, 8), style.BorderWidth(0), style.Background(style.Transparent))
+		list.Label(label).Style(style.Height(height), style.MinHeight(0), style.Padding(0, 8, 6, 8), style.BorderWidth(0), style.Background(style.Transparent))
 		list.Hidden(func() bool { return len(shownEntries.Get()) == 0 })
 
 		input.Controls(list.Element)

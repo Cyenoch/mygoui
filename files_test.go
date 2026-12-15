@@ -182,3 +182,51 @@ func TestFileDropzoneDataDropDeliversFilePaths(test *testing.T) {
 		test.Fatalf("unexpected dropped file paths: %v", received)
 	}
 }
+
+func TestFileDropzoneZeroLayoutShiftOnDragPreview(test *testing.T) {
+	preview := ui.NewSignalFunc([]string(nil), slices.Equal)
+	tester := ui.NewTesterWith(func() {
+		ui.Column().Style(style.Padding(16), style.Gap(12), style.Width(340)).Children(func() {
+			kit.FileDropzoneWithPreview("Import files", func([]string, error) {}, kit.FileDropOptions{}, preview)
+			kit.Button("After dropzone", kit.ButtonOptions{})
+		})
+	}, 380, 260, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(test, tester)
+	tester.Frame()
+
+	zoneBefore, ok1 := tester.Find("Import files")
+	btnBefore, ok2 := tester.Find("After dropzone")
+	if !ok1 || !ok2 {
+		test.Fatalf("missing dropzone or sibling button: %v %v", ok1, ok2)
+	}
+
+	dir := test.TempDir()
+	files := []string{
+		filepath.Join(dir, "alpha.png"),
+		filepath.Join(dir, "beta.svg"),
+		filepath.Join(dir, "gamma.pdf"),
+		filepath.Join(dir, "delta.json"),
+	}
+	if !tester.DragFiles(zoneBefore.Center()) {
+		test.Fatal("expected dropzone to accept file drag")
+	}
+	preview.Set(files)
+	tester.Frame()
+
+	if !tester.HasExactText("alpha.png") || !tester.HasExactText("+1 more") {
+		test.Fatalf("expected floating preview bar with alpha.png and +1 more, texts=%v", tester.Texts())
+	}
+	zoneAfter, _ := tester.Find("Import files")
+	btnAfter, _ := tester.Find("After dropzone")
+	previewRect, okPrev := tester.Find("alpha.png")
+	if !okPrev {
+		test.Fatal("missing preview chip bounds")
+	}
+	if zoneAfter != zoneBefore || btnAfter != btnBefore {
+		test.Fatalf("FileDropzone shifted layout on drag preview: zone %v->%v btn %v->%v",
+			zoneBefore, zoneAfter, btnBefore, btnAfter)
+	}
+	if previewRect.Y < zoneAfter.Y || previewRect.Y+previewRect.H > zoneAfter.Y+zoneAfter.H {
+		test.Fatalf("floating preview bar %v escaped dropzone bounds %v", previewRect, zoneAfter)
+	}
+}

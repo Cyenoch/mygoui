@@ -413,35 +413,35 @@ func Progress[Value ui.FloatValue](value Value, label string, attrs ...style.Att
 	return el.Style(attrs...)
 }
 
-// ProgressWith renders a linear Progress bar with an optional header label, tabular-nums percentage, and completion check.
+// ProgressWith renders a linear Progress bar with an optional header label, tabular-nums percentage, and completion tinting.
 func ProgressWith[Value ui.FloatValue](value Value, options ProgressOptions) ui.Element {
 	tokens := CurrentTokens()
 	read := readFloatValue(value)
 	return ui.Column().BaseStyle(style.Gap(8), style.MinWidth(0)).Style(options.Style...).Children(func() {
 		if options.Label != "" || options.ShowValue {
-			ui.Row().BaseStyle(choiceRow, style.Justify(style.SpaceBetween), style.Gap(12)).Children(func() {
+			ui.Row().BaseStyle(choiceRow, style.Justify(style.SpaceBetween), style.Gap(12), style.Width(style.Fill)).Children(func() {
 				if options.Label != "" {
-					ui.Text(options.Label).BaseStyle(style.FontSize(TypeScale.SM), style.FontWeight(TypeScale.LabelWeight), style.MinWidth(0)).
+					ui.Text(options.Label).BaseStyle(style.FontSize(TypeScale.SM), style.FontWeight(TypeScale.LabelWeight), style.Grow(1), style.MinWidth(0), style.SingleLine(true)).
 						Style(style.TextColor(func() style.Color { return tokens().TextSecondary }))
 				} else {
 					ui.Spacer()
 				}
 				if options.ShowValue {
-					ui.Row().BaseStyle(choiceRow, style.Gap(4)).Children(func() {
-						ui.Show(func() bool { return read() >= 1 }, func() {
-							ui.Icon(lucide.Check()).BaseStyle(style.Size(13), style.NoShrink(true)).
-								Style(style.TextColor(func() style.Color { return tokens().Success })).AccessHidden(true)
-						})
-						ui.Text(func() string {
-							v := read()
-							if v < 0 || math.IsNaN(v) {
-								return "…"
+					ui.Text(func() string {
+						v := read()
+						if v < 0 || math.IsNaN(v) {
+							return "…"
+						}
+						pct := int(math.Round(max(0, min(v, 1)) * 100))
+						return strconv.Itoa(pct) + "%"
+					}).BaseStyle(style.FontSize(TypeScale.XS), style.FontFeatures("tnum"), style.NoShrink(true), style.SingleLine(true)).
+						Style(style.TextColor(func() style.Color {
+							t := tokens()
+							if read() >= 1 {
+								return t.Success
 							}
-							pct := int(math.Round(max(0, min(v, 1)) * 100))
-							return strconv.Itoa(pct) + "%"
-						}).BaseStyle(style.FontSize(TypeScale.XS), style.FontFeatures("tnum")).
-							Style(style.TextColor(func() style.Color { return tokens().TextMuted }))
-					})
+							return t.TextMuted
+						}))
 				}
 			})
 		}
@@ -449,7 +449,7 @@ func ProgressWith[Value ui.FloatValue](value Value, options ProgressOptions) ui.
 	})
 }
 
-// UsageMeter renders a bounded resource meter with tabular-nums reading and threshold Warning/Danger status coloring.
+// UsageMeter renders a bounded resource meter with tabular-nums reading, semantic threshold dot, and hover tooltip.
 func UsageMeter[Value ui.FloatValue](value Value, options UsageMeterOptions) ui.Element {
 	tokens := CurrentTokens()
 	read := readFloatValue(value)
@@ -481,23 +481,40 @@ func UsageMeter[Value ui.FloatValue](value Value, options UsageMeterOptions) ui.
 	if overLabel == "" {
 		overLabel = "Over limit"
 	}
+	thresholdLabel := func() string {
+		f := fraction()
+		if f >= dangerAt {
+			return overLabel
+		}
+		if f >= warnAt {
+			return nearLabel
+		}
+		return ""
+	}
 	animated := ui.AnimateTo(func() float32 { return float32(min(fraction(), 1)) }, defaults.Spring.Smooth)
 
-	return ui.Column().BaseStyle(style.Gap(8), style.MinWidth(0)).Style(options.Style...).Children(func() {
-		ui.Row().BaseStyle(choiceRow, style.Justify(style.SpaceBetween), style.Gap(12)).Children(func() {
+	meter := ui.Column().BaseStyle(style.Gap(8), style.MinWidth(0)).Style(options.Style...).Children(func() {
+		ui.Row().BaseStyle(choiceRow, style.Justify(style.SpaceBetween), style.Gap(12), style.Width(style.Fill)).Children(func() {
 			if options.Label != "" {
-				ui.Text(options.Label).BaseStyle(style.FontSize(TypeScale.SM), style.FontWeight(TypeScale.LabelWeight), style.MinWidth(0)).
+				ui.Text(options.Label).BaseStyle(style.FontSize(TypeScale.SM), style.FontWeight(TypeScale.LabelWeight), style.Grow(1), style.MinWidth(0), style.SingleLine(true)).
 					Style(style.TextColor(func() style.Color { return tokens().Foreground }))
 			} else {
 				ui.Spacer()
 			}
-			ui.Row().BaseStyle(choiceRow, style.Gap(8)).Children(func() {
-				ui.Show(func() bool { return fraction() >= warnAt && fraction() < dangerAt }, func() {
-					BadgeWith(nearLabel, BadgeOptions{Tone: BadgeWarning, Size: Small, Pill: true})
-				})
-				ui.Show(func() bool { return fraction() >= dangerAt }, func() {
-					BadgeWith(overLabel, BadgeOptions{Tone: BadgeDanger, Size: Small, Pill: true})
-				})
+			ui.Row().BaseStyle(choiceRow, style.Gap(6), style.NoShrink(true)).Children(func() {
+				ui.Box().BaseStyle(style.Size(6), style.Radius(Radii.Pill), style.NoShrink(true)).
+					Style(style.Background(func() style.Color {
+						t := tokens()
+						f := fraction()
+						if f >= dangerAt {
+							return t.Danger
+						}
+						if f >= warnAt {
+							return t.Warning
+						}
+						return t.BorderStrong
+					})).
+					AccessHidden(true)
 				ui.Text(func() string {
 					if options.ValueLabel != "" {
 						return options.ValueLabel
@@ -510,8 +527,18 @@ func UsageMeter[Value ui.FloatValue](value Value, options UsageMeterOptions) ui.
 						return fmt.Sprintf("%.0f / %.0f %s", v, maxVal, options.Unit)
 					}
 					return fmt.Sprintf("%.0f%%", min(fraction()*100, 999))
-				}).BaseStyle(style.FontSize(TypeScale.XS), style.FontWeight(TypeScale.LabelWeight), style.FontFeatures("tnum")).
-					Style(style.TextColor(func() style.Color { return tokens().TextSecondary }))
+				}).BaseStyle(style.FontSize(TypeScale.XS), style.FontWeight(TypeScale.LabelWeight), style.FontFeatures("tnum"), style.NoShrink(true), style.SingleLine(true)).
+					Style(style.TextColor(func() style.Color {
+						t := tokens()
+						f := fraction()
+						if f >= dangerAt {
+							return t.Danger
+						}
+						if f >= warnAt {
+							return t.Warning
+						}
+						return t.TextSecondary
+					}))
 			})
 		})
 		bar := ui.Box().BaseStyle(style.MinWidth(60), style.Height(10), style.Radius(Radii.Pill), style.NoShrink(true)).
@@ -536,6 +563,8 @@ func UsageMeter[Value ui.FloatValue](value Value, options UsageMeterOptions) ui.
 			bar.Repaint()
 		})
 	})
+	TooltipWith(meter, thresholdLabel, TooltipOptions{})
+	return meter
 }
 
 func circlePathFromTop(cx, cy, r float32) *ui.Path {

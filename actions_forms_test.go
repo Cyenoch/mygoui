@@ -862,6 +862,70 @@ func TestShortcutRecorderCancelButtonDuringRecordingPreservesValue(t *testing.T)
 	}
 }
 
+func TestInlineEditAndShortcutRecorderZeroLayoutShift(t *testing.T) {
+	val := ui.NewSignal("Gateway")
+	shortcut := ui.NewSignal(ui.KeyShortcut{})
+	tester := ui.NewTesterWith(func() {
+		ui.Column().BaseStyle(s.Padding(16), s.Gap(12), s.Width(320)).Children(func() {
+			kit.InlineEdit(val, kit.InlineEditOptions{
+				Label:       "Service",
+				ShowActions: true,
+				Validate: func(v string) string {
+					if v == "" {
+						return "Required"
+					}
+					return ""
+				},
+			})
+			kit.Button("After inline", kit.ButtonOptions{})
+			ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(10)).Children(func() {
+				kit.ShortcutRecorder(shortcut, kit.ShortcutRecorderOptions{Label: "Hot key"})
+				kit.Button("After shortcut", kit.ButtonOptions{})
+			})
+		})
+	}, 420, 260, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+	tester.Frame()
+
+	afterInline0, _ := tester.Find("After inline")
+	afterShort0, _ := tester.Find("After shortcut")
+
+	// Enter InlineEdit editing + validation error state; sibling below must not move.
+	if err := tester.Click("Service"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	afterInline1, _ := tester.Find("After inline")
+	tester.Key(ui.Cmd, ui.KeyA)
+	tester.Key(0, ui.KeyBackspace)
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+	if !tester.HasExactText("Required") {
+		t.Fatalf("expected Required validation error, texts=%v", tester.Texts())
+	}
+	afterInline2, _ := tester.Find("After inline")
+	if afterInline1.Y != afterInline0.Y || afterInline2.Y != afterInline0.Y {
+		t.Fatalf("InlineEdit shifted sibling below: idle=%v editing=%v error=%v", afterInline0, afterInline1, afterInline2)
+	}
+	if err := tester.Click("Cancel"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+
+	// Record and clear shortcut; sibling beside ShortcutRecorder must not move.
+	if err := tester.Click("Hot key"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	afterShort1, _ := tester.Find("After shortcut")
+	tester.Key(ui.Cmd, ui.KeyK)
+	tester.Frame()
+	afterShort2, _ := tester.Find("After shortcut")
+	if afterShort1 != afterShort0 || afterShort2 != afterShort0 {
+		t.Fatalf("ShortcutRecorder shifted sibling: idle=%v rec=%v set=%v", afterShort0, afterShort1, afterShort2)
+	}
+}
+
 func TestFileUploadStaleRetryRaceAndWildcardAccept(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var run atomic.Int32

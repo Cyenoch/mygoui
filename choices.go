@@ -1,7 +1,6 @@
 package mygoui
 
 import (
-	"github.com/Cyenoch/mygoicons/lucide"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -294,9 +293,14 @@ func RadioCards(selected *ui.Signal[int], choices Choices) ui.Element {
 	return radios(selected, choices, []s.Attr{s.Gap(8)}, radioCardRow, 18, 6, 1.5, func(t Tokens) s.Attr {
 		return s.Of(
 			s.Background(t.Surface), s.BorderColor(t.Border), s.TextColor(t.Foreground),
+			s.Shadow(s.BoxShadow{}),
 			s.Hover(s.BorderColor(t.BorderStrong)),
 			s.Pressed(s.Background(t.SurfaceMuted)),
-			s.Checked(s.BorderWidth(1.5), s.BorderColor(t.Control.On), s.Background(t.Surface.Mix(t.Control.On, .04))),
+			s.Checked(
+				s.BorderColor(t.Control.On),
+				s.Background(t.Surface.Mix(t.Control.On, .04)),
+				s.Shadow(s.BoxShadow{Inset: true, Spread: 1, Color: t.Control.On}),
+			),
 			s.Disabled(s.Opacity(1), s.Background(t.SurfaceMuted), s.BorderColor(t.Border), s.TextColor(t.TextMuted)),
 		)
 	})
@@ -358,26 +362,22 @@ func ToggleGroup(label string, items []ToggleItem, attrs ...s.Attr) ui.Element {
 }
 
 func ChipGroup(label string, items []ToggleItem, attrs ...s.Attr) ui.Element {
-	tokens := CurrentTokens()
 	return ui.Row().Role(ui.RoleGroup).Label(label).FocusGroup(ui.Horizontal).BaseStyle(chipRow).Style(attrs...).Children(func() {
 		for _, item := range items {
 			buildChoiceItem(item.Choice, ui.ToggleBase(item.On), chipFace, func(t Tokens) s.Attr {
 				return s.Of(
 					s.Background(t.Surface), s.BorderColor(t.Border), s.TextColor(t.TextSecondary),
+					s.Shadow(s.BoxShadow{}),
 					s.Hover(s.BorderColor(t.BorderStrong), s.TextColor(t.Foreground)),
-					s.Checked(s.BorderColor(t.AccentBorder), s.Background(t.AccentSubtle), s.TextColor(t.Foreground)),
+					s.Checked(
+						s.BorderColor(t.AccentBorder),
+						s.Background(t.AccentSubtle),
+						s.TextColor(t.AccentStrong),
+						s.Shadow(s.BoxShadow{Inset: true, Spread: 0.5, Color: t.AccentBorder}),
+					),
 					s.Disabled(s.Opacity(.5)),
 				)
-			}, func() {
-				if item.On == nil {
-					return
-				}
-				ui.Show(item.On.Get, func() {
-					ui.Icon(lucide.Check()).BaseStyle(s.Size(14), s.NoShrink(true)).
-						Style(s.TextColor(func() s.Color { return tokens().AccentStrong })).
-						AccessHidden(true)
-				})
-			}, false)
+			}, nil, false)
 		}
 	})
 }

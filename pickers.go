@@ -16,6 +16,7 @@ import (
 type SelectOptions struct {
 	Label, Placeholder string
 	Name               func(string) string
+	OnChange           func(string)
 	Trigger            Override
 	PanelStyle         []s.Attr
 	Item               func(string) Override
@@ -197,6 +198,11 @@ func Select[Values ui.ListValue[string]](selected *ui.Signal[string], values Val
 			return selectTriggerColors(tokens(), parts.Open(), fieldInvalid != nil && fieldInvalid())
 		})).
 		Value(summary)
+	if options.OnChange != nil {
+		trigger.OnChange(func() {
+			options.OnChange(selected.Peek())
+		})
+	}
 	labeled(trigger, options.Label, override, nil)
 	selectPopup(parts.Popup, values, options, func(value string) bool { return selected.Get() == value }, parts.Item, tokens)
 	return trigger

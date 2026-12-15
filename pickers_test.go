@@ -556,3 +556,53 @@ func TestPickerAnimationsAndReduceMotion(test *testing.T) {
 		}
 	}
 }
+
+func TestSelectOnChangeFiresOnlyOnUserSelection(test *testing.T) {
+	role := ui.NewSignal("viewer")
+	var changes []string
+	tester := ui.NewTesterWith(func() {
+		ui.Box().Style(style.Padding(16)).Children(func() {
+			kit.Select(role, []string{"viewer", "editor", "admin"}, kit.SelectOptions{
+				Label: "Role",
+				OnChange: func(next string) {
+					changes = append(changes, next)
+				},
+			})
+		})
+	}, 320, 260, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(test, tester)
+	tester.Frame()
+
+	// Programmatic signal updates must not trigger OnChange.
+	role.Set("editor")
+	tester.Frame()
+	if len(changes) != 0 {
+		test.Fatalf("programmatic Set triggered OnChange: %v", changes)
+	}
+
+	// Selecting a different option via UI fires OnChange once with the new value.
+	if err := tester.Click("Role"); err != nil {
+		test.Fatal(err)
+	}
+	tester.Frame()
+	if err := tester.Click("admin"); err != nil {
+		test.Fatal(err)
+	}
+	tester.Frame()
+	if !slices.Equal(changes, []string{"admin"}) || role.Peek() != "admin" {
+		test.Fatalf("expected OnChange([admin]) and role=admin, got changes=%v role=%q", changes, role.Peek())
+	}
+
+	// Re-selecting the already chosen option does not fire OnChange.
+	if err := tester.Click("Role"); err != nil {
+		test.Fatal(err)
+	}
+	tester.Frame()
+	if err := tester.Click("admin"); err != nil {
+		test.Fatal(err)
+	}
+	tester.Frame()
+	if len(changes) != 1 {
+		test.Fatalf("re-selecting current option fired OnChange: %v", changes)
+	}
+}

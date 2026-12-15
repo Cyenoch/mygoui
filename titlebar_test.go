@@ -6,6 +6,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Cyenoch/mygoicons/lucide"
 	kit "github.com/Cyenoch/mygoui"
@@ -499,4 +500,159 @@ func darkestPixelIn(img interface{ RGBAAt(x, y int) color.RGBA }, r ui.Rect) uin
 		}
 	}
 	return minL
+}
+
+func TestScaffoldAnimatedSidebarAndInspectorSpring(t *testing.T) {
+	for _, reduceMotion := range []bool{false, true} {
+		t.Run("reduceMotion="+func() string {
+			if reduceMotion {
+				return "true"
+			}
+			return "false"
+		}(), func(t *testing.T) {
+			appearance := kit.NewAppearance(false, kit.Neutral)
+			sidebarW := ui.NewSignal[float32](240)
+			sidebarCollapsed := ui.NewSignal(false)
+			inspectorW := ui.NewSignal[float32](220)
+			inspectorCollapsed := ui.NewSignal(false)
+			selected := ui.NewSignal("overview")
+
+			tester := ui.NewTesterWith(func() {
+				kit.KitProvider(appearance, func() {
+					kit.Scaffold(kit.ScaffoldOptions{
+						SidebarWidth:       sidebarW,
+						SidebarCollapsed:   sidebarCollapsed,
+						InspectorWidth:     inspectorW,
+						InspectorCollapsed: inspectorCollapsed,
+						StartBar: kit.TitleBarOptions{
+							Leading: func() { ui.Text("AppBrand") },
+						},
+						TitleBar: kit.TitleBarOptions{
+							Title: "Workspace",
+							Leading: func() {
+								kit.SidebarToggle(sidebarCollapsed, "Toggle sidebar", kit.Override{})
+							},
+						},
+						Sidebar: func() {
+							kit.Sidebar(selected, "Main nav", func() {
+								kit.SidebarItem("overview", "Overview", kit.SidebarItemOptions{
+									Icon:  lucide.LayoutGrid(),
+									Badge: "12",
+								})
+							}, s.Width(s.Fill), s.BorderWidth(0))
+						},
+						Content: func() {
+							ui.Box().BaseStyle(s.Width(s.Fill), s.Padding(16)).Children(func() {
+								ui.Text("Primary Canvas")
+							})
+						},
+						Inspector: func() {
+							ui.Box().BaseStyle(s.Width(s.Fill), s.Padding(16)).Children(func() {
+								ui.Text("Inspector Panel Details")
+							})
+						},
+					})
+				})
+			}, 1040, 600, ui.TesterOptions{ReduceMotion: reduceMotion})
+			checkRetained(t, tester)
+			tester.SetTitleBar(ui.TitleBar{Height: 38, Left: 78, Bottom: 30, ControlsLeft: 16})
+			tester.Frame()
+
+			if !reduceMotion {
+				// Drag sidebar divider from 240 to 268 and verify custom width is retained across collapse/expand.
+				tester.Drag(ui.Point{X: 240, Y: 280}, ui.Point{X: 268, Y: 280})
+				tester.Frame()
+				if math.Abs(float64(sidebarW.Peek()-268)) > 1 {
+					t.Fatalf("expected dragged sidebarW=268, got %v", sidebarW.Peek())
+				}
+			}
+
+			toggleOpen, ok := tester.Find("Toggle sidebar")
+			itemOpen, okItem := tester.Find("Overview")
+			badgeOpen, okBadge := tester.Find("12")
+			inspOpen, okInsp := tester.Find("Inspector Panel Details")
+			if !ok || !okItem || !okBadge || !okInsp {
+				t.Fatalf("missing initial scaffold elements: toggle=%v item=%v badge=%v insp=%v", ok, okItem, okBadge, okInsp)
+			}
+			itemHeightOpen := itemOpen.H
+
+			// Focus the sidebar tree inside sidebar, then collapse both panes.
+			if err := tester.Focus("Main nav"); err != nil {
+				t.Fatal(err)
+			}
+			sidebarCollapsed.Set(true)
+			inspectorCollapsed.Set(true)
+
+			if reduceMotion {
+				tester.Frame()
+				if tester.HasExactText("Overview") || tester.HasExactText("Inspector Panel Details") {
+					t.Fatalf("ReduceMotion=true did not hide collapsed panes immediately: %v", tester.Texts())
+				}
+				toggleAfter, _ := tester.Find("Toggle sidebar")
+				if toggleAfter.X < 78 {
+					t.Fatalf("ReduceMotion=true TitleBar LeadingInset did not clear 78px traffic lights: %v", toggleAfter)
+				}
+				tester.Advance(100 * time.Millisecond)
+				toggleLater, _ := tester.Find("Toggle sidebar")
+				if toggleLater != toggleAfter {
+					t.Fatalf("ReduceMotion=true continued spatial transition after first frame: %v -> %v", toggleAfter, toggleLater)
+				}
+				return
+			}
+
+			// Normal motion: advance to mid-animation frame (120ms).
+			tester.Advance(120 * time.Millisecond)
+			toggleMid, okMid := tester.Find("Toggle sidebar")
+			itemMid, okItemMid := tester.Find("Overview")
+			badgeMid, okBadgeMid := tester.Find("12")
+			inspMid, okInspMid := tester.Find("Inspector Panel Details")
+			if !okMid || !okItemMid || !okBadgeMid || !okInspMid {
+				t.Fatalf("expected panes visible mid-animation: toggle=%v item=%v badge=%v insp=%v",
+					okMid, okItemMid, okBadgeMid, okInspMid)
+			}
+			// Outer clip shrank (toggle shifted left), while inner sidebar slid flush with divider & kept single-line height.
+			if toggleMid.X >= toggleOpen.X || toggleMid.X <= 94 {
+				t.Fatalf("expected TitleBar toggle mid-transition between 94 and %.1f, got %.1f", toggleOpen.X, toggleMid.X)
+			}
+			if math.Abs(float64(itemMid.H-itemHeightOpen)) > 0.5 {
+				t.Fatalf("inner sidebar wrapped during collapse: itemH %.1f->%.1f", itemHeightOpen, itemMid.H)
+			}
+			// Because innerBox anchors InsetEnd(0), trailing badge shifts identically to the divider (never clipped at right).
+			toggleDelta := toggleOpen.X - toggleMid.X
+			badgeDelta := badgeOpen.X - badgeMid.X
+			if math.Abs(float64(toggleDelta-badgeDelta)) > 1.5 {
+				t.Fatalf("expected sidebar badge to slide flush with divider: toggleDelta=%.1f badgeDelta=%.1f",
+					toggleDelta, badgeDelta)
+			}
+			if inspMid.X <= inspOpen.X {
+				t.Fatalf("expected right inspector to slide outward during collapse: %.1f->%.1f", inspOpen.X, inspMid.X)
+			}
+			if tester.Focused("Main nav") {
+				t.Fatal("focus remained trapped inside collapsing sidebar")
+			}
+
+			// Settle completely closed.
+			tester.Advance(800 * time.Millisecond)
+			if tester.HasExactText("Overview") || tester.HasExactText("Inspector Panel Details") {
+				t.Fatalf("expected collapsed panes hidden after settle, texts=%v", tester.Texts())
+			}
+			toggleClosed, _ := tester.Find("Toggle sidebar")
+			if toggleClosed.X < 78 || toggleClosed.X > 120 {
+				t.Fatalf("expected TitleBar toggle to clear 78px traffic lights when closed, got %v", toggleClosed)
+			}
+
+			// Re-expand and confirm user-dragged 268px width is preserved.
+			sidebarCollapsed.Set(false)
+			inspectorCollapsed.Set(false)
+			tester.Advance(800 * time.Millisecond)
+			toggleRestored, _ := tester.Find("Toggle sidebar")
+			if math.Abs(float64(toggleRestored.X-toggleOpen.X)) > 1 {
+				t.Fatalf("expected restored sidebar width to match dragged width (toggle.X %.1f -> %.1f)",
+					toggleOpen.X, toggleRestored.X)
+			}
+			if !tester.HasExactText("Inspector Panel Details") {
+				t.Fatal("expected Inspector to re-appear on expand")
+			}
+		})
+	}
 }

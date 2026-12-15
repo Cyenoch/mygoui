@@ -2,7 +2,9 @@ package mygoui
 
 import (
 	"fmt"
+	"math"
 	"runtime"
+	"strconv"
 
 	"github.com/Cyenoch/mygoicons/lucide"
 	"github.com/egoist/mygo"
@@ -271,11 +273,11 @@ func TitleBar(options TitleBarOptions) ui.Element {
 		}
 		padStart := float32(16)
 		if startInset > 0 {
-			padStart = startInset + max(12, controlsStart)
+			padStart = max(16, startInset+max(12, controlsStart))
 		}
 		padEnd := float32(16)
 		if endInset > 0 {
-			padEnd = endInset + max(12, controlsEnd)
+			padEnd = max(16, endInset+max(12, controlsEnd))
 		}
 		padLeft, padRight := padStart, padEnd
 		if rtl {
@@ -432,6 +434,217 @@ var scaffoldShellFace = s.Of(
 	s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0),
 )
 
+type sidePaneEdge uint8
+
+const (
+	sidePaneStart sidePaneEdge = iota
+	sidePaneEnd
+)
+
+type sidePaneSpec struct {
+	Edge      sidePaneEdge
+	Width     *ui.Signal[float32]
+	Limits    ui.SplitLimits
+	Collapsed func() bool
+	Reset     float32
+	Render    func()
+}
+
+type sidePaneModel struct {
+	window            *ui.Context
+	tokens            func() Tokens
+	spec              sidePaneSpec
+	room              func() float32
+	openProgress      *ui.Animated
+	reduceMotion      func() bool
+	collapsed         func() bool
+	effectiveProgress func() float32
+	expandedW         func() float32
+	currentW          func() float32
+	settledClosed     func() bool
+}
+
+func newSidePaneModel(window *ui.Context, tokens func() Tokens, spec sidePaneSpec, room func() float32) *sidePaneModel {
+	reduceMotion := func() bool {
+		return window.Preferences().ReduceMotion || window.Instant()
+	}
+	collapsed := func() bool {
+		return spec.Collapsed != nil && spec.Collapsed()
+	}
+	openProgress := ui.AnimateTo(func() float32 {
+		if collapsed() {
+			return 0
+		}
+		return 1
+	}, defaults.Spring.Smooth)
+	effectiveProgress := func() float32 {
+		if reduceMotion() {
+			if collapsed() {
+				return 0
+			}
+			return 1
+		}
+		return min(max(openProgress.Get(), 0), 1)
+	}
+	expandedW := func() float32 {
+		total := float32(0)
+		if room != nil {
+			total = room()
+		}
+		return clampSplitPaneWidth(spec.Width.Get(), total, spec.Limits, spec.Edge == sidePaneEnd)
+	}
+	currentW := func() float32 {
+		p := effectiveProgress()
+		if p <= 0.001 {
+			return 0
+		}
+		if p >= 0.999 && !collapsed() {
+			return float32(math.Round(float64(expandedW())))
+		}
+		return float32(math.Round(float64(expandedW() * p)))
+	}
+	settledClosed := func() bool {
+		return collapsed() && effectiveProgress() <= 0.005
+	}
+	return &sidePaneModel{
+		window:            window,
+		tokens:            tokens,
+		spec:              spec,
+		room:              room,
+		openProgress:      openProgress,
+		reduceMotion:      reduceMotion,
+		collapsed:         collapsed,
+		effectiveProgress: effectiveProgress,
+		expandedW:         expandedW,
+		currentW:          currentW,
+		settledClosed:     settledClosed,
+	}
+}
+
+func (m *sidePaneModel) mount(fallbackFocus func()) {
+	anchorEdge := s.InsetEnd(0)
+	handlePos := s.InsetStart(func() float32 { return m.currentW() - 6 })
+	if m.spec.Edge == sidePaneEnd {
+		anchorEdge = s.InsetStart(0)
+		handlePos = s.InsetEnd(func() float32 { return m.currentW() - 6 })
+	}
+
+	var innerBox ui.Element
+	clipBox := ui.Box().BaseStyle(
+		s.Position(s.Relative), s.Overflow(s.Clip), s.NoShrink(true),
+		s.Height(s.Fill),
+	).Style(s.Width(m.currentW)).Hidden(m.settledClosed)
+
+	clipBox.Children(func() {
+		innerBox = ui.Box().BaseStyle(
+			s.Position(s.Absolute), s.Top(0), s.Bottom(0), anchorEdge,
+			s.NoShrink(true),
+		).Style(s.Width(m.expandedW), ui.LiveOpacity(func() float32 {
+			p := m.effectiveProgress()
+			if m.reduceMotion() {
+				if p <= 0.005 {
+					return 0
+				}
+				return 1
+			}
+			return min(1, max(0, p*1.15))
+		})).IgnoreInput(m.collapsed).AccessHidden(m.collapsed)
+		innerBox.Children(m.spec.Render)
+	})
+
+	ui.Watch(m.collapsed, func(now, prev bool) {
+		if now && !prev && innerBox.Valid() && innerBox.FocusWithin() && fallbackFocus != nil {
+			fallbackFocus()
+		}
+	})
+
+	divHandle := ui.Box().BaseStyle(
+		s.Position(s.Absolute), s.Top(0), s.Bottom(0),
+		s.Width(12), s.ZIndex(6), s.Cursor(s.CursorResizeEW),
+	).Style(handlePos).Focusable().Role(ui.RoleSplitter).Label("Divider").
+		Hidden(m.settledClosed).IgnoreInput(m.collapsed).AccessHidden(m.collapsed)
+
+	grip := newSplitGrip(m.window, m.tokens, divHandle)
+	ui.Effect(func() {
+		m.effectiveProgress()
+		divHandle.Repaint()
+	})
+	divHandle.OnHover(func(in bool) {
+		grip.hovered.Set(in)
+	})
+	divHandle.DrawOver(func(p *ui.Painter, r ui.Rect) {
+		paintSplitDivider(p, r, TokensOf(p.Theme()), false, 6, grip.progress(p), m.effectiveProgress(), grip.active.Peek(), true, false)
+	})
+
+	var dragFrom, dragPointer float32
+	var dragging bool
+	const splitStep float32 = 10
+	isEnd := m.spec.Edge == sidePaneEnd
+	setWidth := func(v float32) {
+		total := float32(0)
+		if m.room != nil {
+			total = m.room()
+		}
+		m.spec.Width.Set(clampSplitPaneWidth(v, total, m.spec.Limits, isEnd))
+	}
+	divHandle.OnPointer(func(ev ui.PointerEvent) {
+		if ev.Button != 0 && (ev.Kind == ui.PointerPress || ev.Kind == ui.PointerMove) {
+			return
+		}
+		switch ev.Kind {
+		case ui.PointerPress:
+			divHandle.Focus()
+			if ev.Clicks == 2 && m.spec.Reset > 0 {
+				setWidth(m.spec.Reset)
+				return
+			}
+			dragFrom, dragPointer, dragging = m.expandedW(), ev.Window.X, true
+			grip.active.Set(true)
+		case ui.PointerMove:
+			if !dragging {
+				return
+			}
+			d := ev.Window.X - dragPointer
+			if m.window.Direction() == ui.RightToLeft {
+				d = -d
+			}
+			if isEnd {
+				d = -d
+			}
+			setWidth(dragFrom + d)
+		case ui.PointerRelease, ui.PointerCancel:
+			dragging = false
+			grip.active.Set(false)
+		}
+	})
+	divHandle.OnKey(func(k ui.KeyEvent) bool {
+		if k.Mods != 0 {
+			return false
+		}
+		back, forth := ui.KeyLeft, ui.KeyRight
+		if m.window.Direction() == ui.RightToLeft {
+			back, forth = forth, back
+		}
+		toward := float32(1)
+		if isEnd {
+			toward = -1
+		}
+		switch k.Key {
+		case back:
+			setWidth(m.expandedW() - toward*splitStep)
+		case forth:
+			setWidth(m.expandedW() + toward*splitStep)
+		default:
+			return false
+		}
+		return true
+	})
+	lo := clampSplitPaneWidth(0, 0, m.spec.Limits, isEnd)
+	hi := clampSplitPaneWidth(max(m.spec.Limits.FirstMax+m.spec.Limits.SecondMax+1000, 1000), 0, m.spec.Limits, isEnd)
+	divHandle.Range(float64(lo), float64(hi), func() float64 { return float64(m.expandedW()) }).
+		Value(func() string { return strconv.FormatFloat(float64(m.expandedW()), 'f', 0, 64) })
+}
+
 // Scaffold builds an integrated desktop application shell. When FullWidthTitleBar is false and
 // Sidebar is provided, the sidebar extends into the title band with traffic-light clearance
 // while the content TitleBar smoothly yields or claims inset space as the sidebar collapses.
@@ -510,24 +723,49 @@ func Scaffold(options ScaffoldOptions) ui.Element {
 		})).
 		Style(options.Style...)
 
+	var focusSink ui.Element
+	focusContentFallback := func() {
+		if focusSink.Valid() {
+			focusSink.Focus()
+		}
+	}
+
 	renderContentBody := func() {
-		bodyWrap := func() {
-			ui.Column().BaseStyle(scaffoldShellFace).Children(options.Content)
+		bodyWrap := func(horizontal bool) {
+			face := s.Of(scaffoldShellFace, s.Grow(1), s.Overflow(s.Clip))
+			if horizontal {
+				face = s.Of(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.MinHeight(0), s.Overflow(s.Clip))
+			}
+			ui.Column().BaseStyle(face).Children(options.Content)
 		}
 		if options.Inspector == nil {
-			bodyWrap()
+			bodyWrap(false)
 			return
 		}
 		var inspectorCollapsed func() bool
 		if options.InspectorCollapsed != nil {
 			inspectorCollapsed = options.InspectorCollapsed.Get
 		}
-		SplitPane(inspectorW, SplitOptions{
-			Second:    true,
+		var inspRow ui.Element
+		inspRow = ui.Row().BaseStyle(s.Position(s.Relative), s.Direction(s.Horizontal), s.Align(s.Stretch), s.Width(s.Fill), s.Grow(1), s.MinWidth(0), s.MinHeight(0))
+		inspPane := newSidePaneModel(window, tokens, sidePaneSpec{
+			Edge:      sidePaneEnd,
+			Width:     inspectorW,
 			Limits:    inspectorLimits,
 			Collapsed: inspectorCollapsed,
-		}, bodyWrap, func() {
-			ui.Column().BaseStyle(scaffoldShellFace).Children(options.Inspector)
+			Reset:     defaultScaffoldInspector,
+			Render: func() {
+				ui.Column().BaseStyle(scaffoldShellFace).Children(options.Inspector)
+			},
+		}, func() float32 {
+			if inspRow.Valid() {
+				return inspRow.Size().Get().Width
+			}
+			return 0
+		})
+		inspRow.Children(func() {
+			bodyWrap(true)
+			inspPane.mount(focusContentFallback)
 		})
 	}
 
@@ -563,46 +801,79 @@ func Scaffold(options ScaffoldOptions) ui.Element {
 	}
 
 	return root.Children(func() {
+		ui.Box().Ref(&focusSink).BaseStyle(s.Position(s.Absolute), s.Size(0)).
+			TabStop(false).FocusRing(false).PassThrough(true).AccessHidden(true)
 		if options.FullWidthTitleBar {
 			bar := options.TitleBar
 			bar.Embedded = bar.Embedded || options.Embedded
 			bar.Span = SpanWindow
 			TitleBar(bar)
 			if options.Sidebar != nil {
-				SplitPane(sidebarW, SplitOptions{
+				var mainRow ui.Element
+				mainRow = ui.Row().BaseStyle(s.Position(s.Relative), s.Direction(s.Horizontal), s.Align(s.Stretch), s.Width(s.Fill), s.Grow(1), s.MinWidth(0), s.MinHeight(0))
+				sidebarPane := newSidePaneModel(window, tokens, sidePaneSpec{
+					Edge:      sidePaneStart,
+					Width:     sidebarW,
 					Limits:    sidebarLimits,
 					Collapsed: sidebarHidden,
-					Style:     []s.Attr{s.Grow(1), s.MinHeight(0)},
-				}, renderSidebarPane, renderContentBody)
+					Reset:     defaultScaffoldSidebarW,
+					Render:    renderSidebarPane,
+				}, func() float32 {
+					if mainRow.Valid() {
+						return mainRow.Size().Get().Width
+					}
+					return 0
+				})
+				mainRow.Children(func() {
+					sidebarPane.mount(focusContentFallback)
+					ui.Column().BaseStyle(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.MinHeight(0), s.Overflow(s.Clip)).Children(renderContentBody)
+				})
 			} else {
 				ui.Column().BaseStyle(s.Width(s.Fill), s.Grow(1), s.MinWidth(0), s.MinHeight(0)).Children(renderContentBody)
 			}
 		} else {
-			mainArea := func() {
+			if options.Sidebar != nil {
+				var mainRow ui.Element
+				mainRow = ui.Row().BaseStyle(s.Position(s.Relative), s.Direction(s.Horizontal), s.Align(s.Stretch), s.Width(s.Fill), s.Grow(1), s.MinWidth(0), s.MinHeight(0))
+				sidebarPane := newSidePaneModel(window, tokens, sidePaneSpec{
+					Edge:      sidePaneStart,
+					Width:     sidebarW,
+					Limits:    sidebarLimits,
+					Collapsed: sidebarHidden,
+					Reset:     defaultScaffoldSidebarW,
+					Render:    renderSidebarPane,
+				}, func() float32 {
+					if mainRow.Valid() {
+						return mainRow.Size().Get().Width
+					}
+					return 0
+				})
+				mainRow.Children(func() {
+					sidebarPane.mount(focusContentFallback)
+					ui.Column().BaseStyle(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.MinHeight(0), s.Overflow(s.Clip)).Children(func() {
+						bar := options.TitleBar
+						bar.Embedded = bar.Embedded || options.Embedded
+						bar.Span = SpanWindow
+						if bar.LeadingInset == nil {
+							bar.LeadingInset = func() float32 {
+								if isCompact() {
+									return 0
+								}
+								return sidebarPane.currentW()
+							}
+						}
+						TitleBar(bar)
+						ui.Column().BaseStyle(s.Width(s.Fill), s.Grow(1), s.MinWidth(0), s.MinHeight(0)).Children(renderContentBody)
+					})
+				})
+			} else {
 				ui.Column().BaseStyle(scaffoldShellFace).Children(func() {
 					bar := options.TitleBar
 					bar.Embedded = bar.Embedded || options.Embedded
 					bar.Span = SpanWindow
-					if bar.LeadingInset == nil && options.Sidebar != nil {
-						bar.LeadingInset = func() float32 {
-							if sidebarHidden() {
-								return 0
-							}
-							return sidebarW.Get()
-						}
-					}
 					TitleBar(bar)
 					ui.Column().BaseStyle(s.Width(s.Fill), s.Grow(1), s.MinWidth(0), s.MinHeight(0)).Children(renderContentBody)
 				})
-			}
-			if options.Sidebar != nil {
-				SplitPane(sidebarW, SplitOptions{
-					Limits:    sidebarLimits,
-					Collapsed: sidebarHidden,
-					Style:     []s.Attr{s.Grow(1), s.MinHeight(0)},
-				}, renderSidebarPane, mainArea)
-			} else {
-				mainArea()
 			}
 		}
 		if options.StatusBar != nil {

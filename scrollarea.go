@@ -32,7 +32,11 @@ type ScrollAreaOptions struct {
 	// it resolves to the opaque color behind the view. Leave it unset for
 	// images or gradients. Unset and translucent colors use a GPU ColorEffect
 	// that fades the content itself, revealing the background underneath.
-	FadeColor      s.Color
+	FadeColor s.Color
+	// FadeColorFunc dynamically supplies the opaque background color behind the
+	// view when a static s.Palette.* token is insufficient. When set, it takes
+	// precedence over FadeColor.
+	FadeColorFunc  func() s.Color
 	FollowEnd      bool
 	HideScrollbars bool
 	State          *ui.ScrollState
@@ -144,7 +148,11 @@ func scrollFade(el ui.Element, background func() s.Color, measure func() [4]floa
 // edge fades proportional to the remaining scroll distance. FadeEdges defaults
 // to 28 DIPs. A positive FadeSize also enables fading on its own.
 func ScrollArea(options ScrollAreaOptions, content func()) ui.Element {
-	return scrollArea(options, func() s.Color { return options.FadeColor }, content)
+	bg := options.FadeColorFunc
+	if bg == nil {
+		bg = func() s.Color { return options.FadeColor }
+	}
+	return scrollArea(options, bg, content)
 }
 
 func scrollArea(options ScrollAreaOptions, background func() s.Color, content func()) ui.Element {

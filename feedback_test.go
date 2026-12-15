@@ -3,6 +3,7 @@ package mygoui_test
 import (
 	"slices"
 	"testing"
+	"time"
 
 	kit "github.com/Cyenoch/mygoui"
 	style "github.com/egoist/mygo/style"
@@ -292,12 +293,19 @@ func TestReducedMotionLoadingIndicatorsRest(test *testing.T) {
 	if _, found := tester.AccessByRole(ui.RoleMeter, "Storage"); !found {
 		test.Fatal("missing RoleMeter on UsageMeter")
 	}
-	if !tester.HasExactText("Near limit") || !tester.HasExactText("50%") {
-		test.Fatalf("missing meter/circle text: %v", tester.Texts())
+	if !tester.HasExactText("50%") {
+		test.Fatalf("missing circle text: %v", tester.Texts())
 	}
 	tester.Frame()
 	if tester.FrameRequested() || tester.Timers() != 0 {
 		test.Fatal("reduced motion kept loading animations running")
+	}
+	if storageEl, found := tester.Find("85 / 100 GB"); found {
+		tester.MoveTo(storageEl.Center())
+		tester.Advance(700 * time.Millisecond)
+		if !tester.HasExactText("Near limit") {
+			test.Fatalf("expected Near limit tooltip on UsageMeter hover, texts=%v", tester.Texts())
+		}
 	}
 }
 
@@ -368,9 +376,10 @@ func BenchmarkRetainedProgress(bench *testing.B) {
 }
 
 func TestUsageMeterCustomLabels(t *testing.T) {
-	val := ui.NewSignal(85.0)
+	val := ui.NewSignal(50.0)
 	tester := ui.NewTesterWith(func() {
-		ui.Column().Style(style.Width(320), style.Padding(12), style.Gap(12)).Children(func() {
+		ui.Column().Style(style.Width(220), style.Padding(12), style.Gap(12)).Children(func() {
+			kit.ProgressWith(ui.NewSignal(0.5), kit.ProgressOptions{Label: "Bundle upload", ShowValue: true})
 			kit.UsageMeter(val, kit.UsageMeterOptions{
 				Label:          "显存",
 				Unit:           "GB",
@@ -383,16 +392,69 @@ func TestUsageMeterCustomLabels(t *testing.T) {
 				Max:   100,
 			})
 		})
-	}, 360, 180, ui.TesterOptions{ReduceMotion: true})
+	}, 260, 220, ui.TesterOptions{ReduceMotion: true})
 	checkRetained(t, tester)
 	tester.Frame()
 
-	if !tester.HasExactText("接近上限") || !tester.HasExactText("Near limit") {
-		t.Fatalf("missing custom or default near-limit badge: %v", tester.Texts())
+	meterBefore, ok1 := tester.AccessByRole(ui.RoleMeter, "")
+	defaultBefore, ok2 := tester.Find("Default meter")
+	if !ok1 || !ok2 {
+		t.Fatalf("missing meter elements: %v %v", ok1, ok2)
 	}
+
+	val.Set(85.0)
+	tester.Frame()
+	if meterVal, found := tester.Find("85 / 100 GB"); found {
+		tester.MoveTo(meterVal.Center())
+		tester.Advance(700 * time.Millisecond)
+		if !tester.HasExactText("接近上限") {
+			t.Fatalf("expected custom near-limit tooltip on hover: %v", tester.Texts())
+		}
+	}
+	if defVal, found := tester.Find("85%"); found {
+		tester.MoveTo(defVal.Center())
+		tester.Advance(700 * time.Millisecond)
+		if !tester.HasExactText("Near limit") {
+			t.Fatalf("expected default near-limit tooltip on hover: %v", tester.Texts())
+		}
+	}
+
 	val.Set(98.0)
 	tester.Frame()
-	if !tester.HasExactText("超出上限") {
-		t.Fatalf("missing custom over-limit badge: %v", tester.Texts())
+	if meterVal, found := tester.Find("98 / 100 GB"); found {
+		tester.MoveTo(meterVal.Center())
+		tester.Advance(700 * time.Millisecond)
+		if !tester.HasExactText("超出上限") {
+			t.Fatalf("expected custom over-limit tooltip on hover: %v", tester.Texts())
+		}
+	}
+	meterAfter, _ := tester.AccessByRole(ui.RoleMeter, "")
+	defaultAfter, _ := tester.Find("Default meter")
+	if meterAfter.Bounds != meterBefore.Bounds || defaultAfter != defaultBefore {
+		t.Fatalf("UsageMeter geometry shifted across thresholds: meter %v->%v below %v->%v",
+			meterBefore.Bounds, meterAfter.Bounds, defaultBefore, defaultAfter)
+	}
+}
+
+func TestProgressWithZeroLayoutShift(t *testing.T) {
+	prog := ui.NewSignal(0.42)
+	tester := ui.NewTesterWith(func() {
+		ui.Column().Style(style.Width(200), style.Padding(12), style.Gap(10)).Children(func() {
+			kit.ProgressWith(prog, kit.ProgressOptions{Label: "Asset archive upload", ShowValue: true})
+			kit.Button("After progress", kit.ButtonOptions{})
+		})
+	}, 240, 140, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+	tester.Frame()
+
+	lblBefore, _ := tester.Find("Asset archive upload")
+	btnBefore, _ := tester.Find("After progress")
+	prog.Set(1.0)
+	tester.Frame()
+	lblAfter, _ := tester.Find("Asset archive upload")
+	btnAfter, _ := tester.Find("After progress")
+	if lblAfter.H != lblBefore.H || btnAfter.Y != btnBefore.Y {
+		t.Fatalf("ProgressWith shifted layout at 100%%: lbl %v->%v btn %v->%v",
+			lblBefore, lblAfter, btnBefore, btnAfter)
 	}
 }

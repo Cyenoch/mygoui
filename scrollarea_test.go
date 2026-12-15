@@ -375,3 +375,31 @@ func TestScrollAreaOnlyCompositesOverflowingContent(t *testing.T) {
 		}
 	}
 }
+
+func TestScrollAreaFadeColorFuncTracksThemeSwitch(t *testing.T) {
+	appearance := kit.NewAppearance(false, kit.Neutral)
+	tester := ui.NewTesterWith(func() {
+		kit.KitProvider(appearance, func() {
+			tokens := kit.CurrentTokens()
+			kit.ScrollArea(kit.ScrollAreaOptions{
+				FadeEdges:     true,
+				FadeColorFunc: func() s.Color { return tokens().SurfaceMuted },
+				Style:         []s.Attr{s.Width(100), s.Height(80)},
+			}, func() {
+				ui.Box().Style(s.Width(100), s.Height(240), s.NoShrink(true), s.Background(s.RGB(255, 0, 0)))
+			})
+		})
+	}, 100, 80, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+
+	for _, dark := range []bool{false, true, false} {
+		appearance.Dark.Set(dark)
+		tester.Frame()
+		tester.Frame()
+		want := kit.Palette(dark, kit.Neutral).SurfaceMuted
+		got := tester.Image().RGBAAt(50, 79)
+		if math.Abs(float64(got.R)-float64(want.R)) > 3 || math.Abs(float64(got.G)-float64(want.G)) > 3 || math.Abs(float64(got.B)-float64(want.B)) > 3 {
+			t.Fatalf("dark=%v: expected FadeColorFunc bottom fade %v, got %v", dark, want, got)
+		}
+	}
+}

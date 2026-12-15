@@ -156,11 +156,11 @@ func InlineEdit(value *ui.Signal[string], options InlineEditOptions) ui.Element 
 		minH = ControlHeights.Medium
 	}
 
-	root := ui.Column().BaseStyle(s.MinWidth(0), s.Gap(4)).Style(options.Style...)
+	root := ui.Column().BaseStyle(s.MinWidth(0)).Style(options.Style...)
 	return root.Children(func() {
 		ui.Show(isEditing, func() {
 			shell := ui.Row().Group().BaseStyle(
-				shellBoxFace, s.MinHeight(minH), s.Padding(0, 6, 0, 10), s.Gap(6),
+				shellBoxFace, s.MinHeight(minH), s.Padding(0, 10), s.Gap(8),
 			).Style(s.Dynamic(func() s.Attr {
 				t := tokens()
 				invalid := phase.Get() == InlineError
@@ -200,21 +200,6 @@ func InlineEdit(value *ui.Signal[string], options InlineEditOptions) ui.Element 
 						commitEdit(false)
 					}
 				})
-				if options.ShowActions {
-					ui.ButtonBase().KeepFocus().Label("Save").
-						BaseStyle(shellIconButtonFace, s.Size(26), s.Radius(Radii.Pill)).
-						Style(s.Dynamic(func() s.Attr {
-							t := tokens()
-							return s.Of(s.Background(t.Foreground), s.TextColor(t.Background))
-						})).
-						OnClick(func() { commitEdit(true) }).
-						Children(func() { ui.Icon(lucide.Check()).BaseStyle(s.Size(13)).AccessHidden(true) })
-					ui.ButtonBase().KeepFocus().Label("Cancel").
-						BaseStyle(shellIconButtonFace, s.Size(26), s.Radius(Radii.Pill)).
-						Style(s.Dynamic(func() s.Attr { return shellIconColors(tokens()) })).
-						OnClick(func() { cancelEdit(true) }).
-						Children(func() { ui.Icon(lucide.X()).BaseStyle(s.Size(13)).AccessHidden(true) })
-				}
 			})
 		}, func() {
 			btn := ui.ButtonBase().Group().Role(ui.RoleButton).Ref(&displayBtn).Label(ariaLabel).
@@ -245,7 +230,7 @@ func InlineEdit(value *ui.Signal[string], options InlineEditOptions) ui.Element 
 						return v
 					}
 					return placeholder
-				}).BaseStyle(fontAttr, s.SingleLine(true), s.MinWidth(0)).
+				}).BaseStyle(fontAttr, s.SingleLine(true), s.Grow(1), s.MinWidth(0)).
 					Style(s.TextColor(func() s.Color {
 						t := tokens()
 						if value.Get() == "" {
@@ -262,9 +247,41 @@ func InlineEdit(value *ui.Signal[string], options InlineEditOptions) ui.Element 
 			})
 		})
 
-		ui.Show(func() bool { return errMsg.Get() != "" }, func() {
-			ui.Text(errMsg).BaseStyle(s.FontSize(TypeScale.XS), s.Padding(0, 4)).
-				Style(s.TextColor(func() s.Color { return tokens().Danger }))
+		ui.Show(func() bool {
+			return errMsg.Get() != "" || (options.ShowActions && isEditing())
+		}, func() {
+			ui.AttachTo(root, ui.Placement{Side: ui.SideBottom, Align: s.Start, Offset: 4}, func(panel ui.Element) {
+				panel.BaseStyle(
+					s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8),
+					s.Padding(4, 6), s.Radius(Radii.Control), s.BorderWidth(1),
+				).Style(s.Dynamic(func() s.Attr {
+					t := tokens()
+					return s.Of(s.Background(t.SurfaceRaised), s.BorderColor(t.Border), t.Shadows.RaisedAttr())
+				}))
+				ui.Show(func() bool { return errMsg.Get() != "" }, func() {
+					ui.Text(errMsg).BaseStyle(s.FontSize(TypeScale.XS), s.Padding(0, 4), s.SingleLine(true)).
+						Style(s.TextColor(func() s.Color { return tokens().Danger }))
+				})
+				if options.ShowActions {
+					ui.Show(isEditing, func() {
+						ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4)).Children(func() {
+							ui.ButtonBase().KeepFocus().Label("Save").
+								BaseStyle(shellIconButtonFace, s.Size(26), s.Radius(Radii.Pill)).
+								Style(s.Dynamic(func() s.Attr {
+									t := tokens()
+									return s.Of(s.Background(t.Foreground), s.TextColor(t.Background))
+								})).
+								OnClick(func() { commitEdit(true) }).
+								Children(func() { ui.Icon(lucide.Check()).BaseStyle(s.Size(13)).AccessHidden(true) })
+							ui.ButtonBase().KeepFocus().Label("Cancel").
+								BaseStyle(shellIconButtonFace, s.Size(26), s.Radius(Radii.Pill)).
+								Style(s.Dynamic(func() s.Attr { return shellIconColors(tokens()) })).
+								OnClick(func() { cancelEdit(true) }).
+								Children(func() { ui.Icon(lucide.X()).BaseStyle(s.Size(13)).AccessHidden(true) })
+						})
+					})
+				}
+			})
 		})
 	})
 }
@@ -436,7 +453,7 @@ func ShortcutRecorder(value *ui.Signal[ui.KeyShortcut], options ShortcutRecorder
 
 	shell := ui.Row().Group().BaseStyle(
 		shellBoxFace, s.Position(s.Relative), s.MinWidth(210),
-		s.Padding(0, 8, 0, 12), s.Gap(8),
+		s.Padding(0, 34, 0, 12), s.Gap(8),
 	).Style(s.Dynamic(func() s.Attr {
 		t := tokens()
 		border := t.BorderStrong
@@ -543,27 +560,32 @@ func ShortcutRecorder(value *ui.Signal[ui.KeyShortcut], options ShortcutRecorder
 		})
 
 		ui.Show(func() bool { return !options.Disabled && (recording.Get() || !value.Get().IsZero()) }, func() {
-			var clearBtn ui.Element
-			clearBtn = ui.ButtonBase().Ref(&clearBtn).KeepFocus().
-				Label(func() string {
-					if recording.Get() {
-						return "Cancel recording"
-					}
-					return "Clear shortcut"
-				}).
-				BaseStyle(shellIconButtonFace, s.Size(24), s.Radius(Radii.Pill), s.ZIndex(2)).
-				Style(s.Dynamic(func() s.Attr { return shellIconColors(tokens()) })).
-				OnClick(func() {
-					if recording.Peek() {
-						// Moving focus away from the native recorder triggers its clean stop() + captureKeys(false).
-						clearBtn.Focus()
-						return
-					}
-					value.Set(ui.KeyShortcut{})
-					nativeRec.Focus()
+			ui.Box().PassThrough(true).BaseStyle(
+				s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.InsetEnd(6),
+				s.Align(s.Center), s.Justify(s.Center), s.ZIndex(2),
+			).Children(func() {
+				var clearBtn ui.Element
+				clearBtn = ui.ButtonBase().Ref(&clearBtn).KeepFocus().
+					Label(func() string {
+						if recording.Get() {
+							return "Cancel recording"
+						}
+						return "Clear shortcut"
+					}).
+					BaseStyle(shellIconButtonFace, s.Size(24), s.Radius(Radii.Pill)).
+					Style(s.Dynamic(func() s.Attr { return shellIconColors(tokens()) })).
+					OnClick(func() {
+						if recording.Peek() {
+							// Moving focus away from the native recorder triggers its clean stop() + captureKeys(false).
+							clearBtn.Focus()
+							return
+						}
+						value.Set(ui.KeyShortcut{})
+						nativeRec.Focus()
+					})
+				clearBtn.Children(func() {
+					ui.Icon(lucide.X()).BaseStyle(s.Size(13)).AccessHidden(true)
 				})
-			clearBtn.Children(func() {
-				ui.Icon(lucide.X()).BaseStyle(s.Size(13)).AccessHidden(true)
 			})
 		})
 	})

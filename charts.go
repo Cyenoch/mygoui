@@ -170,18 +170,70 @@ func chartShell(
 	return root
 }
 
-func chartHeaderReadout(text func() string, tokens func() Tokens) {
-	ui.Box().BaseStyle(
-		s.Padding(3, 10), s.Radius(Radii.Pill), s.BorderWidth(1), s.NoShrink(true),
-	).Hidden(func() bool { return text() == "" }).
-		Style(s.Dynamic(func() s.Attr {
-			t := tokens()
-			return s.Of(s.Background(t.SurfaceMuted), s.BorderColor(t.BorderSubtle))
-		})).
-		Children(func() {
-			ui.Text(text).BaseStyle(s.FontSize(TypeScale.XS), s.FontWeight(TypeScale.LabelWeight), s.FontFeatures("tnum"), s.NoWrap(true)).
-				Style(s.TextColor(func() s.Color { return tokens().Foreground }))
-		})
+type chartTooltipSeries struct {
+	Key   string
+	Label string
+	Color func(Tokens) s.Color
+}
+
+func chartSeriesTooltipOverride(
+	hoverIdx *ui.Signal[int],
+	hidden *ui.Signal[map[string]bool],
+	allSeries []chartTooltipSeries,
+	pointLabel func(int) string,
+	pointValue func(int, string) string,
+	tokens func() Tokens,
+) Override {
+	return Override{
+		Style: []s.Attr{
+			s.Direction(s.Vertical), s.Align(s.Start),
+			s.Padding(8, 12), s.Gap(4), s.Radius(Radii.Control),
+			s.MaxWidth(280),
+			s.Dynamic(func() s.Attr {
+				t := tokens()
+				return s.Of(
+					s.Background(t.SurfaceRaised),
+					s.BorderColor(t.Border),
+					s.TextColor(t.Foreground),
+					t.Shadows.FloatingAttr(),
+				)
+			}),
+		},
+		Content: Slot{
+			Render: func() ui.Element {
+				return ui.Column().BaseStyle(s.Gap(4), s.MinWidth(110)).
+					Children(func() {
+						ui.Show(func() bool { return hoverIdx.Get() < 0 }, func() {
+							ui.Text("← / → to inspect").BaseStyle(s.FontSize(TypeScale.XS), s.SingleLine(true)).
+								Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
+						}, func() {
+							ui.Text(func() string {
+								return pointLabel(hoverIdx.Get())
+							}).BaseStyle(s.FontSize(TypeScale.XS), s.FontWeight(TypeScale.LabelWeight), s.SingleLine(true)).
+								Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+							for _, sr := range allSeries {
+								series := sr
+								ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Width(s.Fill), s.Gap(10)).
+									Hidden(func() bool { return hidden.Get()[series.Key] }).
+									Children(func() {
+										ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6), s.MinWidth(0)).Children(func() {
+											ui.Box().BaseStyle(s.Size(7), s.Radius(Radii.Pill), s.NoShrink(true)).
+												Style(s.Background(func() s.Color { return series.Color(tokens()) })).
+												AccessHidden(true)
+											ui.Text(series.Label).BaseStyle(s.FontSize(TypeScale.XS), s.SingleLine(true)).
+												Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
+										})
+										ui.Text(func() string {
+											return pointValue(hoverIdx.Get(), series.Key)
+										}).BaseStyle(s.FontSize(TypeScale.XS), s.FontWeight(TypeScale.LabelWeight), s.FontFeatures("tnum"), s.NoShrink(true)).
+											Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+									})
+							}
+						})
+					})
+			},
+		},
+	}
 }
 
 func chartLegendRow(items []chartLegendItem, hidden *ui.Signal[map[string]bool], onToggle func(key string), tokens func() Tokens) {
@@ -436,13 +488,19 @@ func LineChart(data []LinePoint, series []LineSeries, options LineChartOptions) 
 	}
 
 	seriesColorIdx := make(map[string]int, len(series))
+	tooltipSeries := make([]chartTooltipSeries, len(series))
 	for i, sr := range series {
-		seriesColorIdx[sr.Key] = i
+		idx := i
+		sSpec := sr
+		seriesColorIdx[sSpec.Key] = idx
+		tooltipSeries[i] = chartTooltipSeries{
+			Key:   sSpec.Key,
+			Label: sSpec.Label,
+			Color: func(t Tokens) s.Color { return chartSeriesColor(sSpec.Color, idx, t) },
+		}
 	}
 
-	return chartShell(options.Title, options.Subtitle, label, func() {
-		chartHeaderReadout(hoverSummary, tokens)
-	}, options.Style, tokens, func() {
+	return chartShell(options.Title, options.Subtitle, label, nil, options.Style, tokens, func() {
 		if len(data) == 0 || len(series) == 0 {
 			chartEmptyFrame(height, "No series data", tokens)
 			return
@@ -489,9 +547,30 @@ func LineChart(data []LinePoint, series []LineSeries, options LineChartOptions) 
 					Label:    label,
 					Describe: describeAt,
 				})
-				TooltipWith(area, hoverSummary, TooltipOptions{
+				TooltipWith(area, func() string {
+					if s := hoverSummary(); s != "" {
+						return s
+					}
+					return label
+				}, TooltipOptions{
 					FollowsPointer: true,
 					FollowAxes:     []s.Axis{s.Horizontal},
+					Override: chartSeriesTooltipOverride(
+						hoverIdx, hidden, tooltipSeries,
+						func(i int) string {
+							if i < 0 || i >= n {
+								return ""
+							}
+							return data[i].Label
+						},
+						func(i int, key string) string {
+							if i < 0 || i >= n {
+								return ""
+							}
+							return fmtDatum(data[i].Values[key])
+						},
+						tokens,
+					),
 				})
 
 				area.Draw(func(p *ui.Painter, r ui.Rect) {
@@ -746,13 +825,19 @@ func BarChart(data []BarDatum, options BarChartOptions) ui.Element {
 	}
 
 	seriesColorIdx := make(map[string]int, len(series))
+	tooltipSeries := make([]chartTooltipSeries, len(series))
 	for i, sr := range series {
-		seriesColorIdx[sr.Key] = i
+		idx := i
+		sSpec := sr
+		seriesColorIdx[sSpec.Key] = idx
+		tooltipSeries[i] = chartTooltipSeries{
+			Key:   sSpec.Key,
+			Label: sSpec.Label,
+			Color: func(t Tokens) s.Color { return chartSeriesColor(sSpec.Color, idx, t) },
+		}
 	}
 
-	return chartShell(options.Title, options.Subtitle, label, func() {
-		chartHeaderReadout(hoverSummary, tokens)
-	}, options.Style, tokens, func() {
+	return chartShell(options.Title, options.Subtitle, label, nil, options.Style, tokens, func() {
 		if len(data) == 0 {
 			chartEmptyFrame(height, "No bar data", tokens)
 			return
@@ -796,9 +881,30 @@ func BarChart(data []BarDatum, options BarChartOptions) ui.Element {
 				Label:    label,
 				Describe: describeAt,
 			})
-			TooltipWith(area, hoverSummary, TooltipOptions{
+			TooltipWith(area, func() string {
+				if s := hoverSummary(); s != "" {
+					return s
+				}
+				return label
+			}, TooltipOptions{
 				FollowsPointer: true,
 				FollowAxes:     []s.Axis{s.Horizontal},
+				Override: chartSeriesTooltipOverride(
+					hoverIdx, hidden, tooltipSeries,
+					func(i int) string {
+						if i < 0 || i >= len(data) {
+							return ""
+						}
+						return data[i].Label
+					},
+					func(i int, key string) string {
+						if i < 0 || i >= len(data) {
+							return ""
+						}
+						return fmtBarVal(valueAt(data[i], key))
+					},
+					tokens,
+				),
 			})
 
 			area.Draw(func(p *ui.Painter, r ui.Rect) {
@@ -1203,11 +1309,11 @@ func DonutChart(data []DonutSlice, options DonutChartOptions) ui.Element {
 									chartToggleHiddenKey(hidden, sliceItem.Key, len(data))
 								}).
 								Children(func() {
-									ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.MinWidth(0)).Children(func() {
+									ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.Grow(1), s.MinWidth(0)).Children(func() {
 										ui.Box().BaseStyle(s.Size(9), s.Radius(Radii.Pill), s.NoShrink(true)).
 											Style(s.Background(func() s.Color { return chartSeriesColor(sliceItem.Color, idx, tokens()) })).
 											AccessHidden(true)
-										ui.Text(sliceItem.Label).BaseStyle(s.FontSize(TypeScale.XS), s.FontWeight(TypeScale.LabelWeight), s.NoWrap(true))
+										ui.Text(sliceItem.Label).BaseStyle(s.FontSize(TypeScale.XS), s.FontWeight(TypeScale.LabelWeight), s.SingleLine(true), s.MinWidth(0))
 									})
 									ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6), s.NoShrink(true)).Children(func() {
 										ui.Text(fmtVal(sliceItem.Value)).BaseStyle(s.FontSize(TypeScale.XS), s.FontFeatures("tnum")).
@@ -1856,9 +1962,7 @@ func ActivityHeatmap(days []ActivityDay, options ActivityHeatmapOptions) ui.Elem
 
 	summaryText := fmt.Sprintf("%s %s in %s", formatGroupedFloat(float64(model.total), 0, true), heatmapNoun(model.total, unit), period)
 
-	return chartShell(options.Title, "", label, func() {
-		chartHeaderReadout(hoverReadout, tokens)
-	}, options.Style, tokens, func() {
+	return chartShell(options.Title, "", label, nil, options.Style, tokens, func() {
 		if len(model.cells) == 0 {
 			chartEmptyFrame(136, "No activity data", tokens)
 			return
@@ -1989,7 +2093,12 @@ func ActivityHeatmap(days []ActivityDay, options ActivityHeatmapOptions) ui.Elem
 						return false
 					})
 
-					TooltipWith(grid, hoverReadout, TooltipOptions{
+					TooltipWith(grid, func() string {
+						if s := hoverReadout(); s != "" {
+							return s
+						}
+						return summaryText
+					}, TooltipOptions{
 						FollowsPointer: true,
 					})
 
@@ -2071,25 +2180,25 @@ func ActivityHeatmap(days []ActivityDay, options ActivityHeatmapOptions) ui.Elem
 
 		ui.Row().BaseStyle(
 			s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween),
-			s.Width(s.Fill), s.Gap(12), s.Wrap(true),
+			s.Width(s.Fill), s.Gap(12),
 		).Children(func() {
 			ui.Text(func() string {
 				if lvl := activeHighlight(); lvl >= 0 {
 					return levelRangeText(lvl)
 				}
 				return "Hover or click cells to inspect activity"
-			}).BaseStyle(s.FontSize(TypeScale.XS), s.FontFeatures("tnum")).
+			}).BaseStyle(s.FontSize(TypeScale.XS), s.FontFeatures("tnum"), s.Grow(1), s.MinWidth(0), s.SingleLine(true)).
 				Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
 
 			ui.Row().Role(ui.RoleGroup).Label("Activity intensity scale").
-				BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4)).
+				BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.NoShrink(true)).
 				Children(func() {
 					ui.Text("Less").BaseStyle(s.FontSize(11)).
 						Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
 					for lvl := range 5 {
 						level := lvl
 						isPinned := func() bool { return pinnedLevel.Get() == level }
-						ui.ButtonBase().Role(ui.RoleButton).Label(fmt.Sprintf("Activity level %d", level)).
+						swatch := ui.ButtonBase().Role(ui.RoleButton).Label(fmt.Sprintf("Activity level %d", level)).
 							Checked(isPinned).
 							BaseStyle(
 								s.Size(14), s.Radius(3.5), s.BorderWidth(1), s.Cursor(s.CursorPointer),
@@ -2116,6 +2225,7 @@ func ActivityHeatmap(days []ActivityDay, options ActivityHeatmapOptions) ui.Elem
 									pinnedLevel.Set(level)
 								}
 							})
+						TooltipWith(swatch, levelRangeText(level), TooltipOptions{})
 					}
 					ui.Text("More").BaseStyle(s.FontSize(11)).
 						Style(s.TextColor(func() s.Color { return tokens().TextMuted }))

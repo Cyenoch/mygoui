@@ -374,14 +374,14 @@ func TestChipGroupCheckIconAndRadioCardsMeta(t *testing.T) {
 	}, 400, 320, ui.TesterOptions{ReduceMotion: true})
 	checkRetained(t, tester)
 
-	// Selected chip widens when selected (leading 14px check + 6px gap) and uses AccentBorder (not purple Focus).
+	// Selected chip keeps identical width (0px layout shift) and switches to AccentSubtle fill.
 	selChip, _ := tester.Find("Design")
 	wSelected := selChip.W
 	design.Set(false)
 	tester.Frame()
 	unselChip, _ := tester.Find("Design")
-	if math.Abs(float64(wSelected-unselChip.W-20)) > 2 {
-		t.Fatalf("selected chip did not allocate 14px check + 6px gap: selected=%v unselected=%v", wSelected, unselChip.W)
+	if wSelected != unselChip.W {
+		t.Fatalf("chip width changed on toggle: selected=%v unselected=%v", wSelected, unselChip.W)
 	}
 
 	// RadioCards renders Meta and Description, and selected card uses Control.On border.
@@ -497,5 +497,58 @@ func TestTabsAndSegmentedSlidingIndicator(t *testing.T) {
 			checkColor(t, tester, int(codeBounds.X)+6, int(codeBounds.Y)+6, tokens.Surface)
 			checkColor(t, tester, int(weekBounds.X)+6, int(weekBounds.Y)+6, tokens.Surface)
 		})
+	}
+}
+
+func TestRadioCardsAndChipGroupZeroLayoutShift(t *testing.T) {
+	plan := ui.NewSignal(0)
+	c1 := ui.NewSignal(false)
+	c2 := ui.NewSignal(false)
+	c3 := ui.NewSignal(false)
+	c4 := ui.NewSignal(false)
+	tester := ui.NewTesterWith(func() {
+		ui.Column().Style(s.Width(280), s.Padding(12), s.Gap(12)).Children(func() {
+			kit.ChipGroup("Tags", []kit.ToggleItem{
+				{Choice: kit.Choice{Label: "Backend"}, On: c1},
+				{Choice: kit.Choice{Label: "Frontend"}, On: c2},
+				{Choice: kit.Choice{Label: "Security"}, On: c3},
+				{Choice: kit.Choice{Label: "Infra"}, On: c4},
+			})
+			kit.RadioCards(plan, kit.Choices{Label: "Plans", Items: []kit.Choice{
+				{Label: "Starter", Description: "For small projects", Meta: "$0"},
+				{Label: "Pro", Description: "Unlimited workspaces", Meta: "$24"},
+			}})
+		})
+	}, 320, 340, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+	tester.Frame()
+
+	chipsBefore, ok1 := tester.AccessByRole(ui.RoleGroup, "Tags")
+	infraBefore, ok2 := tester.Find("Infra")
+	proBefore, ok3 := tester.Find("Pro")
+	starterBefore, ok4 := tester.Find("Starter")
+	if !ok1 || !ok2 || !ok3 || !ok4 {
+		t.Fatalf("missing elements: %v %v %v %v", ok1, ok2, ok3, ok4)
+	}
+
+	// Toggle multiple chips across wrapped rows and switch RadioCards selection.
+	c1.Set(true)
+	c2.Set(true)
+	c3.Set(true)
+	c4.Set(true)
+	plan.Set(1)
+	tester.Frame()
+
+	chipsAfter, _ := tester.AccessByRole(ui.RoleGroup, "Tags")
+	infraAfter, _ := tester.Find("Infra")
+	proAfter, _ := tester.Find("Pro")
+	starterAfter, _ := tester.Find("Starter")
+	if chipsAfter.Bounds != chipsBefore.Bounds || infraAfter != infraBefore {
+		t.Fatalf("ChipGroup geometry shifted on toggle: group %v->%v infra %v->%v",
+			chipsBefore.Bounds, chipsAfter.Bounds, infraBefore, infraAfter)
+	}
+	if starterAfter.H != starterBefore.H || proAfter.Y != proBefore.Y || proAfter.H != proBefore.H {
+		t.Fatalf("RadioCards geometry shifted on selection: starter %v->%v pro %v->%v",
+			starterBefore, starterAfter, proBefore, proAfter)
 	}
 }
