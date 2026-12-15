@@ -7,7 +7,6 @@ import (
 	"testing"
 	"testing/synctest"
 
-	"github.com/Cyenoch/mygoui/internal/gallery/iconmatch"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -20,14 +19,10 @@ func TestDynamicShapes(t *testing.T) {
 			p.Icons[fmt.Sprintf("item-%d", i)] = iconData{Body: `<circle cx="8" cy="8" r="6"/>`}
 		}
 		index := p.index()
-		ids := append([]string{"empty"}, index.ids[300:370]...)
-		var mounted *ui.Signal[bool]
+		mounted := ui.NewSignal(true)
 		var v *iconStudio
-		var filter *ui.Signal[[]string]
 		tt := ui.NewTester(func() {
-			filter = ui.NewSignalFunc(index.ids, nil)
-			v = &iconStudio{iconIndex: index, window: ui.Current(), panel: ui.NewSignal(browseIcons), state: &galleryState{iconID: ui.NewSignal("item-1")}, results: ui.NewMemoFunc(func() iconResults { return iconResults{ids: filter.Get()} }, nil)}
-			mounted = ui.NewSignal(true)
+			v = &iconStudio{iconIndex: index, window: ui.Current(), panel: ui.NewSignal(browseIcons), state: &galleryState{iconID: ui.NewSignal("")}}
 			ui.Show(mounted.Get, v.setupShapes)
 		}, 390, 844)
 		defer tt.Close()
@@ -36,71 +31,119 @@ func TestDynamicShapes(t *testing.T) {
 		if v.shapes.Peek().phase != shapeCold {
 			t.Fatal("browsing started indexing")
 		}
-		v.panel.Set(drawIcons)
+		last := len(index.ids) - 1
+		v.state.iconID.Set(index.ids[last])
 		frame()
-		if v.shapes.Peek().phase != shapeTooLarge {
-			t.Fatal("oversized collection was truncated")
+		frame()
+		frame()
+		first := v.shapes.Peek()
+		if first.phase != shapeIndexing || first.done == 0 || len(first.index.Similar(last, nil)) == 0 {
+			t.Fatalf("inspector missed first batch: %+v", first)
 		}
-		filter.Set(ids)
+		committed := first.index.ReadyCount()
+		v.pauseShapes()
 		frame()
-		frame()
-		v.panel.Set(browseIcons)
-		frame()
-		frame()
-		if v.shapes.Peek().phase != shapeCold || tt.FrameRequested() || tt.Timers() != 0 {
-			t.Fatal("did not cancel")
+		paused := v.shapes.Peek()
+		if paused.phase != shapePaused || paused.done != committed || paused.index.ReadyCount() != committed {
+			t.Fatalf("stale batch committed: %+v", paused)
 		}
-		run := func(wantRaster bool) {
+		v.startShapes()
+		if v.shapes.Peek().index != first.index {
+			t.Fatal("resume discarded progress")
+		}
+		run := func(cached bool) {
 			t.Helper()
-			raster := false
-			for range 256 {
+			for range 512 {
 				frame()
 				st := v.shapes.Peek()
-				switch st.phase {
-				case shapeRasterizing:
-					raster = true
-				case shapeReady:
-					if raster != wantRaster || st.skipped != 1 {
-						t.Fatalf("raster %v, skipped %d", raster, st.skipped)
-					}
-					d, err := p.draw(ids[1])
-					if err != nil {
-						t.Fatal(err)
-					}
-					img := iconmatch.Alpha(d.svg.Image(96, 96, nil))
-					hits := st.index.Match(&img, nil)
-					if len(hits) == 0 || st.ids[hits[0]] != ids[1] {
-						t.Fatal(hits)
+				if cached && st.phase == shapeIndexing {
+					t.Fatal("cache hit rasterized again")
+				}
+				if st.phase == shapeReady {
+					if st.done != len(index.ids) || st.index.Skipped() != 1 {
+						t.Fatalf("incomplete index: %+v", st)
 					}
 					return
-				case shapeFailed:
+				}
+				if st.phase == shapeFailed {
 					t.Fatal(st.message)
 				}
 			}
-			t.Fatal("indexing did not settle")
+			t.Fatal("index did not settle")
 		}
-		v.panel.Set(drawIcons)
-		run(true)
-		v.panel.Set(browseIcons)
-		frame()
-		v.panel.Set(drawIcons)
 		run(false)
+		frame()
+		mounted.Set(false)
+		frame()
+		mounted.Set(true)
+		run(true)
+		mounted.Set(false)
+		frame()
 		index.digest = "changed"
-		v.panel.Set(browseIcons)
+		mounted.Set(true)
 		frame()
-		v.panel.Set(drawIcons)
-		run(true)
-		ids = ids[:len(ids)-1]
-		filter.Set(ids)
-		run(true)
-		filter.Set(index.ids[:4000])
 		frame()
+		if v.shapes.Peek().phase != shapeIndexing {
+			t.Fatal("snapshot change reused stale shapes")
+		}
 		mounted.Set(false)
 		for range 4 {
 			frame()
 		}
 		if v.shapes.Peek().phase != shapeCold || tt.FrameRequested() || tt.Timers() != 0 {
 			t.Fatal("shape work survived collection unmount")
+		}
+	})
+}
+
+func TestLiveDrawingScope(t *testing.T) {
+	isolateIcons(t)
+	synctest.Test(t, func(t *testing.T) {
+		p := &iconPack{Prefix: "test", Icons: map[string]iconData{}}
+		for i := range 512 {
+			p.Icons[fmt.Sprintf("item-%03d", i)] = iconData{Body: `<circle cx="8" cy="8" r="5"/>`}
+		}
+		c := p.index()
+		var v *iconStudio
+		var query *ui.Signal[string]
+		tt := ui.NewTester(func() {
+			query = ui.NewSignal("")
+			v = &iconStudio{iconIndex: c, window: ui.Current(), state: &galleryState{iconID: ui.NewSignal("")}, panel: ui.NewSignal(drawIcons), edits: ui.NewSignal(0), stroke: ui.NewSignal(""), dynamic: map[string]iconPreview{}}
+			v.results = ui.NewMemoFunc(func() iconResults { return c.filter(query.Get(), "", nil) }, nil)
+			v.setupShapes()
+			v.drawPanel()
+		}, 390, 844)
+		defer tt.Close()
+		tt.Frame()
+		pad, ok := tt.Find("Drawing canvas")
+		if !ok {
+			t.Fatal("canvas missing before first batch")
+		}
+		tt.Press(pad.Center(), 0)
+		tt.Release(pad.Center())
+		for range 10 {
+			synctest.Wait()
+			tt.Frame()
+			if _, ok := tt.Find("Match item-000"); ok {
+				break
+			}
+		}
+		st := v.shapes.Peek()
+		if _, ok := tt.Find("Match item-000"); !ok || st.phase != shapeIndexing {
+			t.Fatal("no partial results")
+		}
+		query.Set("item-111")
+		tt.Frame()
+		if _, ok := tt.Find("Match item-111"); !ok {
+			t.Fatal("filtered match missing")
+		}
+		if _, ok := tt.Find("Match item-000"); ok {
+			t.Fatal("match outside filter")
+		}
+		query.Set("")
+		tt.Frame()
+		if _, ok := tt.Find("Match item-000"); !ok || v.shapes.Peek().index != st.index {
+			t.Fatal("filter discarded index")
 		}
 	})
 }

@@ -68,7 +68,7 @@ func TestSketchSearch(t *testing.T) {
 	if got := index.Match(&b.Pixels, func(i int) bool { return i < 2 }); len(got) != 2 {
 		t.Fatal(got)
 	}
-	if got := index.Similar(0); len(got) < 6 || slices.Contains(got, 0) {
+	if got := index.Similar(0, nil); len(got) < 6 || slices.Contains(got, 0) {
 		t.Fatal(got)
 	}
 }
@@ -108,5 +108,55 @@ func TestBoard(t *testing.T) {
 	b.Clear()
 	if b.Pixels != (Raster{}) {
 		t.Fatal("not cleared")
+	}
+}
+
+func TestIncrementalMatchesCanonicalOrder(t *testing.T) {
+	const count = 40
+	digest := lucidemeta.CanonicalDigest()
+	full, err := Open(Embedded, lucidemeta.Count(), digest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	full.Step(count)
+	live := NewDynamic(count, digest)
+	live.Append(nil, nil)
+	for i := count - 1; i >= 0; i-- {
+		d := Descriptor(Embedded[headerSize+i*65:])
+		live.Append([]int{i, i}, []Descriptor{d, {}})
+		if live.ReadyCount() != count-i {
+			t.Fatal("duplicate advanced progress")
+		}
+		if i == count-2 && !slices.Equal(live.Similar(i, nil), []int{count - 1}) {
+			t.Fatal("first batch not searchable")
+		}
+	}
+	var b Board
+	b.Begin(Point{12, 15}, 3, false)
+	b.End(Point{78, 65})
+	include := func(i int) bool { return i%2 == 0 }
+	if !slices.Equal(full.Match(&b.Pixels, include), live.Match(&b.Pixels, include)) || !slices.Equal(full.Similar(2, include), live.Similar(2, include)) {
+		t.Fatal("arrival order affected ranking")
+	}
+	if !slices.Equal(live.Bytes()[headerSize:], Embedded[headerSize:headerSize+count*65]) {
+		t.Fatal("wrong cache order")
+	}
+}
+
+func TestLiveRanking(t *testing.T) {
+	var b Board
+	b.Begin(Point{12, 15}, 3, false)
+	b.End(Point{78, 65})
+	idx := NewDynamic(40, lucidemeta.CanonicalDigest())
+	var rank Ranking
+	for i := 39; i >= 0; i-- {
+		idx.Append([]int{i}, []Descriptor{Descriptor(Embedded[headerSize+(i%11)*65:])})
+		if !slices.Equal(rank.Match(idx, &b.Pixels, nil), idx.Match(&b.Pixels, nil)) {
+			t.Fatalf("stale or unstable top 12 after %d", i)
+		}
+	}
+	b.Clear()
+	if len(rank.Match(idx, &b.Pixels, nil)) > 0 {
+		t.Fatal("clearing left stale matches")
 	}
 }

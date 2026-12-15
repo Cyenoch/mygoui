@@ -144,6 +144,14 @@ func (p *iconPack) resolve(id string) (iconData, error) {
 	}
 }
 func (p *iconPack) draw(id string) (drawing, error) {
+	d, err := p.sanitized(id)
+	if err != nil {
+		return drawing{}, err
+	}
+	return d.parse()
+}
+
+func (p *iconPack) sanitized(id string) (drawing, error) {
 	ic, err := p.resolve(id)
 	if err != nil {
 		return drawing{}, err
@@ -155,7 +163,7 @@ func (p *iconPack) draw(id string) (drawing, error) {
 		return fallback
 	}
 	box := viewBox{value(ic.Left, 0), value(ic.Top, 0), value(ic.Width, 16), value(ic.Height, 16)}
-	d, err := safeDrawing(ic.Body, box, p.Info.Palette)
+	d, err := sanitizeDrawing(ic.Body, box, p.Info.Palette)
 	if err != nil {
 		return drawing{}, err
 	}
@@ -170,7 +178,7 @@ func (p *iconPack) draw(id string) (drawing, error) {
 	if a.angle == 0 && a.x == 1 && a.y == 1 {
 		return d, nil
 	}
-	return d.styled(a).parse()
+	return d.styled(a), nil
 }
 func (p *iconPack) variant(id string) string {
 	if len(p.Prefixes)+len(p.Suffixes) == 0 {

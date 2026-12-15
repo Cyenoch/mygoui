@@ -180,6 +180,14 @@ func (n *svgNode) check(ids map[string]*svgNode, depth int, budget *int) error {
 	return nil
 }
 func safeDrawing(body string, box viewBox, palette bool) (drawing, error) {
+	d, err := sanitizeDrawing(body, box, palette)
+	if err != nil {
+		return drawing{}, err
+	}
+	return d.parse()
+}
+
+func sanitizeDrawing(body string, box viewBox, palette bool) (drawing, error) {
 	if len(body) > maxDrawing || box.width <= 0 || box.height <= 0 || box.width > 1e5 || box.height > 1e5 || math.Abs(box.left) > 1e5 || math.Abs(box.top) > 1e5 {
 		return drawing{}, errors.New("invalid icon size")
 	}
@@ -310,7 +318,7 @@ func safeDrawing(body string, box viewBox, palette bool) (drawing, error) {
 		d.stroke = ""
 	}
 	d.raw = box.document(clean.String(), 0)
-	return d.parse()
+	return d, nil
 }
 func (d drawing) parse() (drawing, error) {
 	svg, err := ui.ParseSVG([]byte(d.raw))

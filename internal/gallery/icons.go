@@ -46,6 +46,7 @@ type iconStudio struct {
 	edits              *ui.Signal[int]
 	shapes             *ui.Signal[shapeState]
 	startShapes        func()
+	pauseShapes        func()
 }
 
 func renderIconGrid(g *galleryState, c *iconIndex, store iconStore) {

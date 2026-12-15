@@ -6,6 +6,7 @@ import (
 	"errors"
 	"image"
 	"math"
+	"slices"
 )
 
 //go:generate go run -tags iconmatch_generate generate.go
@@ -33,6 +34,8 @@ func Header(count int, digest string) []byte {
 type Index struct {
 	data    []byte
 	rows    [][2]feature
+	ready   []bool
+	order   []int
 	offset  int
 	skipped int
 }
@@ -41,7 +44,7 @@ func Open(data []byte, count int, digest string) (*Index, error) {
 	if len(data) != headerSize+count*len(Descriptor{}) || string(data[:headerSize]) != string(Header(count, digest)) {
 		return nil, errors.New("shape file version or Lucide catalog mismatch")
 	}
-	return &Index{data: data[headerSize:], rows: make([][2]feature, count)}, nil
+	return newIndex(data, count), nil
 }
 
 // Describe fits the ink to the inner 14 cells, limiting stretch on thin strokes.
@@ -88,52 +91,84 @@ type feature struct {
 	norm, edgeNorm, total, ratio int
 }
 
-// Step expands a bounded batch. Only publish the index once Step returns true.
+func newIndex(data []byte, count int) *Index {
+	return &Index{data: data, rows: make([][2]feature, count), ready: make([]bool, count), order: make([]int, 0, count)}
+}
+
+func NewDynamic(count int, digest string) *Index {
+	data := make([]byte, headerSize+count*len(Descriptor{}))
+	copy(data, Header(count, digest))
+	return newIndex(data, count)
+}
+
+func (idx *Index) Bytes() []byte    { return idx.data }
+func (idx *Index) ReadyCount() int  { return len(idx.order) }
+func (idx *Index) Ready(i int) bool { return idx.ready[i] }
+func (idx *Index) Skipped() int     { return idx.skipped }
+
+func (idx *Index) descriptor(i int) *Descriptor {
+	return (*Descriptor)(idx.data[headerSize+i*len(Descriptor{}):])
+}
+
+// Append keeps canonical positions even when workers return out of order.
+func (idx *Index) Append(indices []int, descriptors []Descriptor) {
+	for j, i := range indices {
+		if !idx.ready[i] {
+			*idx.descriptor(i) = descriptors[j]
+			idx.Expand(i)
+		}
+	}
+}
+
+func (idx *Index) Expand(i int) {
+	if idx.ready[i] {
+		return
+	}
+	d := *idx.descriptor(i)
+	if d == (Descriptor{}) {
+		idx.skipped++
+	} else {
+		idx.rows[i] = [2]feature{expand(d, false), expand(d, true)}
+	}
+	idx.ready[i] = true
+	idx.order = append(idx.order, i)
+}
+
+// Step expands a bounded batch from an existing MGIS file.
 func (idx *Index) Step(n int) bool {
 	end := min(idx.offset+n, len(idx.rows))
 	for ; idx.offset < end; idx.offset++ {
-		d := Descriptor(idx.data[idx.offset*65:])
-		if d == (Descriptor{}) {
-			idx.skipped++
-			continue
-		}
-		idx.rows[idx.offset] = [2]feature{expand(d, false), expand(d, true)}
+		idx.Expand(idx.offset)
 	}
-	return idx.offset == len(idx.rows)
+	return len(idx.order) == len(idx.rows)
 }
-
-func (idx *Index) Skipped() int { return idx.skipped }
 
 func expand(d Descriptor, shifted bool) feature {
 	f := feature{ratio: int(int8(d[64]))}
 	// Second alignment closes a one-cell gap at the center of each axis.
-	var raw [256]byte
-	for i := range raw {
-		j := i
-		if shifted {
-			if x := i % 16; x > 7 && x < 15 {
-				j++
+	// Two zero-padded cells on each side keep the kernel branch-free.
+	var raw [20]byte
+	var tmp [20 * 16]byte
+	for y := range 16 {
+		sy := y
+		if shifted && y > 7 && y < 15 {
+			sy++
+		}
+		for x := range 16 {
+			sx := x
+			if shifted && x > 7 && x < 15 {
+				sx++
 			}
-			if y := i / 16; y > 7 && y < 15 {
-				j += 16
-			}
+			v := d[sy*4+sx/4] >> (sx % 4 * 2) & 3
+			raw[x+2] = v
+			f.total += int(v)
 		}
-		raw[i] = d[j/4] >> (j % 4 * 2) & 3
-		f.total += int(raw[i])
-	}
-	// Separable [1 2 3 2 1] kernel with zero padding.
-	var tmp [256]byte
-	for i, v := range raw {
-		x := i % 16
-		for k := max(-2, -x); k <= min(2, 15-x); k++ {
-			tmp[i+k] += v * byte(3-max(k, -k))
+		for x := range 16 {
+			tmp[(y+2)*16+x] = raw[x] + 2*raw[x+1] + 3*raw[x+2] + 2*raw[x+3] + raw[x+4]
 		}
 	}
-	for i, v := range tmp {
-		y := i / 16
-		for k := max(-2, -y); k <= min(2, 15-y); k++ {
-			f.pixels[i+16*k] += v * byte(3-max(k, -k))
-		}
+	for i := range f.pixels {
+		f.pixels[i] = tmp[i] + 2*tmp[i+16] + 3*tmp[i+32] + 2*tmp[i+48] + tmp[i+64]
 	}
 	for i, v := range f.pixels {
 		f.norm += int(v) * int(v)
@@ -164,41 +199,56 @@ func (q *feature) score(f *feature) int {
 	return int(int64(gray)*100000/int64(q.norm*f.norm)) + int(int64(edge)*40000/int64(q.edgeNorm*f.edgeNorm)) - 4*aspect*aspect - min(10000, 35*max(ink, -ink))
 }
 
+// Ranking scores only newly published rows for an unchanged query and filter.
+// Each view owns one ranking and resets it when its filter changes.
+type Ranking struct {
+	query       Descriptor
+	scores, ids [12]int
+	n, scanned  int
+}
+
 func (idx *Index) Match(img *Raster, include func(int) bool) []int {
+	return new(Ranking).Match(idx, img, include)
+}
+func (r *Ranking) Match(idx *Index, img *Raster, include func(int) bool) []int {
 	d := img.Describe()
 	if d == (Descriptor{}) {
 		return nil
 	}
+	if d != r.query {
+		*r = Ranking{query: d}
+	}
 	q := expand(d, false)
-	return idx.top(&q, include, 12)
+	return r.top(idx, &q, include, 12)
 }
-
-func (idx *Index) Similar(i int) []int {
+func (idx *Index) Similar(i int, include func(int) bool) []int {
+	return new(Ranking).Similar(idx, i, include)
+}
+func (r *Ranking) Similar(idx *Index, i int, include func(int) bool) []int {
 	if idx.rows[i][0].total == 0 {
 		return nil
 	}
-	return idx.top(&idx.rows[i][0], func(j int) bool { return j != i }, 6)
+	return r.top(idx, &idx.rows[i][0], func(j int) bool { return j != i && (include == nil || include(j)) }, 6)
 }
-
-func (idx *Index) top(q *feature, include func(int) bool, k int) []int {
-	var scores, ids [12]int
-	n := 0
-	for i := range idx.rows {
-		if idx.rows[i][0].total == 0 || include != nil && !include(i) {
-			continue
-		}
+func (r *Ranking) top(idx *Index, q *feature, include func(int) bool, k int) []int {
+	for _, i := range idx.order[r.scanned:] {
 		row := &idx.rows[i]
-		score := max(q.score(&row[0]), q.score(&row[1])-1200)
-		if n == k && score <= scores[n-1] {
+		if row[0].total == 0 || include != nil && !include(i) {
 			continue
 		}
-		n = min(k, n+1)
-		pos := n - 1
-		for pos > 0 && scores[pos-1] < score {
-			scores[pos], ids[pos] = scores[pos-1], ids[pos-1]
+		score := max(q.score(&row[0]), q.score(&row[1])-1200)
+		pos := r.n
+		for pos > 0 && (r.scores[pos-1] < score || r.scores[pos-1] == score && r.ids[pos-1] > i) {
 			pos--
 		}
-		scores[pos], ids[pos] = score, i
+		if pos == k {
+			continue
+		}
+		r.n = min(k, r.n+1)
+		copy(r.scores[pos+1:r.n], r.scores[pos:])
+		copy(r.ids[pos+1:r.n], r.ids[pos:])
+		r.scores[pos], r.ids[pos] = score, i
 	}
-	return ids[:n]
+	r.scanned = len(idx.order)
+	return slices.Clone(r.ids[:r.n])
 }
