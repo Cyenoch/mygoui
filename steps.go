@@ -142,9 +142,18 @@ func stepMarker(index int, state func() StepStatus, tokens func() Tokens) ui.Ele
 	})
 }
 
-func stepTextColumn(item StepItem, state func() StepStatus, tokens func() Tokens) {
-	ui.Column().BaseStyle(s.Gap(2), s.MinWidth(0)).Children(func() {
-		ui.Text(item.Title).BaseStyle(s.FontSize(TypeScale.SM), s.FontWeight(TypeScale.LabelWeight), s.NoWrap(true)).
+func stepTextColumn(item StepItem, state func() StepStatus, centered bool, tokens func() Tokens) {
+	colAttrs := s.Of(s.Gap(2), s.MinWidth(0))
+	textAlign := s.Start
+	if centered {
+		colAttrs = s.Of(colAttrs, s.Align(s.Center))
+		textAlign = s.Center
+	}
+	ui.Column().BaseStyle(colAttrs).Children(func() {
+		ui.Text(item.Title).BaseStyle(
+			s.FontSize(TypeScale.SM), s.FontWeight(TypeScale.LabelWeight),
+			s.NoWrap(true), s.TextAlign(textAlign),
+		).
 			Style(s.TextColor(func() s.Color {
 				t := tokens()
 				switch state() {
@@ -157,10 +166,10 @@ func stepTextColumn(item StepItem, state func() StepStatus, tokens func() Tokens
 				}
 			}))
 		if detail := item.Error; detail != "" {
-			ui.Text(detail).BaseStyle(s.FontSize(TypeScale.XS), s.LineHeight(1.35)).
+			ui.Text(detail).BaseStyle(s.FontSize(TypeScale.XS), s.LineHeight(1.35), s.TextAlign(textAlign)).
 				Style(s.TextColor(func() s.Color { return tokens().Danger }))
 		} else if item.Description != "" {
-			ui.Text(item.Description).BaseStyle(s.FontSize(TypeScale.XS), s.LineHeight(1.35)).
+			ui.Text(item.Description).BaseStyle(s.FontSize(TypeScale.XS), s.LineHeight(1.35), s.TextAlign(textAlign)).
 				Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
 		}
 	})
@@ -257,7 +266,7 @@ func Steps[V IntValue](items []StepItem, current V, options StepsOptions) ui.Ele
 						padBottom = 2
 					}
 					vTextBox := ui.Box().BaseStyle(s.Grow(1), s.MinWidth(0), s.Padding(6, 0, padBottom, 0)).Children(func() {
-						stepTextColumn(item, state, tokens)
+						stepTextColumn(item, state, false, tokens)
 					})
 					if options.OnSelect != nil {
 						vTextBox.OnClick(func() {
@@ -270,23 +279,30 @@ func Steps[V IntValue](items []StepItem, current V, options StepsOptions) ui.Ele
 				continue
 			}
 
-			colAttrs := s.Of(s.Direction(s.Vertical), s.Align(s.Start), s.Gap(6), s.MinWidth(0))
-			if !last {
-				colAttrs = s.Of(colAttrs, s.Grow(1))
-			} else {
-				colAttrs = s.Of(colAttrs, s.NoShrink(true))
-			}
-			ui.Column().BaseStyle(colAttrs).Children(func() {
-				ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Width(s.Fill), s.MinWidth(0)).Children(func() {
-					wrapSelectable(func() { stepMarker(idx, state, tokens) })
-					makeConnector(false)
-				})
-				padEnd := float32(12)
-				if last {
-					padEnd = 0
+			makeHorizontalHalf := func(visible bool, edgeIdx int) {
+				if !visible {
+					ui.Box().BaseStyle(s.Grow(1), s.Basis(0), s.MinWidth(4)).AccessHidden(true)
+					return
 				}
-				textBox := ui.Box().BaseStyle(s.Padding(0, padEnd, 0, 3)).Children(func() {
-					stepTextColumn(item, state, tokens)
+				ui.Box().BaseStyle(s.Height(2), s.Grow(1), s.Basis(0), s.MinWidth(8)).
+					Style(s.Background(func() s.Color {
+						t := tokens()
+						if resolveStepState(edgeIdx, readCurrent(), items[edgeIdx]) == StepCompleted {
+							return t.Control.On
+						}
+						return t.Border
+					})).
+					AccessHidden(true)
+			}
+
+			ui.Column().BaseStyle(s.Direction(s.Vertical), s.Align(s.Center), s.Grow(1), s.Basis(0), s.Gap(6), s.MinWidth(0)).Children(func() {
+				ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Width(s.Fill), s.Gap(3), s.MinWidth(0)).Children(func() {
+					makeHorizontalHalf(idx > 0, idx-1)
+					wrapSelectable(func() { stepMarker(idx, state, tokens) })
+					makeHorizontalHalf(!last, idx)
+				})
+				textBox := ui.Box().BaseStyle(s.Padding(0, 4)).Children(func() {
+					stepTextColumn(item, state, true, tokens)
 				})
 				if options.OnSelect != nil {
 					textBox.OnClick(func() {

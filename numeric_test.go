@@ -1,6 +1,7 @@
 package mygoui_test
 
 import (
+	"math"
 	"strconv"
 	"testing"
 	"time"
@@ -285,5 +286,76 @@ func TestSliderAndRatingAnimationsAndAmberGhostPreview(test *testing.T) {
 			test.Fatalf("reduceMotion=%v: expected dimmed amber ghost on star 2, got RGBA %v (full amber %v)",
 				reduceMotion, star2, tokens.Tones.Amber)
 		}
+	}
+}
+
+func TestNumberInputSymmetricButtonsAndCenteredAffix(test *testing.T) {
+	tokens := kit.Palette(false, kit.Blue)
+	for _, tc := range []struct {
+		name   string
+		width  float32
+		prefix string
+		suffix string
+	}{
+		{name: "narrow_suffix", width: 116, suffix: "px"},
+		{name: "wide_prefix_suffix", width: 180, prefix: "$", suffix: "k"},
+	} {
+		test.Run(tc.name, func(t *testing.T) {
+			val := ui.NewSignal(24.0)
+			tester := ui.NewTesterWith(func() {
+				kit.ThemeScope(tokens.Theme(), func() {
+					ui.Column().Style(style.Padding(16)).Children(func() {
+						kit.NumberInput(val, kit.NumberOptions{
+							Label:  "Pad",
+							Min:    0,
+							Max:    100,
+							Step:   2,
+							Prefix: tc.prefix,
+							Suffix: tc.suffix,
+							Style:  []style.Attr{style.Width(tc.width)},
+						})
+					})
+				})
+			}, 260, 100, ui.TesterOptions{ReduceMotion: true})
+			checkRetained(t, tester)
+
+			dec, ok1 := tester.Find("Decrease")
+			inc, ok2 := tester.Find("Increase")
+			ed, ok3 := tester.Find("Pad")
+			if !ok1 || !ok2 || !ok3 {
+				t.Fatalf("missing number input controls: dec=%v inc=%v ed=%v", ok1, ok2, ok3)
+			}
+			// Shell starts at padding x=16 with exact width tc.width; verify top/bottom borders and symmetric insets.
+			shell := ui.Rect{X: 16, Y: dec.Y - 5, W: tc.width, H: 44}
+			checkColor(t, tester, int(shell.Center().X), int(shell.Y), tokens.BorderStrong)
+			checkColor(t, tester, int(shell.Center().X), int(shell.Y+shell.H)-1, tokens.BorderStrong)
+			if dec.W != 34 || inc.W != 34 || dec.H != 34 || inc.H != 34 {
+				t.Fatalf("step buttons not uniform 34x34: dec=%v inc=%v", dec, inc)
+			}
+			leftInset := dec.X - shell.X
+			rightInset := (shell.X + shell.W) - (inc.X + inc.W)
+			if math.Abs(float64(leftInset-rightInset)) > 0.5 || rightInset < 4.5 || inc.X+inc.W > shell.X+shell.W-4 {
+				t.Fatalf("asymmetric or clipped step buttons: leftInset=%.1f rightInset=%.1f shell=%v dec=%v inc=%v",
+					leftInset, rightInset, shell, dec, inc)
+			}
+
+			// Measure combined [Prefix] [Value] [Suffix] span and assert it is centered inside the shell.
+			spanLeft, spanRight := ed.X, ed.X+ed.W
+			if tc.prefix != "" {
+				if pr, ok := tester.Find(tc.prefix); ok {
+					spanLeft = min(spanLeft, pr.X)
+				}
+			}
+			if tc.suffix != "" {
+				if sf, ok := tester.Find(tc.suffix); ok {
+					spanRight = max(spanRight, sf.X+sf.W)
+				}
+			}
+			midCenter := (spanLeft + spanRight) / 2
+			if math.Abs(float64(midCenter-shell.Center().X)) > 2.5 {
+				t.Fatalf("affix+value group not centered: midCenter=%.1f shellCenter=%.1f (span=%.1f..%.1f)",
+					midCenter, shell.Center().X, spanLeft, spanRight)
+			}
+		})
 	}
 }

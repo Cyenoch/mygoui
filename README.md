@@ -1,39 +1,44 @@
-# mygoui
+<div align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/logo-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="./docs/assets/logo-light.svg" />
+    <img alt="MyGo UI" src="./docs/assets/logo-light.svg" width="280" />
+  </picture>
 
-Native, retained-mode Go UI component kit built on [`github.com/egoist/mygo`](https://github.com/egoist/mygo) (`v1.0.0-beta.13`), targeting macOS, Windows, Linux, and WebAssembly.
+  <p><strong>Native, retained-mode Go UI kit for macOS, Windows, Linux, and WebAssembly.</strong></p>
 
-Design system, visual tokens, interaction choreography, and 3-column gallery architecture are **deeply inspired by [uiarc](https://uiarc.dev/)** ([`kuratlielia/uiarc`](https://github.com/kuratlielia/uiarc)).
+  <p>
+    <a href="https://cyenoch.github.io/mygoui/">Live Gallery</a>
+    ·
+    <a href="https://cyenoch.github.io/mygoui/#/icons">Icons Studio</a>
+    ·
+    <a href="./CHANGELOG.md">Changelog</a>
+    ·
+    <a href="https://github.com/Cyenoch/mygoui/releases">Releases</a>
+    ·
+    <a href="https://pkg.go.dev/github.com/Cyenoch/mygoui">Go Reference</a>
+  </p>
 
-- **Live WebAssembly Gallery**: https://cyenoch.github.io/mygoui/
-- **Native Desktop Gallery**: `go run ./cmd/gallery`
+  <p>
+    <a href="https://pkg.go.dev/github.com/Cyenoch/mygoui"><img alt="Go Reference" src="https://pkg.go.dev/badge/github.com/Cyenoch/mygoui.svg" /></a>
+    <a href="https://github.com/Cyenoch/mygoui/releases"><img alt="Release" src="https://img.shields.io/github/v/release/Cyenoch/mygoui?sort=semver&color=5FA8D3" /></a>
+    <a href="./LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-52B256.svg" /></a>
+  </p>
+</div>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/gallery-dark.png" />
-  <source media="(prefers-color-scheme: light)" srcset="./docs/assets/gallery-light.png" />
-  <img alt="mygoui 3-column component gallery" src="./docs/assets/gallery-light.png" width="100%" />
-</picture>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/screens-dark.png" />
-  <source media="(prefers-color-scheme: light)" srcset="./docs/assets/screens-light.png" />
-  <img alt="mygoui full desktop application screens" src="./docs/assets/screens-light.png" width="100%" />
-</picture>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/charts-dark.png" />
-  <source media="(prefers-color-scheme: light)" srcset="./docs/assets/charts-light.png" />
-  <img alt="mygoui native data visualization charts" src="./docs/assets/charts-light.png" width="100%" />
-</picture>
+<p align="center">
+  <img alt="MyGo UI component mosaic in Light and Dark themes" src="./docs/assets/hero-showcase.png" width="100%" />
+</p>
 
 ---
 
-## Installation
+## Install
 
 ```sh
 go get github.com/Cyenoch/mygoui@latest
 ```
 
-Requires Go `1.27.3` or newer.
+Requires Go `1.27.3` or newer. Zero-CGO builds powered by [`github.com/egoist/mygo`](https://github.com/egoist/mygo).
 
 ## Quick Start
 
@@ -41,6 +46,8 @@ Requires Go `1.27.3` or newer.
 package main
 
 import (
+	"log"
+
 	kit "github.com/Cyenoch/mygoui"
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
@@ -48,76 +55,66 @@ import (
 )
 
 func main() {
-	appearance := kit.NewAppearance(false, kit.Neutral)
-	opts := kit.WindowOptions(kit.WindowChrome{
-		Title:      "App",
-		Width:      1040,
-		Height:     720,
-		Appearance: appearance,
-		Content: ui.View(func() {
-			count := ui.NewSignal(0)
-			kit.KitProvider(appearance, func() {
-				kit.Scaffold(kit.ScaffoldOptions{
-					TitleBar: kit.TitleBarOptions{
-						Title:    "Workspace",
-						Trailing: func() { kit.ThemeSwitch(appearance, kit.Override{}) },
-					},
-					Content: func() {
-						kit.Surface(func() {
-							kit.AnimatedCounter(count, kit.AnimatedCounterOptions{Label: "Requests"})
-							kit.Button("Increment", kit.ButtonOptions{Variant: kit.Primary}).
-								OnClick(func() { count.Set(count.Peek() + 1) })
-						}, s.Padding(24), s.Gap(16))
-					},
-				})
-			})
-		}),
+	app := kit.NewAppearance(false, kit.Neutral)
+	chrome := kit.WindowChrome{
+		Title: "MyGo UI", Width: 960, Height: 640,
+		Appearance: app,
+		Content:    ui.View(func() { counterView(app) }),
+	}
+	mygo.App.WhenReady(func() {
+		mygo.NewWindow(kit.WindowOptions(chrome))
 	})
-	mygo.Run(opts)
+	log.Fatal(mygo.App.Run())
+}
+
+func counterView(app *kit.Appearance) {
+	count := ui.NewSignal(0.0)
+	kit.KitProvider(app, func() {
+		counterCard(app, count)
+	})
+}
+
+func counterCard(app *kit.Appearance, count *ui.Signal[float64]) {
+	btn := kit.ButtonOptions{Variant: kit.Primary}
+	ctr := kit.AnimatedCounterOptions{Label: "Requests"}
+	inc := func() { count.Set(count.Peek() + 1) }
+	kit.Surface(func() {
+		kit.ThemeSwitch(app, kit.Override{})
+		kit.AnimatedCounter(count, ctr)
+		kit.Button("Increment", btn).OnClick(inc)
+	}, s.Padding(24), s.Gap(16))
 }
 ```
 
-## Run the Gallery Locally
+## Capabilities
 
-Browse all **113 documented components**, **14 Web & Desktop blocks**, **6 interactive desktop screens**, and **2,174 Lucide icons**:
+- **113 Documented Components (50+ Core Primitives)** — Light/Dark Oklab-calibrated palettes, 8 accent ramps, controls, pickers, 10k-row virtualized `DataTable` / `TreeTable`, overlays, developer viewers (`CodeBlock`, `DiffViewer`, `JSONViewer`, `LogViewer`), and GPU-accelerated `ui/chart` visualizations (`LineChart`, `BarChart`, `DonutChart`, `Gauge`, `Sparkline`, `ActivityHeatmap`).
+- **22 Interactive Blocks** — Composed analytics KPIs, cohort retention matrices, subscription & pricing calculators, kanban drag-and-drop boards, code review panels, and release readiness gates.
+- **12 Full Screens** — End-to-end desktop and mobile workspace views (including `19.5:9` phone preview frames) built purely from `MyGo UI` primitives.
+- **273-Set Icons Studio** — On-demand Iconify collection browser with **Draw to Match** sketch search, visually similar neighbors, high-contrast checkerboard plates, multi-format copy/export, and offline bilingual Lucide search.
+- **Desktop + Web/WASM Single-Repo Delivery** — Cross-compile native apps for macOS, Windows, and Linux alongside a static WebAssembly bundle from one Go codebase.
+
+## Running the Gallery
+
+Press **Cmd/Ctrl+K** inside the Gallery to jump across components, blocks, screens, and theme presets.
 
 ```sh
-# Desktop app (native window & integrated custom titlebar)
+# Native desktop window with custom integrated TitleBar
 go run ./cmd/gallery
 
 # Static WebAssembly bundle
-GOFLAGS='-gcflags=github.com/Cyenoch/mygoui/...=-l' go tool mygo build -platform web -o "$PWD/dist" ./cmd/gallery
+GOFLAGS='-gcflags=github.com/Cyenoch/mygoui/...=-l' \
+  go tool mygo build -platform web -o "$PWD/dist" ./cmd/gallery
 go run ./cmd/webdist -dir "$PWD/dist/web"
 python3 -m http.server 8080 --directory dist/web
 ```
 
-Press **Cmd/Ctrl+K** inside the Gallery to search components, blocks, accents, and actions. Use **Appearance** in the titlebar to switch light/dark theme, accent palette (`Neutral` through `Rose`), density, reveal effect, or `ReduceMotion`.
+## Attribution
 
-**Icons Studio** loads 273 Iconify sets on demand, with cross-set search and exports, Draw to Match, visually similar icons, and offline Chinese and English search for Lucide.
-
-## Capabilities Overview
-
-- **Tokens & Theming**: Light/Dark calibrated Oklab/OKLCH palette ramps, 12-step neutral scale, `Radii`, `Shadows`, `TypeScale`, `ControlTokens`, `MotionTokens`, `Appearance`, `KitProvider`, `ThemeScope`, and custom slot overrides via `Override` / `Slot`.
-- **Desktop Chrome & Layout**: `WindowOptions` / `ConfigureWindow`, draggable `TitleBar` (macOS traffic-light & Windows/Linux inset clearing, RTL support, `Embedded` preview mode), `Scaffold`, `SplitPane`, collapsible `Sidebar` / `SidebarSectionWith`, `Toolbar`, and `StatusBar`.
-- **Controls, Inputs & Pickers**: `Button`, `CopyButton`, `ButtonGroup`, `ActionButton`, `ConfirmMorph`, `TextInput`, `SearchInput`, `PasswordInput`, `TextArea`, `NumberInput`, `ScrubInput`, `Stepper`, `Slider`, `RangeSlider`, `Rating`, `InlineEdit`, `OTPInput`, `ShortcutRecorder`, `FileUpload`, `FileDropzone`, `Select`, `MultiSelect`, `Combobox`, `Autocomplete`, `TagInput`, `Calendar`, `RangeCalendar`, `DatePicker`, `DateRangePicker`, `TimePicker`, `ColorPicker`, `ColorWell`, and validated `Form` / `FieldState`.
-- **Tables, Overlays & Navigation**: 10k-row virtualized `DataTable`, lazy-loading `TreeTable`, `VirtualList`, `TreeView`, `ReorderableList`, `FilterToolbar`, `Dialog`, `Sheet`, `Drawer`, `Popover`, `TooltipWith`, `ContextMenu`, `DropdownMenu`, `CommandPalette`, `ToastStack`, `DocumentTabs`, `Breadcrumb`, `Pagination`, `Accordion`, `Timeline`, and `Steps`.
-- **Developer Viewers & Media**: `JSONViewer`, `MarkdownView`, `DiffViewer`, `LogViewer`, `CodeBlock`, `ChatThread` (`FollowEnd`), `CommentThread`, `NotificationCenter`, `Carousel` (`SnapPaged` + edge fade), `ImageCompare`, `ExpandableCard`, `AnimatedCounter`, `TextReveal`, `TextMorph`, `SlotText`, and shader-driven `TextShimmer`.
-- **Blocks, Screens & Documentation**: 14 composed Web & Desktop blocks, 6 full-size interactive application screens, and structured `Usage` / `Examples` / `API reference` / `Keyboard interactions` / `Notes for AI` / `Related` documentation on every page.
-- **Data Visualization (`ui/chart`)**: `LineChart`, `BarChart` (grouped & stacked), `DonutChart`, `Sparkline`, `Gauge` (thresholds & semicircle), and `ActivityHeatmap`.
-
----
-
-## Design Inspiration & Credits
-
-`mygoui` owes its visual clarity and component craftsmanship first and foremost to **[uiarc](https://uiarc.dev/)** ([`kuratlielia/uiarc`](https://github.com/kuratlielia/uiarc)):
-
-- Our Oklab color calibration, semantic neutral/control token model, nested radii (`Radii.Inner`), multi-layer elevation shadows, typographic hierarchy, tactile spring choreography, and 3-column documentation gallery are directly inspired by **uiarc** and adapted/expanded natively in Go for [`egoist/mygo`](https://github.com/egoist/mygo) desktop and WebAssembly applications.
-- If you build for React / the web, please support and use the original **[uiarc.dev](https://uiarc.dev/)**.
-
-Special thanks as well to:
-- **[MyGo](https://github.com/egoist/mygo)** (`v1.0.0-beta.13`) — retained-mode Go UI engine, signals, layout, GPU shaders, `ui/chart`, `ui/markdown`, and cross-platform native/WASM packaging.
-- **[Lucide](https://lucide.dev/)** (via [`mygoicons`](https://github.com/Cyenoch/mygoicons)) — clean, consistent vector iconography.
+- **[uiarc.dev](https://uiarc.dev/)** ([`kuratlielia/uiarc`](https://github.com/kuratlielia/uiarc)) — Deeply inspired our Oklab token calibration, concentric radii, elevation hierarchy, tactile spring motion, and the craft behind our components, Blocks, and Screens. If you build for React or the web, support the original **[uiarc.dev](https://uiarc.dev/)**.
+- **[Icônes](https://icones.js.org/)** — Inspired the browsing ergonomics, inspector workflow, and collection discovery experience in **Icons Studio**.
+- **[`github.com/egoist/mygo`](https://github.com/egoist/mygo)** — Pure Go retained-mode GPU UI engine (`v1.0.0-beta.13`), reactive signals, `ui/chart`, `ui/markdown`, and cross-platform native/WASM packaging.
 
 ## License
 
-See [LICENSE](./LICENSE).
+MIT — see [LICENSE](./LICENSE).

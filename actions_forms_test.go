@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"image/color"
+	"math"
 	"slices"
 	"sync/atomic"
 	"testing"
@@ -468,6 +469,24 @@ func TestStepsHorizontalVerticalSelectionAndError(t *testing.T) {
 	_ = tester.Click("Deploy")
 	if step.Peek() != 0 {
 		t.Fatalf("expected upcoming step to remain unclickable, got %d", step.Peek())
+	}
+
+	// Horizontal step titles must stay centered under their circular markers without clipping.
+	for _, title := range []string{"Account", "Security", "Deploy"} {
+		btn, okBtn := tester.AccessByRole(ui.RoleButton, title)
+		if !okBtn {
+			t.Fatalf("missing step button %q", title)
+		}
+		var titleRect ui.Rect
+		if titleInfo, ok := tester.AccessByRole(ui.RoleText, title); !ok {
+			t.Fatalf("missing text bounds for %q", title)
+		} else {
+			titleRect = titleInfo.Bounds
+		}
+		if math.Abs(float64(btn.Bounds.Center().X-titleRect.Center().X)) > 1.0 {
+			t.Fatalf("step %q marker and label misaligned: markerX=%.1f labelX=%.1f",
+				title, btn.Bounds.Center().X, titleRect.Center().X)
+		}
 	}
 }
 

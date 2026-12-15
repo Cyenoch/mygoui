@@ -54,6 +54,7 @@ var (
 		s.Direction(s.Horizontal), s.Align(s.Center), s.NoShrink(true),
 		s.Width(180), s.MinWidth(112), s.MinHeight(ControlHeights.Medium),
 		s.Padding(4), s.Gap(2), s.Radius(Radii.Control), s.BorderWidth(1),
+		s.Overflow(s.Clip),
 		inputMotion,
 	)
 
@@ -64,7 +65,7 @@ var (
 	)
 
 	numberEditorFace = s.Of(
-		s.Grow(1), s.MinWidth(32), s.Padding(0, 4), s.Height(s.Fill), s.MinHeight(28),
+		s.MinWidth(16), s.Padding(0, 2), s.Height(s.Fill), s.MinHeight(28),
 		s.TextAlign(s.Center), s.FontSize(TypeScale.SM), s.FontWeight(TypeScale.LabelWeight),
 		s.FontFeatures("tnum"), s.Overflow(s.Clip), s.Cursor(s.CursorText),
 	)
@@ -193,22 +194,56 @@ func buildNumberShell(
 			OnClick(func() { stepDir(-1) }).
 			Children(func() { ui.Icon(lucide.Minus()).BaseStyle(s.Size(14)) })
 
-		if prefix != "" {
-			ui.Text(prefix).BaseStyle(s.FontSize(TypeScale.SM), s.NoShrink(true)).
-				Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
-		}
+		hasAffix := prefix != "" || suffix != ""
+		mid := ui.Row().BaseStyle(
+			s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center),
+			s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Gap(2), s.Overflow(s.Clip),
+		)
+		mid.Children(func() {
+			if prefix != "" {
+				ui.Text(prefix).BaseStyle(s.FontSize(TypeScale.SM), s.NoShrink(true), s.NoWrap(true)).
+					Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
+			}
 
-		editor = ui.TextInputBase(text)
-		editor.BaseStyle(numberEditorFace).
-			Style(s.Dynamic(func() s.Attr { return s.TextColor(tokens().Foreground) })).
-			Step(stepFloat)
-		if label != "" {
-			editor.Label(label)
-		}
+			edFace := numberEditorFace
+			if hasAffix {
+				// Size single-line TextInputBase to the measured value width so prefix/value/suffix stay compactly centered.
+				edBox := ui.Box().BaseStyle(
+					s.Position(s.Relative), s.Align(s.Center), s.Justify(s.Center),
+					s.Height(s.Fill), s.MinHeight(28), s.MinWidth(20), s.Shrink(1),
+				)
+				edBox.Children(func() {
+					ui.Text(text).BaseStyle(
+						s.Padding(0, 3), s.FontSize(TypeScale.SM), s.FontWeight(TypeScale.LabelWeight),
+						s.FontFeatures("tnum"), s.NoWrap(true), s.Opacity(0),
+					).AccessHidden(true)
+					editor = ui.TextInputBase(text)
+					editor.BaseStyle(edFace).
+						BaseStyle(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0), s.Bottom(0), s.Padding(0, 3)).
+						Style(s.Dynamic(func() s.Attr { return s.TextColor(tokens().Foreground) })).
+						Step(stepFloat)
+					if label != "" {
+						editor.Label(label)
+					}
+				})
+			} else {
+				editor = ui.TextInputBase(text)
+				editor.BaseStyle(edFace).
+					BaseStyle(s.Grow(1), s.Padding(0, 4)).
+					Style(s.Dynamic(func() s.Attr { return s.TextColor(tokens().Foreground) })).
+					Step(stepFloat)
+				if label != "" {
+					editor.Label(label)
+				}
+			}
 
-		if suffix != "" {
-			ui.Text(suffix).BaseStyle(s.FontSize(TypeScale.SM), s.NoShrink(true)).
-				Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
+			if suffix != "" {
+				ui.Text(suffix).BaseStyle(s.FontSize(TypeScale.SM), s.NoShrink(true), s.NoWrap(true)).
+					Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
+			}
+		})
+		if hasAffix {
+			mid.OnClick(func() { editor.Focus() })
 		}
 
 		ui.Box().KeepFocus().Role(ui.RoleButton).Label("Increase").
