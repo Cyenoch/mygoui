@@ -1839,54 +1839,58 @@ func TestGalleryBatch3BlocksAndScreens(t *testing.T) {
 			if !okC {
 				t.Fatalf("%gx%g: missing Mini month calendar", vp[0], vp[1])
 			}
-			if calNode.Bounds.W < 240 || calNode.Bounds.X+calNode.Bounds.W > vp[0] {
-				t.Fatalf("%gx%g: Mini month calendar invalid bounds %+v", vp[0], vp[1], calNode.Bounds)
+			if calNode.Bounds.W < 299 || calNode.Bounds.X+calNode.Bounds.W > vp[0] {
+				t.Fatalf("%gx%g: Mini month calendar expected full ~300px width, got %+v", vp[0], vp[1], calNode.Bounds)
 			}
-			titleRect, okTitle := tt.Find("October 2026")
-			prevRect, okPrev := tt.Find("Previous month")
-			nextRect, okNext := tt.Find("Next month")
-			if !okTitle || !okPrev || !okNext {
-				t.Fatalf("%gx%g: missing calendar header controls title=%v prev=%v next=%v", vp[0], vp[1], okTitle, okPrev, okNext)
-			}
-			var todayRect ui.Rect
-			for _, info := range tt.AccessAll() {
-				if info.Role == ui.RoleButton && info.Name == "Today" &&
-					info.Bounds.X >= calNode.Bounds.X-0.5 && info.Bounds.X+info.Bounds.W <= calNode.Bounds.X+calNode.Bounds.W+0.5 &&
-					info.Bounds.Y >= calNode.Bounds.Y && info.Bounds.Y <= calNode.Bounds.Y+80 {
-					todayRect = info.Bounds
-					break
+			octBounds := calNode.Bounds
+			assertHeaderSingleLine := func(monthTitle string) {
+				titleRect, okTitle := tt.Find(monthTitle)
+				prevRect, okPrev := tt.Find("Previous month")
+				nextRect, okNext := tt.Find("Next month")
+				if !okTitle || !okPrev || !okNext {
+					t.Fatalf("%gx%g (%s): missing calendar header controls title=%v prev=%v next=%v", vp[0], vp[1], monthTitle, okTitle, okPrev, okNext)
+				}
+				var todayRect ui.Rect
+				for _, info := range tt.AccessAll() {
+					if info.Role == ui.RoleButton && info.Name == "Today" &&
+						info.Bounds.X >= calNode.Bounds.X-0.5 && info.Bounds.X+info.Bounds.W <= calNode.Bounds.X+calNode.Bounds.W+0.5 &&
+						info.Bounds.Y >= calNode.Bounds.Y && info.Bounds.Y <= calNode.Bounds.Y+80 {
+						todayRect = info.Bounds
+						break
+					}
+				}
+				if todayRect.W < 45 {
+					t.Fatalf("%gx%g (%s): Today button inside Mini month calendar missing or clipped: %+v (cal=%+v)", vp[0], vp[1], monthTitle, todayRect, calNode.Bounds)
+				}
+				for _, pair := range []struct {
+					name string
+					r    ui.Rect
+				}{
+					{monthTitle, titleRect},
+					{"Previous month", prevRect},
+					{"Today", todayRect},
+					{"Next month", nextRect},
+				} {
+					if pair.r.X < calNode.Bounds.X+15 || pair.r.X+pair.r.W > calNode.Bounds.X+calNode.Bounds.W-15 {
+						t.Fatalf("%gx%g (%s): header %q %+v encroaches calendar card padding %+v", vp[0], vp[1], monthTitle, pair.name, pair.r, calNode.Bounds)
+					}
+				}
+				if math.Abs(float64(titleRect.Center().Y-todayRect.Center().Y)) > 2 ||
+					titleRect.X+titleRect.W > prevRect.X+0.5 ||
+					prevRect.X+prevRect.W > todayRect.X+0.5 ||
+					todayRect.X+todayRect.W > nextRect.X+0.5 {
+					t.Fatalf("%gx%g (%s): calendar header row misaligned/overlapping: title=%+v prev=%+v today=%+v next=%+v",
+						vp[0], vp[1], monthTitle, titleRect, prevRect, todayRect, nextRect)
 				}
 			}
-			if todayRect.W < 45 {
-				t.Fatalf("%gx%g: Today button inside Mini month calendar missing or clipped: %+v (cal=%+v)", vp[0], vp[1], todayRect, calNode.Bounds)
-			}
-			for _, pair := range []struct {
-				name string
-				r    ui.Rect
-			}{
-				{"October 2026", titleRect},
-				{"Previous month", prevRect},
-				{"Today", todayRect},
-				{"Next month", nextRect},
-			} {
-				if pair.r.X < calNode.Bounds.X+15 || pair.r.X+pair.r.W > calNode.Bounds.X+calNode.Bounds.W-15 {
-					t.Fatalf("%gx%g: header %q %+v encroaches calendar card padding %+v", vp[0], vp[1], pair.name, pair.r, calNode.Bounds)
-				}
-			}
-			if math.Abs(float64(titleRect.Center().Y-todayRect.Center().Y)) > 4 ||
-				titleRect.X+titleRect.W > prevRect.X+0.5 ||
-				prevRect.X+prevRect.W > todayRect.X+0.5 ||
-				todayRect.X+todayRect.W > nextRect.X+0.5 {
-				t.Fatalf("%gx%g: calendar header row misaligned/overlapping: title=%+v prev=%+v today=%+v next=%+v",
-					vp[0], vp[1], titleRect, prevRect, todayRect, nextRect)
-			}
+			assertHeaderSingleLine("October 2026")
 			var prevColRight float32 = -1
 			for _, wd := range weekdays {
 				colNode, ok := tt.AccessByRole(ui.RoleColumnHeader, wd)
 				if !ok {
 					t.Fatalf("%gx%g: missing weekday header %q", vp[0], vp[1], wd)
 				}
-				if colNode.Bounds.W < 28 || colNode.Bounds.X+colNode.Bounds.W > calNode.Bounds.X+calNode.Bounds.W-15 {
+				if colNode.Bounds.W < 37 || colNode.Bounds.X+colNode.Bounds.W > calNode.Bounds.X+calNode.Bounds.W-15 {
 					t.Fatalf("%gx%g: weekday %q %+v clipped/overflows calendar %+v", vp[0], vp[1], wd, colNode.Bounds, calNode.Bounds)
 				}
 				if prevColRight >= 0 && colNode.Bounds.X < prevColRight-0.5 {
@@ -1899,10 +1903,24 @@ func TestGalleryBatch3BlocksAndScreens(t *testing.T) {
 				if !ok {
 					t.Fatalf("%gx%g: missing Saturday/end day %q", vp[0], vp[1], dayName)
 				}
-				if btn.Bounds.W < 26 || math.Abs(float64(btn.Bounds.W-btn.Bounds.H)) > 1.0 ||
+				if btn.Bounds.W < 35 || math.Abs(float64(btn.Bounds.W-btn.Bounds.H)) > 1.0 ||
 					btn.Bounds.X+btn.Bounds.W > calNode.Bounds.X+calNode.Bounds.W-15 {
 					t.Fatalf("%gx%g: day %q %+v clipped/distorted in calendar %+v", vp[0], vp[1], dayName, btn.Bounds, calNode.Bounds)
 				}
+			}
+			// Step to September 2026 and assert single-line header with zero vertical layout shift.
+			if err := tt.Click("Previous month"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			sepCal, okSep := tt.AccessByRole(ui.RoleTable, "Mini month calendar")
+			if !okSep {
+				t.Fatalf("%gx%g: missing Mini month calendar after Previous month", vp[0], vp[1])
+			}
+			calNode = sepCal
+			assertHeaderSingleLine("September 2026")
+			if math.Abs(float64(sepCal.Bounds.W-octBounds.W)) > 0.5 || math.Abs(float64(sepCal.Bounds.H-octBounds.H)) > 0.5 {
+				t.Fatalf("%gx%g: layout shift stepping Oct -> Sep: sep=%+v oct=%+v", vp[0], vp[1], sepCal.Bounds, octBounds)
 			}
 		}
 	})
@@ -2000,24 +2018,40 @@ func TestGalleryBatch3BlocksAndScreens(t *testing.T) {
 			}
 		}
 
-		// 2. EnvSecretsManager table actions (Show + Copy + Delete).
+		// 2. EnvSecretsManager table actions (Show + Copy/Copied + Delete).
 		envTT := ui.NewTesterWith(func() {
 			gallery.ViewWith(gallery.Options{Section: "Blocks", Page: "EnvSecretsManager"})
 		}, 1440, 900, ui.TesterOptions{ReduceMotion: true})
 		checkRetained(t, envTT)
 		envTT.Frame()
-		envTbl, okET := envTT.AccessByRole(ui.RoleTable, "Environment variables table")
-		envAct, okEA := envTT.AccessByRole(ui.RoleColumnHeader, "Actions")
-		if !okET || !okEA {
-			t.Fatalf("EnvSecretsManager missing table=%v or Actions=%v", okET, okEA)
-		}
-		for _, info := range envTT.AccessAll() {
-			if info.Role == ui.RoleButton && info.Bounds.Y >= envTbl.Bounds.Y && info.Bounds.Y+info.Bounds.H <= envTbl.Bounds.Y+envTbl.Bounds.H+0.5 {
-				if info.Bounds.W < 36 || info.Bounds.X <= envAct.Bounds.X+10.5 || info.Bounds.X+info.Bounds.W > envAct.Bounds.X+envAct.Bounds.W-9.5 {
-					t.Fatalf("EnvSecretsManager action %q %+v clipped in Actions %+v", info.Name, info.Bounds, envAct.Bounds)
+		assertEnvActions := func(phase string, minCount int) {
+			envTbl, okET := envTT.AccessByRole(ui.RoleTable, "Environment variables table")
+			envAct, okEA := envTT.AccessByRole(ui.RoleColumnHeader, "Actions")
+			if !okET || !okEA {
+				t.Fatalf("EnvSecretsManager (%s) missing table=%v or Actions=%v", phase, okET, okEA)
+			}
+			checked := 0
+			for _, info := range envTT.AccessAll() {
+				if info.Role == ui.RoleButton && info.Bounds.Y >= envTbl.Bounds.Y && info.Bounds.Y+info.Bounds.H <= envTbl.Bounds.Y+envTbl.Bounds.H+0.5 {
+					checked++
+					if info.Bounds.W < 36 || info.Bounds.X <= envAct.Bounds.X+10.5 || info.Bounds.X+info.Bounds.W > envAct.Bounds.X+envAct.Bounds.W-9.5 {
+						t.Fatalf("EnvSecretsManager (%s) action %q %+v clipped in Actions %+v", phase, info.Name, info.Bounds, envAct.Bounds)
+					}
 				}
 			}
+			if checked < minCount {
+				t.Fatalf("EnvSecretsManager (%s): expected >= %d action buttons checked, got %d", phase, minCount, checked)
+			}
 		}
+		assertEnvActions("Copy", 9)
+		if err := envTT.Click("Copy"); err != nil {
+			t.Fatal(err)
+		}
+		envTT.Frame()
+		if !envTT.HasText("Copied") {
+			t.Fatalf("EnvSecretsManager: Copy button did not transition to Copied: %v", envTT.Texts())
+		}
+		assertEnvActions("Copied", 9)
 
 		// 3. MarketTerminal Positions & Orders action buttons.
 		portTT := ui.NewTesterWith(func() {
@@ -2032,13 +2066,18 @@ func TestGalleryBatch3BlocksAndScreens(t *testing.T) {
 		if !okPT || !okPA {
 			t.Fatalf("MarketTerminal missing Positions table=%v or Action=%v", okPT, okPA)
 		}
+		posChecked := 0
 		for _, info := range portTT.AccessAll() {
 			if info.Role == ui.RoleButton && strings.HasPrefix(info.Name, "Trade ") &&
 				info.Bounds.Y >= posTbl.Bounds.Y && info.Bounds.Y+info.Bounds.H <= posTbl.Bounds.Y+posTbl.Bounds.H+0.5 {
+				posChecked++
 				if info.Bounds.W < 58 || info.Bounds.X <= posAct.Bounds.X+10.5 || info.Bounds.X+info.Bounds.W > posAct.Bounds.X+posAct.Bounds.W-9.5 {
 					t.Fatalf("MarketTerminal action %q %+v clipped in Action %+v", info.Name, info.Bounds, posAct.Bounds)
 				}
 			}
+		}
+		if posChecked == 0 {
+			t.Fatal("MarketTerminal Positions: checked 0 Trade buttons")
 		}
 		clickInStage(t, portTT, "Orders")
 		portTT.Frame()
@@ -2047,13 +2086,68 @@ func TestGalleryBatch3BlocksAndScreens(t *testing.T) {
 		if !okOT || !okOA {
 			t.Fatalf("MarketTerminal missing Orders table=%v or Actions=%v", okOT, okOA)
 		}
+		ordChecked := 0
 		for _, info := range portTT.AccessAll() {
 			if info.Role == ui.RoleButton && (strings.HasPrefix(info.Name, "Fill ") || strings.HasPrefix(info.Name, "Cancel ")) &&
 				info.Bounds.Y >= ordTbl.Bounds.Y && info.Bounds.Y+info.Bounds.H <= ordTbl.Bounds.Y+ordTbl.Bounds.H+0.5 {
+				ordChecked++
 				if info.Bounds.W < 40 || info.Bounds.X <= ordAct.Bounds.X+10.5 || info.Bounds.X+info.Bounds.W > ordAct.Bounds.X+ordAct.Bounds.W-9.5 {
 					t.Fatalf("MarketTerminal action %q %+v clipped in Actions %+v", info.Name, info.Bounds, ordAct.Bounds)
 				}
 			}
+		}
+		if ordChecked == 0 {
+			t.Fatal("MarketTerminal Orders: checked 0 Fill/Cancel buttons")
+		}
+
+		// 4. PlanBilling Recent invoices Receipt Download buttons.
+		billTT := ui.NewTesterWith(func() {
+			gallery.ViewWith(gallery.Options{Section: "Blocks", Page: "PlanBilling"})
+		}, 1440, 900, ui.TesterOptions{ReduceMotion: true})
+		checkRetained(t, billTT)
+		billTT.Frame()
+		billTbl, okBT := billTT.AccessByRole(ui.RoleTable, "Recent invoices")
+		billRec, okBR := billTT.AccessByRole(ui.RoleColumnHeader, "Receipt")
+		if !okBT || !okBR {
+			t.Fatalf("PlanBilling missing Recent invoices=%v or Receipt=%v", okBT, okBR)
+		}
+		billChecked := 0
+		for _, info := range billTT.AccessAll() {
+			if info.Role == ui.RoleButton && strings.HasPrefix(info.Name, "Receipt ") &&
+				info.Bounds.Y >= billTbl.Bounds.Y && info.Bounds.Y+info.Bounds.H <= billTbl.Bounds.Y+billTbl.Bounds.H+0.5 {
+				billChecked++
+				if info.Bounds.W < 74 || info.Bounds.X <= billRec.Bounds.X+10.5 || info.Bounds.X+info.Bounds.W > billRec.Bounds.X+billRec.Bounds.W-9.5 {
+					t.Fatalf("PlanBilling button %q %+v clipped in Receipt %+v", info.Name, info.Bounds, billRec.Bounds)
+				}
+			}
+		}
+		if billChecked == 0 {
+			t.Fatal("PlanBilling: checked 0 Receipt buttons")
+		}
+
+		// 5. AccountHealth directory Action Review buttons.
+		ahTT := ui.NewTesterWith(func() {
+			gallery.ViewWith(gallery.Options{Section: "Blocks", Page: "AccountHealth"})
+		}, 1440, 900, ui.TesterOptions{ReduceMotion: true})
+		checkRetained(t, ahTT)
+		ahTT.Frame()
+		ahTbl, okAT := ahTT.AccessByRole(ui.RoleTable, "Account health directory")
+		ahAct, okAA := ahTT.AccessByRole(ui.RoleColumnHeader, "Action")
+		if !okAT || !okAA {
+			t.Fatalf("AccountHealth missing table=%v or Action=%v", okAT, okAA)
+		}
+		ahChecked := 0
+		for _, info := range ahTT.AccessAll() {
+			if info.Role == ui.RoleButton && strings.HasPrefix(info.Name, "Review ") &&
+				info.Bounds.Y >= ahTbl.Bounds.Y && info.Bounds.Y+info.Bounds.H <= ahTbl.Bounds.Y+ahTbl.Bounds.H+0.5 {
+				ahChecked++
+				if info.Bounds.W < 58 || info.Bounds.X <= ahAct.Bounds.X+10.5 || info.Bounds.X+info.Bounds.W > ahAct.Bounds.X+ahAct.Bounds.W-9.5 {
+					t.Fatalf("AccountHealth button %q %+v clipped in Action %+v", info.Name, info.Bounds, ahAct.Bounds)
+				}
+			}
+		}
+		if ahChecked == 0 {
+			t.Fatal("AccountHealth: checked 0 Review buttons")
 		}
 	})
 }

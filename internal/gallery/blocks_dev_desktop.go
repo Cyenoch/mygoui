@@ -1460,9 +1460,9 @@ func renderEnvSecretsManagerBlock() {
 			{Title: "Key", MinWidth: 160, Sortable: true},
 			{Title: "Value", MinWidth: 180},
 			{Title: "Updated", Width: 88, Align: s.End},
-			{Title: "Actions", Width: 212, MinWidth: 204, Align: s.End},
+			{Title: "Actions", Width: 228, MinWidth: 220, Align: s.End},
 		}
-		tableViewport(652, func() {
+		tableViewport(668, func() {
 			galleryIDTable(filteredIDs, cols, func(id string, col int) {
 				row := findVar(id)
 				switch col {

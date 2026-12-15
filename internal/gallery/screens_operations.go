@@ -541,8 +541,8 @@ func renderWeekCalendarScreen() {
 
 	screenAppScaffold(screenScaffoldConfig{
 		Height:           660,
-		SidebarWidth:     ui.NewSignal[float32](300),
-		SidebarLimits:    ui.SplitLimits{FirstMin: 248, FirstMax: 340, SecondMin: 260},
+		SidebarWidth:     ui.NewSignal[float32](320),
+		SidebarLimits:    ui.SplitLimits{FirstMin: 248, FirstMax: 360, SecondMin: 260},
 		SidebarCollapsed: collapsed,
 		BrandIcon:        lucide.CalendarDays,
 		BrandName:        "Calendar",

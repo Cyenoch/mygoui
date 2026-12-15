@@ -197,7 +197,7 @@ func renderPlanBillingBlock() {
 			{Title: "Date", Width: 120},
 			{Title: "Amount", Width: 90, Align: s.End},
 			{Title: "Status", Width: 84, Align: s.End},
-			{Title: "Receipt", Width: 94, Align: s.End},
+			{Title: "Receipt", Width: 108, Align: s.End},
 		}
 		invoiceIDs := make([]string, len(invoices))
 		for i, inv := range invoices {

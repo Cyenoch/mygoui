@@ -1234,7 +1234,7 @@ func renderAccountHealthBlock() {
 			{Title: "Seats", Width: 90, Align: s.End},
 			{Title: "Health", Width: 96, Sortable: true},
 			{Title: "Renewal", Width: 76, Align: s.End},
-			{Title: "Action", Width: 84, Align: s.End},
+			{Title: "Action", Width: 96, Align: s.End},
 		}
 		filteredIDs := ui.NewMemoFunc(func() []string {
 			rows := filtered.Get()

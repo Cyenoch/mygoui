@@ -63,23 +63,27 @@ func (rc *RangeCalendarElement) Style(attrs ...style.Attr) *RangeCalendarElement
 }
 
 const (
-	maxCalendarMonths       = 3
-	noCalendarDay     int64 = -1 << 62
-	calendarCellW           = float32(38)
-	calendarCellH           = float32(38)
-	calendarDiscSize        = float32(36)
-	calendarTodayDot        = float32(3.5)
+	maxCalendarMonths        = 3
+	noCalendarDay      int64 = -1 << 62
+	calendarCellW            = float32(38)
+	calendarCellH            = float32(38)
+	calendarDiscSize         = float32(36)
+	calendarTodayDot         = float32(3.5)
+	calendarGridW            = 7 * calendarCellW
+	calendarMonthGap         = float32(20)
+	calendarCardPad          = float32(16)
+	calendarCardChrome       = 2*calendarCardPad + 2
 )
 
 var (
 	calendarCardFace = style.Of(
 		style.NoShrink(true), style.AlignSelf(style.Start),
-		style.Width(style.Fit), style.MaxWidth(style.Percent(100)),
-		style.Padding(16), style.Gap(10), style.Radius(Radii.Panel), style.BorderWidth(1),
+		style.MaxWidth(style.Percent(100)),
+		style.Padding(calendarCardPad), style.Gap(10), style.Radius(Radii.Panel), style.BorderWidth(1),
 	)
 	calendarBareFace = style.Of(
 		style.NoShrink(true), style.AlignSelf(style.Start),
-		style.Width(style.Fit), style.MaxWidth(style.Percent(100)),
+		style.MaxWidth(style.Percent(100)),
 		style.Gap(10),
 	)
 	calendarHeadFace = style.Of(
@@ -301,13 +305,14 @@ func renderMonthGrid(
 	cellState func(col int, day int64, curMonth int64) calCellState,
 	onClick func(day int64),
 	onHover func(day int64, in bool),
+	gridAttrs ...style.Attr,
 ) {
 	monthStart := ui.NewMemo(func() int64 {
 		region, _ := calLocale(window)
 		first := calFirstOf(monthVal())
 		return calDayNumber(first) - int64((int(first.Weekday())-int(region.FirstWeekday)+7)%7)
 	})
-	ui.Column().BaseStyle(style.MinWidth(0), style.Gap(4)).Children(func() {
+	ui.Column().BaseStyle(style.MinWidth(0), style.Gap(4)).Style(gridAttrs...).Children(func() {
 		if showSubheading != nil {
 			ui.Show(showSubheading, func() {
 				ui.Text(func() string {
@@ -523,14 +528,18 @@ func buildCalendarCore(date *ui.Signal[time.Time], label string, framed, showHea
 		return i18n.FormatDate(loc, calFirstOf(shownMonth.Get()), i18n.DateOptions{Skeleton: "yMMMM"})
 	}
 
+	preferredW := calendarGridW
+	if framed {
+		preferredW += calendarCardChrome
+	}
 	grid := ui.Column().Focusable().Role(ui.RoleTable)
 	if framed {
-		grid.BaseStyle(calendarCardFace).Style(style.Dynamic(func() style.Attr {
+		grid.BaseStyle(calendarCardFace, style.Width(preferredW)).Style(style.Dynamic(func() style.Attr {
 			t := tokens()
 			return style.Of(style.Background(t.Surface), style.BorderColor(t.Border), style.TextColor(t.Foreground), t.Shadows.RestingAttr())
 		}))
 	} else {
-		grid.BaseStyle(calendarBareFace)
+		grid.BaseStyle(calendarBareFace, style.Width(preferredW))
 	}
 	if label != "" {
 		grid.Label(label)
@@ -573,6 +582,7 @@ func buildCalendarCore(date *ui.Signal[time.Time], label string, framed, showHea
 			},
 			func(day int64) { choose(calDayOf(day)) },
 			nil,
+			style.Width(style.Fill),
 		)
 	})
 
@@ -690,6 +700,14 @@ func buildRangeCalendarCore(period *ui.Signal[ui.DateRange], label string, initi
 	}
 
 	today := calDayNumber(window.Now())
+	preferredW := func() float32 {
+		n := float32(monthsSig.Get())
+		w := n*calendarGridW + (n-1)*calendarMonthGap
+		if framed {
+			w += calendarCardChrome
+		}
+		return w
+	}
 	grid := ui.Column().Focusable().Role(ui.RoleGroup)
 	if framed {
 		grid.BaseStyle(calendarCardFace).Style(style.Dynamic(func() style.Attr {
@@ -699,6 +717,7 @@ func buildRangeCalendarCore(period *ui.Signal[ui.DateRange], label string, initi
 	} else {
 		grid.BaseStyle(calendarBareFace)
 	}
+	grid.Style(style.Width(preferredW))
 	if label != "" {
 		grid.Label(label)
 	} else {
@@ -716,7 +735,7 @@ func buildRangeCalendarCore(period *ui.Signal[ui.DateRange], label string, initi
 			func() { pageBy(1) },
 			tokens,
 		)
-		ui.Row().BaseStyle(style.Direction(style.Horizontal), style.Gap(20)).Children(func() {
+		ui.Row().BaseStyle(style.Direction(style.Horizontal), style.Width(style.Fill), style.MinWidth(0), style.Wrap(true), style.Gap(calendarMonthGap)).Children(func() {
 			for m := range maxCalendarMonths {
 				idx := m
 				ui.Show(func() bool { return monthsSig.Get() > idx }, func() {
@@ -751,6 +770,7 @@ func buildRangeCalendarCore(period *ui.Signal[ui.DateRange], label string, initi
 								cursor.Set(calDayOf(day))
 							}
 						},
+						style.Grow(1), style.Basis(calendarGridW), style.Shrink(1), style.MinWidth(0), style.MaxWidth(calendarGridW),
 					)
 				})
 			}
