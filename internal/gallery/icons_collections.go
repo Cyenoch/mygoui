@@ -47,7 +47,7 @@ func collectionOverview(g *galleryState, store iconStore, builtin *iconIndex, se
 		ui.Show(v.sketching, func() { v.allDraw(text, open) }, func() {
 			ui.Show(func() bool { return strings.TrimSpace(g.iconQuery.Get()) != "" }, func() {
 				keys := ui.NewMemoFunc(func() []string { return text.Get().keys }, slices.Equal)
-				ui.Show(func() bool { return len(keys.Get()) > 0 }, func() { v.searchGrid(keys, open) }, func() {
+				ui.Show(func() bool { return len(keys.Get()) > 0 }, func() { v.searchGrid(keys, open, nil) }, func() {
 					ui.Text(func() string {
 						if text.Get().phase == fetching {
 							return "Searching…"
@@ -288,7 +288,34 @@ func fetchPreviews(ctx context.Context, w *ui.Context, prefix string, ids []stri
 		}
 	}()
 }
-func (v *iconStudio) searchGrid(keys *ui.Memo[[]string], open func(string, string)) {
+
+type previewGate struct {
+	paused  bool
+	suspend func()
+	resume  func()
+}
+
+func (g *previewGate) pause() {
+	if g == nil {
+		return
+	}
+	g.paused = true
+	if g.suspend != nil {
+		g.suspend()
+	}
+}
+
+func (g *previewGate) unpause() {
+	if g == nil {
+		return
+	}
+	g.paused = false
+	if g.resume != nil {
+		g.resume()
+	}
+}
+
+func (v *iconStudio) searchGrid(keys *ui.Memo[[]string], open func(string, string), gate *previewGate) {
 	w := ui.Current()
 	ctx, stop := context.WithCancel(context.Background())
 	ui.OnCleanup(stop)
@@ -299,7 +326,15 @@ func (v *iconStudio) searchGrid(keys *ui.Memo[[]string], open func(string, strin
 		stop context.CancelFunc
 	}
 	var batches []previewBatch
+	var cancel func()
 	ui.WatchFunc(keys.Get, func(next, _ []string) {
+		if len(next) == 0 {
+			clear(pending)
+			if cancel != nil {
+				cancel()
+				cancel = nil
+			}
+		}
 		for key := range signals {
 			if !slices.Contains(next, key) {
 				delete(signals, key)
@@ -315,10 +350,16 @@ func (v *iconStudio) searchGrid(keys *ui.Memo[[]string], open func(string, strin
 			return true
 		})
 	}, slices.Equal)
-	var cancel func()
 	flush := func() {
+		cancel = nil
+		if gate != nil && gate.paused {
+			return
+		}
 		for p, ids := range pending {
-			ids = slices.DeleteFunc(ids, func(id string) bool { return signals[p+":"+id] == nil })
+			ids = slices.DeleteFunc(ids, func(id string) bool {
+				sig := signals[p+":"+id]
+				return sig == nil || sig.Peek() != nil
+			})
 			if len(ids) == 0 {
 				continue
 			}
@@ -329,6 +370,9 @@ func (v *iconStudio) searchGrid(keys *ui.Memo[[]string], open func(string, strin
 			}
 			batches = append(batches, previewBatch{active, cancelBatch})
 			fetchPreviews(job, w, p, ids, func(result map[string]drawing) {
+				if job.Err() != nil {
+					return
+				}
 				for _, id := range ids {
 					d := result[id]
 					if signal := signals[p+":"+id]; signal != nil {
@@ -339,9 +383,50 @@ func (v *iconStudio) searchGrid(keys *ui.Memo[[]string], open func(string, strin
 		}
 		clear(pending)
 	}
+	scheduleFlush := func(reset bool) {
+		if gate != nil && gate.paused {
+			return
+		}
+		if cancel != nil {
+			if !reset {
+				return
+			}
+			cancel()
+		}
+		cancel = w.After(45*time.Millisecond, flush)
+	}
+	if gate != nil {
+		gate.suspend = func() {
+			if cancel != nil {
+				cancel()
+				cancel = nil
+			}
+			for _, batch := range batches {
+				batch.stop()
+			}
+			batches = nil
+			for key, sig := range signals {
+				if sig.Peek() == nil {
+					if p, id, ok := strings.Cut(key, ":"); ok && p != "lucide" && !slices.Contains(pending[p], id) {
+						pending[p] = append(pending[p], id)
+					}
+				}
+			}
+		}
+		gate.resume = func() {
+			if len(pending) > 0 {
+				scheduleFlush(false)
+			}
+		}
+	}
 	ui.OnCleanup(func() {
+		if gate != nil {
+			gate.suspend = nil
+			gate.resume = nil
+		}
 		if cancel != nil {
 			cancel()
+			cancel = nil
 		}
 	})
 	selected := ui.NewSignal("")
@@ -396,11 +481,10 @@ func (v *iconStudio) searchGrid(keys *ui.Memo[[]string], open func(string, strin
 			if signal == nil {
 				signal = ui.NewSignal((*drawing)(nil))
 				signals[key] = signal
-				pending[p] = append(pending[p], id)
-				if cancel != nil {
-					cancel()
+				if !slices.Contains(pending[p], id) {
+					pending[p] = append(pending[p], id)
 				}
-				cancel = w.After(45*time.Millisecond, flush)
+				scheduleFlush(true)
 			}
 			ui.DynamicOn(signal.Get, func(d *drawing) {
 				if d != nil {

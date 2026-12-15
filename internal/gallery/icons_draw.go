@@ -127,7 +127,11 @@ func (v *iconStudio) drawPanel() {
 		}
 		hits.Set(matches)
 	}
-	v.sketchPad(compact, refresh, func() {}, func() {}, v.shapeProgress, func(canvas ui.Element) {
+	clearHits := func() {
+		rank = iconmatch.Ranking{}
+		hits.Set(nil)
+	}
+	v.sketchPad(compact, sketchCallbacks{onLocal: refresh, onClear: clearHits}, v.shapeProgress, func(canvas ui.Element) {
 		type matchInput struct {
 			done    int
 			allowed iconBits
@@ -188,20 +192,263 @@ func (v *iconStudio) drawPanel() {
 	})
 }
 
-func (v *iconStudio) sketchPad(compact func() bool, refresh, interrupt, settled, progress func(), beside func(ui.Element)) {
-	var last time.Time
-	loop := ui.OnFrame(func(f ui.Frame) bool {
-		if f.Now.Sub(last) < 50*time.Millisecond {
-			return true
+const (
+	localMatchThrottle  = 135 * time.Millisecond
+	remoteMatchDebounce = 300 * time.Millisecond
+)
+
+type sketchPhase uint8
+
+const (
+	sketchIdle sketchPhase = iota
+	sketchDrawing
+	sketchDebouncing
+	sketchDisposed
+)
+
+type sketchCallbacks struct {
+	onLocal  func()
+	onAbort  func()
+	onRemote func()
+	onClear  func()
+}
+
+type sketchHooks struct {
+	now   func() time.Time
+	after func(time.Duration, func()) func()
+	empty func() bool
+	sketchCallbacks
+}
+
+// sketchScheduler coordinates leading+trailing local match throttling during
+// continuous strokes with debounced remote/neural search after stroke completion.
+type sketchScheduler struct {
+	hooks       sketchHooks
+	phase       sketchPhase
+	localGen    uint64
+	remoteGen   uint64
+	lastLocal   time.Time
+	localDirty  bool
+	localTimer  func()
+	remoteTimer func()
+}
+
+func newSketchScheduler(hooks sketchHooks) *sketchScheduler {
+	return &sketchScheduler{hooks: hooks}
+}
+
+func (s *sketchScheduler) stopLocal() {
+	if s.localTimer != nil {
+		s.localTimer()
+		s.localTimer = nil
+	}
+}
+
+func (s *sketchScheduler) stopRemote() {
+	if s.remoteTimer != nil {
+		s.remoteTimer()
+		s.remoteTimer = nil
+	}
+}
+
+func (s *sketchScheduler) runLocal(now time.Time) {
+	s.stopLocal()
+	s.localDirty = false
+	s.lastLocal = now
+	if s.hooks.onLocal != nil {
+		s.hooks.onLocal()
+	}
+}
+
+func (s *sketchScheduler) clearAll() {
+	s.localGen++
+	s.remoteGen++
+	s.stopLocal()
+	s.stopRemote()
+	s.localDirty = false
+	s.lastLocal = time.Time{}
+	if s.phase != sketchDrawing {
+		s.phase = sketchIdle
+	}
+	if s.hooks.onClear != nil {
+		s.hooks.onClear()
+	}
+}
+
+func (s *sketchScheduler) scheduleRemote() {
+	s.stopRemote()
+	if s.hooks.onRemote == nil {
+		s.phase = sketchIdle
+		return
+	}
+	s.phase = sketchDebouncing
+	s.remoteGen++
+	g := s.remoteGen
+	s.remoteTimer = s.hooks.after(remoteMatchDebounce, func() {
+		if s.phase != sketchDebouncing || s.remoteGen != g {
+			return
 		}
-		refresh()
-		last = f.Now
-		return false
+		s.remoteTimer = nil
+		s.phase = sketchIdle
+		if s.hooks.empty != nil && s.hooks.empty() {
+			return
+		}
+		s.hooks.onRemote()
 	})
-	loop.Stop()
-	ui.OnCleanup(func() { loop.Stop(); v.board.Cancel() })
+}
+
+func (s *sketchScheduler) throttleLocal(now time.Time) {
+	if s.hooks.empty != nil && s.hooks.empty() {
+		s.clearAll()
+		return
+	}
+	elapsed := now.Sub(s.lastLocal)
+	if s.lastLocal.IsZero() || elapsed >= localMatchThrottle {
+		s.runLocal(now)
+		return
+	}
+	s.localDirty = true
+	if s.localTimer != nil {
+		return
+	}
+	delay := localMatchThrottle - elapsed
+	s.localGen++
+	g := s.localGen
+	s.localTimer = s.hooks.after(delay, func() {
+		if s.phase != sketchDrawing || s.localGen != g {
+			return
+		}
+		s.localTimer = nil
+		if !s.localDirty {
+			return
+		}
+		if s.hooks.empty != nil && s.hooks.empty() {
+			s.clearAll()
+			return
+		}
+		s.runLocal(s.hooks.now())
+	})
+}
+
+// Press starts a stroke, immediately cancelling any pending or in-flight remote work.
+func (s *sketchScheduler) Press() {
+	if s.phase == sketchDisposed {
+		return
+	}
+	s.stopRemote()
+	s.remoteGen++
+	s.phase = sketchDrawing
+	if s.hooks.onAbort != nil {
+		s.hooks.onAbort()
+	}
+	s.throttleLocal(s.hooks.now())
+}
+
+// Move throttles local matching during continuous pointer movement and never triggers remote work.
+func (s *sketchScheduler) Move() {
+	if s.phase != sketchDrawing {
+		return
+	}
+	s.throttleLocal(s.hooks.now())
+}
+
+// Release flushes any trailing local stroke input immediately and debounces remote search.
+func (s *sketchScheduler) Release(hadTailChange bool) {
+	if s.phase != sketchDrawing {
+		return
+	}
+	s.stopLocal()
+	s.localGen++
+	if s.hooks.empty != nil && s.hooks.empty() {
+		s.phase = sketchIdle
+		s.clearAll()
+		return
+	}
+	if s.localDirty || hadTailChange {
+		s.runLocal(s.hooks.now())
+	}
+	s.scheduleRemote()
+}
+
+// Cancel rolls back an interrupted stroke, clearing if empty or debouncing remaining ink.
+func (s *sketchScheduler) Cancel() {
+	if s.phase != sketchDrawing {
+		return
+	}
+	s.stopLocal()
+	s.localGen++
+	s.localDirty = false
+	if s.hooks.empty != nil && s.hooks.empty() {
+		s.phase = sketchIdle
+		s.clearAll()
+		return
+	}
+	s.runLocal(s.hooks.now())
+	s.scheduleRemote()
+}
+
+// Undo applies an undo action, immediately clearing when empty or debouncing remote work.
+func (s *sketchScheduler) Undo(apply func()) {
+	if s.phase == sketchDisposed {
+		return
+	}
+	s.stopLocal()
+	s.stopRemote()
+	s.localGen++
+	s.remoteGen++
+	s.localDirty = false
+	if s.hooks.onAbort != nil {
+		s.hooks.onAbort()
+	}
+	if apply != nil {
+		apply()
+	}
+	if s.hooks.empty != nil && s.hooks.empty() {
+		s.phase = sketchIdle
+		s.clearAll()
+		return
+	}
+	s.runLocal(s.hooks.now())
+	s.scheduleRemote()
+}
+
+// Clear cancels all pending timers and in-flight work and resets results immediately.
+func (s *sketchScheduler) Clear(apply func()) {
+	if s.phase == sketchDisposed {
+		return
+	}
+	s.phase = sketchIdle
+	if apply != nil {
+		apply()
+	}
+	s.clearAll()
+}
+
+// Dispose stops all timers and invalidates future events on unmount.
+func (s *sketchScheduler) Dispose() {
+	if s.phase == sketchDisposed {
+		return
+	}
+	s.phase = sketchDisposed
+	s.localGen++
+	s.remoteGen++
+	s.stopLocal()
+	s.stopRemote()
+	s.localDirty = false
+	if s.hooks.onAbort != nil {
+		s.hooks.onAbort()
+	}
+}
+
+func (v *iconStudio) sketchPad(compact func() bool, callbacks sketchCallbacks, progress func(), beside func(ui.Element)) *sketchScheduler {
+	sched := newSketchScheduler(sketchHooks{
+		now:             v.window.Now,
+		after:           v.window.After,
+		empty:           func() bool { return v.board.Pixels == (iconmatch.Raster{}) },
+		sketchCallbacks: callbacks,
+	})
+	ui.OnCleanup(func() { sched.Dispose(); v.board.Cancel() })
 	var canvas ui.Element
-	finish := func() { loop.Stop(); canvas.Repaint(); refresh(); settled() }
 	radius := ui.NewSignal(4)
 	erase := ui.NewSignal(false)
 	size := func() float32 {
@@ -223,8 +470,14 @@ func (v *iconStudio) sketchPad(compact func() bool, refresh, interrupt, settled,
 				})
 			})
 			v.tool("Eraser", lucide.Eraser(), erase.Get, func() { erase.Set(!erase.Peek()) })
-			v.tool("Undo stroke", lucide.Undo2(), nil, func() { v.board.Undo(); finish() })
-			v.tool("Clear drawing", lucide.Trash2(), nil, func() { v.board.Clear(); finish() })
+			v.tool("Undo stroke", lucide.Undo2(), nil, func() {
+				sched.Undo(v.board.Undo)
+				canvas.Repaint()
+			})
+			v.tool("Clear drawing", lucide.Trash2(), nil, func() {
+				sched.Clear(v.board.Clear)
+				canvas.Repaint()
+			})
 			v.tool("Close drawing", lucide.X(), nil, func() { v.setPanel(browseIcons) })
 		})
 		progress()
@@ -236,39 +489,43 @@ func (v *iconStudio) sketchPad(compact func() bool, refresh, interrupt, settled,
 				}
 				paintSketch(p, r, &v.board.Pixels)
 			})
+			var pressPoint iconmatch.Point
+			var strokeMoved bool
 			canvas.OnPointer(func(e ui.PointerEvent) {
 				bounds := canvas.Bounds()
 				const side = iconmatch.Side
 				point := iconmatch.Point{X: min(side-1, max(0, int(e.X*side/bounds.W))), Y: min(side-1, max(0, int(e.Y*side/bounds.H)))}
 				switch e.Kind {
 				case ui.PointerPress:
-					interrupt()
+					pressPoint = point
+					strokeMoved = false
 					v.board.Begin(point, radius.Peek(), erase.Peek())
-					refresh()
-					last = v.window.Now()
+					sched.Press()
 				case ui.PointerMove:
 					if !v.board.Move(point) {
 						return
 					}
+					strokeMoved = true
+					sched.Move()
 				case ui.PointerRelease:
 					v.board.End(point)
-					finish()
-					return
+					sched.Release(strokeMoved || point != pressPoint)
+					strokeMoved = false
 				case ui.PointerCancel:
 					v.board.Cancel()
-					finish()
-					return
+					strokeMoved = false
+					sched.Cancel()
 				default:
 					return
 				}
 				canvas.Repaint()
-				loop.Start()
 			})
 			if beside != nil {
 				beside(canvas)
 			}
 		})
 	})
+	return sched
 }
 
 func (v *iconStudio) matchCell(ic iconcatalog.Item, compact func() bool) {

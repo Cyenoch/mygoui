@@ -147,9 +147,12 @@ func (v *iconStudio) allDraw(text *ui.Memo[textResults], open func(string, strin
 	ctx, closePanel := context.WithCancel(context.Background())
 	ui.OnCleanup(closePanel)
 	var model *visualIndex
+	var modelGen uint64
+	var searchGen uint64
 	var sets []localShapes
 	local := ui.NewSignalFunc([]string(nil), slices.Equal)
 	status := ui.NewSignalFunc(visualProgress{phase: reading}, nil)
+	gate := &previewGate{}
 	refresh := func() {
 		var lists [][]string
 		add := func(prefix string, ids []string, idx *iconmatch.Index) {
@@ -178,26 +181,66 @@ func (v *iconStudio) allDraw(text *ui.Memo[textResults], open func(string, strin
 		})
 	})
 	var cancel context.CancelFunc
-	interrupt := func() {
+	stopSearch := func() {
+		searchGen++
 		if cancel != nil {
 			cancel()
-		}
-		if model != nil {
-			status.Set(visualProgress{phase: ready})
+			cancel = nil
 		}
 	}
+	ui.OnCleanup(func() { stopSearch(); gate.pause() })
+	interrupt := func() {
+		stopSearch()
+		gate.pause()
+		if model != nil {
+			prev := status.Peek()
+			if prev.phase == fetching {
+				status.Set(visualProgress{phase: ready, scanned: prev.scanned, done: prev.done, keys: prev.keys})
+			}
+		}
+	}
+	var sched *sketchScheduler
 	var start func(bool)
+	clearResults := func() {
+		stopSearch()
+		gate.pause()
+		local.Set(nil)
+		if model != nil {
+			status.Set(visualProgress{phase: ready})
+		} else {
+			st := status.Peek()
+			if len(st.keys) > 0 {
+				st.keys = nil
+				st.scanned = 0
+				st.done = 0
+				status.Set(st)
+			}
+		}
+		if sched == nil || sched.phase == sketchIdle {
+			gate.unpause()
+		}
+	}
 	search := func(allowRefresh bool) {
-		interrupt()
-		if model == nil || v.board.Drawing() || v.board.Pixels == (iconmatch.Raster{}) {
+		stopSearch()
+		if v.board.Drawing() || v.board.Pixels == (iconmatch.Raster{}) {
 			return
 		}
+		if model == nil {
+			gate.unpause()
+			return
+		}
+		gen := searchGen
 		job, stop := context.WithCancel(ctx)
 		cancel = stop
-		status.Set(visualProgress{phase: fetching})
+		prev := status.Peek()
+		var keep []string
+		if prev.phase != stale {
+			keep = prev.keys
+		}
+		status.Set(visualProgress{phase: fetching, keys: keep})
 		go model.probe(job, v.board.Pixels, func(st visualProgress) {
 			v.window.Post(func() {
-				if job.Err() != nil {
+				if ctx.Err() != nil || job.Err() != nil || gen != searchGen {
 					return
 				}
 				if allowRefresh && errors.Is(st.err, changedIndex) {
@@ -205,25 +248,42 @@ func (v *iconStudio) allDraw(text *ui.Memo[textResults], open func(string, strin
 					return
 				}
 				status.Set(st)
+				gate.unpause()
 			})
 		})
 	}
 	start = func(force bool) {
-		interrupt()
+		stopSearch()
+		if v.board.Pixels != (iconmatch.Raster{}) {
+			gate.pause()
+		}
+		modelGen++
+		mg := modelGen
 		model = nil
 		status.Set(visualProgress{phase: reading})
 		go func() {
 			data, err := remote.loadVisual(ctx, force)
 			v.window.Post(func() {
-				if ctx.Err() != nil {
+				if ctx.Err() != nil || mg != modelGen {
 					return
 				}
+				idle := sched == nil || sched.phase == sketchIdle
 				if err != nil {
 					status.Set(visualProgress{phase: failed, err: err})
+					if idle {
+						gate.unpause()
+					}
 					return
 				}
 				model = data
-				search(!force)
+				if idle && v.board.Pixels != (iconmatch.Raster{}) {
+					search(!force)
+					return
+				}
+				status.Set(visualProgress{phase: ready})
+				if idle {
+					gate.unpause()
+				}
 			})
 		}()
 	}
@@ -275,8 +335,13 @@ func (v *iconStudio) allDraw(text *ui.Memo[textResults], open func(string, strin
 	compact := func() bool { return v.window.Size().Get().Width < 850 }
 	ui.Row().Style(s.Direction(s.Horizontal), s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Gap(14), s.When(compact, s.Direction(s.Vertical))).Children(func() {
 		ui.Column().Style(s.Width(320), s.NoShrink(true), s.When(compact, s.Width(s.Fill))).Children(func() {
-			v.sketchPad(compact, refresh, interrupt, func() { search(true) }, progress, nil)
+			sched = v.sketchPad(compact, sketchCallbacks{
+				onLocal:  refresh,
+				onAbort:  interrupt,
+				onRemote: func() { search(true) },
+				onClear:  clearResults,
+			}, progress, nil)
 		})
-		ui.Column().Style(s.Grow(1), s.MinHeight(0), s.MinWidth(0), s.When(compact, s.Width(s.Fill))).Children(func() { v.searchGrid(keys, open) })
+		ui.Column().Style(s.Grow(1), s.MinHeight(0), s.MinWidth(0), s.When(compact, s.Width(s.Fill))).Children(func() { v.searchGrid(keys, open, gate) })
 	})
 }
