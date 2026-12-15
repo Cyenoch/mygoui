@@ -164,7 +164,9 @@ func (v *iconStudio) drawPanel() {
 			}
 			ui.WatchFunc(func() matchInput {
 				return matchInput{v.shapes.Get().phase, v.results.Get().allowed, v.edits.Get()}
-			}, func(_, _ matchInput) { finish() }, nil)
+			}, func(_, _ matchInput) { finish() }, func(a, b matchInput) bool {
+				return a.phase == b.phase && a.edit == b.edit && slices.Equal(a.allowed, b.allowed)
+			})
 			ui.Column().Style(s.MinWidth(0), s.Grow(1), s.Gap(6), s.Justify(s.Center), s.When(compact, s.Width(s.Fill), s.Grow(0), s.MinHeight(174))).Children(func() {
 				v.withShapes(func(_ *iconmatch.Index) {
 					ui.Show(func() bool { return len(hits.Get()) > 0 }, func() {

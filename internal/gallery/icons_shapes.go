@@ -67,7 +67,11 @@ func (v *iconStudio) setupShapes() {
 	var data []byte
 	var digest string
 	var last time.Time
-	publish := func(st shapeState) { v.shapes.Set(v.shapes.Peek().next(st)) }
+	var current shapeState
+	publish := func(st shapeState) {
+		current = v.shapes.Peek().next(st)
+		v.shapes.Set(current)
+	}
 	expand := func(st shapeState, index *iconmatch.Index, err error) {
 		if err != nil {
 			st.phase, st.message = shapeFailed, err.Error()
@@ -77,7 +81,7 @@ func (v *iconStudio) setupShapes() {
 		publish(st)
 	}
 	loop := ui.OnFrame(func(ui.Frame) bool {
-		st := v.shapes.Peek()
+		st := &current
 		start := time.Now()
 		switch st.phase {
 		case shapeRasterizing:
@@ -99,11 +103,11 @@ func (v *iconStudio) setupShapes() {
 			if st.offset == len(st.ids) {
 				if st.skipped == len(st.ids) {
 					st.phase, st.message = shapeFailed, "No drawable icons in this selection"
-					publish(st)
+					publish(*st)
 					return false
 				}
 				idx, err := iconmatch.Open(data, len(st.ids), digest)
-				expand(st, idx, err)
+				expand(*st, idx, err)
 				if err != nil {
 					return false
 				}
@@ -116,7 +120,7 @@ func (v *iconStudio) setupShapes() {
 					st.skipped = st.index.Skipped()
 					st.phase = shapeReady
 					st.offset = len(st.ids)
-					publish(st)
+					publish(*st)
 					return false
 				}
 				st.offset += 12
@@ -130,8 +134,8 @@ func (v *iconStudio) setupShapes() {
 		if v.pack != nil && time.Since(last) >= 80*time.Millisecond {
 			last = time.Now()
 			st.message = fmt.Sprintf("Indexing shapes %s / %s…", formatIntComma(st.offset), formatIntComma(len(st.ids)))
+			publish(*st)
 		}
-		publish(st)
 		return true
 	})
 	loop.Stop()

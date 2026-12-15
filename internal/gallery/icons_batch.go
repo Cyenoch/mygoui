@@ -146,18 +146,22 @@ func (set bagCollection) command() string {
 func (set bagCollection) subset() ([]byte, error) {
 	icons := map[string]any{}
 	for _, item := range set.items {
-		var doc struct {
-			Box  string `xml:"viewBox,attr"`
-			Body string `xml:",innerxml"`
-		}
-		if err := xml.Unmarshal([]byte(item.raw), &doc); err != nil {
+		dec := xml.NewDecoder(strings.NewReader(item.raw))
+		token, err := dec.Token()
+		if err != nil {
 			return nil, err
 		}
-		fields := strings.Fields(doc.Box)
+		var fields []string
+		for _, attr := range token.(xml.StartElement).Attr {
+			if attr.Name.Local == "viewBox" {
+				fields = strings.Fields(attr.Value)
+				break
+			}
+		}
 		if len(fields) != 4 {
 			return nil, fmt.Errorf("invalid viewBox for %s", item.String())
 		}
-		icon := map[string]any{"body": doc.Body}
+		icon := map[string]any{"body": strings.TrimSuffix(item.raw[dec.InputOffset():], "</svg>")}
 		for i, key := range []string{"left", "top", "width", "height"} {
 			value, err := strconv.ParseFloat(fields[i], 64)
 			if err != nil {

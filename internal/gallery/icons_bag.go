@@ -12,13 +12,13 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func (store iconStore) libraryActions(key, label string) {
+func (store iconStore) libraryActions(key, label string, size float32) {
 	for _, a := range []struct {
 		label string
 		icon  *ui.SVG
 		ids   *ui.Signal[[]string]
 	}{{"Favorite ", lucide.Star(), store.favorites}, {"Bag ", lucide.ShoppingBag(), store.bag}} {
-		ui.ButtonBase().Role(ui.RoleButton).Label(a.label+label).Style(s.Size(28), s.Align(s.Center), s.Justify(s.Center), s.Radius(7), s.Hover(s.Background(s.Palette.SurfaceHover)), s.When(func() bool { return slices.Contains(a.ids.Get(), key) }, s.Background(s.Palette.Text), s.TextColor(s.Palette.Background))).OnClick(func() { a.ids.Set(toggleID(a.ids.Peek(), key)) }).Children(func() { ui.Icon(a.icon).Style(s.Size(16)) })
+		ui.ButtonBase().Role(ui.RoleButton).Label(a.label+label).Style(s.Size(size), s.Align(s.Center), s.Justify(s.Center), s.Radius(7), s.Hover(s.Background(s.Palette.SurfaceHover)), s.When(func() bool { return slices.Contains(a.ids.Get(), key) }, s.Background(s.Palette.Text), s.TextColor(s.Palette.Background))).OnClick(func() { a.ids.Set(toggleID(a.ids.Peek(), key)) }).Children(func() { ui.Icon(a.icon).Style(s.Size(16)) })
 	}
 }
 
@@ -99,11 +99,17 @@ func (v *iconStudio) bagContents() {
 
 func (v *iconStudio) renderBag(batch iconBatch, problem error) {
 	pure := len(batch) == 1 && batch[0].prefix == "lucide"
-	var items []bagItem
+	var keys []string
+	items := make(map[string]bagItem)
 	for _, set := range batch {
-		items = append(items, set.items...)
+		for _, item := range set.items {
+			key := item.String()
+			keys = append(keys, key)
+			items[key] = item
+		}
 	}
-	ui.List(items, func(i bagItem) string { return i.String() }, func(item bagItem, row ui.ListRow) {
+	ui.List(keys, func(key string) string { return key }, func(key string, row ui.ListRow) {
+		item := items[key]
 		row.Element().Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(10), s.Padding(0, 6))
 		var d drawing
 		if item.raw != "" {
@@ -111,18 +117,18 @@ func (v *iconStudio) renderBag(batch iconBatch, problem error) {
 		}
 		sampleGraphic(d, 25)
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Align(s.Start), s.Gap(3)).Children(func() {
-			ui.Text(item.String()).Style(s.FontSize(14), s.SingleLine(true), s.Width(s.Fill))
+			ui.Text(key).Style(s.FontSize(14), s.SingleLine(true), s.Width(s.Fill))
 			if item.problem != "" {
 				ui.Text(item.problem).Style(s.FontSize(12), s.NoWrap(false), s.Width(s.Fill))
 				return
 			}
 			ui.Text(item.Prefix).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.Background(s.Palette.SurfacePressed), s.Radius(5), s.Padding(2, 6), s.SingleLine(true))
 		})
-		label := item.String()
+		label := key
 		if pure {
 			label = item.ID
 		}
-		v.tool("Remove "+label, lucide.X(), nil, func() { v.bag.Set(toggleID(v.bag.Peek(), item.String())) })
+		v.tool("Remove "+label, lucide.X(), nil, func() { v.bag.Set(toggleID(v.bag.Peek(), key)) })
 	}).RowHeight(58).Style(s.Width(s.Fill), s.Height(func() float32 { return min(float32(len(items)*58), v.window.Size().Get().Height*.38) }))
 	if problem != nil {
 		ui.Text("Export blocked").Style(s.FontWeight(600))

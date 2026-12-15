@@ -155,8 +155,12 @@ func (v *iconStudio) cell(ic iconcatalog.Item, row ui.ListRow, view string) {
 		v.deferCell(ic.ID, draw)
 	}
 	actions := func() {
-		v.tool("Copy "+ic.ID, lucide.Copy(), nil, func() { v.copyGo(ic) }).Style(s.Size(26))
-		v.libraryActions(v.prefix+":"+ic.ID, ic.ID)
+		size := float32(28)
+		if view == "Compact" {
+			size = 20
+		}
+		v.tool("Copy "+ic.ID, lucide.Copy(), nil, func() { v.copyGo(ic) }).Style(s.Size(size))
+		v.libraryActions(v.prefix+":"+ic.ID, ic.ID, size)
 	}
 	if view == "List" {
 		ui.Column().BaseStyle(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {

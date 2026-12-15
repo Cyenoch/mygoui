@@ -303,6 +303,6 @@ func searchGrid(hits []IconKey, builtin *iconIndex, store iconStore, open func(s
 			}
 			key = "lucide:" + id
 		}
-		ui.Row().Style(s.Direction(s.Horizontal), s.Gap(10)).Children(func() { store.libraryActions(key, key) })
+		ui.Row().Style(s.Direction(s.Horizontal), s.Gap(10)).Children(func() { store.libraryActions(key, key, 28) })
 	}).CellSize(145, 118).ItemLabel(func(k string) string { return k }).OnActivate(activate).Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Gap(6))
 }

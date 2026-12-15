@@ -21,8 +21,11 @@ func (b iconBatch) sprite() (string, error) {
 			meta.WriteString(item.String() + " → #" + item.symbol + "\n")
 		}
 	}
-	if err := enc.EncodeElement(meta.String(), xml.StartElement{Name: xml.Name{Local: "metadata"}}); err != nil {
-		return "", err
+	metadata := xml.StartElement{Name: xml.Name{Local: "metadata"}}
+	for _, token := range []xml.Token{metadata, xml.CharData(meta.String()), metadata.End()} {
+		if err := enc.EncodeToken(token); err != nil {
+			return "", err
+		}
 	}
 	for _, set := range b {
 		for _, item := range set.items {
@@ -66,7 +69,7 @@ func (item bagItem) encodeSymbol(enc *xml.Encoder) error {
 				t.Name.Local = "symbol"
 				attrs := []xml.Attr{{Name: xml.Name{Local: "id"}, Value: item.symbol}}
 				for _, a := range t.Attr {
-					if a.Name.Local != "xmlns" {
+					if a.Name.Space != "xmlns" && a.Name.Local != "xmlns" {
 						attrs = append(attrs, a)
 					}
 				}

@@ -59,7 +59,7 @@ func TestBagRefusesPartialExport(t *testing.T) {
 	}
 }
 func TestMixedSprite(t *testing.T) {
-	bag, err := prepareBag([]string{"a:b-c", "a-b:c"}, map[string]*iconPack{"a-b": batchFixture("a-b", "c"), "a": batchFixture("a", "b-c")})
+	bag, err := prepareBag([]string{"a:b-c", "a-b:c", "lucide:search"}, map[string]*iconPack{"a-b": batchFixture("a-b", "c"), "a": batchFixture("a", "b-c")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,8 +74,11 @@ func TestMixedSprite(t *testing.T) {
 			Body string `xml:",innerxml"`
 		} `xml:"symbol"`
 	}
-	if err := xml.Unmarshal([]byte(src), &doc); err != nil || len(doc.Symbols) != 2 || !strings.Contains(doc.Metadata, "Test -- <Studio>") {
+	if err := xml.Unmarshal([]byte(src), &doc); err != nil || len(doc.Symbols) != 3 || doc.Symbols[2].ID != "lucide-search" || !strings.Contains(doc.Metadata, "Test -- <Studio>") {
 		t.Fatal(err, src)
+	}
+	if strings.Contains(src, "_xmlns") {
+		t.Fatal("invalid namespace in Lucide symbol", src)
 	}
 	for n, id := range []string{"a-b-c", "a-b-c--2"} {
 		s := doc.Symbols[n]
