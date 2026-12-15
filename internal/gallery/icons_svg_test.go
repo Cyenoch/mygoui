@@ -156,7 +156,7 @@ func TestIconPlateRenderedVisibilityInLightAndDark(t *testing.T) {
 		t.Fatalf("unexpected black drawing: plate=%v err=%v", blackDraw.plate, err)
 	}
 
-	renderPlate := func(dark bool, draw drawing, plate iconPlate) (r, g, b uint8) {
+	renderPlate := func(dark bool, draw drawing, plate iconPlate) (c1, c2 [3]uint8) {
 		tt := ui.NewTester(func() {
 			bg := s.Hex("#ffffff")
 			if dark {
@@ -177,24 +177,25 @@ func TestIconPlateRenderedVisibilityInLightAndDark(t *testing.T) {
 		}, 96, 96)
 		defer tt.Close()
 		img := tt.Image()
-		// Probe corner inside the 60x60 plate centered in 96x96 (plate spans [18..78])
-		px := img.RGBAAt(22, 22)
-		return px.R, px.G, px.B
+		// Probe two adjacent 5px checkerboard squares inside the 60x60 plate centered in 96x96 (plate spans [18..78], away from radius=10 corners and center circle [37..59]).
+		px1 := img.RGBAAt(23, 22)
+		px2 := img.RGBAAt(28, 22)
+		return [3]uint8{px1.R, px1.G, px1.B}, [3]uint8{px2.R, px2.G, px2.B}
 	}
 
-	// White glyph in light mode gets dark plate (low luminance).
-	rL, gL, bL := renderPlate(false, whiteDraw, plateDark)
-	if rL > 90 || gL > 90 || bL > 90 {
-		t.Fatalf("expected dark plate for white glyph in light mode, got rgb(%d,%d,%d)", rL, gL, bL)
+	// White glyph in light mode gets dark checkerboard plate (distinct low-luminance squares).
+	cL1, cL2 := renderPlate(false, whiteDraw, plateDark)
+	if cL1[0] > 90 || cL1[1] > 90 || cL1[2] > 90 || cL2[0] > 90 || cL2[1] > 90 || cL2[2] > 90 || cL1 == cL2 {
+		t.Fatalf("expected dark checkerboard plate for white glyph in light mode, got c1=%v c2=%v", cL1, cL2)
 	}
-	// Black glyph in dark mode gets light plate (high luminance).
-	rD, gD, bD := renderPlate(true, blackDraw, plateLight)
-	if rD < 180 || gD < 180 || bD < 180 {
-		t.Fatalf("expected light plate for black glyph in dark mode, got rgb(%d,%d,%d)", rD, gD, bD)
+	// Black glyph in dark mode gets light checkerboard plate (distinct high-luminance squares).
+	cD1, cD2 := renderPlate(true, blackDraw, plateLight)
+	if cD1[0] < 180 || cD1[1] < 180 || cD1[2] < 180 || cD2[0] < 180 || cD2[1] < 180 || cD2[2] < 180 || cD1 == cD2 {
+		t.Fatalf("expected light checkerboard plate for black glyph in dark mode, got c1=%v c2=%v", cD1, cD2)
 	}
-	// White glyph in dark mode should NOT add a light/opaque contrast plate (blends near dark bg).
-	rOpp, gOpp, bOpp := renderPlate(true, whiteDraw, plateDark)
-	if rOpp > 60 || gOpp > 60 || bOpp > 60 {
-		t.Fatalf("white glyph in dark mode should not render light plate, got rgb(%d,%d,%d)", rOpp, gOpp, bOpp)
+	// White glyph in dark mode should NOT add a light/checkerboard contrast plate (blends near dark bg).
+	cOpp1, cOpp2 := renderPlate(true, whiteDraw, plateDark)
+	if cOpp1[0] > 60 || cOpp1[1] > 60 || cOpp1[2] > 60 || cOpp1 != cOpp2 {
+		t.Fatalf("white glyph in dark mode should not render contrast plate, got c1=%v c2=%v", cOpp1, cOpp2)
 	}
 }

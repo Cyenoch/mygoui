@@ -126,7 +126,7 @@ func renderBlocksOverview(state *galleryState) {
 						state.selectPage("TreeTable")
 					}
 				},
-				Description: "Fourteen interactive Web & Desktop application blocks built from core MyGo UI primitives and M0 tokens.",
+				Description: fmt.Sprintf("%d interactive Web & Desktop application blocks built from core MyGo UI primitives and M0 tokens.", len(state.catalog.AllBlocks)),
 				Override: kit.Override{
 					Trailing: func() {
 						kit.BadgeWith(fmt.Sprintf("%d blocks", len(state.catalog.AllBlocks)), kit.BadgeOptions{

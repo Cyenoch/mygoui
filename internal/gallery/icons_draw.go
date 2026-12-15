@@ -90,7 +90,15 @@ func (v *iconStudio) similar(ic iconcatalog.Item) {
 	ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Width(s.Fill), s.Justify(s.SpaceBetween)).Children(func() {
 		ui.For(hits, func(id string) string { return id }, func(id string) {
 			item := v.item(id)
-			ui.ButtonBase().Role(ui.RoleButton).Label("Similar "+item.ID).Style(s.Grow(1), s.MinWidth(0), s.Height(38), s.Align(s.Center), s.Justify(s.Center), s.Radius(8), s.Hover(s.Background(s.Palette.SurfaceHover))).OnClick(func() { v.state.iconID.Set(item.ID) }).Children(func() { v.graphic(item).Style(s.Size(20)) })
+			ui.ButtonBase().Role(ui.RoleButton).Label("Similar "+item.ID).Style(s.Grow(1), s.MinWidth(0), s.Height(38), s.Align(s.Center), s.Justify(s.Center), s.Radius(8), s.Hover(s.Background(s.Palette.SurfaceHover))).OnClick(func() { v.state.iconID.Set(item.ID) }).Children(func() {
+				var plate iconPlate
+				if v.pack != nil {
+					plate = v.previewFor(item.ID).plate
+				}
+				renderIconWithPlate(plate, func() bool { return v.tokens().Dark }, 3, 6, func() {
+					v.graphic(item).Style(s.Size(20))
+				})
+			})
 		})
 	})
 }

@@ -1413,6 +1413,346 @@ func renderAccountHealthBlock() {
 	})
 }
 
+func renderCohortRetentionBlock() {
+	tokens := kit.CurrentTokens()
+	segment := ui.NewSignal(0)  // 0=All, 1=Enterprise, 2=Self-serve
+	viewMode := ui.NewSignal(0) // 0=Heatmap, 1=Curve
+	selectedRow := ui.NewSignal(0)
+	selectedWeek := ui.NewSignal(2)
+
+	type cohortRow struct {
+		Label string
+		Size  int
+		Rates []int // W0..W6
+	}
+	cohortsBySeg := [3][]cohortRow{
+		{
+			{"Sep 01", 420, []int{100, 78, 66, 58, 53, 49, 46}},
+			{"Sep 08", 485, []int{100, 81, 69, 61, 56, 52}},
+			{"Sep 15", 512, []int{100, 83, 72, 65, 60}},
+			{"Sep 22", 498, []int{100, 80, 70, 62}},
+			{"Sep 29", 540, []int{100, 84, 74}},
+			{"Oct 06", 568, []int{100, 86}},
+		},
+		{
+			{"Sep 01", 92, []int{100, 91, 86, 82, 79, 77, 75}},
+			{"Sep 08", 104, []int{100, 92, 88, 84, 81, 79}},
+			{"Sep 15", 118, []int{100, 94, 89, 86, 83}},
+			{"Sep 22", 110, []int{100, 91, 87, 84}},
+			{"Sep 29", 126, []int{100, 95, 91}},
+			{"Oct 06", 134, []int{100, 96}},
+		},
+		{
+			{"Sep 01", 328, []int{100, 74, 60, 51, 45, 41, 38}},
+			{"Sep 08", 381, []int{100, 78, 64, 55, 49, 45}},
+			{"Sep 15", 394, []int{100, 80, 67, 59, 53}},
+			{"Sep 22", 388, []int{100, 77, 65, 56}},
+			{"Sep 29", 414, []int{100, 81, 69}},
+			{"Oct 06", 434, []int{100, 83}},
+		},
+	}
+
+	activeRows := func() []cohortRow {
+		return cohortsBySeg[max(0, min(2, segment.Get()))]
+	}
+	avgWeekRate := func(rows []cohortRow, w int) float64 {
+		sum, n := 0, 0
+		for _, r := range rows {
+			if w < len(r.Rates) {
+				sum += r.Rates[w]
+				n++
+			}
+		}
+		if n == 0 {
+			return 0
+		}
+		return float64(sum) / float64(n)
+	}
+	cellBg := func(pct int, t kit.Tokens) s.Color {
+		switch {
+		case pct >= 85:
+			return t.Accent.Alpha(0.32)
+		case pct >= 70:
+			return t.Accent.Alpha(0.22)
+		case pct >= 55:
+			return t.Accent.Alpha(0.14)
+		default:
+			return t.SurfaceMuted
+		}
+	}
+
+	blockFrame(func() {
+		blockHeaderBar("Cohort retention", "Weekly active account retention across acquisition cohorts", func() {
+			blockSegmentedControl(segment, "Cohort segment", "All", "Enterprise", "Self-serve")
+			blockSegmentedControl(viewMode, "Cohort view", "Heatmap", "Curve")
+		})
+
+		galleryStatStrip([]galleryStatItem{
+			{
+				Label:   "W1 avg retention",
+				Value:   func() string { return fmt.Sprintf("%.1f%%", avgWeekRate(activeRows(), 1)) },
+				Caption: "First-week return rate",
+			},
+			{
+				Label:   "W4 avg retention",
+				Value:   func() string { return fmt.Sprintf("%.1f%%", avgWeekRate(activeRows(), 4)) },
+				Caption: "Month-one stickiness",
+			},
+			{
+				Label: "Tracked accounts",
+				Value: func() string {
+					total := 0
+					for _, r := range activeRows() {
+						total += r.Size
+					}
+					return formatIntComma(total)
+				},
+				Caption: "Across 6 weekly cohorts",
+			},
+		})
+
+		galleryKeyedView(func() string {
+			return fmt.Sprintf("%d:%d", segment.Get(), viewMode.Get())
+		}, func(_ string) {
+			rows := cohortsBySeg[max(0, min(2, segment.Peek()))]
+			if viewMode.Peek() == 1 {
+				bench := []float64{100, 76, 63, 55, 49, 45, 42}
+				pts := make([]kit.LinePoint, 7)
+				for w := 0; w < 7; w++ {
+					lbl := fmt.Sprintf("W%d", w)
+					pts[w] = kit.LinePoint{
+						Label:     lbl,
+						AxisLabel: lbl,
+						Values: map[string]float64{
+							"cur":   avgWeekRate(rows, w),
+							"bench": bench[w],
+						},
+					}
+				}
+				kit.LineChart(pts, []kit.LineSeries{
+					{Key: "cur", Label: "Selected segment (%)"},
+					{Key: "bench", Label: "SaaS median (%)", Dashed: true},
+				}, kit.LineChartOptions{Title: "Retention curve (W0–W6)", Unit: "%", Height: 220})
+				return
+			}
+
+			galleryHorizontalScroll("Cohort retention matrix", s.Palette.Surface, func() {
+				ui.Column().BaseStyle(s.Gap(4), s.MinWidth(600), s.Width(s.Fill)).Children(func() {
+					ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.Padding(0, 2, 4, 2)).Children(func() {
+						ui.Text("Cohort").BaseStyle(s.Width(116), s.NoShrink(true), s.FontSize(kit.TypeScale.XS), s.FontWeight(kit.TypeScale.LabelWeight)).
+							Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+						for w := 0; w < 7; w++ {
+							ui.Text(fmt.Sprintf("W%d", w)).BaseStyle(s.Grow(1), s.Basis(0), s.TextAlign(s.Center), s.FontSize(kit.TypeScale.XS), s.FontWeight(kit.TypeScale.LabelWeight)).
+								Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+						}
+					})
+					for rIdx, r := range rows {
+						ri, row := rIdx, r
+						ui.Row().
+							BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.Padding(2), s.Radius(8)).
+							Style(s.Dynamic(func() s.Attr {
+								if selectedRow.Get() == ri {
+									return s.Background(tokens().SurfaceMuted)
+								}
+								return s.Background(s.Transparent)
+							})).
+							Children(func() {
+								ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Width(116), s.Padding(0, 6), s.NoShrink(true)).Children(func() {
+									ui.Text(row.Label).BaseStyle(s.FontSize(kit.TypeScale.XS), s.FontWeight(kit.TypeScale.LabelWeight)).
+										Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+									ui.Text(fmt.Sprintf("%d", row.Size)).BaseStyle(s.FontSize(11), s.FontFeatures("tnum")).
+										Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+								})
+								for w := 0; w < 7; w++ {
+									wi := w
+									if wi >= len(row.Rates) {
+										ui.Box().BaseStyle(s.Grow(1), s.Basis(0), s.Height(32), s.Radius(6))
+										continue
+									}
+									pct := row.Rates[wi]
+									ui.ButtonBase().Role(ui.RoleRadio).
+										Label(fmt.Sprintf("%s W%d %d%%", row.Label, wi, pct)).
+										Checked(func() bool { return selectedRow.Get() == ri && selectedWeek.Get() == wi }).
+										BaseStyle(s.Grow(1), s.Basis(0), s.Height(32), s.Radius(6), s.BorderWidth(1), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).
+										Style(s.Dynamic(func() s.Attr {
+											t := tokens()
+											border := s.Transparent
+											if selectedRow.Get() == ri && selectedWeek.Get() == wi {
+												border = t.Foreground
+											}
+											return s.Of(s.Background(cellBg(pct, t)), s.BorderColor(border), s.TextColor(t.Foreground))
+										})).
+										OnClick(func() {
+											selectedRow.Set(ri)
+											selectedWeek.Set(wi)
+										}).
+										Children(func() {
+											ui.Text(fmt.Sprintf("%d%%", pct)).BaseStyle(s.FontSize(11.5), s.FontWeight(kit.TypeScale.LabelWeight), s.FontFeatures("tnum"))
+										})
+								}
+							})
+					}
+				})
+			})
+		})
+
+		kit.SurfaceMuted(func() {
+			ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Wrap(true), s.Gap(8), s.Width(s.Fill)).Children(func() {
+				ui.Text(func() string {
+					rows := activeRows()
+					r := rows[max(0, min(len(rows)-1, selectedRow.Get()))]
+					w := max(0, min(len(r.Rates)-1, selectedWeek.Get()))
+					pct := r.Rates[w]
+					retained := (r.Size * pct) / 100
+					return fmt.Sprintf("Cohort %s · Week %d: %d of %d accounts active (%d%%)", r.Label, w, retained, r.Size, pct)
+				}).BaseStyle(s.FontSize(kit.TypeScale.XS), s.FontWeight(kit.TypeScale.LabelWeight)).
+					Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+				ui.Text("Click any cell to inspect retained volume").BaseStyle(s.FontSize(kit.TypeScale.XS)).
+					Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+			})
+		}, s.Width(s.Fill), s.Padding(10, 12), s.Radius(10))
+	})
+}
+
+func renderUsageForecastBlock() {
+	tokens := kit.CurrentTokens()
+	budgetCap := ui.NewSignal(2400.0)
+	growthMode := ui.NewSignal(1) // 0=Steady, 1=Current, 2=Spike
+	alertEnabled := ui.NewSignal(true)
+	alertChannel := ui.NewSignal("Slack #ops-billing")
+	alertSentLog := ui.NewSignal("")
+
+	actualMTD := 1340.0
+	projectedVal := func(g int) float64 {
+		switch g {
+		case 0:
+			return 1980
+		case 2:
+			return 3280
+		default:
+			return 2640
+		}
+	}
+	projectedFor := func() float64 { return projectedVal(growthMode.Get()) }
+	breachDayVal := func(proj, capVal float64) string {
+		if proj <= capVal {
+			return "On track"
+		}
+		ratio := capVal / proj
+		day := max(16, min(30, int(15+ratio*15)))
+		return fmt.Sprintf("Day %d", day)
+	}
+	breachDayFor := func() string { return breachDayVal(projectedFor(), budgetCap.Get()) }
+
+	blockFrame(func() {
+		blockHeaderBar("Usage forecast", "Adjust monthly spend cap and growth trajectory to inspect overage risk", func() {
+			galleryKeyedView(func() string {
+				if projectedFor() > budgetCap.Get() {
+					return "over"
+				}
+				return "ok"
+			}, func(st string) {
+				if st == "over" {
+					kit.BadgeWith("Projected overrun", kit.BadgeOptions{Tone: kit.BadgeWarning, Pill: true})
+				} else {
+					kit.BadgeWith("Within budget", kit.BadgeOptions{Tone: kit.BadgeSuccess, Pill: true})
+				}
+			})
+			blockSegmentedControl(growthMode, "Forecast trajectory", "Steady", "Current", "Spike")
+		})
+
+		galleryStatStrip([]galleryStatItem{
+			{
+				Label:   "Month-to-date",
+				Value:   func() string { return "$1,340" },
+				Caption: "Day 15 of 30",
+			},
+			{
+				Label:   "Projected EOM",
+				Value:   func() string { return fmt.Sprintf("$%s", formatIntComma(int(projectedFor()))) },
+				Caption: "Based on selected trajectory",
+			},
+			{
+				Label: "Headroom / Overage",
+				Value: func() string {
+					diff := budgetCap.Get() - projectedFor()
+					if diff >= 0 {
+						return fmt.Sprintf("+$%s left", formatIntComma(int(diff)))
+					}
+					return fmt.Sprintf("-$%s over", formatIntComma(int(-diff)))
+				},
+				Caption: "Vs configured cap",
+			},
+			{
+				Label:   "Threshold crossing",
+				Value:   breachDayFor,
+				Caption: "Estimated cap intersection",
+			},
+		})
+
+		kit.SurfaceMuted(func() {
+			ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Width(s.Fill), s.Wrap(true), s.Gap(8)).Children(func() {
+				ui.Text("Monthly spend ceiling").BaseStyle(s.FontSize(kit.TypeScale.SM), s.FontWeight(kit.TypeScale.LabelWeight)).
+					Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+				ui.Text(func() string { return fmt.Sprintf("$%s / mo", formatIntComma(int(budgetCap.Get()))) }).
+					BaseStyle(s.FontSize(kit.TypeScale.SM), s.FontWeight(kit.TypeScale.HeadingWeight), s.FontFeatures("tnum")).
+					Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+			})
+			kit.Slider(budgetCap, kit.NumberOptions{Label: "Monthly spend ceiling", Min: 1000, Max: 5000, Step: 100})
+			kit.UsageMeter(projectedFor, kit.UsageMeterOptions{
+				Label:    "Projected EOM spend",
+				Unit:     "USD",
+				Max:      5000,
+				WarnAt:   0.50,
+				DangerAt: 0.70,
+			})
+		}, s.Width(s.Fill), s.Padding(14), s.Gap(10), s.Radius(12))
+
+		galleryKeyedView(func() string {
+			return fmt.Sprintf("%d:%d", growthMode.Get(), int(budgetCap.Get()))
+		}, func(_ string) {
+			proj := projectedVal(growthMode.Peek())
+			capVal := budgetCap.Peek()
+			days := []string{"D1", "D5", "D10", "D15", "D20", "D25", "D30"}
+			actual := []float64{120, 440, 890, actualMTD, actualMTD + (proj-actualMTD)*0.33, actualMTD + (proj-actualMTD)*0.67, proj}
+			pts := make([]kit.LinePoint, len(days))
+			for i, d := range days {
+				pts[i] = kit.LinePoint{
+					Label:     d,
+					AxisLabel: d,
+					Values:    map[string]float64{"spend": actual[i], "cap": capVal},
+				}
+			}
+			kit.LineChart(pts, []kit.LineSeries{
+				{Key: "spend", Label: "Actual & projected ($)"},
+				{Key: "cap", Label: "Budget cap ($)", Dashed: true},
+			}, kit.LineChartOptions{Title: "30-day cumulative spend projection", Unit: "$", Height: 210})
+		})
+
+		ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Width(s.Fill), s.Wrap(true), s.Gap(10)).Children(func() {
+			kit.Switch(alertEnabled, "Alert at 85% budget", kit.CheckOptions{})
+			ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
+				kit.Select(alertChannel, []string{"Slack #ops-billing", "Email finance@acme.dev", "PagerDuty"}, kit.SelectOptions{
+					Label:   "Alert destination",
+					Trigger: kit.Override{Style: []s.Attr{s.MinWidth(180), s.Height(32), s.MinHeight(32)}},
+				})
+				kit.Button("Test alert", kit.ButtonOptions{Variant: kit.Secondary, Size: kit.Small}).
+					Disabled(func() bool { return !alertEnabled.Get() }).
+					OnClick(func() {
+						proj := projectedVal(growthMode.Peek())
+						capVal := budgetCap.Peek()
+						msg := fmt.Sprintf("Alert dispatched to %s: projected $%s vs $%s cap (%s)",
+							alertChannel.Peek(), formatIntComma(int(proj)), formatIntComma(int(capVal)), breachDayVal(proj, capVal))
+						alertSentLog.Set(msg)
+					})
+			})
+		})
+		ui.Show(func() bool { return alertSentLog.Get() != "" }, func() {
+			kit.Alert(alertSentLog, kit.NoticeOptions{Tone: kit.InfoTone})
+		})
+	})
+}
+
 func analyticsBlocks() []*docPage {
 	return []*docPage{
 		{
@@ -1478,6 +1818,33 @@ kit.LineChart(points, series, kit.LineChartOptions{Title: "Throughput", Height: 
 kit.FilterToolbar(filters, kit.FilterToolbarOptions{Query: query, Fields: fields})
 kit.DataTable(filtered, keyFn, cols, cellFn, kit.TableOptions{Label: "Accounts"})`,
 			Preview: func(_ int) { renderAccountHealthBlock() },
+		},
+		{
+			ID:       "CohortRetention",
+			Title:    "Cohort retention",
+			Summary:  "Interactive weekly retention heatmap with segment switching, curve view toggle, and cell-level retained count breakdown.",
+			Keywords: "cohort retention heatmap curve analytics segments",
+			Filename: "cohort_retention.go",
+			WhenToUse: []string{
+				"Compare weekly or monthly signup cohort stickiness across segments and inspect drop-off inflection points.",
+			},
+			Code: `kit.SegmentedControl(viewMode, kit.Choices{Items: []kit.Choice{{Label: "Heatmap"}, {Label: "Curve"}}})
+kit.LineChart(points, series, kit.LineChartOptions{Title: "Retention curve", Unit: "%", Height: 220})`,
+			Preview: func(_ int) { renderCohortRetentionBlock() },
+		},
+		{
+			ID:       "UsageForecast",
+			Title:    "Usage forecast",
+			Summary:  "Metered billing spend forecast with interactive budget cap slider, growth scenarios, overage date prediction, and alert testing.",
+			Keywords: "usage forecast spend budget slider overage linechart usagemeter",
+			Filename: "usage_forecast.go",
+			WhenToUse: []string{
+				"Let billing owners model spend ceilings against live consumption trajectories and configure proactive threshold alerts.",
+			},
+			Code: `kit.Slider(budgetCap, kit.NumberOptions{Label: "Monthly spend ceiling", Min: 1000, Max: 5000, Step: 100})
+kit.UsageMeter(projected, kit.UsageMeterOptions{Label: "Projected spend", Max: 5000})
+kit.LineChart(points, series, kit.LineChartOptions{Title: "30-day cumulative spend projection", Unit: "$"})`,
+			Preview: func(_ int) { renderUsageForecastBlock() },
 		},
 	}
 }

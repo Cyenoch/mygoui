@@ -50,6 +50,7 @@ func projectScreens() []*docPage {
 })`,
 			Preview: func(_ int) { renderProjectOverviewScreen() },
 		},
+		ganttTimelinePage(),
 	}
 }
 

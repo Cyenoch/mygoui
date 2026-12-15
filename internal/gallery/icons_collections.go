@@ -168,27 +168,56 @@ func collectionGrid(entries map[string]collectionInfo, store iconStore, builtin 
 	}).CellSize(270, 158).ItemLabel(func(p string) string { return entries[p].Name }).OnActivate(func(p string) { open(p, "") }).Style(s.Gap(12), s.Width(s.Fill), s.Grow(1), s.MinHeight(0))
 	iconScrollFade(grid.Element, false)
 }
+func paintCheckerboardCells(p *ui.Painter, r ui.Rect, cell float32, cellA, cellB s.Color) {
+	p.Fill(r, cellA, 0)
+	for y, row := r.Y, 0; y < r.Y+r.H; y, row = y+cell, row+1 {
+		for x, col := r.X, 0; x < r.X+r.W; x, col = x+cell, col+1 {
+			if (row+col)%2 == 1 {
+				p.Fill(ui.Rect{X: x, Y: y, W: min(cell, r.X+r.W-x), H: min(cell, r.Y+r.H-y)}, cellB, 0)
+			}
+		}
+	}
+}
+
 func renderIconWithPlate(plate iconPlate, isDark func() bool, pad, radius float32, content func()) {
 	if plate == plateNone {
 		content()
 		return
 	}
-	ui.Box().
+	box := ui.Box().
 		BaseStyle(
-			s.Padding(pad), s.Radius(radius), s.BorderWidth(1),
+			s.Padding(pad), s.Radius(radius),
 			s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
-		).
-		Style(s.Dynamic(func() s.Attr {
-			dark := isDark()
-			if plate == plateDark && !dark {
-				return s.Of(s.Background(s.Hex("#18181b")), s.BorderColor(s.Hex("#27272a")))
-			}
-			if plate == plateLight && dark {
-				return s.Of(s.Background(s.Hex("#f4f4f5")), s.BorderColor(s.Hex("#d4d4d8")))
-			}
-			return s.Of(s.Background(s.Transparent), s.BorderColor(s.Transparent))
-		})).
-		Children(content)
+		)
+	box.Draw(func(p *ui.Painter, r ui.Rect) {
+		if r.W <= 0 || r.H <= 0 {
+			return
+		}
+		dark := isDark()
+		var cellA, cellB, border s.Color
+		switch {
+		case plate == plateDark && !dark:
+			cellA = s.Hex("#3C3C44")
+			cellB = s.Hex("#1C1C21")
+			border = s.RGB(0, 0, 0).Alpha(0.22)
+		case plate == plateLight && dark:
+			cellA = s.Hex("#FFFFFF")
+			cellB = s.Hex("#D4D4D8")
+			border = s.RGB(255, 255, 255).Alpha(0.28)
+		default:
+			return
+		}
+		rad := min(radius, min(r.W, r.H)/2)
+		p.Clip(r, rad, func() {
+			paintCheckerboardCells(p, r, 5, cellA, cellB)
+		})
+		p.Border(r, border, 1, rad)
+	})
+	ui.Effect(func() {
+		isDark()
+		box.Repaint()
+	})
+	box.Children(content)
 }
 
 func sampleGraphic(d drawing, size float32) {

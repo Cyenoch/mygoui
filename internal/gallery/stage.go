@@ -196,17 +196,17 @@ func renderIPhone18ProMaxFrame(tokens func() kit.Tokens, rootSection string, pag
 		BaseStyle(s.Position(s.Relative), s.AlignSelf(s.Center), s.Padding(0, 4), s.MinWidth(0)).
 		Children(func() {
 			// Left physical buttons: Action button + Volume Up + Volume Down
-			hardwareSideBtn(false, 124, 22)
-			hardwareSideBtn(false, 160, 42)
-			hardwareSideBtn(false, 212, 42)
+			hardwareSideBtn(false, 148, 24)
+			hardwareSideBtn(false, 192, 48)
+			hardwareSideBtn(false, 252, 48)
 			// Right physical button: Side / Power button
-			hardwareSideBtn(true, 172, 64)
+			hardwareSideBtn(true, 208, 76)
 
-			// Outer metallic dual-ring titanium chassis
+			// Outer metallic dual-ring titanium chassis (inner OLED 382×828 = 19.5:9 Pro Max ratio; R_outer = 42 + 6 + 5 = 53)
 			ui.Column().
 				BaseStyle(
-					s.Width(404), s.MaxWidth(404), s.Height(664),
-					s.Radius(50), s.BorderWidth(1.5), s.Padding(5),
+					s.Width(404), s.MaxWidth(404), s.Height(850),
+					s.Radius(53), s.BorderWidth(1.5), s.Padding(5),
 					s.NoShrink(true),
 					ui.Animate(&ui.Transition{Animation: kit.MotionTokens().Spring.Smooth, Colors: true}),
 				).
@@ -226,11 +226,11 @@ func renderIPhone18ProMaxFrame(tokens func() kit.Tokens, rootSection string, pag
 					)
 				})).
 				Children(func() {
-					// Inner dark glass bezel ring
+					// Inner dark glass bezel ring (r = 42 + 6 = 48)
 					ui.Column().
 						BaseStyle(
 							s.Width(s.Fill), s.Grow(1), s.MinHeight(0),
-							s.Radius(47), s.BorderWidth(1), s.Padding(6),
+							s.Radius(48), s.BorderWidth(1), s.Padding(6),
 						).
 						Style(s.Dynamic(func() s.Attr {
 							t := tokens()
@@ -240,11 +240,11 @@ func renderIPhone18ProMaxFrame(tokens func() kit.Tokens, rootSection string, pag
 							return s.Of(s.Background(s.Hex("#18181b")), s.BorderColor(s.Hex("#52525b")))
 						})).
 						Children(func() {
-							// Inner OLED display screen (r = 47 - 6 = 41)
+							// Inner OLED display screen (382×828, r = 42)
 							ui.Column().
 								BaseStyle(
 									s.Width(s.Fill), s.Grow(1), s.MinHeight(0),
-									s.Radius(41), s.Overflow(s.Clip),
+									s.Radius(42), s.Overflow(s.Clip),
 								).
 								Style(s.Background(func() s.Color { return tokens().Background })).
 								Children(func() {
@@ -262,11 +262,11 @@ func renderIPhone18ProMaxFrame(tokens func() kit.Tokens, rootSection string, pag
 												).Style(s.TextColor(func() s.Color { return tokens().Foreground }))
 											})
 
-											// Dynamic Island capsule with subtle lens detail
+											// Dynamic Island capsule (~28% of 382px screen width)
 											ui.Row().
 												BaseStyle(
 													s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.End),
-													s.Width(104), s.Height(26), s.Padding(0, 9), s.Radius(999),
+													s.Width(106), s.Height(26), s.Padding(0, 9), s.Radius(999),
 													s.BorderWidth(1), s.NoShrink(true),
 												).
 												Style(s.Dynamic(func() s.Attr {

@@ -232,37 +232,28 @@ func (v *iconStudio) preview(ic iconcatalog.Item) {
 		} else if bg == "Checkerboard" {
 			color = s.Palette.Surface
 		}
+		var plate iconPlate
+		if v.pack != nil {
+			plate = v.previewFor(ic.ID).plate
+		}
 		canvas := ui.Box().Label("Icon preview").Style(s.Width(s.Fill), s.Height(func() float32 { return max(184, float32(v.zoom.Get())+20) }), s.Align(s.Center), s.Justify(s.Center), s.Background(color), s.Overflow(s.Clip))
 		if bg == "Checkerboard" {
 			canvas.Draw(func(p *ui.Painter, r ui.Rect) {
-				for y := float32(0); y < r.H; y += 12 {
-					for x := float32(0); x < r.W; x += 12 {
-						if int(x+y)%24 == 0 {
-							p.Fill(ui.Rect{X: r.X + x, Y: r.Y + y, W: min(12, r.W-x), H: min(12, r.H-y)}, s.Palette.SurfacePressed, 0)
-						}
-					}
+				var cellA, cellB s.Color
+				switch plate {
+				case plateDark:
+					cellA, cellB = s.Hex("#3C3C44"), s.Hex("#1C1C21")
+				case plateLight:
+					cellA, cellB = s.Hex("#FFFFFF"), s.Hex("#D4D4D8")
+				default:
+					cellA, cellB = s.Palette.Surface, s.Palette.SurfacePressed
 				}
+				paintCheckerboardCells(p, r, 12, cellA, cellB)
 			})
 		}
 		canvas.Children(func() {
-			var plate iconPlate
-			if v.pack != nil {
-				plate = v.previewFor(ic.ID).plate
-			}
-			isDarkCanvas := func() bool {
-				switch bg {
-				case "Dark":
-					return true
-				case "Light":
-					return false
-				default:
-					return v.tokens().Dark
-				}
-			}
-			renderIconWithPlate(plate, isDarkCanvas, 12, 14, func() {
-				ui.Box().Style(s.Rotate(func() float32 { return float32(v.angle.Get()) })).Children(func() {
-					v.graphic(ic).Style(s.Size(func() float32 { return float32(v.zoom.Get()) }), s.TextColor(v.previewInk), s.ScaleX(func() float32 { return float32(v.x.Get()) }), s.ScaleY(func() float32 { return float32(v.y.Get()) }))
-				})
+			ui.Box().Style(s.Rotate(func() float32 { return float32(v.angle.Get()) })).Children(func() {
+				v.graphic(ic).Style(s.Size(func() float32 { return float32(v.zoom.Get()) }), s.TextColor(v.previewInk), s.ScaleX(func() float32 { return float32(v.x.Get()) }), s.ScaleY(func() float32 { return float32(v.y.Get()) }))
 			})
 		})
 	})

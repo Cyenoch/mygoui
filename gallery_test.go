@@ -541,8 +541,8 @@ func TestGalleryEveryRegisteredPageMountsCleanly(t *testing.T) {
 
 func TestGalleryEveryRegisteredBlockMountsCleanly(t *testing.T) {
 	blocks := gallery.Blocks()
-	if len(blocks) != 14 {
-		t.Fatalf("expected 14 registered blocks, got %d (%v)", len(blocks), blocks)
+	if len(blocks) != 22 {
+		t.Fatalf("expected 22 registered blocks, got %d (%v)", len(blocks), blocks)
 	}
 	cats := gallery.BlockCategories()
 	if len(cats) != 5 {
@@ -628,7 +628,7 @@ func TestGalleryBlocksSidebarSearchAlignmentAndBreadcrumb(t *testing.T) {
 	}
 	tester.ClickAt(blocksLink.Bounds.Center())
 	tester.Frame()
-	if !tester.HasText("14 blocks") {
+	if !tester.HasText("22 blocks") {
 		t.Fatalf("clicking Blocks breadcrumb did not return to Blocks overview, texts=%v", tester.Texts())
 	}
 }
@@ -886,12 +886,12 @@ func TestGalleryWorkspaceSettingsSaveTeamInviteValidationAndInteractiveBlocks(t 
 
 func TestGalleryScreensNavigationOverviewAndAllSixMount(t *testing.T) {
 	screens := gallery.Screens()
-	if len(screens) != 6 {
-		t.Fatalf("expected 6 registered screens, got %d (%v)", len(screens), screens)
+	if len(screens) != 12 {
+		t.Fatalf("expected 12 registered screens, got %d (%v)", len(screens), screens)
 	}
 	cats := gallery.ScreenCategories()
-	if len(cats) != 3 {
-		t.Fatalf("expected 3 screen categories, got %d (%v)", len(cats), cats)
+	if len(cats) != 7 {
+		t.Fatalf("expected 7 screen categories, got %d (%v)", len(cats), cats)
 	}
 
 	// 1. Navigate to Screens via top bar tab and verify Overview grid + sidebar alignment + search + palette jump.
@@ -1679,6 +1679,150 @@ func TestGalleryBlocksAndScreensDeepInteractivity(t *testing.T) {
 		tt.Frame()
 		if !tt.HasText("Export analytics report") {
 			t.Fatalf("clicking Export did not open export dialog, texts=%v", tt.Texts())
+		}
+	})
+}
+
+func TestGalleryBatch3BlocksAndScreens(t *testing.T) {
+	t.Run("CohortRetentionSegmentAndCurve", func(t *testing.T) {
+		tt := ui.NewTesterWith(func() {
+			gallery.ViewWith(gallery.Options{Section: "Blocks", Page: "CohortRetention"})
+		}, 1440, 900, ui.TesterOptions{ReduceMotion: true})
+		checkRetained(t, tt)
+		tt.Frame()
+
+		clickInStage(t, tt, "Enterprise")
+		tt.Frame()
+		if !tt.HasText("91.0%") && !tt.HasText("96%") {
+			t.Fatalf("expected Enterprise cohort retention metrics, texts=%v", tt.Texts())
+		}
+		clickInStage(t, tt, "Curve")
+		tt.Frame()
+		if !tt.HasText("Retention curve (W0–W6)") {
+			t.Fatalf("expected Retention curve chart after clicking Curve, texts=%v", tt.Texts())
+		}
+	})
+
+	t.Run("PricingCalculatorQuoteDialog", func(t *testing.T) {
+		tt := ui.NewTesterWith(func() {
+			gallery.ViewWith(gallery.Options{Section: "Blocks", Page: "PricingCalculator"})
+		}, 1440, 900, ui.TesterOptions{ReduceMotion: true})
+		checkRetained(t, tt)
+		tt.Frame()
+
+		clickInStage(t, tt, "Continue with Growth")
+		tt.Frame()
+		if !tt.HasText("Quote summary") || !tt.HasText("Estimated total") {
+			t.Fatalf("clicking Continue with Growth did not open Quote summary dialog, texts=%v", tt.Texts())
+		}
+	})
+
+	t.Run("CodeReviewPanelResolveAndApprove", func(t *testing.T) {
+		tt := ui.NewTesterWith(func() {
+			gallery.ViewWith(gallery.Options{Section: "Blocks", Page: "CodeReviewPanel"})
+		}, 1440, 900, ui.TesterOptions{ReduceMotion: true})
+		checkRetained(t, tt)
+		tt.Frame()
+
+		clickInStage(t, tt, "Resolve")
+		tt.Frame()
+		clickInStage(t, tt, "router_test.go (+5/-0)")
+		tt.Frame()
+		clickInStage(t, tt, "Resolve")
+		tt.Frame()
+		if !tt.HasText("All threads resolved") {
+			t.Fatalf("expected All threads resolved after resolving open threads, texts=%v", tt.Texts())
+		}
+		clickInStage(t, tt, "Approve PR")
+		tt.Frame()
+		if !tt.HasText("Approved") {
+			t.Fatalf("clicking Approve PR did not transition button to Approved, texts=%v", tt.Texts())
+		}
+	})
+
+	t.Run("ReleaseReadinessGateRerunAndShip", func(t *testing.T) {
+		tt := ui.NewTesterWith(func() {
+			gallery.ViewWith(gallery.Options{Section: "Blocks", Page: "ReleaseReadiness"})
+		}, 1440, 900, ui.TesterOptions{ReduceMotion: true})
+		checkRetained(t, tt)
+		tt.Frame()
+
+		clickInStage(t, tt, "Re-run")
+		tt.Advance(250 * time.Millisecond)
+		clickInStage(t, tt, "Approve")
+		tt.Frame()
+		clickInStage(t, tt, "Ship release")
+		tt.Frame()
+		if !tt.HasText("Confirm production release") {
+			t.Fatalf("expected Confirm production release dialog once gates passed, texts=%v", tt.Texts())
+		}
+	})
+
+	t.Run("GanttTimelineListAndDrawer", func(t *testing.T) {
+		tt := ui.NewTesterWith(func() {
+			gallery.ViewWith(gallery.Options{Section: "Screens", Page: "GanttTimeline"})
+		}, 1440, 900, ui.TesterOptions{ReduceMotion: true})
+		checkRetained(t, tt)
+		tt.Frame()
+
+		clickInStage(t, tt, "List")
+		tt.Frame()
+		if !tt.HasText("Express Apple Pay token bridge") {
+			t.Fatalf("expected Roadmap task list rows in List view, texts=%v", tt.Texts())
+		}
+		clickInStage(t, tt, "Edit Express Apple Pay token bridge")
+		tt.Frame()
+		if !tt.HasText("Task schedule") || !tt.HasText("Apply changes") {
+			t.Fatalf("expected Task schedule drawer on row click, texts=%v", tt.Texts())
+		}
+	})
+
+	t.Run("InvoiceStudioMarkPaidAndExport", func(t *testing.T) {
+		tt := ui.NewTesterWith(func() {
+			gallery.ViewWith(gallery.Options{Section: "Screens", Page: "InvoiceStudio"})
+		}, 1440, 900, ui.TesterOptions{ReduceMotion: true})
+		checkRetained(t, tt)
+		tt.Frame()
+
+		clickInStage(t, tt, "+ Add item")
+		tt.Frame()
+		if !tt.HasText("Custom engineering hours") {
+			t.Fatalf("expected newly added line item in InvoiceStudio, texts=%v", tt.Texts())
+		}
+		clickInStage(t, tt, "Mark paid")
+		tt.Frame()
+		if !tt.HasText("Paid ✓") {
+			t.Fatalf("expected Paid status after Mark paid, texts=%v", tt.Texts())
+		}
+	})
+
+	t.Run("PhonePreviewBatch3ZeroClip", func(t *testing.T) {
+		for _, tc := range []struct {
+			section string
+			page    string
+			probe   string
+		}{
+			{"Blocks", "CohortRetention", "Cohort retention"},
+			{"Screens", "GanttTimeline", "Express Apple Pay token bridge"},
+			{"Screens", "InboxTriage", "Clara Lindqvist"},
+			{"Screens", "InvoiceStudio", "Live invoice preview"},
+		} {
+			tt := ui.NewTesterWith(func() {
+				gallery.ViewWith(gallery.Options{Section: tc.section, Page: tc.page})
+			}, 1440, 900, ui.TesterOptions{ReduceMotion: true})
+			checkRetained(t, tt)
+			tt.Frame()
+			if err := tt.Click("Phone viewport"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Advance(250 * time.Millisecond)
+			frameRect, okF := tt.Find("iPhone 18 Pro Max preview frame")
+			if !okF {
+				t.Fatalf("%s/%s missing iPhone 18 Pro Max preview frame", tc.section, tc.page)
+			}
+			if probeRect, okP := tt.Find(tc.probe); !okP || probeRect.X+probeRect.W > frameRect.X+frameRect.W {
+				t.Fatalf("%s/%s probe %q clipped or missing in iPhone 18 PM frame: frame=%v probe=%v", tc.section, tc.page, tc.probe, frameRect, probeRect)
+			}
 		}
 	})
 }

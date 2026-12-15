@@ -10,11 +10,11 @@ func TestCatalogDocsIntegrityAcrossAllEntries(t *testing.T) {
 	if len(cat.AllPages) != 113 {
 		t.Fatalf("expected 113 components, got %d", len(cat.AllPages))
 	}
-	if len(cat.AllBlocks) != 14 {
-		t.Fatalf("expected 14 blocks, got %d", len(cat.AllBlocks))
+	if len(cat.AllBlocks) != 22 {
+		t.Fatalf("expected 22 blocks, got %d", len(cat.AllBlocks))
 	}
-	if len(cat.AllScreens) != 6 {
-		t.Fatalf("expected 6 screens, got %d", len(cat.AllScreens))
+	if len(cat.AllScreens) != 12 {
+		t.Fatalf("expected 12 screens, got %d", len(cat.AllScreens))
 	}
 
 	checkEntries := func(section string, pages []*docPage) {

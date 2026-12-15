@@ -13,7 +13,11 @@ func buildScreenCategories() []*categorySpec {
 	return []*categorySpec{
 		{ID: "screen-dashboards", Title: "Dashboards", Open: true, Pages: dashboardScreens()},
 		{ID: "screen-projects", Title: "Projects", Open: true, Pages: projectScreens()},
+		{ID: "screen-calendars", Title: "Calendars", Open: true, Pages: calendarScreens()},
+		{ID: "screen-inbox-support", Title: "Inbox & Support", Open: true, Pages: inboxSupportScreens()},
+		{ID: "screen-people", Title: "People & Operations", Open: true, Pages: peopleScreens()},
 		{ID: "screen-workspace", Title: "Workspace & AI", Open: true, Pages: workspaceScreens()},
+		{ID: "screen-commerce", Title: "Commerce", Open: true, Pages: commerceScreens()},
 	}
 }
 
@@ -174,8 +178,20 @@ func renderScreenThumbCanvas(screenID string, tokens func() kit.Tokens) {
 						renderThumbKanban(tokens)
 					case "ProjectOverview":
 						renderThumbProject(tokens)
+					case "GanttTimeline":
+						renderThumbGantt(tokens)
+					case "WeekCalendar":
+						renderThumbCalendar(tokens)
+					case "InboxTriage":
+						renderThumbInbox(tokens)
+					case "HelpCenter":
+						renderThumbHelpCenter(tokens)
+					case "TeamDirectory":
+						renderThumbDirectory(tokens)
 					case "AIWorkbench":
 						renderThumbAIWorkbench(tokens)
+					case "InvoiceStudio":
+						renderThumbInvoice(tokens)
 					default:
 						renderThumbSettings(tokens)
 					}
@@ -471,5 +487,130 @@ func renderThumbSettings(tokens func() kit.Tokens) {
 				})
 			}
 		}, s.Width(s.Fill), s.Padding(8), s.Gap(7))
+	})
+}
+
+func renderThumbGantt(tokens func() kit.Tokens) {
+	thumbSidebarShell("Roadmap", []string{"Checkout v3", "iOS 4.2", "Platform Q4"}, 0, "4 tasks", tokens, func() {
+		thumbPillBar("Checkout v3", []string{"Weeks", "Timeline"}, tokens)
+		thumbCard(tokens, func() {
+			bars := []struct {
+				name string
+				left float32
+				w    float32
+			}{
+				{"Apple Pay", 0, 38},
+				{"Idempotency", 18, 42},
+				{"3DS2 flow", 38, 38},
+				{"Canary test", 64, 28},
+			}
+			for _, b := range bars {
+				bar := b
+				ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6), s.Width(s.Fill)).Children(func() {
+					ui.Text(bar.name).BaseStyle(s.Width(54), s.FontSize(7.5), s.SingleLine(true)).
+						Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
+					ui.Box().BaseStyle(s.Grow(1), s.Height(12)).Children(func() {
+						ui.Box().BaseStyle(s.Margin(0, 0, 0, bar.left), s.Width(bar.w), s.Height(10), s.Radius(3)).
+							Style(s.Background(func() s.Color { return tokens().Accent.Alpha(0.55) }))
+					})
+				})
+			}
+		}, s.Width(s.Fill), s.Padding(8), s.Gap(7))
+	})
+}
+
+func renderThumbCalendar(tokens func() kit.Tokens) {
+	thumbSidebarShell("Calendar", []string{"Engineering", "Product", "Focus time"}, 0, "5 events", tokens, func() {
+		thumbPillBar("Oct 12–16", []string{"Week", "+ New"}, tokens)
+		ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Width(s.Fill), s.Grow(1), s.Gap(5)).Children(func() {
+			for i, d := range []string{"Mon", "Tue", "Wed", "Thu", "Fri"} {
+				idx := i
+				day := d
+				thumbCard(tokens, func() {
+					ui.Text(day).BaseStyle(s.FontSize(7.5), s.FontWeight(kit.TypeScale.LabelWeight)).
+						Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+					if idx%2 == 0 {
+						ui.Box().BaseStyle(s.Width(s.Fill), s.Height(24), s.Radius(4)).
+							Style(s.Background(func() s.Color { return tokens().Accent.Alpha(0.32) }))
+					} else {
+						ui.Box().BaseStyle(s.Width(s.Fill), s.Height(14)).Children(func() {})
+						ui.Box().BaseStyle(s.Width(s.Fill), s.Height(26), s.Radius(4)).
+							Style(s.Background(func() s.Color { return tokens().Success.Alpha(0.30) }))
+					}
+				}, s.Grow(1), s.Basis(0), s.Padding(5), s.Gap(4))
+			}
+		})
+	})
+}
+
+func renderThumbInbox(tokens func() kit.Tokens) {
+	thumbSidebarShell("Triage", []string{"All open", "Unread", "Starred", "Archived"}, 0, "4 threads", tokens, func() {
+		thumbPillBar("All open", []string{"Mark read", "Archive"}, tokens)
+		ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Width(s.Fill), s.Grow(1), s.Gap(6)).Children(func() {
+			thumbCard(tokens, func() {
+				for _, sender := range []string{"Clara Lindqvist", "Devon Brooks", "Sora Takahashi"} {
+					ui.Text(sender).BaseStyle(s.FontSize(7.5), s.SingleLine(true)).
+						Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+				}
+			}, s.Grow(1), s.Basis(0), s.Padding(7), s.Gap(6))
+			thumbCard(tokens, func() {
+				ui.Text("Nordic Freight · Enterprise").BaseStyle(s.FontSize(7.5), s.FontWeight(kit.TypeScale.LabelWeight), s.SingleLine(true)).
+					Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+				ui.Box().BaseStyle(s.Width(s.Fill), s.Height(22), s.Radius(4)).
+					Style(s.Background(func() s.Color { return tokens().SurfaceMuted }))
+			}, s.Grow(1), s.Basis(0), s.Padding(7), s.Gap(6))
+		})
+	})
+}
+
+func renderThumbHelpCenter(tokens func() kit.Tokens) {
+	thumbSidebarShell("Help Center", []string{"All articles", "Getting started", "Billing", "API"}, 0, "4 docs", tokens, func() {
+		thumbPillBar("Knowledge base", []string{"Read", "Edit"}, tokens)
+		thumbCard(tokens, func() {
+			ui.Text("Quickstart: connect your workspace").BaseStyle(s.FontSize(8.5), s.FontWeight(kit.TypeScale.LabelWeight), s.SingleLine(true)).
+				Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+			ui.Text("Provision an API key, verify your domain, and stream telemetry.").BaseStyle(s.FontSize(7.5), s.MaxLines(2)).
+				Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
+		}, s.Width(s.Fill), s.Padding(8), s.Gap(4))
+	})
+}
+
+func renderThumbDirectory(tokens func() kit.Tokens) {
+	thumbSidebarShell("Directory", []string{"All offices", "San Francisco", "Berlin", "Tokyo"}, 0, "6 people", tokens, func() {
+		thumbPillBar("All offices", []string{"Cards", "Table"}, tokens)
+		ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Width(s.Fill), s.Gap(6)).Children(func() {
+			for _, p := range []struct{ name, role string }{
+				{"Maya Lin", "Principal Eng"},
+				{"Liam Chen", "Staff Backend"},
+			} {
+				person := p
+				thumbCard(tokens, func() {
+					ui.Text(person.name).BaseStyle(s.FontSize(8), s.FontWeight(kit.TypeScale.LabelWeight), s.SingleLine(true)).
+						Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+					ui.Text(person.role).BaseStyle(s.FontSize(7.5), s.SingleLine(true)).
+						Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+				}, s.Grow(1), s.Basis(0), s.Padding(7), s.Gap(3))
+			}
+		})
+	})
+}
+
+func renderThumbInvoice(tokens func() kit.Tokens) {
+	thumbSidebarShell("Invoices", []string{"All", "Draft", "Sent", "Overdue", "Paid"}, 1, "+ Draft", tokens, func() {
+		thumbPillBar("INV-2026-104", []string{"Export", "Mark paid"}, tokens)
+		ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Width(s.Fill), s.Grow(1), s.Gap(6)).Children(func() {
+			thumbCard(tokens, func() {
+				ui.Text("Nordic Freight AB").BaseStyle(s.FontSize(8), s.FontWeight(kit.TypeScale.LabelWeight), s.SingleLine(true)).
+					Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+				ui.Text("3 line items · 8% tax").BaseStyle(s.FontSize(7.5)).
+					Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+			}, s.Grow(1), s.Basis(0), s.Padding(7), s.Gap(4))
+			thumbCard(tokens, func() {
+				ui.Text("Total due").BaseStyle(s.FontSize(7.5)).
+					Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+				ui.Text("$2,968.92").BaseStyle(s.FontSize(10), s.FontWeight(kit.TypeScale.HeadingWeight), s.FontFeatures("tnum")).
+					Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+			}, s.Width(86), s.Padding(7), s.Gap(4), s.NoShrink(true))
+		})
 	})
 }

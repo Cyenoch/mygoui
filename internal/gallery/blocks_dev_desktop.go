@@ -1178,6 +1178,731 @@ func renderCommandNotificationsBlock() {
 	})
 }
 
+func renderPromptStudioBlock() {
+	tokens := kit.CurrentTokens()
+	model := ui.NewSignal("Hydrogen 4")
+	temperature := ui.NewSignal(0.3)
+	maxTokens := ui.NewSignal(1024.0)
+	versionTab := ui.NewSignal(1) // 0=v1 (Prod), 1=v2 (Draft), 2=Diff
+	prodVer := ui.NewSignal("v1")
+
+	v1System := "You are a concise incident responder. Summarize root cause and mitigation in bullet points."
+	v2System := ui.NewSignal("You are a senior reliability engineer. Cite exact latency numbers, identify root cause, and list concrete rollback steps.")
+	userPrompt := ui.NewSignal("Draft a {{tone}} postmortem note about {{topic}}.")
+	varTopic := ui.NewSignal("checkout p95 spike")
+	varTone := ui.NewSignal("calm")
+
+	streaming := ui.NewSignal(false)
+	streamedOut := ui.NewSignal("Click Run prompt to stream a simulated response using the interpolated template and model parameters.")
+	streamTokens := ui.NewSignal(0)
+
+	fullReply := ""
+	wordIdx := 0
+	var streamLoop *ui.FrameLoop
+	streamLoop = ui.OnFrame(func(ui.Frame) bool {
+		if !streaming.Peek() {
+			return false
+		}
+		words := strings.Fields(fullReply)
+		if wordIdx >= len(words) {
+			streaming.Set(false)
+			return false
+		}
+		step := min(len(words), wordIdx+3)
+		streamedOut.Set(strings.Join(words[:step], " "))
+		streamTokens.Set(step * 2)
+		wordIdx = step
+		if wordIdx >= len(words) {
+			streaming.Set(false)
+			return false
+		}
+		return true
+	})
+	streamLoop.Stop()
+	ui.OnCleanup(streamLoop.Stop)
+
+	interpolatedPrompt := func() string {
+		p := strings.ReplaceAll(userPrompt.Get(), "{{topic}}", varTopic.Get())
+		return strings.ReplaceAll(p, "{{tone}}", varTone.Get())
+	}
+	runPrompt := func() {
+		if streaming.Peek() {
+			streaming.Set(false)
+			streamLoop.Stop()
+			return
+		}
+		sys := v1System
+		if versionTab.Peek() != 0 {
+			sys = v2System.Peek()
+		}
+		fullReply = fmt.Sprintf("[%s · temp=%.1f · max=%d] Summary for %q (%s tone): Root cause traced to unpooled health probes bypassing the edge cache. Immediate mitigation: restore connection reuse, apply Cache-Control: no-store, and verify p95 returns below 40ms. System rule applied: %s",
+			model.Peek(), temperature.Peek(), int(maxTokens.Peek()), varTopic.Peek(), varTone.Peek(), sys)
+		wordIdx = 0
+		streamedOut.Set("")
+		streamTokens.Set(0)
+		streaming.Set(true)
+		streamLoop.Start()
+	}
+
+	blockFrame(func() {
+		blockHeaderBar("Prompt studio", "Tune model parameters, interpolate template variables, diff versions, and stream outputs", func() {
+			kit.Select(model, []string{"Hydrogen 4", "Neon 4", "Flash Lite"}, kit.SelectOptions{
+				Label:   "Model",
+				Trigger: kit.Override{Style: []s.Attr{s.MinWidth(136), s.Height(30), s.MinHeight(30)}},
+			})
+			blockSegmentedControl(versionTab, "Prompt version", "v1 (Prod)", "v2 (Draft)", "Diff")
+		})
+
+		kit.SurfaceMuted(func() {
+			ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Wrap(true), s.Gap(16), s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+				ui.Column().BaseStyle(s.Grow(1), s.Basis(200), s.MinWidth(160), s.Gap(4)).Children(func() {
+					ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Justify(s.SpaceBetween), s.Width(s.Fill)).Children(func() {
+						ui.Text("Temperature").BaseStyle(s.FontSize(kit.TypeScale.XS), s.FontWeight(kit.TypeScale.LabelWeight)).
+							Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+						ui.Text(func() string { return fmt.Sprintf("%.1f", temperature.Get()) }).
+							BaseStyle(s.FontSize(kit.TypeScale.XS), s.FontFeatures("tnum")).
+							Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
+					})
+					kit.Slider(temperature, kit.NumberOptions{Label: "Temperature", Min: 0, Max: 1, Step: 0.1})
+				})
+				ui.Column().BaseStyle(s.Basis(176), s.NoShrink(true), s.Gap(4)).Children(func() {
+					ui.Text("Max tokens").BaseStyle(s.FontSize(kit.TypeScale.XS), s.FontWeight(kit.TypeScale.LabelWeight)).
+						Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+					kit.NumberInput(maxTokens, kit.NumberOptions{Label: "Max tokens", Min: 256, Max: 4096, Step: 256})
+				})
+				ui.Column().BaseStyle(s.Grow(1), s.Basis(220), s.MinWidth(160), s.Gap(4)).Children(func() {
+					ui.Text("Variables").BaseStyle(s.FontSize(kit.TypeScale.XS), s.FontWeight(kit.TypeScale.LabelWeight)).
+						Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+					ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Gap(8), s.Width(s.Fill)).Children(func() {
+						kit.TextInput(varTopic, kit.InputOptions{Label: "Topic variable", Placeholder: "topic", Style: []s.Attr{s.Grow(1), s.Basis(0), s.MinWidth(70)}})
+						kit.TextInput(varTone, kit.InputOptions{Label: "Tone variable", Placeholder: "tone", Style: []s.Attr{s.Grow(1), s.Basis(0), s.MinWidth(60)}})
+					})
+				})
+			})
+		}, s.Width(s.Fill), s.Padding(12), s.Radius(12))
+
+		galleryKeyedView(func() string {
+			return fmt.Sprintf("ver:%d", versionTab.Get())
+		}, func(_ string) {
+			switch versionTab.Peek() {
+			case 0:
+				kit.SurfaceMuted(func() {
+					ui.Text("v1 System prompt (Production)").BaseStyle(s.FontSize(kit.TypeScale.XS), s.FontWeight(kit.TypeScale.LabelWeight)).
+						Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
+					ui.Text(v1System).BaseStyle(s.FontSize(kit.TypeScale.SM), s.LineHeight(1.45)).
+						Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+				}, s.Width(s.Fill), s.Padding(12), s.Gap(6), s.Radius(10))
+			case 2:
+				kit.DiffViewer(v1System, v2System.Peek(), kit.DiffViewerOptions{
+					Filename:  "system_prompt.txt",
+					Layout:    kit.DiffUnified,
+					MaxHeight: 150,
+					Label:     "System prompt diff v1 to v2",
+				})
+			default:
+				ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Wrap(true), s.Gap(12), s.Width(s.Fill)).Children(func() {
+					ui.Column().BaseStyle(s.Grow(1), s.Basis(260), s.MinWidth(200), s.Gap(6)).Children(func() {
+						kit.Field("System prompt (v2 Draft)", kit.FieldOptions{}, func() {
+							kit.TextArea(v2System, kit.InputOptions{Label: "System prompt", Placeholder: "System instructions..."})
+						})
+					})
+					ui.Column().BaseStyle(s.Grow(1), s.Basis(260), s.MinWidth(200), s.Gap(6)).Children(func() {
+						kit.Field("User prompt template", kit.FieldOptions{}, func() {
+							kit.TextArea(userPrompt, kit.InputOptions{Label: "User prompt", Placeholder: "Prompt with {{variables}}..."})
+						})
+					})
+				})
+			}
+		})
+
+		kit.SurfaceMuted(func() {
+			ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Width(s.Fill), s.Wrap(true), s.Gap(8)).Children(func() {
+				ui.Column().BaseStyle(s.Gap(2), s.Grow(1), s.MinWidth(0)).Children(func() {
+					ui.Text("Compiled user prompt & output").BaseStyle(s.FontSize(kit.TypeScale.XS), s.FontWeight(kit.TypeScale.LabelWeight)).
+						Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+					ui.Text(interpolatedPrompt).BaseStyle(s.FontSize(11.5), s.SingleLine(true)).
+						Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+				})
+				ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.NoShrink(true)).Children(func() {
+					kit.BadgeWith(func() string {
+						return fmt.Sprintf("Prod: %s · %d tok", prodVer.Get(), streamTokens.Get())
+					}, kit.BadgeOptions{Tone: kit.BadgeNeutral, Size: kit.Small, Pill: true})
+					kit.Button("Promote v2", kit.ButtonOptions{Variant: kit.Secondary, Size: kit.Small}).
+						Disabled(func() bool { return prodVer.Get() == "v2" }).
+						OnClick(func() {
+							prodVer.Set("v2")
+							ui.Current().AddToast(ui.Toast{Title: "Promoted v2 prompt to production", Type: "success"})
+						})
+					kit.Button(func() string {
+						if streaming.Get() {
+							return "Stop"
+						}
+						return "Run prompt"
+					}, kit.ButtonOptions{Variant: kit.Primary, Size: kit.Small}).OnClick(runPrompt)
+				})
+			})
+			kit.Separator()
+			ui.Text(streamedOut).BaseStyle(s.FontSize(kit.TypeScale.SM), s.LineHeight(1.5)).
+				Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+		}, s.Width(s.Fill), s.Padding(12), s.Gap(10), s.Radius(12))
+	})
+}
+
+func renderEnvSecretsManagerBlock() {
+	tokens := kit.CurrentTokens()
+	win := ui.Current()
+	envTab := ui.NewSignal(2) // 0=Dev, 1=Staging, 2=Prod
+	query := ui.NewSignal("")
+	revealed := ui.NewSignalFunc(map[string]bool{}, nil)
+	addOpen := ui.NewSignal(false)
+	importOpen := ui.NewSignal(false)
+	newKey := ui.NewSignal("")
+	newVal := ui.NewSignal("")
+	newErr := ui.NewSignal("")
+	dotenvRaw := ui.NewSignal("REDIS_URL=redis://cache.internal:6379\nWEBHOOK_SECRET=whsec_9a8f1c2d\nSTRIPE_KEY=sk_live_new_override")
+
+	envNames := []string{"Development", "Staging", "Production"}
+	type envVar struct {
+		ID      string
+		Env     string
+		Key     string
+		Value   string
+		Updated string
+	}
+	vars := ui.NewSignalFunc([]envVar{
+		{"e-1", "Development", "DATABASE_URL", "postgres://localhost:5432/app_dev", "2d ago"},
+		{"e-2", "Development", "STRIPE_KEY", "sk_test_51P9xDemoDev", "5d ago"},
+		{"e-3", "Development", "LOG_LEVEL", "debug", "1w ago"},
+		{"e-4", "Staging", "DATABASE_URL", "postgres://stg-db.internal/app", "1d ago"},
+		{"e-5", "Staging", "STRIPE_KEY", "sk_test_51P9xDemoStg", "3d ago"},
+		{"e-6", "Staging", "FEATURE_FLAGS_URL", "https://flags.staging.internal", "6h ago"},
+		{"e-7", "Production", "DATABASE_URL", "postgres://prod-rw.internal/app", "4h ago"},
+		{"e-8", "Production", "STRIPE_KEY", "sk_live_51P9xDemoProd", "12d ago"},
+		{"e-9", "Production", "JWT_SIGNING_KEY", "ed25519_prod_key_91b2c", "30d ago"},
+	}, nil)
+	nextEnvSeq := 10
+
+	filteredIDs := ui.NewMemoFunc(func() []string {
+		env := envNames[max(0, min(2, envTab.Get()))]
+		q := strings.ToLower(strings.TrimSpace(query.Get()))
+		var ids []string
+		for _, v := range vars.Get() {
+			if v.Env != env {
+				continue
+			}
+			if q != "" && !strings.Contains(strings.ToLower(v.Key), q) {
+				continue
+			}
+			ids = append(ids, v.ID)
+		}
+		return ids
+	}, slices.Equal[[]string])
+
+	findVar := func(id string) envVar {
+		for _, v := range vars.Peek() {
+			if v.ID == id {
+				return v
+			}
+		}
+		return envVar{}
+	}
+	maskVal := func(val string) string {
+		if len(val) <= 6 {
+			return "••••••••"
+		}
+		return val[:4] + "••••••••" + val[len(val)-2:]
+	}
+	parseDotenv := func(raw string) (parsed []struct{ k, v string }, dups int, invalid int) {
+		seen := map[string]bool{}
+		for line := range strings.SplitSeq(raw, "\n") {
+			t := strings.TrimSpace(line)
+			if t == "" || strings.HasPrefix(t, "#") {
+				continue
+			}
+			k, v, ok := strings.Cut(t, "=")
+			k = strings.TrimSpace(k)
+			if !ok || k == "" || strings.ContainsAny(k, " \t-") {
+				invalid++
+				continue
+			}
+			if seen[k] {
+				dups++
+			}
+			seen[k] = true
+			parsed = append(parsed, struct{ k, v string }{k, strings.TrimSpace(v)})
+		}
+		return parsed, dups, invalid
+	}
+
+	blockFrame(func() {
+		blockHeaderBar("Environment variables", "Manage scoped secrets across Development, Staging, and Production with .env import", func() {
+			blockSegmentedControl(envTab, "Target environment", "Development", "Staging", "Production")
+		})
+
+		ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Wrap(true), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8), s.Width(s.Fill)).Children(func() {
+			kit.SearchInput(query, kit.InputOptions{
+				Label:       "Filter variables",
+				Placeholder: "Filter by key...",
+				Style:       []s.Attr{s.Grow(1), s.Basis(200), s.MinWidth(160)},
+			})
+			ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.NoShrink(true)).Children(func() {
+				kit.Button("Import .env", kit.ButtonOptions{Variant: kit.Secondary, Size: kit.Small}).OnClick(func() { importOpen.Set(true) })
+				kit.Button("Add variable", kit.ButtonOptions{Variant: kit.Primary, Size: kit.Small}).OnClick(func() {
+					newKey.Set("")
+					newVal.Set("")
+					newErr.Set("")
+					addOpen.Set(true)
+				})
+			})
+		})
+
+		cols := []ui.TableColumn{
+			{Title: "Key", MinWidth: 160, Sortable: true},
+			{Title: "Value", MinWidth: 180},
+			{Title: "Updated", Width: 88, Align: s.End},
+			{Title: "Actions", Width: 140, Align: s.End},
+		}
+		galleryIDTable(filteredIDs, cols, func(id string, col int) {
+			row := findVar(id)
+			switch col {
+			case 0:
+				ui.Text(row.Key).BaseStyle(s.Font("monospace"), s.FontSize(12), s.FontWeight(kit.TypeScale.LabelWeight), s.SingleLine(true)).
+					Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+			case 1:
+				ui.Text(func() string {
+					if revealed.Get()[id] {
+						return row.Value
+					}
+					return maskVal(row.Value)
+				}).BaseStyle(s.Font("monospace"), s.FontSize(11.5), s.SingleLine(true)).
+					Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
+			case 2:
+				ui.Text(row.Updated).BaseStyle(s.FontSize(kit.TypeScale.XS)).
+					Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+			case 3:
+				ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.End), s.Gap(4)).Children(func() {
+					kit.Button(func() string {
+						if revealed.Get()[id] {
+							return "Hide"
+						}
+						return "Show"
+					}, kit.ButtonOptions{
+						Variant: kit.Ghost,
+						Size:    kit.Small,
+						Override: kit.Override{
+							Style: []s.Attr{s.MinHeight(24), s.Height(24), s.Padding(0, 6)},
+						},
+					}).Label("Toggle reveal " + row.Key).OnClick(func() {
+						next := map[string]bool{}
+						for k, v := range revealed.Peek() {
+							next[k] = v
+						}
+						next[id] = !next[id]
+						revealed.Set(next)
+					})
+					kit.CopyButton("Copy", func() string { return row.Value }, kit.CopyOptions{NotifyToast: true})
+					kit.Button("Delete", kit.ButtonOptions{
+						Variant: kit.Ghost,
+						Size:    kit.Small,
+						Override: kit.Override{
+							Style: []s.Attr{s.MinHeight(24), s.Height(24), s.Padding(0, 6)},
+						},
+					}).Label("Delete " + row.Key).OnClick(func() {
+						prev := slices.Clone(vars.Peek())
+						vars.Set(slices.DeleteFunc(slices.Clone(prev), func(v envVar) bool { return v.ID == id }))
+						win.AddToast(ui.Toast{
+							Title:  "Removed " + row.Key,
+							Action: "Undo",
+							OnAction: func() {
+								vars.Set(prev)
+							},
+						})
+					})
+				})
+			}
+		}, kit.TableOptions{
+			Label:     "Environment variables table",
+			RowHeight: 44,
+			Style:     []s.Attr{s.Width(s.Fill), s.Height(210)},
+			Empty: func() {
+				kit.EmptyState("No variables in scope", kit.NoticeOptions{
+					Description: "Clear your filter or add a new environment secret.",
+					Override: kit.Override{Trailing: func() {
+						kit.Button("Clear search", kit.ButtonOptions{Size: kit.Small}).OnClick(func() { query.Set("") })
+					}},
+				})
+			},
+		})
+
+		kit.Dialog(addOpen, kit.ModalOptions{
+			Title: "Add environment variable",
+			Label: "Add environment variable dialog",
+			Style: []s.Attr{s.Width(400), s.MaxWidth(s.Percent(92))},
+		}, func() {
+			ui.Column().BaseStyle(s.Width(s.Fill), s.Gap(10)).Children(func() {
+				kit.Field("Key", kit.FieldOptions{}, func() {
+					kit.TextInput(newKey, kit.InputOptions{Label: "Variable key", Placeholder: "API_SECRET"})
+				})
+				kit.Field("Value", kit.FieldOptions{}, func() {
+					kit.TextInput(newVal, kit.InputOptions{Label: "Variable value", Placeholder: "sk_live_..."})
+				})
+				renderFieldError(newErr)
+				ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Justify(s.End), s.Gap(8), s.Width(s.Fill)).Children(func() {
+					kit.Button("Cancel", kit.ButtonOptions{Variant: kit.Ghost, Size: kit.Small}).OnClick(func() { addOpen.Set(false) })
+					kit.Button("Save variable", kit.ButtonOptions{Variant: kit.Primary, Size: kit.Small}).OnClick(func() {
+						k := strings.ToUpper(strings.TrimSpace(newKey.Peek()))
+						if k == "" || strings.ContainsAny(k, " \t-") {
+							newErr.Set("Enter a valid UPPER_SNAKE_CASE key.")
+							return
+						}
+						nextEnvSeq++
+						env := envNames[max(0, min(2, envTab.Peek()))]
+						cur := slices.Clone(vars.Peek())
+						cur = append([]envVar{{
+							ID: fmt.Sprintf("e-%d", nextEnvSeq), Env: env, Key: k, Value: newVal.Peek(), Updated: "Just now",
+						}}, cur...)
+						vars.Set(cur)
+						addOpen.Set(false)
+						win.AddToast(ui.Toast{Title: fmt.Sprintf("Added %s to %s", k, env), Type: "success"})
+					})
+				})
+			})
+		})
+
+		kit.Dialog(importOpen, kit.ModalOptions{
+			Title: "Import .env snippet",
+			Label: "Import dotenv dialog",
+			Style: []s.Attr{s.Width(440), s.MaxWidth(s.Percent(92))},
+		}, func() {
+			ui.Column().BaseStyle(s.Width(s.Fill), s.Gap(10)).Children(func() {
+				kit.Field("Paste KEY=VALUE lines", kit.FieldOptions{}, func() {
+					kit.TextArea(dotenvRaw, kit.InputOptions{Label: "Dotenv paste input"})
+				})
+				ui.Text(func() string {
+					parsed, dups, inv := parseDotenv(dotenvRaw.Get())
+					return fmt.Sprintf("Preview: %d valid keys · %d duplicates · %d invalid lines", len(parsed), dups, inv)
+				}).BaseStyle(s.FontSize(kit.TypeScale.XS)).Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
+				ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Justify(s.End), s.Gap(8), s.Width(s.Fill)).Children(func() {
+					kit.Button("Cancel", kit.ButtonOptions{Variant: kit.Ghost, Size: kit.Small}).OnClick(func() { importOpen.Set(false) })
+					kit.Button("Import into environment", kit.ButtonOptions{Variant: kit.Primary, Size: kit.Small}).OnClick(func() {
+						parsed, _, _ := parseDotenv(dotenvRaw.Peek())
+						if len(parsed) == 0 {
+							return
+						}
+						env := envNames[max(0, min(2, envTab.Peek()))]
+						cur := slices.Clone(vars.Peek())
+						for _, kv := range parsed {
+							replaced := false
+							for i := range cur {
+								if cur[i].Env == env && cur[i].Key == kv.k {
+									cur[i].Value = kv.v
+									cur[i].Updated = "Just now"
+									replaced = true
+									break
+								}
+							}
+							if !replaced {
+								nextEnvSeq++
+								cur = append(cur, envVar{
+									ID: fmt.Sprintf("e-%d", nextEnvSeq), Env: env, Key: kv.k, Value: kv.v, Updated: "Just now",
+								})
+							}
+						}
+						vars.Set(cur)
+						importOpen.Set(false)
+						win.AddToast(ui.Toast{Title: fmt.Sprintf("Imported %d keys into %s", len(parsed), env), Type: "success"})
+					})
+				})
+			})
+		})
+	})
+}
+
+func renderCodeReviewPanelBlock() {
+	tokens := kit.CurrentTokens()
+	activeFileIdx := ui.NewSignal(0)
+	diffLayout := ui.NewSignal(kit.DiffUnified)
+	layoutChoice := ui.NewSignal(0) // 0=Unified, 1=Split
+	replyDraft := ui.NewSignal("")
+	prApproved := ui.NewSignal(false)
+	reviewedFiles := ui.NewSignalFunc(map[string]bool{"router.go": true}, nil)
+
+	type reviewFile struct {
+		Name    string
+		Added   int
+		Removed int
+		OldCode string
+		NewCode string
+	}
+	files := []reviewFile{
+		{
+			Name: "router.go", Added: 6, Removed: 2,
+			OldCode: `func routeRequest(ctx context.Context, req *Request) error {
+	if req.Path == "" {
+		return errors.New("empty path")
+	}
+	return dispatch(ctx, req)
+}`,
+			NewCode: `func routeRequest(ctx context.Context, req *Request) error {
+	ctx, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+	defer cancel()
+	if req.Path == "" {
+		return ErrEmptyPath
+	}
+	return dispatch(ctx, req)
+}`,
+		},
+		{
+			Name: "pool.go", Added: 4, Removed: 1,
+			OldCode: `func acquireConn(p *Pool) (*Conn, error) {
+	return p.idle.Pop()
+}`,
+			NewCode: `func acquireConn(ctx context.Context, p *Pool) (*Conn, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return p.idle.Pop()
+}`,
+		},
+		{
+			Name: "router_test.go", Added: 5, Removed: 0,
+			OldCode: `func TestRouteRequest(t *testing.T) {
+	err := routeRequest(t.Context(), &Request{Path: "/ok"})
+	if err != nil { t.Fatal(err) }
+}`,
+			NewCode: `func TestRouteRequest(t *testing.T) {
+	if err := routeRequest(t.Context(), &Request{Path: "/ok"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := routeRequest(t.Context(), &Request{}); !errors.Is(err, ErrEmptyPath) {
+		t.Fatalf("got %v, want ErrEmptyPath", err)
+	}
+}`,
+		},
+	}
+
+	type reviewThread struct {
+		ID       string
+		File     string
+		Line     string
+		Author   string
+		Body     string
+		Replies  []string
+		Resolved bool
+	}
+	threads := ui.NewSignalFunc([]reviewThread{
+		{
+			ID: "th-1", File: "router.go", Line: "L2", Author: "Neon Reviewer",
+			Body:    "Should the 50ms timeout be configurable via RequestOptions instead of hardcoded?",
+			Replies: []string{"Good catch — kept default 50ms and documented it as fallback."},
+		},
+		{
+			ID: "th-2", File: "pool.go", Line: "L2", Author: "Maya Lin",
+			Body:     "Checking ctx.Err() before Pop avoids acquiring a dead connection under cancellation.",
+			Resolved: true,
+		},
+		{
+			ID: "th-3", File: "router_test.go", Line: "L5", Author: "Neon Reviewer",
+			Body: "Add a canceled-context assertion for acquireConn as well.",
+		},
+	}, nil)
+
+	openThreadCount := func() int {
+		n := 0
+		for _, th := range threads.Get() {
+			if !th.Resolved {
+				n++
+			}
+		}
+		return n
+	}
+	reviewedCount := func() float64 {
+		m := reviewedFiles.Get()
+		n := 0
+		for _, f := range files {
+			if m[f.Name] {
+				n++
+			}
+		}
+		return float64(n) * 100 / float64(len(files))
+	}
+	fileThreadIDs := ui.NewMemoFunc(func() []string {
+		fname := files[max(0, min(len(files)-1, activeFileIdx.Get()))].Name
+		var ids []string
+		for _, th := range threads.Get() {
+			if th.File == fname {
+				ids = append(ids, th.ID)
+			}
+		}
+		return ids
+	}, slices.Equal[[]string])
+
+	findThread := func(id string) reviewThread {
+		for _, th := range threads.Peek() {
+			if th.ID == id {
+				return th
+			}
+		}
+		return reviewThread{}
+	}
+
+	blockFrame(func() {
+		blockHeaderBar("Code review", "Inspect multi-file diffs, reply inline, resolve review threads, and approve PR #418", func() {
+			kit.BadgeWith(func() string {
+				if n := openThreadCount(); n > 0 {
+					return fmt.Sprintf("%d open threads", n)
+				}
+				return "All threads resolved"
+			}, kit.BadgeOptions{Tone: kit.BadgeWarning, Pill: true})
+			kit.Button(func() string {
+				if prApproved.Get() {
+					return "Approved"
+				}
+				return "Approve PR"
+			}, kit.ButtonOptions{Variant: kit.Primary, Size: kit.Small}).
+				Disabled(func() bool { return prApproved.Get() || openThreadCount() > 0 }).
+				OnClick(func() {
+					prApproved.Set(true)
+					ui.Current().AddToast(ui.Toast{Title: "Approved PR #418", Type: "success"})
+				})
+		})
+
+		kit.ProgressWith(reviewedCount, kit.ProgressOptions{Label: "Files reviewed", ShowValue: true})
+
+		ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Wrap(true), s.Gap(8), s.Width(s.Fill)).Children(func() {
+			ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Wrap(true), s.Gap(6), s.Grow(1), s.MinWidth(0)).Children(func() {
+				for idx, rf := range files {
+					fi, file := idx, rf
+					renderPillOption(pillOption{
+						Label:   fmt.Sprintf("%s (+%d/-%d)", file.Name, file.Added, file.Removed),
+						Active:  func() bool { return activeFileIdx.Get() == fi },
+						OnClick: func() { activeFileIdx.Set(fi) },
+					})
+				}
+			})
+			ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.NoShrink(true)).Children(func() {
+				kit.Button(func() string {
+					fname := files[max(0, min(len(files)-1, activeFileIdx.Get()))].Name
+					if reviewedFiles.Get()[fname] {
+						return "Reviewed ✓"
+					}
+					return "Mark reviewed"
+				}, kit.ButtonOptions{Variant: kit.Secondary, Size: kit.Small}).OnClick(func() {
+					fname := files[max(0, min(len(files)-1, activeFileIdx.Peek()))].Name
+					next := map[string]bool{}
+					for k, v := range reviewedFiles.Peek() {
+						next[k] = v
+					}
+					next[fname] = !next[fname]
+					reviewedFiles.Set(next)
+				})
+				kit.SegmentedControl(layoutChoice, kit.Choices{
+					Label: "Diff layout",
+					Style: []s.Attr{s.Height(30), s.Padding(2), s.Radius(9)},
+					Items: []kit.Choice{
+						{Label: "Unified", Override: kit.Override{Style: []s.Attr{s.MinHeight(24), s.Height(24), s.Padding(0, 8), s.FontSize(kit.TypeScale.XS)}}},
+						{Label: "Split", Override: kit.Override{Style: []s.Attr{s.MinHeight(24), s.Height(24), s.Padding(0, 8), s.FontSize(kit.TypeScale.XS)}}},
+					},
+				}).OnChange(func() {
+					if layoutChoice.Peek() == 1 {
+						diffLayout.Set(kit.DiffSplit)
+					} else {
+						diffLayout.Set(kit.DiffUnified)
+					}
+				})
+			})
+		})
+
+		galleryKeyedView(func() string {
+			return fmt.Sprintf("f:%d:%d", activeFileIdx.Get(), layoutChoice.Get())
+		}, func(_ string) {
+			f := files[max(0, min(len(files)-1, activeFileIdx.Peek()))]
+			kit.DiffViewer(f.OldCode, f.NewCode, kit.DiffViewerOptions{
+				Filename:         f.Name,
+				Language:         "go",
+				LayoutSignal:     diffLayout,
+				HideLayoutToggle: true,
+				MaxHeight:        190,
+				Label:            "Diff for " + f.Name,
+			})
+		})
+
+		ui.Column().BaseStyle(s.Width(s.Fill), s.Gap(8)).Children(func() {
+			galleryIDList(fileThreadIDs, func(tid string) {
+				initial := findThread(tid)
+				live := func() reviewThread {
+					for _, th := range threads.Get() {
+						if th.ID == tid {
+							return th
+						}
+					}
+					return initial
+				}
+				kit.SurfaceMuted(func() {
+					ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Width(s.Fill), s.Gap(8)).Children(func() {
+						ui.Text(fmt.Sprintf("%s · %s (%s)", initial.Author, initial.File, initial.Line)).
+							BaseStyle(s.FontSize(kit.TypeScale.XS), s.FontWeight(kit.TypeScale.LabelWeight)).
+							Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+						kit.Button(func() string {
+							if live().Resolved {
+								return "Reopen"
+							}
+							return "Resolve"
+						}, kit.ButtonOptions{Variant: kit.Ghost, Size: kit.Small}).OnClick(func() {
+							cur := slices.Clone(threads.Peek())
+							for i := range cur {
+								if cur[i].ID == tid {
+									cur[i].Resolved = !cur[i].Resolved
+									break
+								}
+							}
+							threads.Set(cur)
+						})
+					})
+					ui.Text(initial.Body).BaseStyle(s.FontSize(kit.TypeScale.SM), s.LineHeight(1.45)).
+						Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
+					ui.Text(func() string {
+						th := live()
+						if len(th.Replies) == 0 {
+							return ""
+						}
+						return "Reply: " + th.Replies[len(th.Replies)-1]
+					}).BaseStyle(s.FontSize(kit.TypeScale.XS)).
+						Hidden(func() bool { return len(live().Replies) == 0 }).
+						Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+				}, s.Width(s.Fill), s.Padding(10, 12), s.Gap(6), s.Radius(10))
+			})
+
+			ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.Width(s.Fill)).Children(func() {
+				kit.TextInput(replyDraft, kit.InputOptions{
+					Label:       "Inline comment",
+					Placeholder: "Reply to active file thread...",
+					Style:       []s.Attr{s.Grow(1), s.MinWidth(0)},
+				})
+				kit.Button("Post comment", kit.ButtonOptions{Variant: kit.Secondary, Size: kit.Small}).OnClick(func() {
+					txt := strings.TrimSpace(replyDraft.Peek())
+					if txt == "" {
+						return
+					}
+					ids := fileThreadIDs.Peek()
+					if len(ids) == 0 {
+						return
+					}
+					cur := slices.Clone(threads.Peek())
+					for i := range cur {
+						if cur[i].ID == ids[0] {
+							cur[i].Replies = append(slices.Clone(cur[i].Replies), txt)
+							break
+						}
+					}
+					threads.Set(cur)
+					replyDraft.Set("")
+				})
+			})
+		})
+	})
+}
+
 func aiDeveloperBlocks() []*docPage {
 	return []*docPage{
 		{
@@ -1220,6 +1945,45 @@ kit.DiffViewer(oldCfg, newCfg, kit.DiffViewerOptions{Filename: "deploy.yaml"})`,
 			Code: `kit.CopyButton("Copy", fullKeyFn, kit.CopyOptions{NotifyToast: true})
 kit.Popconfirm(revBtn, popOpen, kit.PopconfirmOptions{Title: "Revoke key?", Destructive: true})`,
 			Preview: func(_ int) { renderAPIKeysWebhooksBlock() },
+		},
+		{
+			ID:       "PromptStudio",
+			Title:    "Prompt studio",
+			Summary:  "Interactive prompt template editor with model/temperature controls, variable interpolation, v1/v2 DiffViewer, and streaming output.",
+			Keywords: "prompt studio ai template variables diffviewer streaming temperature",
+			Filename: "prompt_studio.go",
+			WhenToUse: []string{
+				"Iterate on system and user prompt templates with live variable binding, version diffs, and streaming test runs.",
+			},
+			Code: `kit.Slider(temperature, kit.NumberOptions{Label: "Temperature", Min: 0, Max: 1, Step: 0.1})
+kit.DiffViewer(v1System, v2System, kit.DiffViewerOptions{Filename: "system_prompt.txt"})`,
+			Preview: func(_ int) { renderPromptStudioBlock() },
+		},
+		{
+			ID:       "EnvSecretsManager",
+			Title:    "Environment variables",
+			Summary:  "Scoped Dev/Staging/Prod secret table with masked reveal, clipboard copy, Undo delete, and bulk .env paste importer.",
+			Keywords: "environment variables secrets dotenv mask copy table dialog",
+			Filename: "env_secrets_manager.go",
+			WhenToUse: []string{
+				"Manage per-environment runtime configuration secrets safely with masked display and bulk .env onboarding.",
+			},
+			Code: `kit.SegmentedControl(envTab, kit.Choices{Items: []kit.Choice{{Label: "Development"}, {Label: "Staging"}, {Label: "Production"}}})
+kit.CopyButton("Copy", valFn, kit.CopyOptions{NotifyToast: true})`,
+			Preview: func(_ int) { renderEnvSecretsManagerBlock() },
+		},
+		{
+			ID:       "CodeReviewPanel",
+			Title:    "Code review",
+			Summary:  "Multi-file PR review panel with file tabs, Unified/Split DiffViewer, inline comment replies, thread resolution, and approval gate.",
+			Keywords: "code review diffviewer pr threads resolve approve comments",
+			Filename: "code_review_panel.go",
+			WhenToUse: []string{
+				"Review multi-file code diffs alongside inline discussion threads and resolution-gated approval controls.",
+			},
+			Code: `kit.DiffViewer(oldCode, newCode, kit.DiffViewerOptions{Filename: "router.go", LayoutSignal: diffLayout})
+kit.ProgressWith(reviewedPct, kit.ProgressOptions{Label: "Files reviewed", ShowValue: true})`,
+			Preview: func(_ int) { renderCodeReviewPanelBlock() },
 		},
 	}
 }

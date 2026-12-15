@@ -389,13 +389,16 @@ func screenAppScaffold(cfg screenScaffoldConfig) ui.Element {
 		}
 	})
 
+	titleBar := cfg.TitleBar
+	titleBar.Style = append(slices.Clone(titleBar.Style), s.When(isNarrowHost, s.Wrap(true), s.Padding(8), s.Gap(6)))
+
 	return host.Children(func() {
 		ui.Box().
 			BaseStyle(s.Width(s.Fill), s.MinWidth(0), s.Overflow(s.Clip)).
 			Style(s.Dynamic(func() s.Attr {
 				t := tokens()
 				if isNarrowHost() {
-					return s.Of(s.Height(556), s.Radius(0), s.BorderWidth(0), s.Background(t.Background))
+					return s.Of(s.Height(760), s.Radius(0), s.BorderWidth(0), s.Background(t.Background))
 				}
 				return s.Of(s.Height(height), s.Radius(14), s.BorderWidth(1), s.Background(t.Background), s.BorderColor(t.Border))
 			})).
@@ -408,7 +411,7 @@ func screenAppScaffold(cfg screenScaffoldConfig) ui.Element {
 					SidebarCollapsed:  collapsed,
 					CompactWidth:      compactW,
 					StartBar:          startBar,
-					TitleBar:          cfg.TitleBar,
+					TitleBar:          titleBar,
 					Sidebar:           cfg.Sidebar,
 					Content:           contentFn,
 					StatusBar:         cfg.StatusBar,

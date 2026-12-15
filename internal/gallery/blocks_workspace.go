@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Cyenoch/mygoicons/lucide"
 	kit "github.com/Cyenoch/mygoui"
@@ -1134,6 +1135,747 @@ func renderAuthOnboardingBlock() {
 	})
 }
 
+func renderPricingCalculatorBlock() {
+	tokens := kit.CurrentTokens()
+	cadence := ui.NewSignal(1) // 0=Monthly, 1=Annual (-20%)
+	seats := ui.NewSignal(18.0)
+	eventsM := ui.NewSignal(12.0)
+	addSSO := ui.NewSignal(false)
+	addAudit := ui.NewSignal(false)
+	addSLA := ui.NewSignal(false)
+	checkoutOpen := ui.NewSignal(false)
+	chosenTier := ui.NewSignal("Growth")
+
+	type tierSpec struct {
+		ID       string
+		Name     string
+		Base     float64
+		SeatCost float64
+		MaxSeats float64
+		MaxEvM   float64
+		Summary  string
+	}
+	tiers := []tierSpec{
+		{"starter", "Starter", 19, 8, 5, 2, "Up to 5 seats · 2M events/mo"},
+		{"growth", "Growth", 59, 12, 40, 25, "Up to 40 seats · 25M events/mo"},
+		{"scale", "Scale", 149, 15, 200, 100, "Up to 200 seats · 100M events/mo"},
+	}
+
+	addonsMonthlyPeek := func() float64 {
+		var sum float64
+		if addSSO.Peek() {
+			sum += 49
+		}
+		if addAudit.Peek() {
+			sum += 79
+		}
+		if addSLA.Peek() {
+			sum += 99
+		}
+		return sum
+	}
+	addonsMonthly := func() float64 {
+		var sum float64
+		if addSSO.Get() {
+			sum += 49
+		}
+		if addAudit.Get() {
+			sum += 79
+		}
+		if addSLA.Get() {
+			sum += 99
+		}
+		return sum
+	}
+	recommendedTier := func() string {
+		sVal, eVal := seats.Get(), eventsM.Get()
+		if sVal <= 5 && eVal <= 2 && !addSSO.Get() && !addAudit.Get() && !addSLA.Get() {
+			return "Starter"
+		}
+		if sVal <= 40 && eVal <= 25 && !addSLA.Get() {
+			return "Growth"
+		}
+		return "Scale"
+	}
+	tierMonthlyPeek := func(tr tierSpec) float64 {
+		sVal := max(1, seats.Peek())
+		eVal := max(1, eventsM.Peek())
+		total := tr.Base + sVal*tr.SeatCost + eVal*2.5 + addonsMonthlyPeek()
+		if cadence.Peek() == 1 {
+			total *= 0.8
+		}
+		return total
+	}
+	tierMonthly := func(tr tierSpec) float64 {
+		sVal := max(1, seats.Get())
+		eVal := max(1, eventsM.Get())
+		total := tr.Base + sVal*tr.SeatCost + eVal*2.5 + addonsMonthly()
+		if cadence.Get() == 1 {
+			total *= 0.8
+		}
+		return total
+	}
+	findTier := func(name string) tierSpec {
+		for _, tr := range tiers {
+			if tr.Name == name {
+				return tr
+			}
+		}
+		return tiers[1]
+	}
+
+	blockFrame(func() {
+		blockHeaderBar("Pricing calculator", "Estimate monthly or annual spend by seats, event volume, and compliance add-ons", func() {
+			blockSegmentedControl(cadence, "Billing cadence", "Monthly", "Annual (-20%)")
+		})
+
+		kit.SurfaceMuted(func() {
+			ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Wrap(true), s.Gap(16), s.Width(s.Fill)).Children(func() {
+				ui.Column().BaseStyle(s.Grow(1), s.Basis(220), s.MinWidth(180), s.Gap(6)).Children(func() {
+					ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Justify(s.SpaceBetween), s.Width(s.Fill)).Children(func() {
+						ui.Text("Team seats").BaseStyle(s.FontSize(kit.TypeScale.XS), s.FontWeight(kit.TypeScale.LabelWeight)).
+							Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+						ui.Text(func() string { return fmt.Sprintf("%d seats", int(seats.Get())) }).
+							BaseStyle(s.FontSize(kit.TypeScale.XS), s.FontFeatures("tnum"), s.FontWeight(kit.TypeScale.LabelWeight)).
+							Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+					})
+					kit.Slider(seats, kit.NumberOptions{Label: "Team seats", Min: 1, Max: 120, Step: 1})
+				})
+				ui.Column().BaseStyle(s.Grow(1), s.Basis(220), s.MinWidth(180), s.Gap(6)).Children(func() {
+					ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Justify(s.SpaceBetween), s.Width(s.Fill)).Children(func() {
+						ui.Text("Monthly events").BaseStyle(s.FontSize(kit.TypeScale.XS), s.FontWeight(kit.TypeScale.LabelWeight)).
+							Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+						ui.Text(func() string { return fmt.Sprintf("%dM events", int(eventsM.Get())) }).
+							BaseStyle(s.FontSize(kit.TypeScale.XS), s.FontFeatures("tnum"), s.FontWeight(kit.TypeScale.LabelWeight)).
+							Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+					})
+					kit.Slider(eventsM, kit.NumberOptions{Label: "Monthly events", Min: 1, Max: 100, Step: 1})
+				})
+			})
+			kit.Separator()
+			ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Wrap(true), s.Gap(16), s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+				kit.Switch(addSSO, "SAML SSO (+$49/mo)", kit.CheckOptions{})
+				kit.Switch(addAudit, "Audit stream (+$79/mo)", kit.CheckOptions{})
+				kit.Switch(addSLA, "24/7 SLA (+$99/mo)", kit.CheckOptions{})
+			})
+		}, s.Width(s.Fill), s.Padding(14), s.Gap(12), s.Radius(12))
+
+		ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Wrap(true), s.Gap(12), s.Width(s.Fill), s.Align(s.Stretch)).Children(func() {
+			for _, tr := range tiers {
+				tier := tr
+				isRec := func() bool { return recommendedTier() == tier.Name }
+				overCap := func() bool { return seats.Get() > tier.MaxSeats || eventsM.Get() > tier.MaxEvM }
+				kit.Card(tier.Name, kit.CardOptions{
+					Description: tier.Summary,
+					Style:       []s.Attr{s.Grow(1), s.Basis(210), s.MinWidth(190)},
+					Heading: kit.Override{
+						Trailing: func() {
+							ui.Show(isRec, func() {
+								kit.BadgeWith("Recommended", kit.BadgeOptions{Tone: kit.BadgeSuccess, Size: kit.Small, Pill: true})
+							})
+						},
+					},
+				}, func() {
+					ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Baseline), s.Gap(4)).Children(func() {
+						kit.AnimatedCounter(func() float64 { return tierMonthly(tier) }, kit.AnimatedCounterOptions{
+							Prefix:   "$",
+							Decimals: 0,
+							TextStyle: []s.Attr{
+								s.FontSize(26), s.FontWeight(kit.TypeScale.HeadingWeight),
+								s.FontFeatures("tnum"), s.LetterSpacing(-0.6),
+							},
+						})
+						ui.Text("/mo").BaseStyle(s.FontSize(kit.TypeScale.XS)).
+							Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+					})
+					ui.Text(func() string {
+						if overCap() {
+							return "Exceeds included tier cap"
+						}
+						return "Fits current workload"
+					}).BaseStyle(s.FontSize(kit.TypeScale.XS)).
+						Style(s.TextColor(func() s.Color {
+							if overCap() {
+								return tokens().Warning
+							}
+							return tokens().TextSecondary
+						}))
+					kit.Button(func() string {
+						if isRec() {
+							return "Continue with " + tier.Name
+						}
+						return "Choose " + tier.Name
+					}, kit.ButtonOptions{
+						Variant:  kit.Primary,
+						Size:     kit.Small,
+						Override: kit.Override{Style: []s.Attr{s.Width(s.Fill)}},
+					}).OnClick(func() {
+						chosenTier.Set(tier.Name)
+						checkoutOpen.Set(true)
+					})
+				})
+			}
+		})
+
+		kit.Dialog(checkoutOpen, kit.ModalOptions{
+			Title: "Quote summary",
+			Label: "Pricing quote summary",
+			Style: []s.Attr{s.Width(420), s.MaxWidth(s.Percent(92))},
+		}, func() {
+			galleryKeyedView(func() string {
+				return fmt.Sprintf("%s:%d:%d:%d", chosenTier.Get(), int(seats.Get()), int(eventsM.Get()), cadence.Get())
+			}, func(_ string) {
+				tr := findTier(chosenTier.Peek())
+				sVal, eVal := seats.Peek(), eventsM.Peek()
+				cadLabel := "Monthly"
+				if cadence.Peek() == 1 {
+					cadLabel = "Annual (20% off)"
+				}
+				ui.Column().BaseStyle(s.Width(s.Fill), s.Gap(12)).Children(func() {
+					kit.PropertyList(func() {
+						kit.KeyValue("Plan tier", tr.Name, kit.Override{})
+						kit.Separator()
+						kit.KeyValue("Cadence", cadLabel, kit.Override{})
+						kit.Separator()
+						kit.KeyValue("Seats", fmt.Sprintf("%d × $%.0f", int(sVal), tr.SeatCost), kit.Override{})
+						kit.Separator()
+						kit.KeyValue("Events", fmt.Sprintf("%dM × $2.50", int(eVal)), kit.Override{})
+						kit.Separator()
+						kit.KeyValue("Estimated total", fmt.Sprintf("$%.0f / mo", tierMonthlyPeek(tr)), kit.Override{})
+					})
+					ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Justify(s.End), s.Gap(8), s.Width(s.Fill)).Children(func() {
+						kit.Button("Close", kit.ButtonOptions{Variant: kit.Ghost, Size: kit.Small}).OnClick(func() { checkoutOpen.Set(false) })
+						kit.Button("Confirm quote", kit.ButtonOptions{Variant: kit.Primary, Size: kit.Small}).OnClick(func() {
+							checkoutOpen.Set(false)
+							ui.Current().AddToast(ui.Toast{Title: fmt.Sprintf("Locked %s quote ($%.0f/mo)", tr.Name, tierMonthlyPeek(tr)), Type: "success"})
+						})
+					})
+				})
+			})
+		})
+	})
+}
+
+func renderNotificationMatrixBlock() {
+	tokens := kit.CurrentTokens()
+	filterCat := ui.NewSignal("All")
+
+	type notifRule struct {
+		ID       string
+		Event    string
+		Category string
+		InApp    bool
+		Email    bool
+		Slack    bool
+		Webhook  bool
+		Muted    bool
+	}
+	defaults := []notifRule{
+		{"dep-fail", "Deployment failed", "Releases", true, true, true, true, false},
+		{"dep-ok", "Deployment succeeded", "Releases", true, false, true, false, false},
+		{"sec-alert", "New SSH key or token", "Security", true, true, true, true, false},
+		{"quota-warn", "Usage crossed 85%", "Billing", true, true, false, true, false},
+		{"pr-review", "PR review requested", "Workflow", true, false, true, false, false},
+		{"digest", "Weekly summary digest", "Workflow", false, true, false, false, true},
+	}
+	rules := ui.NewSignalFunc(slices.Clone(defaults), nil)
+	saved := ui.NewSignalFunc(slices.Clone(defaults), nil)
+
+	isDirty := func() bool {
+		return !slices.Equal(rules.Get(), saved.Get())
+	}
+	ruleIDs := ui.NewMemoFunc(func() []string {
+		cat := filterCat.Get()
+		var ids []string
+		for _, r := range rules.Get() {
+			if cat == "All" || r.Category == cat {
+				ids = append(ids, r.ID)
+			}
+		}
+		return ids
+	}, slices.Equal[[]string])
+
+	findRule := func(list []notifRule, id string) (notifRule, int) {
+		for i, r := range list {
+			if r.ID == id {
+				return r, i
+			}
+		}
+		return notifRule{}, -1
+	}
+	toggleCell := func(id string, ch int) {
+		cur := slices.Clone(rules.Peek())
+		_, idx := findRule(cur, id)
+		if idx < 0 {
+			return
+		}
+		switch ch {
+		case 0:
+			cur[idx].InApp = !cur[idx].InApp
+		case 1:
+			cur[idx].Email = !cur[idx].Email
+		case 2:
+			cur[idx].Slack = !cur[idx].Slack
+		case 3:
+			cur[idx].Webhook = !cur[idx].Webhook
+		case 4:
+			cur[idx].Muted = !cur[idx].Muted
+		}
+		rules.Set(cur)
+	}
+	toggleColumn := func(ch int) {
+		cur := slices.Clone(rules.Peek())
+		vis := ruleIDs.Peek()
+		allOn := true
+		for _, id := range vis {
+			r, _ := findRule(cur, id)
+			var on bool
+			switch ch {
+			case 0:
+				on = r.InApp
+			case 1:
+				on = r.Email
+			case 2:
+				on = r.Slack
+			case 3:
+				on = r.Webhook
+			}
+			if !on {
+				allOn = false
+				break
+			}
+		}
+		for _, id := range vis {
+			_, idx := findRule(cur, id)
+			if idx < 0 {
+				continue
+			}
+			switch ch {
+			case 0:
+				cur[idx].InApp = !allOn
+			case 1:
+				cur[idx].Email = !allOn
+			case 2:
+				cur[idx].Slack = !allOn
+			case 3:
+				cur[idx].Webhook = !allOn
+			}
+		}
+		rules.Set(cur)
+	}
+
+	blockFrame(func() {
+		blockHeaderBar("Notification matrix", "Configure delivery channels per event and bulk-toggle columns", func() {
+			kit.Select(filterCat, []string{"All", "Releases", "Security", "Billing", "Workflow"}, kit.SelectOptions{
+				Label:   "Event category",
+				Trigger: kit.Override{Style: []s.Attr{s.MinWidth(130), s.Height(30), s.MinHeight(30)}},
+			})
+			kit.Button("Mute non-critical", kit.ButtonOptions{Variant: kit.Secondary, Size: kit.Small}).OnClick(func() {
+				cur := slices.Clone(rules.Peek())
+				for i := range cur {
+					if cur[i].Category != "Security" {
+						cur[i].Muted = true
+					}
+				}
+				rules.Set(cur)
+			})
+			kit.Button("Reset defaults", kit.ButtonOptions{Variant: kit.Ghost, Size: kit.Small}).OnClick(func() {
+				rules.Set(slices.Clone(defaults))
+			})
+		})
+
+		galleryHorizontalScroll("Notification permission matrix", s.Palette.Surface, func() {
+			ui.Column().BaseStyle(s.MinWidth(600), s.Width(s.Fill), s.Radius(12), s.BorderWidth(1), s.Overflow(s.Clip)).
+				Style(s.Dynamic(func() s.Attr { return s.BorderColor(tokens().Border) })).
+				Children(func() {
+					ui.Row().
+						BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Padding(8, 12), s.Gap(8), s.BorderWidth(0, 0, 1, 0)).
+						Style(s.Dynamic(func() s.Attr {
+							t := tokens()
+							return s.Of(s.Background(t.SurfaceMuted), s.BorderColor(t.Border))
+						})).
+						Children(func() {
+							ui.Text("Event").BaseStyle(s.Grow(1), s.Basis(200), s.FontSize(kit.TypeScale.XS), s.FontWeight(kit.TypeScale.LabelWeight)).
+								Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+							for chIdx, chName := range []string{"In-app", "Email", "Slack", "Webhook"} {
+								ci := chIdx
+								kit.Button(chName, kit.ButtonOptions{
+									Variant: kit.Ghost,
+									Size:    kit.Small,
+									Override: kit.Override{
+										Style: []s.Attr{s.Width(80), s.MinHeight(24), s.Height(24), s.Padding(0, 4), s.FontSize(kit.TypeScale.XS)},
+									},
+								}).Label("Toggle all " + chName).OnClick(func() { toggleColumn(ci) })
+							}
+							ui.Text("Status").BaseStyle(s.Width(76), s.TextAlign(s.End), s.FontSize(kit.TypeScale.XS), s.FontWeight(kit.TypeScale.LabelWeight)).
+								Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+						})
+
+					galleryIDList(ruleIDs, func(ruleID string) {
+						rowRule := func() notifRule {
+							r, _ := findRule(rules.Get(), ruleID)
+							return r
+						}
+						initial, _ := findRule(rules.Peek(), ruleID)
+						ui.Row().
+							BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Padding(8, 12), s.Gap(8), s.BorderWidth(0, 0, 1, 0)).
+							Style(s.Dynamic(func() s.Attr {
+								return s.BorderColor(tokens().BorderSubtle)
+							})).
+							Children(func() {
+								ui.Column().BaseStyle(s.Grow(1), s.Basis(200), s.MinWidth(0), s.Gap(2)).Children(func() {
+									ui.Text(initial.Event).BaseStyle(s.FontSize(kit.TypeScale.SM), s.FontWeight(kit.TypeScale.LabelWeight), s.SingleLine(true)).
+										Style(s.TextColor(func() s.Color {
+											if rowRule().Muted {
+												return tokens().TextMuted
+											}
+											return tokens().Foreground
+										}))
+									ui.Text(initial.Category).BaseStyle(s.FontSize(11)).
+										Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+								})
+								for chIdx := 0; chIdx < 4; chIdx++ {
+									ci := chIdx
+									ui.Box().BaseStyle(s.Width(80), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+										ui.ButtonBase().Role(ui.RoleCheckBox).
+											Label(fmt.Sprintf("%s channel %d", initial.Event, ci)).
+											Checked(func() bool {
+												r := rowRule()
+												switch ci {
+												case 0:
+													return r.InApp
+												case 1:
+													return r.Email
+												case 2:
+													return r.Slack
+												default:
+													return r.Webhook
+												}
+											}).
+											BaseStyle(s.Size(20), s.Radius(5), s.BorderWidth(1), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).
+											Style(s.Dynamic(func() s.Attr {
+												r := rowRule()
+												var on bool
+												switch ci {
+												case 0:
+													on = r.InApp
+												case 1:
+													on = r.Email
+												case 2:
+													on = r.Slack
+												default:
+													on = r.Webhook
+												}
+												t := tokens()
+												if on && !r.Muted {
+													return s.Of(s.Background(t.Foreground), s.BorderColor(t.Foreground), s.TextColor(t.Background))
+												}
+												if on && r.Muted {
+													return s.Of(s.Background(t.SurfaceMuted), s.BorderColor(t.BorderStrong), s.TextColor(t.TextMuted))
+												}
+												return s.Of(s.Background(t.Surface), s.BorderColor(t.Border))
+											})).
+											OnClick(func() { toggleCell(ruleID, ci) }).
+											Children(func() {
+												ui.Icon(lucide.Check()).BaseStyle(s.Size(12)).Hidden(func() bool {
+													r := rowRule()
+													switch ci {
+													case 0:
+														return !r.InApp
+													case 1:
+														return !r.Email
+													case 2:
+														return !r.Slack
+													default:
+														return !r.Webhook
+													}
+												}).AccessHidden(true)
+											})
+									})
+								}
+								ui.Box().BaseStyle(s.Width(76), s.Align(s.End)).Children(func() {
+									kit.Button(func() string {
+										if rowRule().Muted {
+											return "Muted"
+										}
+										return "Active"
+									}, kit.ButtonOptions{
+										Variant: kit.Ghost,
+										Size:    kit.Small,
+										Override: kit.Override{
+											Style: []s.Attr{s.MinHeight(24), s.Height(24), s.Padding(0, 8), s.Radius(999)},
+										},
+									}).OnClick(func() { toggleCell(ruleID, 4) })
+								})
+							})
+					})
+				})
+		})
+
+		galleryDirtyBar(galleryDirtyBarConfig{
+			IsDirty:   isDirty,
+			CleanText: "Notification preferences synced",
+			DirtyText: "Pending matrix updates",
+			OnDiscard: func() { rules.Set(slices.Clone(saved.Peek())) },
+			OnSave: func() {
+				prev := slices.Clone(saved.Peek())
+				saved.Set(slices.Clone(rules.Peek()))
+				ui.Current().AddToast(ui.Toast{
+					Title:  "Notification preferences saved",
+					Action: "Undo",
+					OnAction: func() {
+						rules.Set(prev)
+						saved.Set(prev)
+					},
+				})
+			},
+		})
+	})
+}
+
+func renderReleaseReadinessBlock() {
+	tokens := kit.CurrentTokens()
+	win := ui.Current()
+	selectedRelease := ui.NewSignal("v0.6.0-rc2")
+	activeGateID := ui.NewSignal("wasm-size")
+	shipDialogOpen := ui.NewSignal(false)
+	releaseNotes := ui.NewSignal("Batch 3 gallery expansion + checkerboard icon plates")
+	shippedReleases := ui.NewSignalFunc(map[string]bool{}, nil)
+	var stopRerun func()
+	ui.OnCleanup(func() {
+		if stopRerun != nil {
+			stopRerun()
+		}
+	})
+
+	type gateItem struct {
+		ID      string
+		Release string
+		Title   string
+		Owner   string
+		Status  string // Passed, Failed, Pending, Running
+		Detail  string
+	}
+	gates := ui.NewSignalFunc([]gateItem{
+		{"ci-tests", "v0.6.0-rc2", "Go & race test suite", "CI Runner", "Passed", "All 142 tests passed with -race enabled (18.4s)."},
+		{"wasm-size", "v0.6.0-rc2", "WASM gzip size budget (< 12 MB)", "Build Bot", "Failed", "Current gzip 12.14 MB exceeds 12.00 MB soft cap by 140 KB; re-run after trimming unused symbols."},
+		{"sast-scan", "v0.6.0-rc2", "Security & dependency audit", "SecOps", "Passed", "go mod verify & govulncheck reported 0 advisories."},
+		{"db-mig", "v0.6.0-rc2", "Schema migration dry-run", "Maya Lin", "Passed", "024_indexes.sql verified idempotent on staging snapshot."},
+		{"signoff", "v0.6.0-rc2", "Release lead sign-off", "Elena Vance", "Pending", "Requires manual confirmation after blocking gates pass."},
+		{"hf-ci", "v0.5.9-hotfix", "Hotfix regression tests", "CI Runner", "Passed", "Targeted regression suite passed in 6.2s."},
+		{"hf-sign", "v0.5.9-hotfix", "On-call lead sign-off", "Samir Patel", "Passed", "Approved for immediate rollout."},
+	}, nil)
+
+	releaseGates := ui.NewMemoFunc(func() []string {
+		rel := selectedRelease.Get()
+		var ids []string
+		for _, g := range gates.Get() {
+			if g.Release == rel {
+				ids = append(ids, g.ID)
+			}
+		}
+		return ids
+	}, slices.Equal[[]string])
+
+	setGateStatus := func(id, status, detail string) {
+		cur := slices.Clone(gates.Peek())
+		for i := range cur {
+			if cur[i].ID == id {
+				cur[i].Status = status
+				if detail != "" {
+					cur[i].Detail = detail
+				}
+				break
+			}
+		}
+		gates.Set(cur)
+	}
+	statsFor := func() (passed, blockers int, ratio float64) {
+		rel := selectedRelease.Get()
+		total := 0
+		for _, g := range gates.Get() {
+			if g.Release != rel {
+				continue
+			}
+			total++
+			if g.Status == "Passed" {
+				passed++
+			} else {
+				blockers++
+			}
+		}
+		if total > 0 {
+			ratio = float64(passed) / float64(total)
+		}
+		return passed, blockers, ratio
+	}
+	activeGate := func() gateItem {
+		id := activeGateID.Get()
+		for _, g := range gates.Get() {
+			if g.ID == id && g.Release == selectedRelease.Get() {
+				return g
+			}
+		}
+		for _, g := range gates.Get() {
+			if g.Release == selectedRelease.Get() {
+				return g
+			}
+		}
+		return gateItem{}
+	}
+
+	blockFrame(func() {
+		blockHeaderBar("Release readiness", "Verify automated gates, resolve blockers, and sign off production ship", func() {
+			kit.Select(selectedRelease, []string{"v0.6.0-rc2", "v0.5.9-hotfix"}, kit.SelectOptions{
+				Label:   "Target release",
+				Trigger: kit.Override{Style: []s.Attr{s.MinWidth(148), s.Height(30), s.MinHeight(30)}},
+			})
+			kit.Button(func() string {
+				if shippedReleases.Get()[selectedRelease.Get()] {
+					return "Shipped"
+				}
+				_, blockers, _ := statsFor()
+				if blockers > 0 {
+					return fmt.Sprintf("Blocked (%d)", blockers)
+				}
+				return "Ship release"
+			}, kit.ButtonOptions{Variant: kit.Primary, Size: kit.Small}).
+				Disabled(func() bool {
+					if shippedReleases.Get()[selectedRelease.Get()] {
+						return true
+					}
+					_, blockers, _ := statsFor()
+					return blockers > 0
+				}).
+				OnClick(func() { shipDialogOpen.Set(true) })
+		})
+
+		kit.ProgressWith(func() float64 {
+			_, _, r := statsFor()
+			return r * 100
+		}, kit.ProgressOptions{Label: "Gate completion", ShowValue: true})
+
+		ui.Column().BaseStyle(s.Width(s.Fill), s.Gap(8)).Children(func() {
+			galleryIDList(releaseGates, func(gateID string) {
+				var initial gateItem
+				for _, g := range gates.Peek() {
+					if g.ID == gateID {
+						initial = g
+						break
+					}
+				}
+				liveGate := func() gateItem {
+					for _, g := range gates.Get() {
+						if g.ID == gateID {
+							return g
+						}
+					}
+					return initial
+				}
+				ui.Row().
+					BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Width(s.Fill), s.Padding(10, 12), s.Radius(10), s.BorderWidth(1), s.Gap(10), s.Wrap(true)).
+					Style(s.Dynamic(func() s.Attr {
+						t := tokens()
+						if activeGate().ID == gateID {
+							return s.Of(s.Background(t.SurfaceMuted), s.BorderColor(t.BorderStrong))
+						}
+						return s.Of(s.Background(t.Surface), s.BorderColor(t.BorderSubtle))
+					})).
+					Children(func() {
+						ui.Column().BaseStyle(s.Grow(1), s.Basis(200), s.MinWidth(0), s.Gap(2)).Children(func() {
+							ui.Text(initial.Title).BaseStyle(s.FontSize(kit.TypeScale.SM), s.FontWeight(kit.TypeScale.LabelWeight)).
+								Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+							ui.Text("Owner: " + initial.Owner).BaseStyle(s.FontSize(11.5)).
+								Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+						})
+						ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.NoShrink(true)).Children(func() {
+							galleryKeyedView(func() string { return liveGate().Status }, func(st string) {
+								tone := kit.BadgeSuccess
+								if st == "Failed" {
+									tone = kit.BadgeDanger
+								} else if st == "Pending" {
+									tone = kit.BadgeWarning
+								} else if st == "Running" {
+									tone = kit.BadgeSky
+								}
+								kit.BadgeWith(st, kit.BadgeOptions{Tone: tone, Size: kit.Small, Pill: true})
+							})
+							kit.Button("Inspect", kit.ButtonOptions{Variant: kit.Ghost, Size: kit.Small}).OnClick(func() {
+								activeGateID.Set(gateID)
+							})
+							ui.Show(func() bool { return liveGate().Status != "Passed" }, func() {
+								kit.Button(func() string {
+									if liveGate().Status == "Pending" {
+										return "Approve"
+									}
+									if liveGate().Status == "Running" {
+										return "Running..."
+									}
+									return "Re-run"
+								}, kit.ButtonOptions{Variant: kit.Secondary, Size: kit.Small}).
+									Disabled(func() bool { return liveGate().Status == "Running" }).
+									OnClick(func() {
+										activeGateID.Set(gateID)
+										if liveGate().Status == "Pending" {
+											setGateStatus(gateID, "Passed", "Signed off by release lead.")
+											return
+										}
+										setGateStatus(gateID, "Running", "Re-running verification check...")
+										if stopRerun != nil {
+											stopRerun()
+										}
+										stopRerun = win.After(150*time.Millisecond, func() {
+											setGateStatus(gateID, "Passed", "Verified green on re-run: gzip 10.62 MB (< 12.00 MB budget).")
+										})
+									})
+							})
+						})
+					})
+			})
+		})
+
+		kit.SurfaceMuted(func() {
+			ui.Text(func() string {
+				g := activeGate()
+				return fmt.Sprintf("Gate detail · %s (%s)", g.Title, g.Status)
+			}).BaseStyle(s.FontSize(kit.TypeScale.XS), s.FontWeight(kit.TypeScale.LabelWeight)).
+				Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+			ui.Text(func() string { return activeGate().Detail }).
+				BaseStyle(s.FontSize(kit.TypeScale.XS), s.LineHeight(1.45)).
+				Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
+		}, s.Width(s.Fill), s.Padding(12), s.Gap(4), s.Radius(10))
+
+		kit.Dialog(shipDialogOpen, kit.ModalOptions{
+			Title: "Confirm production release",
+			Label: "Ship release confirmation",
+			Style: []s.Attr{s.Width(420), s.MaxWidth(s.Percent(92))},
+		}, func() {
+			ui.Column().BaseStyle(s.Width(s.Fill), s.Gap(12)).Children(func() {
+				ui.Text(func() string {
+					return fmt.Sprintf("All verification gates passed for %s. Add release notes to publish.", selectedRelease.Get())
+				}).BaseStyle(s.FontSize(kit.TypeScale.SM)).Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
+				kit.Field("Release notes", kit.FieldOptions{}, func() {
+					kit.TextArea(releaseNotes, kit.InputOptions{Label: "Release notes", Placeholder: "Summary of changes..."})
+				})
+				ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Justify(s.End), s.Gap(8), s.Width(s.Fill)).Children(func() {
+					kit.Button("Cancel", kit.ButtonOptions{Variant: kit.Ghost, Size: kit.Small}).OnClick(func() { shipDialogOpen.Set(false) })
+					kit.Button("Confirm & ship", kit.ButtonOptions{Variant: kit.Primary, Size: kit.Small}).OnClick(func() {
+						next := map[string]bool{}
+						for k, v := range shippedReleases.Peek() {
+							next[k] = v
+						}
+						rel := selectedRelease.Peek()
+						next[rel] = true
+						shippedReleases.Set(next)
+						shipDialogOpen.Set(false)
+						win.AddToast(ui.Toast{Title: "Shipped " + rel + " to production", Type: "success"})
+					})
+				})
+			})
+		})
+	})
+}
+
 func commerceBlocks() []*docPage {
 	return []*docPage{
 		{
@@ -1162,6 +1904,19 @@ kit.UsageMeter(19.0, kit.UsageMeterOptions{Label: "Active seats", Max: 25, Unit:
 			Code: `kit.BarChart(bars, kit.BarChartOptions{Title: "Q2 2026 MRR components", Unit: "€k"})
 kit.PropertyList(func() { kit.KeyValue("SaaS quick ratio", "4.8x", kit.Override{}) })`,
 			Preview: func(_ int) { renderRevenueWaterfallBlock() },
+		},
+		{
+			ID:       "PricingCalculator",
+			Title:    "Pricing calculator",
+			Summary:  "Interactive seat and event-volume sliders, add-on switches, live AnimatedCounter tier pricing, and quote confirmation dialog.",
+			Keywords: "pricing calculator slider seats usage animatedcounter billing quote",
+			Filename: "pricing_calculator.go",
+			WhenToUse: []string{
+				"Help prospective teams model monthly or annual costs from usage sliders and compliance add-ons before checkout.",
+			},
+			Code: `kit.Slider(seats, kit.NumberOptions{Label: "Team seats", Min: 1, Max: 120, Step: 1})
+kit.AnimatedCounter(monthlyCost, kit.AnimatedCounterOptions{Prefix: "$"})`,
+			Preview: func(_ int) { renderPricingCalculatorBlock() },
 		},
 	}
 }
@@ -1208,6 +1963,32 @@ kit.ConfirmMorph("Save changes", saveFn, kit.ConfirmMorphOptions{DoneLabel: "Sav
 			Code: `kit.Steps(steps, step, kit.StepsOptions{Label: "Onboarding progress"})
 kit.OTPInput(otpCode, kit.OTPInputOptions{Length: 6, Groups: []int{3, 3}})`,
 			Preview: func(_ int) { renderAuthOnboardingBlock() },
+		},
+		{
+			ID:       "NotificationMatrix",
+			Title:    "Notification matrix",
+			Summary:  "Event-by-channel permission grid with bulk column toggles, per-row muting, and dirty-state save bar with Undo.",
+			Keywords: "notification matrix preferences permissions channels slack email webhook",
+			Filename: "notification_matrix.go",
+			WhenToUse: []string{
+				"Present granular event-to-channel routing permissions with bulk column toggling and explicit save/discard controls.",
+			},
+			Code: `kit.Button("Mute non-critical", kit.ButtonOptions{Variant: kit.Secondary, Size: kit.Small})
+galleryDirtyBar(dirtyCfg)`,
+			Preview: func(_ int) { renderNotificationMatrixBlock() },
+		},
+		{
+			ID:       "ReleaseReadiness",
+			Title:    "Release readiness",
+			Summary:  "Pre-flight deployment checklist with gate status badges, blocker inspection, re-run remediation, and guarded ship dialog.",
+			Keywords: "release readiness checklist gates blocker deploy progress dialog",
+			Filename: "release_readiness.go",
+			WhenToUse: []string{
+				"Enforce automated and manual release checks before unlocking production deployment sign-off.",
+			},
+			Code: `kit.ProgressWith(completionPct, kit.ProgressOptions{Label: "Gate completion", ShowValue: true})
+kit.Dialog(shipDialogOpen, kit.ModalOptions{Title: "Confirm production release"}, formFn)`,
+			Preview: func(_ int) { renderReleaseReadinessBlock() },
 		},
 	}
 }
