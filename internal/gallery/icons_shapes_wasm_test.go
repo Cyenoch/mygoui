@@ -15,32 +15,45 @@ import (
 
 func TestShapeWorker(t *testing.T) {
 	global := js.Global()
-	for _, k := range []string{"Worker", "OffscreenCanvas", "Path2D", "instance"} {
+	for _, k := range []string{"Worker", "OffscreenCanvas", "Path2D", "instance", "URL"} {
 		old := global.Get(k)
 		t.Cleanup(func() { global.Set(k, old) })
 	}
 	global.Set("Worker", global.Get("Function").New(`return class {
- constructor(){globalThis.instance=this}
+ constructor(src){if (URL.blocked) throw new Error('CSP'); globalThis.instance=this; this.src=src}
  postMessage(data){this.sent=data}
  terminate(){this.stopped=!this.onmessage && !this.onerror && !this.onmessageerror}
- reply(){this.onmessage({data:{indices:new Uint8Array([0,0]), descriptors:new Uint8Array(65).fill(1),fallbackIndices:new Uint8Array([1,0])}})}
+ reply(){this.onmessage({data:{indices:new Uint8Array(4), descriptors:new Uint8Array(65).fill(1),fallbackIndices:new Uint8Array([1,0,0,0])}})}
  }`).Invoke())
 	global.Set("Path2D", global.Get("Function"))
 	pack := &iconPack{Prefix: "test", Icons: map[string]iconData{"a": {Body: `<rect width="8" height="8"/>`}, "b": {Body: `<defs><circle id="c" r="4" cx="8" cy="8"/></defs><use href="#c"/>`}}}
 	c := pack.index()
-	for _, mode := range []string{"unsupported", "cancel", "error", "mixed"} {
+	for _, mode := range []string{"unsupported", "blocked", "cancel", "error", "mixed"} {
 		t.Run(mode, func(t *testing.T) {
+			urls := global.Get("Function").New(`return {
+ revoked:[], createObjectURL(){return 'blob:shapes'}, revokeObjectURL(src){this.revoked.push(src)}
+ }`).Invoke()
+			urls.Set("blocked", mode == "blocked")
+			global.Set("URL", urls)
+			revoked := urls.Get("revoked")
 			global.Set("OffscreenCanvas", global.Get("Function"))
 			if mode == "unsupported" {
 				global.Set("OffscreenCanvas", js.Undefined())
 			}
 			j := &shapeJob{iconStudio: &iconStudio{iconIndex: c}, index: iconmatch.NewDynamic(2, strings.Repeat("a", 64)), pending: []int{0, 1}, progress: func(bool) {}}
-			if j.start() != (mode != "unsupported") {
+			started := j.start()
+			if started != (mode != "unsupported" && mode != "blocked") {
 				t.Fatal("wrong capability selection")
+			}
+			if started && revoked.Length() != 0 {
+				t.Fatal("worker script revoked before loading")
+			}
+			if mode == "blocked" && (revoked.Length() != 1 || revoked.Index(0).String() != "blob:shapes") {
+				t.Fatal("constructor failure leaked worker script")
 			}
 			frame := func() { j.step(time.Now().Add(time.Second)) }
 			frame()
-			if mode != "unsupported" {
+			if started {
 				w := global.Get("instance")
 				if w.Get("sent").Length() != 4 {
 					t.Fatal("missing batch")
@@ -53,9 +66,15 @@ func TestShapeWorker(t *testing.T) {
 				case "cancel":
 					j.cancel()
 				}
+				if revoked.Length() != 1 || !revoked.Index(0).Equal(w.Get("src")) {
+					t.Fatal("first reply or shutdown must revoke the worker script")
+				}
 				if mode != "cancel" {
 					frame()
-					j.cancel()
+				}
+				j.cancel()
+				if revoked.Length() != 1 {
+					t.Fatal("worker script revoked twice")
 				}
 				if !w.Get("stopped").Bool() {
 					t.Fatal("worker terminated with active listeners")
@@ -70,6 +89,14 @@ func TestShapeWorker(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestShapeWorkerWideIndices(t *testing.T) {
+	data := js.Global().Get("Uint32Array").New([]any{65535, 65536, 70001})
+	got := workerIndices(js.Global().Get("Uint8Array").New(data.Get("buffer")))
+	if !slices.Equal(got, []int{65535, 65536, 70001}) {
+		t.Fatalf("worker indices truncated: %v", got)
 	}
 }
 

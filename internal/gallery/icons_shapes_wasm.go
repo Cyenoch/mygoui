@@ -14,33 +14,39 @@ import (
 //go:embed icons_worker.js
 var shapeSource string
 
-func newShapeWorker() (worker js.Value, err error) {
+func newShapeWorker() (worker, src js.Value, err error) {
 	defer browserError(&err)
 	g := js.Global()
 	for _, name := range []string{"Worker", "OffscreenCanvas", "Path2D", "Blob"} {
 		if g.Get(name).Type() != js.TypeFunction {
-			return worker, nil
+			return worker, src, nil
 		}
 	}
 	blob := g.Get("Blob").New([]any{shapeSource}, map[string]any{"type": "application/javascript"})
-	url := g.Get("URL")
-	src := url.Call("createObjectURL", blob)
-	defer url.Call("revokeObjectURL", src)
-	return g.Get("Worker").New(src), nil
+	src = g.Get("URL").Call("createObjectURL", blob)
+	worker = g.Get("Worker").New(src)
+	return worker, src, nil
 }
 
 func workerIndices(value js.Value) []int {
 	data := make([]byte, value.Length())
 	js.CopyBytesToGo(data, value)
-	ids := make([]int, len(data)/2)
+	ids := make([]int, len(data)/4)
 	for i := range ids {
-		ids[i] = int(binary.LittleEndian.Uint16(data[2*i:]))
+		ids[i] = int(binary.LittleEndian.Uint32(data[4*i:]))
 	}
 	return ids
 }
 
 func (j *shapeJob) start() bool {
-	worker, err := newShapeWorker()
+	worker, src, err := newShapeWorker()
+	// Worker construction can return before the browser fetches the script.
+	revokeSrc := func() {
+		if src.Truthy() {
+			js.Global().Get("URL").Call("revokeObjectURL", src)
+			src = js.Undefined()
+		}
+	}
 	var message, failure js.Func
 	var sent, fallback []int
 	var reply js.Value
@@ -55,6 +61,7 @@ func (j *shapeJob) start() bool {
 		worker = js.Undefined()
 		message.Release()
 		failure.Release()
+		revokeSrc()
 	}
 	j.cancel = closeWorker
 	degrade := func() {
@@ -63,8 +70,11 @@ func (j *shapeJob) start() bool {
 		sent = nil
 		reply = js.Undefined()
 	}
-	if err == nil && worker.Truthy() {
+	if err != nil {
+		revokeSrc()
+	} else if worker.Truthy() {
 		message = js.FuncOf(func(_ js.Value, args []js.Value) any {
+			revokeSrc()
 			reply = args[0].Get("data")
 			return nil
 		})

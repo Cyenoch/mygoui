@@ -72,13 +72,17 @@ func (v *iconStudio) similar(ic iconcatalog.Item) {
 			rank = iconmatch.Ranking{}
 			return nil
 		}
+		idx, ok := v.byID[ic.ID]
+		if !ok {
+			return nil
+		}
 		mask := v.results.Get().allowed
 		if !slices.Equal(mask, allowed) {
 			rank = iconmatch.Ranking{}
 			allowed = mask
 		}
 		var ids []string
-		for _, i := range rank.Similar(st.index, v.byID[ic.ID], mask.has) {
+		for _, i := range rank.Similar(st.index, idx, mask.has) {
 			ids = append(ids, v.ids[i])
 		}
 		return ids

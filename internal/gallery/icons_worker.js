@@ -103,7 +103,7 @@ function draw(svg) {
 }
 
 onmessage = ({data}) => {
-  const indices = new Uint16Array(data.length/2), fallback = new Uint16Array(indices.length);
+  const indices = new Uint32Array(data.length/2), fallback = new Uint32Array(indices.length);
   const descriptors = new Uint8Array(indices.length*65);
   let n=0, f=0;
   for (let i=0; i<data.length; i+=2) {
@@ -117,6 +117,6 @@ onmessage = ({data}) => {
     describe(ctx.getImageData(0,0,96,96).data, descriptors.subarray(n*65));
     indices[n++] = data[i];
   }
-  postMessage({indices:new Uint8Array(indices.buffer,0,n*2), descriptors:descriptors.subarray(0,n*65),
-    fallbackIndices:new Uint8Array(fallback.buffer,0,f*2)}, [indices.buffer,descriptors.buffer,fallback.buffer]);
+  postMessage({indices:new Uint8Array(indices.buffer,0,n*4), descriptors:descriptors.subarray(0,n*65),
+    fallbackIndices:new Uint8Array(fallback.buffer,0,f*4)}, [indices.buffer,descriptors.buffer,fallback.buffer]);
 };
