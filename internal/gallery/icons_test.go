@@ -182,7 +182,15 @@ func TestIconExports(t *testing.T) {
 	if err := xml.Unmarshal([]byte(sprite), &root); err != nil || len(root.Symbols) != 2 {
 		t.Fatal(err, len(root.Symbols))
 	}
-	for _, src := range []string{style.goCode(c.item("search")), style.goCode(filled), c.bagCode(bag)} {
+	sources := []string{style.goCode(c.item("search")), style.goCode(filled), c.bagCode(bag)}
+	for _, fill := range []string{"currentColor", "#ff0000"} {
+		d, err := safeDrawing(`<rect width="16" height="16" fill="`+fill+`"/>`, viewBox{-1, -2, 16, 25.22}, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sources = append(sources, d.goCode(style))
+	}
+	for _, src := range sources {
 		file := filepath.Join(t.TempDir(), "icons.go")
 		if err := os.WriteFile(file, []byte(src), 0600); err != nil {
 			t.Fatal(err)

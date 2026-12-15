@@ -1,19 +1,22 @@
 package gallery
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 )
 
 type iconLibrary struct {
-	Version   int      `json:"version"`
-	Favorites []string `json:"favorites"`
-	Recent    []string `json:"recent"`
-	Bag       []string `json:"bag"`
-	View      string   `json:"view"`
+	FavoriteCollections []string `json:"favoriteCollections"`
+	Version             int      `json:"version"`
+	Favorites           []string `json:"favorites"`
+	Recent              []string `json:"recent"`
+	Bag                 []string `json:"bag"`
+	View                string   `json:"view"`
 }
 
 func appendIDs(ids []string, more ...string) []string {
@@ -38,67 +41,128 @@ func toggleID(ids []string, id string) []string {
 	return append(slices.Clone(ids), id)
 }
 
-func (c *iconIndex) decodeLibrary(data []byte) (iconLibrary, error) {
-	var lib iconLibrary
-	if len(data) > 0 {
+func (c *iconIndex) upgrade(data []byte) (iconLibrary, error) {
+	lib := iconLibrary{Version: 2}
+	if data != nil {
+		lib.Version = 0
 		if err := json.Unmarshal(data, &lib); err != nil {
 			return iconLibrary{}, err
 		}
-		if lib.Version != 1 {
+		if lib.Version != 1 && lib.Version != 2 {
 			return iconLibrary{}, fmt.Errorf("unsupported icons version %d", lib.Version)
 		}
 	}
-	lib.Version = 1
 	for _, set := range []*[]string{&lib.Favorites, &lib.Recent, &lib.Bag} {
-		for i, id := range *set {
-			(*set)[i] = c.canonical(id)
+		var keys []string
+		for _, id := range *set {
+			k := IconKey{"lucide", id}
+			if lib.Version == 2 {
+				var ok bool
+				k, ok = parseKey(id)
+				if !ok {
+					continue
+				}
+			}
+			if k.Prefix == "lucide" {
+				k.ID = c.canonical(k.ID)
+				if k.ID == "" {
+					continue
+				}
+			}
+			keys = append(keys, k.String())
 		}
-		*set = appendIDs([]string{}, (*set)...)
+		*set = appendIDs(nil, keys...)
 	}
+	lib.FavoriteCollections = appendIDs(nil, slices.DeleteFunc(lib.FavoriteCollections, func(p string) bool { return !validPrefix(p) })...)
+	lib.Version = 2
 	lib.Recent = lib.Recent[:min(32, len(lib.Recent))]
 	if lib.View != "Compact" && lib.View != "List" {
 		lib.View = "Grid"
 	}
 	return lib, nil
 }
+func localIDs(keys []string, prefix string) []string {
+	out := []string{}
+	for _, k := range keys {
+		if id, ok := strings.CutPrefix(k, prefix+":"); ok {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+func (c *iconIndex) decodeLibrary(data []byte) (iconLibrary, error) {
+	lib, err := c.upgrade(data)
+	lib.Bag = localIDs(lib.Bag, c.prefix)
+	lib.Favorites = localIDs(lib.Favorites, c.prefix)
+	lib.Recent = localIDs(lib.Recent, c.prefix)
+	return lib, err
+}
 
 type iconStore struct {
-	favorites, recent, bag *ui.Signal[[]string]
-	view                   *ui.Signal[string]
+	favorites, recent, bag, collections *ui.Signal[[]string]
+	view                                *ui.Signal[string]
 }
 
 func (c *iconIndex) openStore() iconStore {
 	window := ui.Current()
-	data, err := readIcons()
-	lib, decodeErr := c.decodeLibrary(data)
+	prev, err := readIcons()
+	data := prev
+	if err == nil && data == nil {
+		data, err = readLibrary(true)
+	}
+	lib, decodeErr := c.upgrade(data)
 	if err == nil {
 		err = decodeErr
 	}
 	if err != nil {
 		window.AddToast(ui.Toast{Title: "Icon storage unavailable", Description: err.Error(), Type: "error"})
-		lib, _ = c.decodeLibrary(nil)
+		lib, _ = c.upgrade(nil)
 	}
-	store := iconStore{ui.NewSignalFunc(lib.Favorites, slices.Equal), ui.NewSignalFunc(lib.Recent, slices.Equal), ui.NewSignalFunc(lib.Bag, slices.Equal), ui.NewSignal(lib.View)}
-	if err == nil {
-		ui.WatchFunc(func() iconLibrary {
-			return iconLibrary{1, store.favorites.Get(), store.recent.Get(), store.bag.Get(), store.view.Get()}
-		}, func(current, prev iconLibrary) {
-			if prev.Version == 0 {
-				return
+	store := iconStore{ui.NewSignalFunc(lib.Favorites, slices.Equal), ui.NewSignalFunc(lib.Recent, slices.Equal), ui.NewSignalFunc(localIDs(lib.Bag, "lucide"), slices.Equal), ui.NewSignalFunc(lib.FavoriteCollections, slices.Equal), ui.NewSignal(lib.View)}
+	if err != nil {
+		return store
+	}
+	ui.WatchFunc(func() iconLibrary {
+		current := lib
+		current.View = store.view.Get()
+		current.Favorites = store.favorites.Get()
+		current.Recent = store.recent.Get()
+		current.FavoriteCollections = store.collections.Get()
+		current.Bag = nil
+		for _, key := range lib.Bag {
+			if !strings.HasPrefix(key, "lucide:") {
+				current.Bag = append(current.Bag, key)
 			}
-			data, err := json.Marshal(current)
+		}
+		for _, id := range store.bag.Get() {
+			current.Bag = append(current.Bag, "lucide:"+id)
+		}
+		return current
+	}, func(current, old iconLibrary) {
+		if old.Version == 0 && (prev != nil || data == nil) {
+			return
+		}
+		disk, err := readIcons()
+		if err == nil && !bytes.Equal(prev, disk) {
+			err = fmt.Errorf("icon library changed in another window; reopen Icons")
+		}
+		if err == nil {
+			next, e := json.Marshal(current)
+			err = e
 			if err == nil {
-				err = writeIcons(data)
+				err = writeIcons(next)
+				if err == nil {
+					prev = next
+				}
 			}
-			if err != nil {
-				window.AddToast(ui.Toast{ID: "icon-storage", Title: "Couldn’t save icons", Description: err.Error(), Type: "error"})
-			}
-		}, nil)
-	}
+		}
+		if err != nil {
+			window.AddToast(ui.Toast{ID: "icon-storage", Title: "Couldn’t save icons", Description: err.Error(), Type: "error"})
+		}
+	}, nil)
 	return store
 }
-
-func (s iconStore) remember(id string) {
-	ids := appendIDs([]string{id}, s.recent.Get()...)
-	s.recent.Set(ids[:min(len(ids), 32)])
+func (v *iconStudio) remember(id string) {
+	ids := appendIDs([]string{v.prefix + ":" + id}, v.recent.Get()...)
+	v.recent.Set(ids[:min(len(ids), 32)])
 }

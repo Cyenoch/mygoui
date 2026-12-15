@@ -2,6 +2,7 @@ package gallery
 
 import (
 	"slices"
+	"time"
 
 	"github.com/Cyenoch/mygoicons/lucide"
 	"github.com/Cyenoch/mygoui/internal/iconcatalog"
@@ -68,7 +69,7 @@ func (v *iconStudio) browser() {
 			v.grid, scroll = grid.Element, grid.ScrollTo
 		}
 		grid := v.grid
-		grid.Label("Lucide icon grid").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).OnKey(func(k ui.KeyEvent) bool {
+		grid.Label(v.title()+" icon grid").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).OnKey(func(k ui.KeyEvent) bool {
 			if k.Key == ui.KeyC && (k.Mods == ui.Cmd || k.Mods == ui.Ctrl) && v.cursor.Get() != "" {
 				v.copyGo(v.item(v.cursor.Get()))
 				return true
@@ -145,15 +146,25 @@ func (v *iconStudio) cell(ic iconcatalog.Item, row ui.ListRow, view string) {
 	} else {
 		el.Style(s.Direction(s.Vertical))
 	}
-	ui.Icon(func() *ui.SVG { return v.drawing(ic) }).Style(s.Size(func() float32 { return float32(v.size.Get()) }), s.TextColor(v.ink), s.NoShrink(true)).AccessHidden(true)
+	draw := func() {
+		v.graphic(ic).Style(s.Size(func() float32 { return float32(v.size.Get()) }), s.TextColor(v.ink), s.NoShrink(true)).AccessHidden(true)
+	}
+	if v.pack == nil {
+		draw()
+	} else {
+		v.deferCell(ic.ID, draw)
+	}
 	actions := func() {
 		v.tool("Copy "+ic.ID, lucide.Copy(), nil, func() { v.copyGo(ic) }).Style(s.Size(26))
+		if v.pack != nil {
+			return
+		}
 		v.tool("Bag "+ic.ID, lucide.Plus(), func() bool { return slices.Contains(v.bag.Get(), ic.ID) }, func() { v.bag.Set(toggleID(v.bag.Get(), ic.ID)) }).Style(s.Size(26))
 	}
 	if view == "List" {
 		ui.Column().BaseStyle(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
 			ui.Text(ic.ID).BaseStyle(s.SingleLine(true), s.FontSize(14), s.TextColor(s.Palette.Text))
-			ui.Text(expression(ic)).BaseStyle(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+			ui.Text(v.copyLabel(ic)).BaseStyle(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 		})
 		if ic.Legacy {
 			ui.Text("Legacy").Style(s.FontSize(11))
@@ -172,4 +183,37 @@ func (v *iconStudio) cell(ic iconcatalog.Item, row ui.ListRow, view string) {
 	}, func() {
 		ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Position(s.Absolute), s.Top(0), s.Right(0), s.Radius(8), s.Background(s.Palette.Surface)).Children(actions)
 	})
+}
+
+// Queue only mounted rows. A frame ends after the current SVG finishes parsing.
+func (v *iconStudio) cellQueue() func(string, func()) {
+	pending := map[string]*ui.Signal[bool]{}
+	loop := ui.OnFrame(func(ui.Frame) bool {
+		start := time.Now()
+		for id, mounted := range pending {
+			delete(pending, id)
+			v.previewFor(id)
+			mounted.Set(true)
+			if time.Since(start) >= 1500*time.Microsecond {
+				break
+			}
+		}
+		return len(pending) > 0
+	})
+	loop.Stop()
+	return func(id string, draw func()) {
+		if _, ok := v.dynamic[id]; ok {
+			draw()
+			return
+		}
+		mounted := ui.NewSignal(false)
+		pending[id] = mounted
+		ui.OnCleanup(func() {
+			if pending[id] == mounted {
+				delete(pending, id)
+			}
+		})
+		ui.Show(mounted.Get, draw, func() { ui.Box().Style(s.Size(func() float32 { return float32(v.size.Get()) })) })
+		loop.Start()
+	}
 }

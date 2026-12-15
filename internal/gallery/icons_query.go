@@ -4,8 +4,6 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
-
-	"github.com/Cyenoch/mygoui/internal/iconcatalog"
 )
 
 const (
@@ -52,7 +50,7 @@ func (c *iconIndex) parse(query string) []iconTerm {
 			q, t.prefix = strings.CutPrefix(q, "^")
 		}
 		if t.prefix {
-			q = strings.TrimPrefix(q, "lucide:")
+			q = strings.TrimPrefix(q, c.prefix+":")
 		}
 		var word strings.Builder
 		for len(q) > 0 && !strings.ContainsRune(" \t\n\r|", rune(q[0])) {
@@ -127,7 +125,7 @@ func (t iconTerm) nameScore(id string) int {
 	return 0
 }
 
-func (c *iconIndex) scoreTerm(t iconTerm, group *[iconcatalog.Count]int) {
+func (c *iconIndex) scoreTerm(t iconTerm, group []int) {
 	if !t.literal {
 		for n, i := range c.concepts[t.text] {
 			group[i] = max(group[i], 105-n)

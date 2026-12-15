@@ -28,13 +28,18 @@ func storage() (js.Value, error) {
 	return v, nil
 }
 
-func readIcons() (data []byte, err error) {
+func readIcons() ([]byte, error) { return readLibrary(false) }
+func readLibrary(legacy bool) (data []byte, err error) {
 	defer browserError(&err)
 	store, err := storage()
 	if err != nil {
 		return nil, err
 	}
-	v := store.Call("getItem", iconsKey)
+	key := iconsKey + ".v2"
+	if legacy {
+		key = iconsKey
+	}
+	v := store.Call("getItem", key)
 	if v.IsNull() {
 		return nil, nil
 	}
@@ -47,6 +52,6 @@ func writeIcons(data []byte) (err error) {
 	if err != nil {
 		return err
 	}
-	store.Call("setItem", iconsKey, string(data))
+	store.Call("setItem", iconsKey+".v2", string(data))
 	return nil
 }

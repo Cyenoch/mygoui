@@ -59,6 +59,7 @@ type galleryState struct {
 	activeAnchor     *ui.Signal[string]
 	sectionEls       map[string]ui.Element
 	zoom             *ui.Signal[float32]
+	iconScope        *ui.Signal[string]
 	iconQuery        *ui.Signal[string]
 	iconGroup        *ui.Signal[string]
 	iconID           *ui.Signal[string]
@@ -311,6 +312,7 @@ func viewWith(opts Options, history *browserHistory) {
 		activeAnchor:     ui.NewSignal("preview"),
 		sectionEls:       make(map[string]ui.Element, 6),
 		zoom:             ui.NewSignal(ui.Untrack(window.Zoom)),
+		iconScope:        ui.NewSignal(""),
 		iconQuery:        ui.NewSignal(""),
 		iconGroup:        ui.NewSignal(""),
 		iconID:           ui.NewSignal(""),

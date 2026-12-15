@@ -28,22 +28,7 @@ func renderIconsView(state *galleryState) {
 		},
 		Content: func(result *ui.Async[*iconIndex]) {
 			ui.DynamicOn(result.Get, func(items *iconIndex) {
-				// A cold deep link can only be resolved after the lazy catalog arrives.
-				resolved := func() bool { id := state.iconID.Get(); return items.canonical(id) == id }
-				if !ui.Untrack(resolved) {
-					ui.Current().Post(func() {
-						if state.activeSection.Peek() != "Icons" {
-							return
-						}
-						if state.history != nil {
-							state.applyRoute(state.history.current(state.catalog))
-						} else {
-							state.applyRoute(state.catalog.parseHash(state.route().hash()))
-						}
-					})
-				}
-				ui.Show(resolved, func() { renderIconGrid(state, items) })
-
+				iconWorkspace(state, items)
 			})
 		},
 	})

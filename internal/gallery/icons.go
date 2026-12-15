@@ -36,6 +36,8 @@ type iconStudio struct {
 	stroke, background *ui.Signal[string]
 	color              *ui.Signal[s.Color]
 	angle, x, y        *ui.Signal[int]
+	dynamic            map[string]iconPreview
+	deferCell          func(string, func())
 	cache              map[string]*ui.SVG
 	grid               ui.Element
 	firstVisible       func() string
@@ -46,26 +48,36 @@ type iconStudio struct {
 	startShapes        func()
 }
 
-func renderIconGrid(g *galleryState, c *iconIndex) {
+func renderIconGrid(g *galleryState, c *iconIndex, store iconStore) {
 	w := ui.Current()
+	width := "2"
+	if c.pack != nil {
+		width = ""
+	}
 	v := &iconStudio{
-		iconIndex: c, iconStore: c.openStore(), state: g, window: w, tokens: kit.CurrentTokens(),
+		iconIndex: c, iconStore: store, state: g, window: w, tokens: kit.CurrentTokens(),
 		scope: ui.NewSignal("All"), cursor: ui.NewSignal(""),
 		panel: ui.NewSignal(browseIcons), chosen: ui.NewSet[string](),
 		size: ui.NewSignal(26.0), zoom: ui.NewSignal(112.0),
-		stroke: ui.NewSignal("2"), color: ui.NewSignal(s.Color{}),
+		stroke: ui.NewSignal(width), color: ui.NewSignal(s.Color{}),
 		angle: ui.NewSignal(0), x: ui.NewSignal(1), y: ui.NewSignal(1),
 		background: ui.NewSignal("Checkerboard"), cache: make(map[string]*ui.SVG),
 		edits: ui.NewSignal(0),
 	}
-	v.setupShapes()
+	if c.pack == nil {
+		v.setupShapes()
+	} else {
+		v.dynamic = map[string]iconPreview{}
+		v.deferCell = v.cellQueue()
+
+	}
 	v.results = ui.NewMemoFunc(func() iconResults {
 		var scope []string
 		switch v.scope.Get() {
 		case "Recent":
-			scope = v.recent.Get()
+			scope = localIDs(v.recent.Get(), c.prefix)
 		case "Favorites":
-			scope = v.favorites.Get()
+			scope = localIDs(v.favorites.Get(), c.prefix)
 		case "Legacy":
 			scope = c.legacy
 		}
@@ -85,8 +97,27 @@ func renderIconGrid(g *galleryState, c *iconIndex) {
 	ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
 		ui.Show(func() bool { return !phone() }, func() { v.sidebar(nil) })
 		ui.Column().BaseStyle(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Padding(12), s.Gap(10)).Children(func() {
-			ui.DynamicOn(phone, func(small bool) { v.toolbar(small, filters, bag) })
-			ui.Show(v.adjusting, func() { v.appearance("") })
+			ui.DynamicOn(phone, func(small bool) {
+				if small {
+					collectionButton(g)
+				}
+				v.toolbar(small, filters, bag)
+			})
+			ui.Show(v.adjusting, func() {
+				if v.pack == nil {
+					v.appearance("")
+					return
+				}
+				ui.DynamicOn(func() string {
+					if id := g.iconID.Get(); id != "" {
+						return id
+					}
+					if ids := v.results.Get().ids; len(ids) > 0 {
+						return ids[0]
+					}
+					return ""
+				}, v.appearance)
+			})
 			ui.Show(v.sketching, v.drawPanel)
 			ui.Show(v.selecting, func() {
 				kit.Button(func() string { return fmt.Sprintf("Add %d to Bag", v.chosen.Len()) }, kit.ButtonOptions{}).Style(s.Height(44)).OnClick(func() {
@@ -111,7 +142,7 @@ func renderIconGrid(g *galleryState, c *iconIndex) {
 		})
 	})
 	ui.Watch(g.iconID.Get, func(id, prev string) {
-		if id != "" {
+		if id != "" && v.state.iconScope.Peek() == c.routeScope() {
 			filters.Set(false)
 			v.cursor.Set(id)
 			v.remember(id)
@@ -145,7 +176,9 @@ func renderIconGrid(g *galleryState, c *iconIndex) {
 			})
 		})
 	})
-	v.bagDrawer(bag)
+	if c.pack == nil {
+		v.bagDrawer(bag)
+	}
 	ui.Shortcut(0, ui.KeyEscape, func() {
 		switch {
 		case bag.Peek():
@@ -207,7 +240,18 @@ func (v *iconStudio) copy(label, src, id string) {
 	})
 }
 
-func (v *iconStudio) copyGo(ic iconcatalog.Item) { v.copy(expression(ic), expression(ic), ic.ID) }
+func (v *iconStudio) copyGo(ic iconcatalog.Item) {
+	if v.pack != nil {
+		p := v.previewFor(ic.ID)
+		if p.err != nil {
+			v.copy("ID", ic.ID, ic.ID)
+			return
+		}
+		v.copy("MyGo", v.source(ic, "MyGo"), ic.ID)
+		return
+	}
+	v.copy(expression(ic), expression(ic), ic.ID)
+}
 
 func (v *iconStudio) tool(label string, icon *ui.SVG, active func() bool, click func()) ui.Element {
 	btn := ui.ButtonBase().Role(ui.RoleButton).Label(label).BaseStyle(s.Size(36), s.NoShrink(true), s.Radius(9), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer), s.TextColor(s.Palette.Text), s.Hover(s.Background(s.Palette.SurfaceHover))).Style(s.When(func() bool { return v.window.Size().Get().Width < 600 }, s.Size(44))).OnClick(click)
@@ -223,17 +267,22 @@ func (v *iconStudio) toolbar(small bool, filters, bag *ui.Signal[bool]) {
 	ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Width(s.Fill), s.Gap(8), s.Wrap(small), s.NoShrink(true)).Children(func() {
 		attrs := []s.Attr{s.Height(44), s.Grow(1), s.Basis(0), s.MinWidth(72)}
 		bagButton := func() {
+			if v.pack != nil {
+				return
+			}
 			kit.Button(func() string { return fmt.Sprintf("Bag %d", len(v.bag.Get())) }, kit.ButtonOptions{Variant: kit.Secondary}).Style(s.Padding(0, 8), s.Height(44)).Label("Icon Bag").OnClick(func() { bag.Set(true) })
 		}
-		search := kit.SearchInput(v.state.iconQuery, kit.InputOptions{Label: "Search Lucide icons", Placeholder: "Search Lucide   /", Style: attrs}).MaxLength(maxQueryRunes)
+		search := kit.SearchInput(v.state.iconQuery, kit.InputOptions{Label: "Search " + v.title() + " icons", Placeholder: "Search " + v.title() + "   /", Style: attrs}).MaxLength(maxQueryRunes)
 		help := ui.NewSignal(false)
 		hint := v.tool("Search syntax", lucide.CircleQuestionMark(), help.Get, func() { help.Set(!help.Peek()) })
 		kit.Popover(hint, help, kit.PopoverOptions{Placement: ui.Placement{Side: ui.SideBottom, Align: s.End}}, func() {
-			for _, line := range []string{"arrow up    AND", "arrow | chevron    OR", "'home    Contains", "^arrow    Starts with", "up$    Ends with", "^mail$    Exact", "!off    Exclude", "^lucide:    Collection", `\    Escape a space or symbol`} {
+			for _, line := range []string{"arrow up    AND", "arrow | chevron    OR", "'home    Contains", "^arrow    Starts with", "up$    Ends with", "^mail$    Exact", "!off    Exclude", "^" + v.prefix + ":    Collection", `\    Escape a space or symbol`} {
 				ui.Text(line).Style(s.FontSize(13), s.Padding(3, 6))
 			}
 		})
-		v.tool("Draw to Match", lucide.PencilLine(), v.sketching, v.togglePanel(drawIcons))
+		if v.pack == nil {
+			v.tool("Draw to Match", lucide.PencilLine(), v.sketching, v.togglePanel(drawIcons))
+		}
 		ui.Shortcut(0, ui.KeySlash, func() {
 			if !v.window.FocusTakesText() {
 				search.Focus()
@@ -254,7 +303,9 @@ func (v *iconStudio) toolbar(small bool, filters, bag *ui.Signal[bool]) {
 				v.tool(mode, view.icon, func() bool { return v.view.Get() == mode }, func() { v.keepPosition(); v.view.Set(mode) })
 			}
 			v.tool("Icon appearance", lucide.SlidersHorizontal(), v.adjusting, v.togglePanel(adjustIcons))
-			v.tool("Select multiple", lucide.SquareCheck(), v.selecting, v.togglePanel(selectIcons))
+			if v.pack == nil {
+				v.tool("Select multiple", lucide.SquareCheck(), v.selecting, v.togglePanel(selectIcons))
+			}
 			ui.Show(func() bool { return v.window.Size().Get().Width >= 740 }, func() {
 				ui.Text(func() string { return formatIntComma(len(v.results.Get().ids)) }).BaseStyle(s.FontSize(12), s.Padding(0, 8), s.TextColor(s.Palette.TextMuted))
 			})
@@ -283,16 +334,24 @@ func (v *iconStudio) sidebar(drawer *ui.Signal[bool]) {
 		})
 	}
 	ui.Column().Style(s.Width(208), s.NoShrink(true), s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border), s.Padding(12), s.Gap(3), s.When(func() bool { return drawer != nil }, s.Width(s.Fill), s.Grow(1), s.MinHeight(0))).Children(func() {
+		if drawer == nil {
+			collectionButton(g)
+		}
 		ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Padding(6, 9), s.Gap(8)).Children(func() {
-			ui.Text("Lucide").BaseStyle(s.FontSize(21), s.FontWeight(650))
-			ui.Text("v"+v.version).BaseStyle(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+			ui.Text(v.title()).BaseStyle(s.FontSize(19), s.SingleLine(true), s.MinWidth(0), s.Shrink(1), s.FontWeight(650))
+			if v.version != "" && v.pack == nil {
+				ui.Text("v"+v.version).BaseStyle(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+			}
 		})
-		ui.Text("ISC  ·  Feather MIT").BaseStyle(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Padding(0, 9, 14, 9))
+		ui.Text(v.credit()).BaseStyle(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Padding(0, 9, 14, 9))
 		for _, scope := range []struct {
 			name  string
 			icon  *ui.SVG
 			count func() int
-		}{{"All", lucide.Layers(), func() int { return len(v.ids) }}, {"Favorites", lucide.Star(), func() int { return len(v.favorites.Get()) }}, {"Recent", lucide.History(), func() int { return len(v.recent.Get()) }}, {"Legacy", lucide.Archive(), func() int { return len(v.legacy) }}} {
+		}{{"All", lucide.Layers(), func() int { return len(v.ids) }}, {"Favorites", lucide.Star(), func() int { return len(localIDs(v.favorites.Get(), v.prefix)) }}, {"Recent", lucide.History(), func() int { return len(localIDs(v.recent.Get(), v.prefix)) }}, {"Legacy", lucide.Archive(), func() int { return len(v.legacy) }}} {
+			if scope.name == "Legacy" && v.pack != nil {
+				continue
+			}
 			row(scope.name, scope.icon, scope.count, func() bool { return v.scope.Get() == scope.name }, func() {
 				v.scope.Set(scope.name)
 				if scope.name == "All" {
@@ -301,6 +360,9 @@ func (v *iconStudio) sidebar(drawer *ui.Signal[bool]) {
 				closeDrawer()
 			})
 		}
+		if len(v.categories) == 0 {
+			return
+		}
 		kit.Separator(s.Margin(8, 0))
 		ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Padding(0, 6)).Children(func() {
 			ui.Text("Categories").BaseStyle(s.FontWeight(600), s.FontSize(13), s.Grow(1))
@@ -308,7 +370,7 @@ func (v *iconStudio) sidebar(drawer *ui.Signal[bool]) {
 		})
 		ui.ScrollView().BaseStyle(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Overflow(s.Scroll)).Children(func() {
 			for _, cat := range v.categories {
-				row(cat, nil, func() int { return v.results.Get().counts[cat] }, func() bool { return slices.Contains(strings.Split(g.iconGroup.Get(), ","), cat) }, func() {
+				row(v.category(cat), nil, func() int { return v.results.Get().counts[cat] }, func() bool { return slices.Contains(strings.Split(g.iconGroup.Get(), ","), cat) }, func() {
 					v.selectCategory(cat, multi.Get() || v.window.Modifiers()&ui.Shift != 0)
 					closeDrawer()
 				})

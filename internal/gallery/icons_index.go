@@ -11,15 +11,17 @@ import (
 	"github.com/Cyenoch/mygoui/internal/iconcatalog"
 )
 
-type iconBits [(iconcatalog.Count + 63) / 64]uint64
+type iconBits []uint64
 
-func (b *iconBits) add(i int) { b[i/64] |= 1 << (i % 64) }
+func (b iconBits) add(i int) { b[i/64] |= 1 << (i % 64) }
 
-func (b *iconBits) has(i int) bool { return b[i/64]&(1<<(i%64)) != 0 }
+func (b iconBits) has(i int) bool { return b[i/64]&(1<<(i%64)) != 0 }
 
 type iconIndex struct {
+	pack                          *iconPack
+	labels                        map[string]string
 	items                         []iconcatalog.Item
-	version, license              string
+	prefix, version, license      string
 	ids, legacy, categories, tags []string
 	names                         []iconName
 	order                         []int
@@ -27,7 +29,7 @@ type iconIndex struct {
 	concepts                      map[string][]int
 	digest                        string
 	byID                          map[string]int
-	masks                         map[string]*iconBits
+	masks                         map[string]iconBits
 }
 
 //go:embed concepts.txt
@@ -36,7 +38,10 @@ var iconConcepts string
 type iconName struct{ id, joined, goName string }
 
 func indexIcons(items []iconcatalog.Item, version, license string) *iconIndex {
-	c := &iconIndex{items: items, version: version, license: license, byID: make(map[string]int, len(items)), masks: map[string]*iconBits{}}
+	return newIndex(items, "lucide", version, license)
+}
+func newIndex(items []iconcatalog.Item, prefix, version, license string) *iconIndex {
+	c := &iconIndex{prefix: prefix, items: items, version: version, license: license, byID: make(map[string]int, len(items)), masks: map[string]iconBits{}}
 	c.postings = make(map[string][]int)
 	c.concepts = make(map[string][]int)
 	for i, ic := range items {
@@ -51,7 +56,7 @@ func indexIcons(items []iconcatalog.Item, version, license string) *iconIndex {
 		for _, cat := range ic.Categories {
 			if c.masks[cat] == nil {
 				c.categories = append(c.categories, cat)
-				c.masks[cat] = new(iconBits)
+				c.masks[cat] = make(iconBits, (len(items)+63)/64)
 			}
 			c.masks[cat].add(i)
 		}
@@ -65,17 +70,19 @@ func indexIcons(items []iconcatalog.Item, version, license string) *iconIndex {
 		c.names = append(c.names, iconName{ic.ID, strings.ReplaceAll(ic.ID, "-", ""), strings.ToLower(ic.Name)})
 		c.order = append(c.order, i)
 	}
-	c.digest = fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join(c.ids, "\n")+"\n")))
-	for line := range strings.SplitSeq(iconConcepts, "\n") {
-		words, targets, _ := strings.Cut(line, ":")
-		var indices []int
-		for id := range strings.FieldsSeq(targets) {
-			if i, ok := c.byID[id]; ok {
-				indices = append(indices, i)
+	if prefix == "lucide" {
+		c.digest = fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join(c.ids, "\n")+"\n")))
+		for line := range strings.SplitSeq(iconConcepts, "\n") {
+			words, targets, _ := strings.Cut(line, ":")
+			var indices []int
+			for id := range strings.FieldsSeq(targets) {
+				if i, ok := c.byID[id]; ok {
+					indices = append(indices, i)
+				}
 			}
-		}
-		for word := range strings.FieldsSeq(words) {
-			c.concepts[word] = indices
+			for word := range strings.FieldsSeq(words) {
+				c.concepts[word] = indices
+			}
 		}
 	}
 	slices.Sort(c.tags)
@@ -91,7 +98,12 @@ func (c *iconIndex) canonical(id string) string {
 	return ""
 }
 
-func (c *iconIndex) item(id string) iconcatalog.Item { return c.items[c.byID[id]] }
+func (c *iconIndex) item(id string) iconcatalog.Item {
+	if i, ok := c.byID[id]; ok {
+		return c.items[i]
+	}
+	return iconcatalog.Item{}
+}
 
 type iconResults struct {
 	ids     []string
@@ -100,7 +112,8 @@ type iconResults struct {
 }
 
 func (c *iconIndex) filter(query, categories string, scope []string) iconResults {
-	var base, selected iconBits
+	words := (len(c.items) + 63) / 64
+	base, selected := make(iconBits, words), make(iconBits, words)
 	for cat := range strings.SplitSeq(categories, ",") {
 		if mask := c.masks[cat]; mask != nil {
 			for i, w := range mask {
@@ -108,16 +121,16 @@ func (c *iconIndex) filter(query, categories string, scope []string) iconResults
 			}
 		}
 	}
-	out := iconResults{counts: make(map[string]int, len(c.categories))}
+	out := iconResults{allowed: make(iconBits, words), counts: make(map[string]int, len(c.categories))}
 	terms := c.parse(query)
-	var scores [iconcatalog.Count]int
+	scores, group := make([]int, len(c.items)), make([]int, len(c.items))
 	ranked := false
 	for i := 0; i < len(terms); {
-		var group [iconcatalog.Count]int
+		clear(group)
 		for {
 			t := terms[i]
 			ranked = ranked || !t.exclude
-			c.scoreTerm(t, &group)
+			c.scoreTerm(t, group)
 			i++
 			if i == len(terms) || !terms[i].or {
 				break
@@ -136,11 +149,15 @@ func (c *iconIndex) filter(query, categories string, scope []string) iconResults
 		if scope == nil {
 			scope = c.ids
 		}
-		order = make([]int, len(scope))
-		for i, id := range scope {
-			order[i] = c.byID[id]
+		order = make([]int, 0, len(scope))
+		for _, id := range scope {
+			if i, ok := c.byID[id]; ok && !base.has(i) {
+				base.add(i)
+				order = append(order, i)
+			}
 		}
 	}
+	clear(base)
 	var bins [maxTerms*exactScore + 1]int
 	for _, i := range order {
 		if scores[i] < 0 {

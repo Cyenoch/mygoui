@@ -2,6 +2,7 @@ package gallery
 
 import (
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -9,11 +10,30 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-type route struct{ section, id, query, cats string }
+const overview = "/"
+
+var prefixPattern = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`)
+var idPattern = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+
+func validPrefix(p string) bool { return len(p) <= 128 && prefixPattern.MatchString(p) }
+func validID(id string) bool    { return len(id) <= 256 && idPattern.MatchString(id) }
+
+type IconKey struct{ Prefix, ID string }
+
+func (k IconKey) String() string { return k.Prefix + ":" + k.ID }
+func parseKey(s string) (IconKey, bool) {
+	p, id, _ := strings.Cut(s, ":")
+	return IconKey{p, id}, validPrefix(p) && validID(id)
+}
+
+type route struct{ section, scope, id, query, cats string }
 
 func (r route) hash() string {
 	hash := "#/" + strings.ToLower(r.section)
 	if r.section == "Icons" {
+		if r.scope != "" {
+			hash += "/collections/" + strings.TrimPrefix(r.scope, overview)
+		}
 		if r.id != "" {
 			hash += "/" + r.id
 		}
@@ -57,10 +77,23 @@ func (c *galleryCatalog) parseHash(hash string) route {
 		section, pages = "Screens", c.AllScreens
 	case "icons":
 		args, err := url.ParseQuery(raw)
+		scope := ""
+		if rest, ok := strings.CutPrefix(slug, "collections/"); ok && err == nil {
+			if rest == "" {
+				return route{section: "Icons", scope: overview, query: limitQuery(args.Get("q"))}
+			}
+			scope, slug, detail = strings.Cut(rest, "/")
+			if !validPrefix(scope) || detail && !validID(slug) {
+				return fallback
+			}
+			if scope == "lucide" {
+				scope = ""
+			}
+		}
 		if err != nil || detail && !iconSlug(slug) {
 			return fallback
 		}
-		if c := availableIcons(); detail && c != nil {
+		if c := availableIcons(); scope == "" && detail && c != nil {
 			slug = c.canonical(slug)
 			if slug == "" {
 				return fallback
@@ -69,7 +102,7 @@ func (c *galleryCatalog) parseHash(hash string) route {
 		cats := strings.Split(args.Get("cat"), ",")
 		cats = slices.DeleteFunc(cats, func(cat string) bool { return !iconSlug(cat) })
 		slices.Sort(cats)
-		return route{section: "Icons", id: slug, query: limitQuery(args.Get("q")), cats: strings.Join(slices.Compact(cats), ",")}
+		return route{section: "Icons", scope: scope, id: slug, query: limitQuery(args.Get("q")), cats: strings.Join(slices.Compact(cats), ",")}
 	default:
 		return fallback
 	}
@@ -88,6 +121,7 @@ func (g *galleryState) route() route {
 	r := route{section: g.activeSection.Get()}
 	switch r.section {
 	case "Icons":
+		r.scope = g.iconScope.Get()
 		r.id, r.query, r.cats = g.iconID.Get(), g.iconQuery.Get(), g.iconGroup.Get()
 	case "Components":
 		r.id = g.activePage.Get()
@@ -129,6 +163,7 @@ func iconSlug(s string) bool {
 
 func (g *galleryState) applyRoute(r route) {
 	if r.section == "Icons" {
+		g.iconScope.Set(r.scope)
 		g.iconID.Set(r.id)
 		g.iconQuery.Set(r.query)
 		g.iconGroup.Set(r.cats)
@@ -166,6 +201,12 @@ func (h *browserHistory) bind(g *galleryState) {
 			return
 		}
 		switch {
+		case prev.scope != r.scope:
+			h.parent = ""
+			if h.read() != prev.hash() {
+				h.write(prev.hash(), true)
+			}
+			h.write(hash, false)
 		case prev.id == "" && r.id != "":
 			h.parent = prev.hash()
 			if h.read() != h.parent {

@@ -105,7 +105,11 @@ func (v *iconStudio) similar(ic iconcatalog.Item) {
 	})
 	v.withShapes(func(idx *iconmatch.Index) {
 		ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Width(s.Fill), s.Justify(s.SpaceBetween)).Children(func() {
-			for _, i := range idx.Similar(v.byID[ic.ID]) {
+			n, ok := v.byID[ic.ID]
+			if !ok {
+				return
+			}
+			for _, i := range idx.Similar(n) {
 				item := v.items[i]
 				v.tool("Similar "+item.ID, item.SVG(), nil, func() { v.state.iconID.Set(item.ID) })
 			}
@@ -192,9 +196,9 @@ func (v *iconStudio) drawPanel() {
 				allowed iconBits
 				edit    int
 			}
-			ui.Watch(func() matchInput {
+			ui.WatchFunc(func() matchInput {
 				return matchInput{v.shapes.Get().phase, v.results.Get().allowed, v.edits.Get()}
-			}, func(_, _ matchInput) { finish() })
+			}, func(_, _ matchInput) { finish() }, nil)
 			ui.Column().Style(s.MinWidth(0), s.Grow(1), s.Gap(6), s.Justify(s.Center), s.When(compact, s.Width(s.Fill), s.Grow(0), s.MinHeight(174))).Children(func() {
 				v.withShapes(func(_ *iconmatch.Index) {
 					ui.Show(func() bool { return len(hits.Get()) > 0 }, func() {

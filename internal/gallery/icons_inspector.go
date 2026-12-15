@@ -58,6 +58,11 @@ func slider(label string, value *ui.Signal[float64], minValue, maxValue float64)
 func (v *iconStudio) appearance(id string) {
 	ui.Column().BaseStyle(s.Width(s.Fill), s.Gap(8), s.Padding(4), s.NoShrink(true)).Children(func() {
 		slider("Size", v.size, 16, 48)
+		if v.pack != nil {
+			if id == "" || !v.previewFor(id).mono {
+				return
+			}
+		}
 		ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(5), s.Wrap(true), s.Width(s.Fill)).Children(func() {
 			v.button("Auto", func() { v.color.Set(s.Color{}) })
 			for _, hex := range []string{"#2563eb", "#7c3aed", "#e11d48", "#059669"} {
@@ -92,16 +97,31 @@ func (v *iconStudio) appearance(id string) {
 			if current == "" {
 				current = v.state.iconID.Get()
 			}
+			if v.pack != nil {
+				return v.previewFor(current).stroke != ""
+			}
 			return current == "" || hasStroke(v.item(current))
 		}, func() {
 			ui.Text("Stroke width").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+			if v.pack != nil {
+				v.button("Default · "+v.previewFor(id).stroke, func() { v.stroke.Set("") })
+			}
 			v.options([]string{"1", "1.5", "2", "2.5", "3"}, v.stroke)
-		}, func() { ui.Text("Fill only").Style(s.FontSize(12)) })
+		}, func() {
+			if v.pack == nil {
+				ui.Text("Fill only").Style(s.FontSize(12))
+			}
+		})
 	})
 }
 
 func (v *iconStudio) inspector(id string, docked bool) {
+	if id == "" {
+		return
+	}
 	ic := v.item(id)
+	ic.ID = id
+	key := v.prefix + ":" + id
 	closePanel := func() { v.state.iconID.Set("") }
 	panel := ui.Column().BaseStyle(s.Grow(1), s.MinHeight(0), s.Width(s.Fill))
 	if docked {
@@ -110,8 +130,10 @@ func (v *iconStudio) inspector(id string, docked bool) {
 	panel.Children(func() {
 		ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Width(s.Fill), s.Align(s.Center), s.Gap(5), s.Padding(10, 12), s.NoShrink(true)).Children(func() {
 			ui.Text(ic.ID).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.FontSize(17), s.FontWeight(600))
-			v.tool("Favorite", lucide.Star(), func() bool { return slices.Contains(v.favorites.Get(), id) }, func() { v.favorites.Set(toggleID(v.favorites.Get(), id)) })
-			v.tool("Toggle bag", lucide.ShoppingBag(), func() bool { return slices.Contains(v.bag.Get(), id) }, func() { v.bag.Set(toggleID(v.bag.Get(), id)) })
+			v.tool("Favorite", lucide.Star(), func() bool { return slices.Contains(v.favorites.Get(), key) }, func() { v.favorites.Set(toggleID(v.favorites.Get(), key)) })
+			if v.pack == nil {
+				v.tool("Toggle bag", lucide.ShoppingBag(), func() bool { return slices.Contains(v.bag.Get(), id) }, func() { v.bag.Set(toggleID(v.bag.Get(), id)) })
+			}
 			v.tool("Close inspector", lucide.X(), nil, closePanel)
 		})
 		ui.ScrollView().BaseStyle(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Overflow(s.Scroll)).Children(func() {
@@ -119,17 +141,34 @@ func (v *iconStudio) inspector(id string, docked bool) {
 				if ic.Legacy {
 					ui.Text("Legacy").Style(s.FontWeight(600), s.FontSize(13))
 				}
+				if v.pack != nil {
+					if p := v.previewFor(id); p.err != nil {
+						ui.Text("Static preview unavailable").Style(s.FontWeight(600))
+						ui.Text(p.err.Error()).Style(s.NoWrap(false))
+						v.button("Copy ID", func() { v.copy("ID", id, id) })
+						v.button("Copy "+key, func() { v.copy("ID", key, id) })
+						return
+					}
+				}
 				v.preview(ic)
-				v.similar(ic)
-				kit.Button(expression(ic), kit.ButtonOptions{Override: kit.Override{
+				if v.pack == nil {
+					v.similar(ic)
+				}
+				kit.Button(v.copyLabel(ic), kit.ButtonOptions{Override: kit.Override{
 					Leading: func() { ui.Icon(lucide.Copy()).Style(s.Size(16), s.NoShrink(true)) },
 					Content: kit.Slot{Style: []s.Attr{s.NoWrap(false), s.SingleLine(true), s.MinWidth(0), s.Shrink(1)}},
-				}}).Label("Copy "+expression(ic)).Style(s.Width(s.Fill), s.Height(44), s.Padding(0, 6)).OnClick(func() { v.copyGo(ic) })
+				}}).Label("Copy "+v.copyLabel(ic)).Style(s.Width(s.Fill), s.Height(44), s.Padding(0, 6)).OnClick(func() { v.copyGo(ic) })
 				ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Wrap(true), s.Gap(6)).Children(func() {
-					for _, format := range []string{"MyGo", "Raw SVG", "Styled SVG", "ID", "lucide:ID"} {
+					for _, format := range []string{"MyGo", "Raw SVG", "Styled SVG", "ID", v.prefix + ":ID"} {
 						v.button(format, func() { v.copy(format, v.source(ic, format), id) })
 					}
-					v.tool("Download SVG", lucide.Download(), nil, func() { downloadSVG(id+".svg", v.licenseComment()+v.style().svg(ic)) })
+					v.tool("Download SVG", lucide.Download(), nil, func() {
+						if v.pack != nil {
+							downloadSVG(v.prefix+"-"+id+".svg", v.source(ic, "Styled SVG"))
+							return
+						}
+						downloadSVG(id+".svg", v.licenseComment()+v.style().svg(ic))
+					})
 				})
 				source, appearance := ui.NewSignal(false), ui.NewSignal(false)
 				ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Gap(8)).Children(func() {
@@ -143,18 +182,18 @@ func (v *iconStudio) inspector(id string, docked bool) {
 				})
 				ui.Show(appearance.Get, func() { v.appearance(id) })
 				kit.Separator()
-				ui.Text("Lucide "+v.version+"  ·  ISC / Feather MIT").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+				ui.Text(v.title()+" "+v.version+"  ·  "+v.credit()).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 				for _, group := range []struct {
 					name   string
 					values []string
 				}{{"Categories", ic.Categories}, {"Tags", ic.Tags}} {
-					if len(group.values) == 0 {
+					if len(group.values) == 0 || v.pack != nil && group.name == "Tags" {
 						continue
 					}
 					ui.Text(group.name).Style(s.FontSize(13), s.FontWeight(600))
 					ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Gap(6), s.Wrap(true), s.Width(s.Fill)).Children(func() {
 						for _, value := range group.values {
-							v.button(value, func() {
+							v.button(v.category(value), func() {
 								if group.name == "Tags" {
 									v.state.iconQuery.Set(value)
 								} else {
@@ -171,6 +210,9 @@ func (v *iconStudio) inspector(id string, docked bool) {
 }
 
 func (v *iconStudio) source(ic iconcatalog.Item, format string) string {
+	if v.pack != nil {
+		return v.dynamicSource(ic.ID, format)
+	}
 	switch format {
 	case "Raw SVG":
 		return ic.Source
@@ -207,7 +249,7 @@ func (v *iconStudio) preview(ic iconcatalog.Item) {
 		}
 		canvas.Children(func() {
 			ui.Box().Style(s.Rotate(func() float32 { return float32(v.angle.Get()) })).Children(func() {
-				ui.Icon(func() *ui.SVG { return v.drawing(ic) }).Style(s.Size(func() float32 { return float32(v.zoom.Get()) }), s.TextColor(v.previewInk), s.ScaleX(func() float32 { return float32(v.x.Get()) }), s.ScaleY(func() float32 { return float32(v.y.Get()) }))
+				v.graphic(ic).Style(s.Size(func() float32 { return float32(v.zoom.Get()) }), s.TextColor(v.previewInk), s.ScaleX(func() float32 { return float32(v.x.Get()) }), s.ScaleY(func() float32 { return float32(v.y.Get()) }))
 			})
 		})
 	})
