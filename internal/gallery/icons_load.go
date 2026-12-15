@@ -80,7 +80,9 @@ func decodeSnapshot(key string, b []byte) (*snapshot, error) {
 		if len(p.NotFound) != 0 {
 			return nil, errors.New("incomplete collection")
 		}
-		return &snapshot{index: p.index()}, nil
+		index := p.index()
+		index.digest = fmt.Sprintf("%x", sha256.Sum256(b))
+		return &snapshot{index: index}, nil
 	}
 	var entries map[string]collectionInfo
 	if len(b) > maxDirectory || json.Unmarshal(b, &entries) != nil || len(entries) == 0 || len(entries) > 2048 {

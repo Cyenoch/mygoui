@@ -156,10 +156,7 @@ func (v *iconStudio) cell(ic iconcatalog.Item, row ui.ListRow, view string) {
 	}
 	actions := func() {
 		v.tool("Copy "+ic.ID, lucide.Copy(), nil, func() { v.copyGo(ic) }).Style(s.Size(26))
-		if v.pack != nil {
-			return
-		}
-		v.tool("Bag "+ic.ID, lucide.Plus(), func() bool { return slices.Contains(v.bag.Get(), ic.ID) }, func() { v.bag.Set(toggleID(v.bag.Get(), ic.ID)) }).Style(s.Size(26))
+		v.libraryActions(v.prefix+":"+ic.ID, ic.ID)
 	}
 	if view == "List" {
 		ui.Column().BaseStyle(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
@@ -169,7 +166,7 @@ func (v *iconStudio) cell(ic iconcatalog.Item, row ui.ListRow, view string) {
 		if ic.Legacy {
 			ui.Text("Legacy").Style(s.FontSize(11))
 		}
-		v.tool("Copy "+ic.ID, lucide.Copy(), nil, func() { v.copyGo(ic) })
+		actions()
 		return
 	}
 	if view == "Grid" {

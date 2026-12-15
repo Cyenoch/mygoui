@@ -57,7 +57,7 @@ func collectionOverview(g *galleryState, store iconStore, builtin *iconIndex) {
 							}}})
 							return
 						}
-						searchGrid(st.data.hits, builtin, open)
+						searchGrid(st.data.hits, builtin, store, open)
 						if limit == 64 && len(st.data.hits) >= 64 {
 							kit.Button("Load more", kit.ButtonOptions{Variant: kit.Secondary}).OnClick(func() { limit = 128; run() })
 						}
@@ -241,7 +241,7 @@ func fetchPreviews(ctx context.Context, w *ui.Context, prefix string, ids []stri
 		}
 	}()
 }
-func searchGrid(hits []IconKey, builtin *iconIndex, open func(string, string)) {
+func searchGrid(hits []IconKey, builtin *iconIndex, store iconStore, open func(string, string)) {
 	w := ui.Current()
 	ctx, stop := context.WithCancel(context.Background())
 	ui.OnCleanup(stop)
@@ -296,5 +296,13 @@ func searchGrid(hits []IconKey, builtin *iconIndex, open func(string, string)) {
 			})
 		}
 		ui.Text(key).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Width(s.Fill), s.TextAlign(s.Center))
-	}).CellSize(145, 90).ItemLabel(func(k string) string { return k }).OnActivate(activate).Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Gap(6))
+		if p == "lucide" {
+			id = builtin.canonical(id)
+			if id == "" {
+				return
+			}
+			key = "lucide:" + id
+		}
+		ui.Row().Style(s.Direction(s.Horizontal), s.Gap(10)).Children(func() { store.libraryActions(key, key) })
+	}).CellSize(145, 118).ItemLabel(func(k string) string { return k }).OnActivate(activate).Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Gap(6))
 }

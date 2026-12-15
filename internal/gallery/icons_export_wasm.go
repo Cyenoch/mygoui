@@ -4,16 +4,17 @@ package gallery
 
 import (
 	"errors"
+	"strings"
 	"syscall/js"
 
 	"github.com/egoist/mygo/ui"
 )
 
-func (v *iconStudio) zipButton() {}
+func (v *iconStudio) zipButton(iconBatch) {}
 
 func downloadSVG(name, source string) {
 	if err := triggerDownload(name, source); err != nil {
-		ui.Current().AddToast(ui.Toast{Title: "Download unavailable. Copy the SVG source.", Description: err.Error(), Type: "error"})
+		ui.Current().AddToast(ui.Toast{Title: "Download unavailable", Description: err.Error(), Type: "error"})
 		return
 	}
 	ui.Current().AddToast(ui.Toast{Title: "Download requested for " + name})
@@ -25,9 +26,13 @@ func triggerDownload(name, source string) (err error) {
 	a := w.Get("document").Call("createElement", "a")
 	u := w.Get("URL")
 	if a.Get("download").IsUndefined() || u.Get("createObjectURL").Type() != js.TypeFunction || w.Get("Blob").Type() != js.TypeFunction || w.Get("setTimeout").Type() != js.TypeFunction {
-		return errors.New("SVG downloads unsupported")
+		return errors.New("Downloads unsupported")
 	}
-	blob := w.Get("Blob").New([]any{source}, map[string]any{"type": "image/svg+xml"})
+	mime := "image/svg+xml"
+	if strings.HasSuffix(name, ".json") {
+		mime = "application/json"
+	}
+	blob := w.Get("Blob").New([]any{source}, map[string]any{"type": mime})
 	url := u.Call("createObjectURL", blob)
 	// A browser may start reading the Blob after click returns.
 	var release js.Func

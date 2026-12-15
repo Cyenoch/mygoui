@@ -118,7 +118,7 @@ func (c *iconIndex) openStore() iconStore {
 		window.AddToast(ui.Toast{Title: "Icon storage unavailable", Description: err.Error(), Type: "error"})
 		lib, _ = c.upgrade(nil)
 	}
-	store := iconStore{ui.NewSignalFunc(lib.Favorites, slices.Equal), ui.NewSignalFunc(lib.Recent, slices.Equal), ui.NewSignalFunc(localIDs(lib.Bag, "lucide"), slices.Equal), ui.NewSignalFunc(lib.FavoriteCollections, slices.Equal), ui.NewSignal(lib.View)}
+	store := iconStore{ui.NewSignalFunc(lib.Favorites, slices.Equal), ui.NewSignalFunc(lib.Recent, slices.Equal), ui.NewSignalFunc(lib.Bag, slices.Equal), ui.NewSignalFunc(lib.FavoriteCollections, slices.Equal), ui.NewSignal(lib.View)}
 	if err != nil {
 		return store
 	}
@@ -128,15 +128,7 @@ func (c *iconIndex) openStore() iconStore {
 		current.Favorites = store.favorites.Get()
 		current.Recent = store.recent.Get()
 		current.FavoriteCollections = store.collections.Get()
-		current.Bag = nil
-		for _, key := range lib.Bag {
-			if !strings.HasPrefix(key, "lucide:") {
-				current.Bag = append(current.Bag, key)
-			}
-		}
-		for _, id := range store.bag.Get() {
-			current.Bag = append(current.Bag, "lucide:"+id)
-		}
+		current.Bag = store.bag.Get()
 		return current
 	}, func(current, old iconLibrary) {
 		if old.Version == 0 && (prev != nil || data == nil) {

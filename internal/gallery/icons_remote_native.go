@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -31,13 +32,18 @@ func fetchIconData(ctx context.Context, endpoint string, limit int) (webResponse
 	}
 	return r, err
 }
+
+var shapeKey = regexp.MustCompile(`^shapes\.[0-9a-f]{64}$`)
+
 func cachePath(key string) (string, error) {
 	dir, err := os.UserCacheDir()
 	if err != nil {
 		return "", err
 	}
 	name := "directory.bin"
-	if key != overview {
+	if shapeKey.MatchString(key) {
+		name = key + ".bin"
+	} else if key != overview {
 		if !validPrefix(key) {
 			return "", errors.New("invalid cache key")
 		}
@@ -86,7 +92,7 @@ func cacheFiles() ([]os.FileInfo, error) {
 	}
 	var out []os.FileInfo
 	for _, f := range files {
-		if !f.Type().IsRegular() || f.Name() != "directory.bin" && cachedPrefix(f.Name()) == "" {
+		if !f.Type().IsRegular() || f.Name() != "directory.bin" && cachedPrefix(f.Name()) == "" && !(strings.HasSuffix(f.Name(), ".bin") && shapeKey.MatchString(strings.TrimSuffix(f.Name(), ".bin"))) {
 			continue
 		}
 		info, err := f.Info()

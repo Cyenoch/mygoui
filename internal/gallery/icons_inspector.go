@@ -3,7 +3,6 @@ package gallery
 import (
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/Cyenoch/mygoicons/lucide"
 	kit "github.com/Cyenoch/mygoui"
@@ -131,9 +130,7 @@ func (v *iconStudio) inspector(id string, docked bool) {
 		ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Width(s.Fill), s.Align(s.Center), s.Gap(5), s.Padding(10, 12), s.NoShrink(true)).Children(func() {
 			ui.Text(ic.ID).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.FontSize(17), s.FontWeight(600))
 			v.tool("Favorite", lucide.Star(), func() bool { return slices.Contains(v.favorites.Get(), key) }, func() { v.favorites.Set(toggleID(v.favorites.Get(), key)) })
-			if v.pack == nil {
-				v.tool("Toggle bag", lucide.ShoppingBag(), func() bool { return slices.Contains(v.bag.Get(), id) }, func() { v.bag.Set(toggleID(v.bag.Get(), id)) })
-			}
+			v.tool("Toggle bag", lucide.ShoppingBag(), func() bool { return slices.Contains(v.bag.Get(), key) }, func() { v.bag.Set(toggleID(v.bag.Peek(), key)) })
 			v.tool("Close inspector", lucide.X(), nil, closePanel)
 		})
 		ui.ScrollView().BaseStyle(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Overflow(s.Scroll)).Children(func() {
@@ -151,9 +148,7 @@ func (v *iconStudio) inspector(id string, docked bool) {
 					}
 				}
 				v.preview(ic)
-				if v.pack == nil {
-					v.similar(ic)
-				}
+				v.similar(ic)
 				kit.Button(v.copyLabel(ic), kit.ButtonOptions{Override: kit.Override{
 					Leading: func() { ui.Icon(lucide.Copy()).Style(s.Size(16), s.NoShrink(true)) },
 					Content: kit.Slot{Style: []s.Attr{s.NoWrap(false), s.SingleLine(true), s.MinWidth(0), s.Shrink(1)}},
@@ -260,28 +255,5 @@ func (v *iconStudio) preview(ic iconcatalog.Item) {
 		ui.Text(func() string { return fmt.Sprintf("%d°", v.angle.Get()) }).Style(s.FontSize(13), s.Grow(1))
 		v.tool("Flip horizontal", lucide.FlipHorizontal(), func() bool { return v.x.Get() < 0 }, func() { v.x.Set(-v.x.Get()) })
 		v.tool("Flip vertical", lucide.FlipVertical(), func() bool { return v.y.Get() < 0 }, func() { v.y.Set(-v.y.Get()) })
-	})
-}
-
-func (v *iconStudio) bagDrawer(open *ui.Signal[bool]) {
-	kit.Drawer(open, kit.ModalOptions{Side: kit.DrawerLeft, Title: "Icon Bag", Label: "Bag contents", Style: []s.Attr{s.Width(344), s.MaxWidth(func() float32 { return v.window.Size().Get().Width }), s.Overflow(s.Clip)}}, func() {
-		ui.Show(func() bool { return len(v.bag.Get()) > 0 }, func() {
-			ui.List(v.bag, func(id string) string { return id }, func(id string, row ui.ListRow) {
-				row.Element().Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(12), s.Padding(0, 6))
-				ui.Icon(v.item(id).SVG()).Style(s.Size(24))
-				ui.Text(id).Style(s.FontSize(13), s.Grow(1), s.SingleLine(true))
-				v.tool("Remove "+id, lucide.X(), nil, func() { v.bag.Set(toggleID(v.bag.Get(), id)) })
-			}).RowHeight(52).Style(s.Width(s.Fill), s.Height(func() float32 { return min(float32(len(v.bag.Get())*52), v.window.Size().Get().Height*.46) }))
-			v.button("Copy Go package", func() { v.copy("Go package", v.bagCode(v.bag.Get()), "") })
-			v.button("Copy -icons", func() { v.copy("subset flags", "-icons "+strings.Join(v.bag.Get(), ","), "") })
-			v.button("Copy SVG sprite", func() { v.copy("SVG sprite", v.sprite(v.bag.Get()), "") })
-			v.button("Download sprite", func() { downloadSVG("lucide.svg", v.sprite(v.bag.Get())) })
-			v.zipButton()
-			v.button("Clear bag", func() {
-				previous := v.bag.Get()
-				v.bag.Set([]string{})
-				v.window.AddToast(ui.Toast{ID: "bag-clear", Title: "Bag cleared", Action: "Undo", OnAction: func() { v.bag.Set(appendIDs(previous, v.bag.Get()...)) }})
-			})
-		}, func() { ui.Text("Your bag is empty") })
 	})
 }

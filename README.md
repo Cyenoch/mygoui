@@ -93,7 +93,7 @@ python3 -m http.server 8080 --directory dist/web
 
 Press **Cmd/Ctrl+K** inside the Gallery to search components, blocks, accents, and actions. Use **Appearance** in the titlebar to switch light/dark theme, accent palette (`Neutral` through `Rose`), density, reveal effect, or `ReduceMotion`.
 
-**Icons Studio** supports Draw to Match, visually similar icons, and offline Chinese and English search with `fzf` operators. The web gallery loads the catalog on entry and the shape index on first use, keeping both out of the initial WASM download.
+**Icons Studio** loads 273 Iconify sets on demand, with cross-set search and exports, Draw to Match, visually similar icons, and offline Chinese and English search for Lucide.
 
 ## Capabilities Overview
 

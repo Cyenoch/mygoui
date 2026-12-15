@@ -1,6 +1,7 @@
 package gallery
 
 import (
+	"fmt"
 	"slices"
 	"time"
 
@@ -12,88 +13,40 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-type shapePhase uint8
-
-const (
-	shapeCold shapePhase = iota
-	shapeBuilding
-	shapeReady
-	shapeFailed
-)
-
-type shapeState struct {
-	phase   shapePhase
-	index   *iconmatch.Index
-	message string
-}
-
-func (v *iconStudio) setupShapes() {
-	v.shapes = ui.NewSignal(shapeState{})
-	revision := 0
-	loop := ui.OnFrame(func(ui.Frame) bool {
-		st := v.shapes.Peek()
-		if st.phase != shapeBuilding || st.index == nil {
-			return false
-		}
-		start := time.Now()
-		for {
-			if st.index.Step(12) {
-				v.shapes.Set(shapeState{phase: shapeReady, index: st.index})
-				return false
-			}
-			if time.Since(start) >= 1500*time.Microsecond {
-				return true
-			}
-		}
-	})
-	loop.Stop()
-	ui.OnCleanup(func() { revision++; loop.Stop() })
-	v.startShapes = func() {
-		switch v.shapes.Peek().phase {
-		case shapeReady, shapeBuilding:
-			return
-		case shapeCold, shapeFailed:
-			revision++
-			request := revision
-			v.shapes.Set(shapeState{phase: shapeBuilding})
-			v.loadShapes(func(index *iconmatch.Index, err error) {
-				if revision != request {
-					return
-				}
-				if err != nil {
-					v.shapes.Set(shapeState{phase: shapeFailed, message: err.Error()})
-					return
-				}
-				v.shapes.Set(shapeState{phase: shapeBuilding, index: index})
-				loop.Start()
-			})
-		}
-	}
-	ui.Watch(func() bool { return v.sketching() || v.state.iconID.Get() != "" }, func(needed, _ bool) {
-		if needed {
-			v.startShapes()
-		}
-	})
-}
-
 func (v *iconStudio) withShapes(render func(*iconmatch.Index)) {
 	ui.Show(func() bool { return v.shapes.Get().phase == shapeReady }, func() {
-		render(v.shapes.Peek().index)
+		st := v.shapes.Peek()
+		if st.skipped > 0 {
+			ui.Text(fmt.Sprintf("%d shapes skipped", st.skipped)).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+		}
+		render(st.index)
 	}, func() {
-		ui.Show(func() bool { return v.shapes.Get().phase == shapeFailed }, func() {
-			ui.Text(v.shapes.Peek().message).Style(s.FontSize(12), s.NoWrap(false), s.Width(s.Fill))
-			v.button("Retry", v.startShapes)
-		}, func() {
-			ui.Text("Preparing shapes…").Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
+		ui.Show(func() bool { return v.shapes.Get().phase != shapeCold }, func() {
+			ui.Text(func() string {
+				st := v.shapes.Get()
+				if st.message != "" {
+					return st.message
+				}
+				return "Preparing shapes…"
+			}).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.NoWrap(false), s.Width(s.Fill))
+			ui.Show(func() bool { return v.shapes.Get().phase == shapeFailed }, func() { v.button("Retry", v.startShapes) })
 		})
 	})
 }
 
 func (v *iconStudio) similar(ic iconcatalog.Item) {
-	ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-		ui.Text("Visually similar").Style(s.FontSize(13), s.FontWeight(600), s.Grow(1))
+	ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Width(s.Fill), s.Wrap(true), s.Gap(4)).Children(func() {
+		ui.Show(func() bool { return v.shapes.Get().phase == shapeCold && v.pack != nil }, func() {
+			v.button("Visually Similar", v.startShapes).Style(s.Grow(1))
+		}, func() { ui.Text("Visually similar").Style(s.FontSize(13), s.FontWeight(600), s.Grow(1)) })
 		v.button("Edit in Draw", func() {
-			if svg := ic.SVG(); svg != nil {
+			var svg *ui.SVG
+			if v.pack == nil {
+				svg = ic.SVG()
+			} else {
+				svg = v.previewFor(ic.ID).svg
+			}
+			if svg != nil {
 				v.board.Import(iconmatch.Alpha(svg.Image(iconmatch.Side, iconmatch.Side, nil)))
 				v.edits.Set(v.edits.Peek() + 1)
 				v.setPanel(drawIcons)
@@ -104,14 +57,20 @@ func (v *iconStudio) similar(ic iconcatalog.Item) {
 		})
 	})
 	v.withShapes(func(idx *iconmatch.Index) {
+		st := v.shapes.Peek()
+		n := slices.Index(st.ids, v.canonical(ic.ID))
+		var similar []int
+		if n >= 0 {
+			similar = idx.Similar(n)
+		} else if v.pack != nil {
+			pixels := iconmatch.Alpha(v.previewFor(ic.ID).svg.Image(iconmatch.Side, iconmatch.Side, nil))
+			similar = idx.Match(&pixels, nil)
+			similar = similar[:min(6, len(similar))]
+		}
 		ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Width(s.Fill), s.Justify(s.SpaceBetween)).Children(func() {
-			n, ok := v.byID[ic.ID]
-			if !ok {
-				return
-			}
-			for _, i := range idx.Similar(n) {
-				item := v.items[i]
-				v.tool("Similar "+item.ID, item.SVG(), nil, func() { v.state.iconID.Set(item.ID) })
+			for _, i := range similar {
+				item := v.item(st.ids[i])
+				ui.ButtonBase().Role(ui.RoleButton).Label("Similar "+item.ID).Style(s.Grow(1), s.MinWidth(0), s.Height(38), s.Align(s.Center), s.Justify(s.Center), s.Radius(8), s.Hover(s.Background(s.Palette.SurfaceHover))).OnClick(func() { v.state.iconID.Set(item.ID) }).Children(func() { v.graphic(item).Style(s.Size(20)) })
 			}
 		})
 	})
@@ -126,8 +85,15 @@ func (v *iconStudio) drawPanel() {
 		if st.phase != shapeReady {
 			return
 		}
-		results := v.results.Peek()
-		hits.Set(st.index.Match(&v.board.Pixels, results.allowed.has))
+		if v.pack == nil {
+			hits.Set(st.index.Match(&v.board.Pixels, v.results.Peek().allowed.has))
+		} else {
+			matches := st.index.Match(&v.board.Pixels, nil)
+			for i, n := range matches {
+				matches[i] = v.byID[st.ids[n]]
+			}
+			hits.Set(matches)
+		}
 		last = v.window.Now()
 	}
 	loop := ui.OnFrame(func(f ui.Frame) bool {
@@ -236,7 +202,7 @@ func (v *iconStudio) drawPanel() {
 func (v *iconStudio) matchCell(ic iconcatalog.Item, compact func() bool) {
 	el := ui.ButtonBase().Role(ui.RoleButton).Label("Match "+ic.ID).Style(s.Direction(s.Vertical), s.Width(s.Fill), s.Height(76), s.Align(s.Center), s.Justify(s.Center), s.Gap(7), s.Radius(8), s.Hover(s.Background(s.Palette.SurfaceHover)), s.When(compact, s.Height(54)), s.When(func() bool { return v.state.iconID.Get() == ic.ID }, s.Background(s.Palette.SurfacePressed))).OnClick(func() { v.state.iconID.Set(ic.ID) })
 	el.Children(func() {
-		ui.Icon(ic.SVG()).Style(s.Size(26), s.TextColor(s.Palette.Text))
+		v.graphic(ic).Style(s.Size(26), s.TextColor(s.Palette.Text))
 		ui.Show(func() bool { return !compact() }, func() {
 			ui.Text(ic.ID).Style(s.SingleLine(true), s.FontSize(12), s.Width(s.Fill), s.TextAlign(s.Center), s.TextColor(s.Palette.TextMuted))
 		})

@@ -31,9 +31,10 @@ func Header(count int, digest string) []byte {
 }
 
 type Index struct {
-	data   []byte
-	rows   [][2]feature
-	offset int
+	data    []byte
+	rows    [][2]feature
+	offset  int
+	skipped int
 }
 
 func Open(data []byte, count int, digest string) (*Index, error) {
@@ -92,10 +93,16 @@ func (idx *Index) Step(n int) bool {
 	end := min(idx.offset+n, len(idx.rows))
 	for ; idx.offset < end; idx.offset++ {
 		d := Descriptor(idx.data[idx.offset*65:])
+		if d == (Descriptor{}) {
+			idx.skipped++
+			continue
+		}
 		idx.rows[idx.offset] = [2]feature{expand(d, false), expand(d, true)}
 	}
 	return idx.offset == len(idx.rows)
 }
+
+func (idx *Index) Skipped() int { return idx.skipped }
 
 func expand(d Descriptor, shifted bool) feature {
 	f := feature{ratio: int(int8(d[64]))}
@@ -167,6 +174,9 @@ func (idx *Index) Match(img *Raster, include func(int) bool) []int {
 }
 
 func (idx *Index) Similar(i int) []int {
+	if idx.rows[i][0].total == 0 {
+		return nil
+	}
 	return idx.top(&idx.rows[i][0], func(j int) bool { return j != i }, 6)
 }
 
@@ -174,7 +184,7 @@ func (idx *Index) top(q *feature, include func(int) bool, k int) []int {
 	var scores, ids [12]int
 	n := 0
 	for i := range idx.rows {
-		if include != nil && !include(i) {
+		if idx.rows[i][0].total == 0 || include != nil && !include(i) {
 			continue
 		}
 		row := &idx.rows[i]
