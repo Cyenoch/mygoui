@@ -2,6 +2,19 @@
 
 All notable changes to **MyGo UI** are documented in this file.
 
+## [v0.5.11](https://github.com/Cyenoch/mygoui/compare/v0.5.10...v0.5.11) — 2026-12-15
+
+
+### Bug Fixes
+
+- **calendar,gallery:** Preserve calendar preferred widths and widen clipped table columns ([89c04b2](https://github.com/Cyenoch/mygoui/commit/89c04b281f376505019fab62dcbe07784b7dbe99))
+- **gallery:** Prevent calendar sidebar and table action clipping ([0773288](https://github.com/Cyenoch/mygoui/commit/07732886c875ef92e5b0b21369cfe3ebc6a82a90))
+
+
+### Performance
+
+- **gallery:** Add layered throttle and debounce to Draw to Match ([79e8660](https://github.com/Cyenoch/mygoui/commit/79e866011d8ab13cd4b7c25cb37abca5ce127a0e))
+
 ## [v0.5.10](https://github.com/Cyenoch/mygoui/compare/v0.5.9...v0.5.10) — 2026-12-15
 
 
@@ -12,7 +25,7 @@ All notable changes to **MyGo UI** are documented in this file.
 
 ### Bug Fixes
 
-- **icons:** Refresh rotated indexes, tolerate cache failures and preserve category counts ([v0.5.10](https://github.com/Cyenoch/mygoui/commit/v0.5.10))
+- **icons:** Refresh rotated indexes, tolerate cache failures and preserve category counts ([97c7255](https://github.com/Cyenoch/mygoui/commit/97c72554f58a8f60ee180c2db71fd5155dab25c8))
 
 ## [v0.5.9](https://github.com/Cyenoch/mygoui/compare/v0.5.8...v0.5.9) — 2026-12-15
 
