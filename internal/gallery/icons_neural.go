@@ -24,6 +24,8 @@ type visualProgress struct {
 }
 
 func (v *visualIndex) probe(ctx context.Context, raster iconmatch.Raster, emit func(visualProgress)) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	ink := iconsearch.Downsample((*[96 * 96]byte)(&raster))
 	q := v.model.Embed(&ink)
 	ids := iconsearch.Top(q, v.centers, probes)
@@ -39,7 +41,7 @@ func (v *visualIndex) probe(ctx context.Context, raster iconmatch.Raster, emit f
 			b, err := remote.asset(ctx, "v2/"+shard.File, shard.SHA256)
 			var hits []iconsearch.Match
 			if err == nil && ctx.Err() == nil {
-				if shard.ID != id || len(b) != shard.Bytes {
+				if len(b) != shard.Bytes {
 					err = errors.New("invalid shard size")
 				} else {
 					hits, err = iconsearch.Scan(q, b, shard.Count)
@@ -59,6 +61,10 @@ func (v *visualIndex) probe(ctx context.Context, raster iconmatch.Raster, emit f
 		case <-ctx.Done():
 			return
 		case r := <-results:
+			if errors.Is(r.err, changedIndex) {
+				emit(visualProgress{phase: stale, err: r.err})
+				return
+			}
 			if r.err != nil {
 				st.err = r.err
 			} else {
@@ -180,7 +186,8 @@ func (v *iconStudio) allDraw(text *ui.Memo[textResults], open func(string, strin
 			status.Set(visualProgress{phase: ready})
 		}
 	}
-	settled := func() {
+	var start func(bool)
+	search := func(allowRefresh bool) {
 		interrupt()
 		if model == nil || v.board.Drawing() || v.board.Pixels == (iconmatch.Raster{}) {
 			return
@@ -190,20 +197,23 @@ func (v *iconStudio) allDraw(text *ui.Memo[textResults], open func(string, strin
 		status.Set(visualProgress{phase: fetching})
 		go model.probe(job, v.board.Pixels, func(st visualProgress) {
 			v.window.Post(func() {
-				if job.Err() == nil {
-					status.Set(st)
+				if job.Err() != nil {
+					return
 				}
+				if allowRefresh && errors.Is(st.err, changedIndex) {
+					start(true)
+					return
+				}
+				status.Set(st)
 			})
 		})
 	}
-	start := func() {
-		if model != nil {
-			settled()
-			return
-		}
+	start = func(force bool) {
+		interrupt()
+		model = nil
 		status.Set(visualProgress{phase: reading})
 		go func() {
-			data, err := loadVisual(ctx)
+			data, err := remote.loadVisual(ctx, force)
 			v.window.Post(func() {
 				if ctx.Err() != nil {
 					return
@@ -213,11 +223,11 @@ func (v *iconStudio) allDraw(text *ui.Memo[textResults], open func(string, strin
 					return
 				}
 				model = data
-				settled()
+				search(!force)
 			})
 		}()
 	}
-	start()
+	start(false)
 	keys := ui.NewMemoFunc(func() []string {
 		sketch := status.Get().keys
 		if len(sketch) == 0 || status.Get().phase == stale {
@@ -259,13 +269,13 @@ func (v *iconStudio) allDraw(text *ui.Memo[textResults], open func(string, strin
 					return float64(st.done) / probes
 				}, "Visual search", s.Width(s.Fill), s.Height(3))
 			})
-			ui.Show(func() bool { st := status.Get(); return st.phase == failed || st.phase == stale }, func() { v.button("Retry", start) })
+			ui.Show(func() bool { st := status.Get(); return st.phase == failed || st.phase == stale }, func() { v.button("Retry", func() { start(true) }) })
 		})
 	}
 	compact := func() bool { return v.window.Size().Get().Width < 850 }
 	ui.Row().Style(s.Direction(s.Horizontal), s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Gap(14), s.When(compact, s.Direction(s.Vertical))).Children(func() {
 		ui.Column().Style(s.Width(320), s.NoShrink(true), s.When(compact, s.Width(s.Fill))).Children(func() {
-			v.sketchPad(compact, refresh, interrupt, settled, progress, nil)
+			v.sketchPad(compact, refresh, interrupt, func() { search(true) }, progress, nil)
 		})
 		ui.Column().Style(s.Grow(1), s.MinHeight(0), s.MinWidth(0), s.When(compact, s.Width(s.Fill))).Children(func() { v.searchGrid(keys, open) })
 	})

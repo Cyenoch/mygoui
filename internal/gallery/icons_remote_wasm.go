@@ -19,7 +19,11 @@ func fetchIconData(ctx context.Context, endpoint string, limit int) (r webRespon
 	stop := context.AfterFunc(ctx, abort)
 	defer stop()
 	defer abort()
-	resp, err := await(js.Global().Call("fetch", endpoint, map[string]any{"mode": "cors", "credentials": "omit", "redirect": "error", "signal": controller.Get("signal")}))
+	opts := map[string]any{"mode": "cors", "credentials": "omit", "redirect": "error", "signal": controller.Get("signal")}
+	if strings.HasPrefix(endpoint, indexSource) {
+		opts["cache"] = "no-store"
+	}
+	resp, err := await(js.Global().Call("fetch", endpoint, opts))
 	if err != nil {
 		return r, err
 	}

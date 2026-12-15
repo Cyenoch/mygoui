@@ -7,7 +7,12 @@ All notable changes to **MyGo UI** are documented in this file.
 
 ### Features
 
-- **icons:** Add 538k-icon neural Draw to Match, bilingual search and a compact matcher ([v0.5.10](https://github.com/Cyenoch/mygoui/commit/v0.5.10))
+- **icons:** Add 538k-icon neural Draw to Match, bilingual search and a compact matcher ([c55f19b](https://github.com/Cyenoch/mygoui/commit/c55f19bbe49c4712f0ffa6ff924505474afab8bf))
+
+
+### Bug Fixes
+
+- **icons:** Refresh rotated indexes, tolerate cache failures and preserve category counts ([v0.5.10](https://github.com/Cyenoch/mygoui/commit/v0.5.10))
 
 ## [v0.5.9](https://github.com/Cyenoch/mygoui/compare/v0.5.8...v0.5.9) — 2026-12-15
 

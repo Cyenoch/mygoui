@@ -204,12 +204,7 @@ func (api *iconAPI) previewPack(ctx context.Context, prefix, endpoint string) (*
 	if err != nil {
 		return nil, err
 	}
-	cacheMu.Lock()
-	defer cacheMu.Unlock()
-	if err = ctx.Err(); err != nil {
-		return nil, err
-	}
-	if err = cacheWrite(key, cacheBytes(r.body, time.Now())); err != nil {
+	if err = cacheDownload(ctx, key, r.body); err != nil {
 		return nil, err
 	}
 	return pack, nil

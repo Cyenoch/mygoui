@@ -5,7 +5,9 @@ package gallery
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -22,6 +24,32 @@ func isolateIcons(t *testing.T) {
 }
 
 func isolateAssetCache(t *testing.T) { isolateIcons(t) }
+
+func TestSearchWithoutWritableCache(t *testing.T) {
+	isolateIcons(t)
+	path, err := cachePath(overview)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A file in place of the cache directory blocks writes even when running as root.
+	dir := filepath.Dir(path)
+	if err = os.MkdirAll(filepath.Dir(dir), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(dir, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	data := []byte(`{"prefix":"test","icons":{"home":{"body":"<path fill='currentColor' d='M0 0H16V16Z'/>"}}}`)
+	api := iconAPI{get: func(context.Context, string, int) (webResponse, error) {
+		return webResponse{status: 200, body: data}, nil
+	}}
+	if got, err := api.asset(t.Context(), "v1/semantic/tokens.bin", fmt.Sprintf("%x", sha256.Sum256(data))); err != nil || !bytes.Equal(got, data) {
+		t.Errorf("verified asset: %v, %v", got, err)
+	}
+	if got, err := api.partial(t.Context(), "test", []string{"home"}); err != nil || got["home"].svg == nil {
+		t.Errorf("preview: %v, %v", got, err)
+	}
+}
 func TestIconCacheEviction(t *testing.T) {
 	isolateIcons(t)
 	data := []byte(`{"prefix":"test"}`)

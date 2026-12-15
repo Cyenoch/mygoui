@@ -37,7 +37,7 @@ var shapeKey = regexp.MustCompile(`^(shapes|asset|preview)\.[0-9a-f]{64}$`)
 
 func binaryKey(key string) bool {
 	prefix, ok := strings.CutPrefix(key, "ids.")
-	return ok && validPrefix(prefix) || shapeKey.MatchString(key)
+	return key == sketchManifest || key == semanticManifest || ok && validPrefix(prefix) || shapeKey.MatchString(key)
 }
 
 func cachePath(key string) (string, error) {

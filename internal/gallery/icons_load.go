@@ -129,6 +129,19 @@ func cached(key string) ([]byte, time.Time, error) {
 	}
 	return b[cacheHeader:], time.Unix(0, int64(binary.BigEndian.Uint64(b[32:]))), nil
 }
+
+// Persistence is optional after verification. Cancellation still invalidates the result.
+func cacheDownload(ctx context.Context, key string, data []byte) error {
+	cacheMu.Lock()
+	defer cacheMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := cacheWrite(key, cacheBytes(data, time.Now())); err != nil {
+		fmt.Printf("icon cache write: %v\n", err)
+	}
+	return ctx.Err()
+}
 func loadCollection(ctx context.Context, key string, emit func(loadEvent)) {
 	b, stamp, err := cached(key)
 	if err == nil && b != nil {

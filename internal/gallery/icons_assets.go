@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"time"
 
 	"github.com/Cyenoch/mygoui/internal/gallery/iconsearch"
@@ -13,11 +14,47 @@ import (
 
 const indexSource = "https://cyenoch.github.io/mygoui-shapes/"
 
-// Pin the two manifests together so a partial Pages deployment cannot mix snapshots.
 const (
-	sketchManifest   = "1480bfe8fd768714205934a2d54d4da144b02d42ec4d8319073143ac8b78dd2d"
-	semanticManifest = "55326d922e2b5c1360ef79f3afdf0969b78b2061bf118d02944ecb2ab57970fa"
+	sketchManifest   = "manifest.v2"
+	semanticManifest = "manifest.semantic"
+	maxShard         = 2 << 20
 )
+
+var digestPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
+var changedIndex = errors.New("index snapshot changed")
+
+// A forced refresh follows a missing or replaced asset. Never fall back to the
+// snapshot we just failed to read, even when it is within its normal TTL.
+func (api *iconAPI) manifest(ctx context.Context, key string, force bool, decode func([]byte) error) error {
+	path := "v2/manifest.json"
+	if key == semanticManifest {
+		path = "v1/semantic/manifest.json"
+	}
+	var stale bool
+	if !force {
+		b, stamp, err := cached(key)
+		if err == nil && len(b) > 0 && len(b) <= maxDirectory && decode(b) == nil {
+			if time.Since(stamp) < 24*time.Hour {
+				return ctx.Err()
+			}
+			stale = true
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	r, err := api.request(ctx, indexSource+path, maxDirectory)
+	if err != nil {
+		if stale && (r.status == 0 || r.status >= 500) {
+			return ctx.Err()
+		}
+		return err
+	}
+	if err = decode(r.body); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	return cacheDownload(ctx, key, r.body)
+}
 
 func (api *iconAPI) asset(ctx context.Context, path, digest string) ([]byte, error) {
 	key := "asset." + digest
@@ -28,26 +65,29 @@ func (api *iconAPI) asset(ctx context.Context, path, digest string) ([]byte, err
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	r, err := api.download(ctx, indexSource+path, 2<<20)
+	limit := maxShard
+	if path == "v1/semantic/icons-0.bin" {
+		limit = 4 << 20
+	}
+	r, err := api.download(ctx, indexSource+path, limit)
+	if r.status == 404 {
+		return nil, fmt.Errorf("%s: HTTP 404: %w", path, changedIndex)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	if !valid(r.body) {
-		return nil, fmt.Errorf("%s: SHA-256 mismatch", path)
+		return nil, fmt.Errorf("%s: SHA-256 mismatch: %w", path, changedIndex)
 	}
-	cacheMu.Lock()
-	defer cacheMu.Unlock()
-	if err := ctx.Err(); err != nil {
+	if err := cacheDownload(ctx, key, r.body); err != nil {
 		return nil, err
-	}
-	if err := cacheWrite(key, cacheBytes(r.body, time.Now())); err != nil {
-		return nil, fmt.Errorf("cache %s: %w", path, err)
 	}
 	return r.body, nil
 }
 
 type visualIndex struct {
 	Version, K, TotalIcons, DescriptorBytes                int
+	TotalCollections, CentroidsBytes                       int
 	ModelFile, ModelSHA256, CentroidsFile, CentroidsSHA256 string
 	Shards                                                 []struct {
 		ID, Count, Bytes int
@@ -57,35 +97,66 @@ type visualIndex struct {
 	centers []iconsearch.Vector
 }
 
-func loadVisual(ctx context.Context) (*visualIndex, error) {
-	b, err := remote.asset(ctx, "v2/manifest.json", sketchManifest)
-	if err != nil {
-		return nil, err
+func (v *visualIndex) decodeManifest(b []byte) error {
+	*v = visualIndex{}
+	if err := json.Unmarshal(b, v); err != nil {
+		return err
 	}
+	if v.Version != 2 || v.DescriptorBytes != 64 || v.K < probes || v.K > 4096 || v.K != len(v.Shards) || v.CentroidsBytes != 5+64*v.K || v.TotalCollections < 1 || v.TotalCollections > 2048 || v.TotalIcons < v.TotalCollections {
+		return errors.New("invalid sketch manifest")
+	}
+	validFile := func(name, stem, digest string) bool {
+		return digestPattern.MatchString(digest) && name == stem+"."+digest[:12]+".bin"
+	}
+	if !validFile(v.ModelFile, "sketch-model", v.ModelSHA256) || !validFile(v.CentroidsFile, "centroids", v.CentroidsSHA256) {
+		return errors.New("invalid sketch model or centroids")
+	}
+	total := 0
+	for i, s := range v.Shards {
+		if s.ID != i || s.Count < 1 || s.Count > 100000 || s.Bytes < 5+68*s.Count || s.Bytes > maxShard || !validFile(s.File, fmt.Sprintf("shards/s%03d", i), s.SHA256) {
+			return fmt.Errorf("invalid sketch shard %d", i)
+		}
+		total += s.Count
+	}
+	if total != v.TotalIcons {
+		return errors.New("inconsistent sketch count")
+	}
+	return nil
+}
+
+func (api *iconAPI) loadVisual(ctx context.Context, force bool) (*visualIndex, error) {
 	v := new(visualIndex)
-	if err = json.Unmarshal(b, v); err != nil {
+	if err := api.manifest(ctx, sketchManifest, force, v.decodeManifest); err != nil {
 		return nil, err
 	}
-	if v.Version != 2 || v.DescriptorBytes != 64 || v.K != len(v.Shards) || v.K < 12 {
-		return nil, errors.New("invalid sketch manifest")
+	err := v.loadModel(ctx, api)
+	if !force && errors.Is(err, changedIndex) {
+		return api.loadVisual(ctx, true)
 	}
-	b, err = remote.asset(ctx, "v2/"+v.ModelFile, v.ModelSHA256)
 	if err != nil {
 		return nil, err
+	}
+	return v, nil
+}
+
+func (v *visualIndex) loadModel(ctx context.Context, api *iconAPI) error {
+	b, err := api.asset(ctx, "v2/"+v.ModelFile, v.ModelSHA256)
+	if err != nil {
+		return err
 	}
 	v.model, err = iconsearch.Decode(b)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	b, err = remote.asset(ctx, "v2/"+v.CentroidsFile, v.CentroidsSHA256)
+	b, err = api.asset(ctx, "v2/"+v.CentroidsFile, v.CentroidsSHA256)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	v.centers, err = iconsearch.DecodeCentroids(b)
 	if err != nil || len(v.centers) != v.K {
-		return nil, errors.New("invalid sketch centroids")
+		return errors.New("invalid sketch centroids")
 	}
-	return v, nil
+	return nil
 }
 
 type semanticIndex struct {
@@ -93,23 +164,46 @@ type semanticIndex struct {
 	concepts *iconsearch.Index
 }
 
-func loadSemantic(ctx context.Context) (*semanticIndex, error) {
-	const base = "v1/semantic/"
-	b, err := remote.asset(ctx, base+"manifest.json", semanticManifest)
-	if err != nil {
-		return nil, err
+type semanticFiles struct {
+	Version, Concepts int
+	SHA256            map[string]string
+}
+
+func (m *semanticFiles) decodeManifest(b []byte) error {
+	*m = semanticFiles{}
+	if err := json.Unmarshal(b, m); err != nil {
+		return err
 	}
-	var manifest struct {
-		Version int
-		SHA256  map[string]string
+	if m.Version != 1 || m.Concepts < 1 || m.Concepts > 10000000 {
+		return errors.New("invalid semantic manifest")
 	}
-	if err = json.Unmarshal(b, &manifest); err != nil {
-		return nil, err
+	parts := (m.Concepts + 9999) / 10000
+	if len(m.SHA256) != 1+2*parts || !digestPattern.MatchString(m.SHA256["tokens.bin"]) {
+		return errors.New("invalid semantic files")
 	}
-	if manifest.Version != 1 {
-		return nil, errors.New("unsupported semantic index")
+	for i := range parts {
+		if !digestPattern.MatchString(m.SHA256[fmt.Sprintf("concepts-%d.bin", i)]) || !digestPattern.MatchString(m.SHA256[fmt.Sprintf("icons-%d.bin", i)]) {
+			return fmt.Errorf("invalid semantic shard %d", i)
+		}
 	}
-	get := func(name string) ([]byte, error) { return remote.asset(ctx, base+name, manifest.SHA256[name]) }
+	return nil
+}
+
+func (api *iconAPI) loadSemantic(ctx context.Context) (*semanticIndex, error) {
+	var files semanticFiles
+	for force := false; ; force = true {
+		if err := api.manifest(ctx, semanticManifest, force, files.decodeManifest); err != nil {
+			return nil, err
+		}
+		idx, err := files.load(ctx, api)
+		if force || !errors.Is(err, changedIndex) {
+			return idx, err
+		}
+	}
+}
+
+func (m *semanticFiles) load(ctx context.Context, api *iconAPI) (*semanticIndex, error) {
+	get := func(name string) ([]byte, error) { return api.asset(ctx, "v1/semantic/"+name, m.SHA256[name]) }
 	tokens, err := get("tokens.bin")
 	if err != nil {
 		return nil, err

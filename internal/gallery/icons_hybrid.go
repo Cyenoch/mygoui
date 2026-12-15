@@ -71,7 +71,7 @@ func semanticResource(query *ui.Signal[string]) *ui.Signal[*semanticIndex] {
 		timer = w.After(200*time.Millisecond, func() {
 			phase = fetching
 			go func() {
-				data, err := loadSemantic(ctx)
+				data, err := remote.loadSemantic(ctx)
 				w.Post(func() {
 					if ctx.Err() != nil {
 						return
@@ -110,10 +110,6 @@ func (idx *semanticIndex) keys(q, prefix string) []string {
 }
 
 func (c *iconIndex) hybrid(q, cats string, scope, semantic []string) iconResults {
-	out := c.filter(q, cats, scope)
-	if len(semantic) == 0 {
-		return out
-	}
 	var ids []string
 	for _, key := range semantic {
 		p, id, _ := strings.Cut(key, ":")
@@ -124,9 +120,9 @@ func (c *iconIndex) hybrid(q, cats string, scope, semantic []string) iconResults
 		}
 	}
 	if len(ids) == 0 {
-		return out
+		return c.filter(q, cats, scope)
 	}
-	candidates := fuse(out.ids, ids)
+	candidates := fuse(c.filter(q, "", scope).ids, ids)
 	if scope != nil {
 		candidates = slices.DeleteFunc(candidates, func(id string) bool { return !slices.Contains(scope, id) })
 	}
