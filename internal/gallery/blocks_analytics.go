@@ -7,7 +7,9 @@ import (
 	"strings"
 
 	"github.com/Cyenoch/mygoicons/lucide"
+	"github.com/Cyenoch/mygostack/table"
 	kit "github.com/Cyenoch/mygoui"
+	"github.com/Cyenoch/mygoui/stacktable"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -1091,7 +1093,8 @@ func renderAccountHealthBlock() {
 
 	query := ui.NewSignal("")
 	filters := ui.NewSignalFunc([]kit.FilterChip(nil), nil)
-	sortOrder := ui.NewSignal(ui.SortOrder{})
+	pinnedAccount := ui.NewSignal(false)
+	showRenewal := ui.NewSignal(true)
 	reviewAccountID := ui.NewSignal("")
 	reviewDrawerOpen := ui.NewSignal(false)
 	actionLog := ui.NewSignalFunc(map[string]string{
@@ -1132,33 +1135,111 @@ func renderAccountHealthBlock() {
 		ui.Current().AddToast(ui.Toast{Title: note, Type: "success"})
 	}
 
-	filtered := ui.NewMemoFunc(func() []accountHealthRow {
-		q := strings.ToLower(strings.TrimSpace(query.Get()))
-		active := filters.Get()
-		return kit.TableRows(accounts.Get(), func(row accountHealthRow) bool {
-			if q != "" && !strings.Contains(strings.ToLower(row.Name+" "+row.Plan+" "+row.Health), q) {
-				return false
+	accountField := table.Ordered("account", func(r accountHealthRow) string { return r.Name })
+	planField := table.Ordered("plan", func(r accountHealthRow) string { return r.Plan })
+	seatsCol := table.Display[accountHealthRow]("seats").Header(ui.TableColumn{Title: "Seats", Width: 90, Align: s.End})
+	healthField := table.Ordered("health", func(r accountHealthRow) string { return r.Health })
+	renewalCol := table.Display[accountHealthRow]("renewal").Header(ui.TableColumn{Title: "Renewal", Width: 76, Align: s.End})
+	actionCol := table.Display[accountHealthRow]("action").Header(ui.TableColumn{Title: "Action", Width: 96, Align: s.End})
+
+	cols := []table.Column[accountHealthRow]{
+		accountField.Column(table.Searchable(accountField)).Header(ui.TableColumn{Title: "Account", MinWidth: 150}),
+		planField.Column(table.Searchable(planField)).Header(ui.TableColumn{Title: "Plan", Width: 96}),
+		seatsCol,
+		healthField.Column(table.Searchable(healthField)).Header(ui.TableColumn{Title: "Health", Width: 96}),
+		renewalCol,
+		actionCol,
+	}
+
+	const accountHealthPageSize = 4
+	tbl := table.New(
+		accounts.Get,
+		func(r accountHealthRow) string { return r.ID },
+		cols,
+		table.Filtering(),
+		table.GlobalFilter(),
+		table.Faceting(),
+		table.Sorting(),
+		table.RowSelection(),
+		table.Pagination(accountHealthPageSize),
+		table.ColumnLayout(),
+	)
+	healthFacets := table.Facet(tbl, healthField)
+	planFacets := table.Facet(tbl, planField)
+
+	ui.Watch(query.Get, func(q, _ string) {
+		tbl.SetGlobalFilter(q)
+	})
+	ui.WatchFunc(filters.Get, func(active, _ []kit.FilterChip) {
+		var preds []table.Filter[accountHealthRow]
+		for _, f := range active {
+			switch f.ID {
+			case healthField.ID():
+				preds = append(preds, healthField.Equals(f.Value))
+			case planField.ID():
+				preds = append(preds, planField.Equals(f.Value))
 			}
-			for _, f := range active {
-				if f.ID == "health" && row.Health != f.Value {
-					return false
+		}
+		tbl.SetFilters(preds...)
+	}, slices.Equal[[]kit.FilterChip])
+
+	toggleFilterChip := func(id, label, value string) {
+		cur := slices.Clone(filters.Peek())
+		idx := slices.IndexFunc(cur, func(c kit.FilterChip) bool { return c.ID == id })
+		if idx >= 0 && cur[idx].Value == value {
+			cur = slices.Delete(cur, idx, idx+1)
+		} else if idx >= 0 {
+			cur[idx] = kit.FilterChip{ID: id, Label: label, Value: value}
+		} else {
+			cur = append(cur, kit.FilterChip{ID: id, Label: label, Value: value})
+		}
+		filters.Set(cur)
+	}
+	isChipActive := func(id, value string) bool {
+		for _, f := range filters.Get() {
+			if f.ID == id && f.Value == value {
+				return true
+			}
+		}
+		return false
+	}
+
+	renderFacetPill := func(fieldID, fieldLabel, value string, counts func() map[string]int) {
+		active := func() bool { return isChipActive(fieldID, value) }
+		count := func() int { return counts()[value] }
+		ui.ButtonBase().Role(ui.RoleToggleButton).
+			Label(fmt.Sprintf("Facet %s: %s", fieldLabel, value)).
+			Checked(active).
+			Disabled(func() bool { return !active() && count() == 0 }).
+			BaseStyle(
+				s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(5),
+				s.Height(26), s.MinHeight(26), s.Padding(0, 9), s.Radius(999),
+				s.BorderWidth(1), s.NoShrink(true), s.Cursor(s.CursorPointer),
+				ui.Animate(&ui.Transition{Animation: kit.MotionTokens().Spring.Snappy, Colors: true}),
+			).
+			Style(s.Dynamic(func() s.Attr {
+				t := tokens()
+				if active() {
+					return s.Of(
+						s.Background(t.SurfaceMuted),
+						s.BorderColor(t.Foreground),
+						s.TextColor(t.Foreground),
+					)
 				}
-				if f.ID == "plan" && row.Plan != f.Value {
-					return false
-				}
-			}
-			return true
-		}, sortOrder.Get(), func(col string, a, b accountHealthRow) int {
-			switch col {
-			case "Account":
-				return strings.Compare(a.Name, b.Name)
-			case "Health":
-				return strings.Compare(a.Health, b.Health)
-			default:
-				return 0
-			}
-		})
-	}, nil)
+				return s.Of(
+					s.Background(t.Surface),
+					s.BorderColor(t.Border),
+					s.TextColor(t.TextSecondary),
+					s.Hover(s.BorderColor(t.BorderStrong), s.TextColor(t.Foreground)),
+					s.Disabled(s.Opacity(0.45), s.Cursor(s.CursorDefault)),
+				)
+			})).
+			OnClick(func() { toggleFilterChip(fieldID, fieldLabel, value) }).
+			Children(func() {
+				ui.Text(func() string { return fmt.Sprintf("%s · %d", value, count()) }).
+					BaseStyle(s.FontSize(kit.TypeScale.XS), s.FontWeight(kit.TypeScale.LabelWeight), s.FontFeatures("tnum"), s.NoWrap(true))
+			})
+	}
 
 	blockFrame(func() {
 		ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Wrap(true), s.Gap(14), s.Width(s.Fill), s.Align(s.Stretch)).Children(func() {
@@ -1209,7 +1290,7 @@ func renderAccountHealthBlock() {
 			Search: kit.InputOptions{Label: "Filter accounts", Placeholder: "Search accounts..."},
 			Fields: []kit.FilterField{
 				{
-					ID: "health", Label: "Health",
+					ID: healthField.ID(), Label: "Health",
 					Options: []kit.FilterOption{
 						{Value: "Healthy"},
 						{Value: "At risk"},
@@ -1217,7 +1298,7 @@ func renderAccountHealthBlock() {
 					},
 				},
 				{
-					ID: "plan", Label: "Plan",
+					ID: planField.ID(), Label: "Plan",
 					Options: []kit.FilterOption{
 						{Value: "Enterprise"},
 						{Value: "Growth"},
@@ -1225,93 +1306,178 @@ func renderAccountHealthBlock() {
 					},
 				},
 			},
-			ResultCount: func() string { return fmt.Sprintf("%d shown", len(filtered.Get())) },
+			ResultCount: func() string { return fmt.Sprintf("%d shown", tbl.Total()) },
 		})
 
-		cols := []ui.TableColumn{
-			{Title: "Account", MinWidth: 150, Sortable: true},
-			{Title: "Plan", Width: 96},
-			{Title: "Seats", Width: 90, Align: s.End},
-			{Title: "Health", Width: 96, Sortable: true},
-			{Title: "Renewal", Width: 76, Align: s.End},
-			{Title: "Action", Width: 96, Align: s.End},
-		}
-		filteredIDs := ui.NewMemoFunc(func() []string {
-			rows := filtered.Get()
-			out := make([]string, len(rows))
-			for i, r := range rows {
-				out[i] = r.ID
+		ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Wrap(true), s.Align(s.Center), s.Gap(6), s.Width(s.Fill), s.MinWidth(0)).Children(func() {
+			for _, v := range []string{"Healthy", "At risk", "Critical"} {
+				renderFacetPill(healthField.ID(), "Health", v, healthFacets.FacetedValues)
 			}
-			return out
-		}, slices.Equal[[]string])
-		tbl := galleryIDTable(filteredIDs, cols, func(accID string, col int) {
-			var row accountHealthRow
-			for _, r := range filtered.Peek() {
-				if r.ID == accID {
-					row = r
-					break
-				}
+			for _, v := range []string{"Enterprise", "Growth", "Starter"} {
+				renderFacetPill(planField.ID(), "Plan", v, planFacets.FacetedValues)
 			}
-			liveHealth := func() string {
-				for _, a := range accounts.Get() {
-					if a.ID == accID {
-						return a.Health
+		})
+
+		ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Wrap(true), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Width(s.Fill), s.MinWidth(0), s.Gap(8)).Children(func() {
+			ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Wrap(true), s.Align(s.Center), s.Gap(8), s.MinWidth(0)).Children(func() {
+				ui.Text(func() string {
+					n := tbl.Selected().Len()
+					if n == 0 {
+						return "No accounts selected"
 					}
+					return fmt.Sprintf("%d selected", n)
+				}).BaseStyle(s.FontSize(kit.TypeScale.XS), s.FontFeatures("tnum")).
+					Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
+				kit.Button(func() string {
+					if tbl.PageSelection() == table.All {
+						return "Clear page"
+					}
+					return "Select page"
+				}, kit.ButtonOptions{
+					Variant:  kit.Secondary,
+					Size:     kit.Small,
+					Override: kit.Override{Style: []s.Attr{s.MinHeight(28), s.Height(28), s.Padding(0, 10), s.Radius(8)}},
+				}).Disabled(func() bool { return len(tbl.Rows()) == 0 }).OnClick(func() {
+					tbl.SelectPage(tbl.PageSelection() != table.All)
+				})
+				kit.Button(func() string {
+					if tbl.FilteredSelection() == table.All {
+						return "Deselect matching"
+					}
+					return "Select matching"
+				}, kit.ButtonOptions{
+					Variant:  kit.Ghost,
+					Size:     kit.Small,
+					Override: kit.Override{Style: []s.Attr{s.MinHeight(28), s.Height(28), s.Padding(0, 10), s.Radius(8)}},
+				}).Disabled(func() bool { return tbl.Total() == 0 }).OnClick(func() {
+					tbl.SelectFiltered(tbl.FilteredSelection() != table.All)
+				})
+			})
+
+			ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Wrap(true), s.Align(s.Center), s.Gap(6), s.MinWidth(0)).Children(func() {
+				kit.Button(func() string {
+					if pinnedAccount.Get() {
+						return "Unpin account"
+					}
+					return "Pin account"
+				}, kit.ButtonOptions{
+					Variant:  kit.Secondary,
+					Size:     kit.Small,
+					Override: kit.Override{Style: []s.Attr{s.MinHeight(28), s.Height(28), s.Padding(0, 10), s.Radius(8)}},
+				}).OnClick(func() {
+					next := !pinnedAccount.Peek()
+					pinnedAccount.Set(next)
+					if next {
+						tbl.SetPin(accountField, table.Left)
+					} else {
+						tbl.SetPin(accountField, table.Unpinned)
+					}
+				})
+				kit.Button(func() string {
+					if showRenewal.Get() {
+						return "Hide renewal"
+					}
+					return "Show renewal"
+				}, kit.ButtonOptions{
+					Variant:  kit.Secondary,
+					Size:     kit.Small,
+					Override: kit.Override{Style: []s.Attr{s.MinHeight(28), s.Height(28), s.Padding(0, 10), s.Radius(8)}},
+				}).OnClick(func() {
+					next := !showRenewal.Peek()
+					showRenewal.Set(next)
+					tbl.SetVisible(renewalCol, next)
+				})
+				kit.Button("Reset widths", kit.ButtonOptions{
+					Variant:  kit.Ghost,
+					Size:     kit.Small,
+					Override: kit.Override{Style: []s.Attr{s.MinHeight(28), s.Height(28), s.Padding(0, 10), s.Radius(8)}},
+				}).OnClick(func() {
+					tbl.SetWidth(accountField, 0)
+					tbl.SetWidth(planField, 96)
+					tbl.SetWidth(seatsCol, 90)
+					tbl.SetWidth(healthField, 96)
+					tbl.SetWidth(renewalCol, 76)
+					tbl.SetWidth(actionCol, 96)
+				})
+			})
+		})
+
+		ui.DynamicOn(tbl.ColumnsVersion().Get, func(uint64) {
+			tblEl := stacktable.DataTable(tbl, func(row table.Row[accountHealthRow], colID string) {
+				r, ok := row.Original()
+				if !ok {
+					return
 				}
-				return row.Health
-			}
-			switch col {
-			case 0:
-				ui.Text(row.Name).BaseStyle(s.FontSize(kit.TypeScale.SM), s.FontWeight(kit.TypeScale.LabelWeight), s.SingleLine(true)).
-					Style(s.TextColor(func() s.Color { return tokens().Foreground }))
-			case 1:
-				ui.Text(row.Plan).BaseStyle(s.FontSize(kit.TypeScale.SM)).
-					Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
-			case 2:
-				ui.Text(row.Seats).BaseStyle(s.FontSize(kit.TypeScale.XS), s.FontFeatures("tnum")).
-					Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
-			case 3:
-				galleryKeyedView(liveHealth, func(h string) {
+				switch colID {
+				case accountField.ID():
+					ui.Text(r.Name).BaseStyle(s.FontSize(kit.TypeScale.SM), s.FontWeight(kit.TypeScale.LabelWeight), s.SingleLine(true)).
+						Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+				case planField.ID():
+					ui.Text(r.Plan).BaseStyle(s.FontSize(kit.TypeScale.SM)).
+						Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
+				case seatsCol.ID():
+					ui.Text(r.Seats).BaseStyle(s.FontSize(kit.TypeScale.XS), s.FontFeatures("tnum")).
+						Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
+				case healthField.ID():
 					tone := kit.BadgeSuccess
-					if h == "At risk" {
+					if r.Health == "At risk" {
 						tone = kit.BadgeWarning
-					} else if h == "Critical" {
+					} else if r.Health == "Critical" {
 						tone = kit.BadgeDanger
 					}
-					kit.BadgeWith(h, kit.BadgeOptions{Tone: tone, Size: kit.Small, Pill: true})
-				})
-			case 4:
-				ui.Text(row.Renewal).BaseStyle(s.FontSize(kit.TypeScale.XS), s.FontFeatures("tnum")).
-					Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
-			case 5:
-				kit.Button("Review", kit.ButtonOptions{
-					Variant: kit.Ghost,
-					Size:    kit.Small,
-					Override: kit.Override{
-						Style: []s.Attr{s.MinHeight(26), s.Height(26), s.Padding(0, 8), s.Radius(8)},
-					},
-				}).Label("Review " + row.Name).OnClick(func() {
-					reviewAccountID.Set(row.ID)
-					reviewDrawerOpen.Set(true)
-				})
-			}
-		}, kit.TableOptions{
-			Label:     "Account health directory",
-			RowHeight: 44,
-			Style:     []s.Attr{s.Width(s.Fill), s.Height(250)},
-			Empty: func() {
-				kit.EmptyState("No matching accounts", kit.NoticeOptions{
-					Description: "Clear active filters to view all customer accounts.",
-					Override: kit.Override{Trailing: func() {
-						kit.Button("Clear filters", kit.ButtonOptions{Size: kit.Small}).OnClick(func() {
-							query.Set("")
-							filters.Set(nil)
-						})
-					}},
-				})
-			},
+					kit.BadgeWith(r.Health, kit.BadgeOptions{Tone: tone, Size: kit.Small, Pill: true})
+				case renewalCol.ID():
+					ui.Text(r.Renewal).BaseStyle(s.FontSize(kit.TypeScale.XS), s.FontFeatures("tnum")).
+						Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+				case actionCol.ID():
+					kit.Button("Review", kit.ButtonOptions{
+						Variant: kit.Ghost,
+						Size:    kit.Small,
+						Override: kit.Override{
+							Style: []s.Attr{s.MinHeight(26), s.Height(26), s.Padding(0, 8), s.Radius(8)},
+						},
+					}).Label("Review " + r.Name).OnClick(func() {
+						reviewAccountID.Set(r.ID)
+						reviewDrawerOpen.Set(true)
+					})
+				}
+			}, kit.TableOptions{
+				Label:     "Account health directory",
+				RowHeight: 44,
+				Style:     []s.Attr{s.Width(s.Fill), s.Height(250)},
+				Empty: func() {
+					kit.EmptyState("No matching accounts", kit.NoticeOptions{
+						Description: "Clear active filters to view all customer accounts.",
+						Override: kit.Override{Trailing: func() {
+							kit.Button("Clear filters", kit.ButtonOptions{Size: kit.Small}).OnClick(func() {
+								query.Set("")
+								filters.Set(nil)
+							})
+						}},
+					})
+				},
+			})
+			tblEl.RowLabel(func(r table.Row[accountHealthRow]) string {
+				if item, ok := r.Original(); ok {
+					return item.Name
+				}
+				return r.ID()
+			})
 		})
-		tbl.Sort(sortOrder)
+
+		ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Width(s.Fill), s.Wrap(true), s.Gap(8)).Children(func() {
+			ui.Text(func() string {
+				tot := tbl.Total()
+				if tot == 0 {
+					return "0 accounts"
+				}
+				start := tbl.PageIndex()*tbl.PageSize() + 1
+				end := start + len(tbl.Rows()) - 1
+				return fmt.Sprintf("Showing %d–%d of %d", start, end, tot)
+			}).BaseStyle(s.FontSize(kit.TypeScale.XS), s.FontFeatures("tnum")).
+				Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+			stacktable.Pagination(tbl, kit.PaginationOptions{Label: "Account health pages"})
+		})
 
 		kit.Drawer(reviewDrawerOpen, kit.ModalOptions{
 			Title: "Account health review",
@@ -1816,7 +1982,8 @@ kit.LineChart(points, series, kit.LineChartOptions{Title: "Throughput", Height: 
 			},
 			Code: `kit.DonutChart(slices, kit.DonutChartOptions{Title: "Account health", TotalLabel: "Accounts"})
 kit.FilterToolbar(filters, kit.FilterToolbarOptions{Query: query, Fields: fields})
-kit.DataTable(filtered, keyFn, cols, cellFn, kit.TableOptions{Label: "Accounts"})`,
+stacktable.DataTable(tbl, cellFn, kit.TableOptions{Label: "Account health directory"})
+stacktable.Pagination(tbl, kit.PaginationOptions{Label: "Account health pages"})`,
 			Preview: func(_ int) { renderAccountHealthBlock() },
 		},
 		{
