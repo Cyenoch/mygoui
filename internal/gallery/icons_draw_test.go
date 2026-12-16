@@ -210,7 +210,7 @@ func (s *visualStub) handle(ctx context.Context, endpoint string, _ int) (webRes
 
 func mountAllDraw(text *ui.Memo[textResults]) *iconStudio {
 	store := desktopIcons.openStore()
-	g := &galleryState{iconID: ui.NewSignal(""), iconQuery: ui.NewSignal("")}
+	g := &galleryState{iconID: ui.NewSignal(""), iconQuery: ui.NewSignal(""), stack: newStackServices(stackServicesOptions{memoryPrefs: true})}
 	v := &iconStudio{iconIndex: desktopIcons, iconStore: store, window: ui.Current(), state: g, panel: ui.NewSignal(drawIcons)}
 	v.setupShapes()
 	if text == nil {
@@ -225,6 +225,177 @@ func settleFrames(tt *ui.Tester, n int) {
 		synctest.Wait()
 		tt.Frame()
 	}
+}
+
+func TestDrawHistory(t *testing.T) {
+	var b iconmatch.Board
+	dot := func(x int) {
+		p := iconmatch.Point{X: x, Y: 12}
+		b.Begin(p, 2, false)
+		b.End(p)
+	}
+	dot(10)
+	first := b.Pixels
+	dot(20)
+	second := b.Pixels
+	b.Undo()
+	if b.Pixels != first {
+		t.Fatal("undo lost the first stroke")
+	}
+	b.Begin(iconmatch.Point{X: 30, Y: 30}, 2, false)
+	b.Move(iconmatch.Point{X: 60, Y: 60})
+	b.Cancel()
+	if b.Pixels != first {
+		t.Fatal("cancel kept preview ink")
+	}
+	b.Redo()
+	if b.Pixels != second {
+		t.Fatal("cancel lost the redo branch")
+	}
+	b.Undo()
+	dot(40)
+	branch := b.Pixels
+	b.Redo()
+	if b.Pixels != branch || branch == second {
+		t.Fatal("new stroke did not replace the redo branch")
+	}
+	base := iconmatch.Raster{255}
+	b.Import(base)
+	b.Clear()
+	b.Undo()
+	if b.Pixels != base {
+		t.Fatal("undo clear lost imported image")
+	}
+	b.Undo()
+	if b.Pixels != branch {
+		t.Fatal("undo import lost the prior drawing")
+	}
+	b.Redo()
+	if b.Pixels != base {
+		t.Fatal("redo import lost its pixels")
+	}
+	b.Redo()
+	if b.Pixels != (iconmatch.Raster{}) {
+		t.Fatal("redo clear left ink")
+	}
+}
+
+func TestDrawHistoryLimit(t *testing.T) {
+	var b iconmatch.Board
+	var want iconmatch.Raster
+	const strokes = 140
+	for i := range strokes {
+		p := iconmatch.Point{X: i % iconmatch.Side, Y: i / iconmatch.Side}
+		b.Begin(p, 0, false)
+		b.End(p)
+		want[i] = 255
+	}
+	for i := strokes - 1; i >= strokes-128; i-- {
+		b.Undo()
+		want[i] = 0
+		if b.Pixels != want {
+			t.Fatalf("undo to stroke %d lost pixels", i)
+		}
+	}
+	b.Undo()
+	if b.Pixels != want || b.CanUndoSignal().Peek() {
+		t.Fatal("undo went past retained baseline")
+	}
+	for i := strokes - 128; i < strokes; i++ {
+		b.Redo()
+		want[i] = 255
+		if b.Pixels != want {
+			t.Fatalf("redo stroke %d lost pixels", i+1)
+		}
+	}
+}
+
+func BenchmarkDrawHistory128(b *testing.B) {
+	b.ReportAllocs()
+	for b.Loop() {
+		var board iconmatch.Board
+		for i := range 128 {
+			p := iconmatch.Point{X: i % iconmatch.Side, Y: i / iconmatch.Side}
+			board.Begin(p, 1, false)
+			board.End(p)
+		}
+		for range 128 {
+			board.Undo()
+		}
+		for range 128 {
+			board.Redo()
+		}
+	}
+}
+
+func TestDrawHistoryControls(t *testing.T) {
+	var v *iconStudio
+	var aborts, locals, searches int
+	mounted := ui.NewSignal(true)
+	tt := ui.NewTester(func() {
+		v = &iconStudio{window: ui.Current()}
+		ui.Show(mounted.Get, func() {
+			v.sketchPad(func() bool { return true }, sketchCallbacks{
+				onAbort:  func() { aborts++ },
+				onLocal:  func() { locals++ },
+				onRemote: func() { searches++ },
+			}, func() {}, nil)
+		})
+	}, 320, 700)
+	defer tt.Close()
+	tt.Frame()
+	control := func(label string, enabled bool) ui.Rect {
+		t.Helper()
+		button, ok := tt.AccessNamed(label)
+		if !ok || button.Disabled == enabled || button.Offscreen {
+			t.Fatalf("expected visible %s enabled=%v, got %+v", label, enabled, button)
+		}
+		return button.Bounds
+	}
+	undo := control("Undo stroke", false)
+	redo := control("Redo stroke", false)
+	pad, ok := tt.Find("Drawing canvas")
+	if !ok {
+		t.Fatal("missing drawing canvas")
+	}
+	p := pad.Center()
+	q := ui.Point{X: p.X + 40, Y: p.Y + 40}
+	tt.Press(p, 0)
+	tt.Release(p)
+	first := v.board.Pixels
+	tt.Press(q, 0)
+	tt.Key(ui.Cmd, ui.KeyZ)
+	tt.Release(q)
+	if v.board.Pixels != first || v.board.Drawing() {
+		t.Fatal("undo during a stroke must discard just the preview")
+	}
+	if control("Undo stroke", true) != undo {
+		t.Fatal("undo moved after drawing")
+	}
+	tt.Press(q, 0)
+	tt.Release(q)
+	second := v.board.Pixels
+	tt.Key(ui.Cmd, ui.KeyZ)
+	if v.board.Pixels != first || control("Redo stroke", true) != redo {
+		t.Fatal("undo failed or moved the redo control")
+	}
+	tt.Press(q, 0)
+	tt.CancelPress()
+	tt.Advance(310 * time.Millisecond)
+	if searches != 1 || v.board.Pixels != first {
+		t.Fatal("cancel did not settle on the previous drawing")
+	}
+	aborts, locals = 0, 0
+	if err := tt.Click("Redo stroke"); err != nil {
+		t.Fatal(err)
+	}
+	if v.board.Pixels != second || aborts != 1 || locals != 1 || searches != 1 || tt.Timers() != 1 {
+		t.Fatalf("redo must interrupt, refresh and debounce once: aborts=%d locals=%d searches=%d timers=%d", aborts, locals, searches, tt.Timers())
+	}
+	control("Redo stroke", false)
+	mounted.Set(false)
+	tt.Frame()
+	assertCleanDiagnostics(t, tt)
 }
 
 func TestLocalDrawThrottleAndFlush(t *testing.T) {
@@ -294,6 +465,16 @@ func TestLocalDrawThrottleAndFlush(t *testing.T) {
 		}
 		if tt.Timers() != 0 {
 			t.Fatalf("expected 0 timers after pointerup flush, got %d", tt.Timers())
+		}
+
+		// A quick second tap shares the cooldown started by the previous flush.
+		tt.Press(pad.Center(), 0)
+		if localCalls != 3 {
+			t.Fatal("second press bypassed the cross-stroke cooldown")
+		}
+		tt.Release(pad.Center())
+		if localCalls != 4 || tt.Timers() != 0 {
+			t.Fatalf("tap should flush once, got calls=%d timers=%d", localCalls, tt.Timers())
 		}
 	})
 }
@@ -592,7 +773,7 @@ func TestDrawUnmountAndCollectionSwitchCleanup(t *testing.T) {
 					if s != overview {
 						return
 					}
-					g := &galleryState{iconID: ui.NewSignal(""), iconQuery: ui.NewSignal(""), iconScope: scope}
+					g := &galleryState{iconID: ui.NewSignal(""), iconQuery: ui.NewSignal(""), iconScope: scope, stack: newStackServices(stackServicesOptions{memoryPrefs: true})}
 					v := &iconStudio{iconIndex: desktopIcons, iconStore: store, window: ui.Current(), state: g, panel: ui.NewSignal(drawIcons)}
 					v.setupShapes()
 					text := ui.NewMemoFunc(func() textResults { return textResults{phase: cold} }, nil)
@@ -845,7 +1026,8 @@ func TestAllDrawSearchDoesNotFlashStaleKeys(t *testing.T) {
 
 	synctest.Test(t, func(t *testing.T) {
 		stub.initChannels()
-		tt := ui.NewTester(func() { mountAllDraw(nil) }, 900, 700)
+		var v *iconStudio
+		tt := ui.NewTester(func() { v = mountAllDraw(nil) }, 900, 700)
 		defer tt.Close()
 
 		settleFrames(tt, 8)
@@ -868,7 +1050,8 @@ func TestAllDrawSearchDoesNotFlashStaleKeys(t *testing.T) {
 			t.Fatal("expected discarded stale keys to remain hidden")
 		}
 
-		// Start a second search with shards blocked: must NOT flash discarded stale keys during fetching.
+		// Drop successful in-memory shards too, so the second search cannot publish fresh hits yet.
+		v.state.stack.queries.EvictUnused()
 		stub.mu.Lock()
 		stub.failShardOne = false
 		stub.shardBlocked = true

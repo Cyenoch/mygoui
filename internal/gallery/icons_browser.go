@@ -28,6 +28,7 @@ func (v *iconStudio) browser() {
 	ids := ui.NewMemoFunc(func() []string { return v.results.Get().ids }, slices.Equal)
 	identity := func(id string) string { return id }
 	label := func(id string) string { return v.item(id).Name }
+	focus := v.sel.BindFocus("__unfocused__")
 
 	ui.DynamicOn(func() mode { return mode{v.view.Get(), v.selecting()} }, func(m mode) {
 		mounted := map[string]ui.Element{}
@@ -48,14 +49,14 @@ func (v *iconStudio) browser() {
 				var tapped []string
 				el.OnPointer(func(ev ui.PointerEvent) {
 					if ev.Kind == ui.PointerPress && ev.Mods == 0 && v.window.Size().Get().Width < 600 {
-						tapped = toggleID(v.chosen.PeekKeys(), id)
+						tapped = toggleID(v.sel.Set().PeekKeys(), id)
 					} else if ev.Kind == ui.PointerPress || ev.Kind == ui.PointerCancel {
 						tapped = nil
 					}
 				})
 				el.OnClick(func() {
 					if tapped != nil {
-						v.chosen.Replace(tapped...)
+						v.sel.Replace(tapped...)
 						tapped = nil
 					}
 				})
@@ -63,27 +64,29 @@ func (v *iconStudio) browser() {
 			v.cell(v.item(id), row, m.view)
 		}
 		if m.view == "List" {
-			list := ui.List(ids, identity, cell).RowHeight(64).Select(v.cursor).RowLabel(label).OnActivate(open)
+			list := ui.List(ids, identity, cell).RowHeight(64).Select(focus).RowLabel(label).OnActivate(open)
 			if m.many {
-				list.SelectMany(v.chosen)
+				list.SelectMany(v.sel.Set())
 			}
 			v.grid, scroll = list.Element, list.ScrollTo
 		} else {
-			grid := ui.GridView(ids, identity, cell).CellSize(104, 96).Select(v.cursor).ItemLabel(label).OnActivate(open).Style(s.Gap(6))
+			grid := ui.GridView(ids, identity, cell).CellSize(104, 96).Select(focus).ItemLabel(label).OnActivate(open).Style(s.Gap(6))
 			if m.view == "Compact" {
 				grid.CellSize(64, 64)
 			}
 			if m.many {
-				grid.SelectMany(v.chosen)
+				grid.SelectMany(v.sel.Set())
 			}
 			v.grid, scroll = grid.Element, grid.ScrollTo
 		}
 		grid := v.grid
 		iconScrollFade(grid, false)
 		grid.Label(v.title()+" icon grid").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).OnKey(func(k ui.KeyEvent) bool {
-			if k.Key == ui.KeyC && (k.Mods == ui.Cmd || k.Mods == ui.Ctrl) && v.cursor.Get() != "" {
-				v.copyGo(v.item(v.cursor.Get()))
-				return true
+			if k.Key == ui.KeyC && (k.Mods == ui.Cmd || k.Mods == ui.Ctrl) {
+				if id, ok := v.sel.Focused(); ok && id != "" {
+					v.copyGo(v.item(id))
+					return true
+				}
 			}
 			return false
 		})

@@ -14,12 +14,10 @@ import (
 
 func collectionOverview(g *galleryState, store iconStore, builtin *iconIndex, semantic *ui.Signal[*semanticIndex]) {
 	w := ui.Current()
-	directory, start := iconLoader()
+	directory, retry := iconLoader(g.stack.queries, overview)
 	v := &iconStudio{iconIndex: builtin, iconStore: store, state: g, window: w, panel: ui.NewSignal(browseIcons)}
 	v.setupShapes()
 	v.startShapes()
-	retry := func() { start(overview, "", 0) }
-	ui.OnCleanup(w.After(0, retry))
 	ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Padding(16), s.Gap(14)).Children(func() {
 		ui.Row().Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Width(s.Fill), s.Gap(12), s.Wrap(true)).Children(func() {
 			ui.Text("All Collections").Style(s.FontSize(23), s.FontWeight(650))

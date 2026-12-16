@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/Cyenoch/mygoicons/lucide"
+	"github.com/Cyenoch/mygostack/selection"
 	kit "github.com/Cyenoch/mygoui"
 	"github.com/Cyenoch/mygoui/internal/gallery/iconmatch"
 	"github.com/Cyenoch/mygoui/internal/iconcatalog"
@@ -29,9 +30,9 @@ type iconStudio struct {
 	window             *ui.Context
 	tokens             func() kit.Tokens
 	results            *ui.Memo[iconResults]
-	scope, cursor      *ui.Signal[string]
+	scope              *ui.Signal[string]
 	panel              *ui.Signal[iconPanel]
-	chosen             *ui.Set[string]
+	sel                *selection.Model[string]
 	size, zoom         *ui.Signal[float64]
 	stroke, background *ui.Signal[string]
 	color              *ui.Signal[s.Color]
@@ -42,14 +43,28 @@ type iconStudio struct {
 	grid               ui.Element
 	firstVisible       func() string
 	anchor             string
-	board              iconmatch.Board
+	board              *iconmatch.Board
 	edits              *ui.Signal[int]
 	shapes             *ui.Signal[shapeState]
 	startShapes        func()
 	pauseShapes        func()
 }
 
+// A collection keeps its panel and drawing across index revisions.
+type iconGridSession struct {
+	panel *ui.Signal[iconPanel]
+	board iconmatch.Board
+}
+
+func newIconGridSession() *iconGridSession {
+	return &iconGridSession{panel: ui.NewSignal(browseIcons)}
+}
+
 func renderIconGrid(g *galleryState, c *iconIndex, store iconStore, semantic *ui.Signal[*semanticIndex]) {
+	newIconGridSession().render(g, c, store, semantic)
+}
+
+func (session *iconGridSession) render(g *galleryState, c *iconIndex, store iconStore, semantic *ui.Signal[*semanticIndex]) {
 	w := ui.Current()
 	width := "2"
 	if c.pack != nil {
@@ -57,8 +72,13 @@ func renderIconGrid(g *galleryState, c *iconIndex, store iconStore, semantic *ui
 	}
 	v := &iconStudio{
 		iconIndex: c, iconStore: store, state: g, window: w, tokens: kit.CurrentTokens(),
-		scope: ui.NewSignal("All"), cursor: ui.NewSignal(""),
-		panel: ui.NewSignal(browseIcons), chosen: ui.NewSet[string](),
+		scope: ui.NewSignal("All"),
+		panel: session.panel, board: &session.board,
+		sel: selection.New[string](selection.Options{
+			Mode:        selection.Multiple,
+			Prune:       selection.PruneMissing,
+			FocusRepair: selection.RepairClear,
+		}),
 		size: ui.NewSignal(26.0), zoom: ui.NewSignal(112.0),
 		stroke: ui.NewSignal(width), color: ui.NewSignal(s.Color{}),
 		angle: ui.NewSignal(0), x: ui.NewSignal(1), y: ui.NewSignal(1),
@@ -85,13 +105,8 @@ func renderIconGrid(g *galleryState, c *iconIndex, store iconStore, semantic *ui
 	v.setupShapes()
 	phone := func() bool { return w.Size().Get().Width < 600 }
 	wide := func() bool { return w.Size().Get().Width >= 1100 }
-	ui.WatchFunc(func() []string { return v.results.Get().ids }, func(ids, prev []string) {
-		if prev != nil {
-			v.chosen.Clear()
-			if !slices.Contains(ids, v.cursor.Peek()) {
-				v.cursor.Set("")
-			}
-		}
+	ui.WatchFunc(func() []string { return v.results.Get().ids }, func(ids, _ []string) {
+		v.sel.Reset(ids)
 	}, slices.Equal)
 	filters, bag := ui.NewSignal(false), ui.NewSignal(false)
 	ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
@@ -120,12 +135,10 @@ func renderIconGrid(g *galleryState, c *iconIndex, store iconStore, semantic *ui
 			})
 			ui.Show(v.sketching, v.drawPanel)
 			ui.Show(v.selecting, func() {
-				kit.Button(func() string { return fmt.Sprintf("Add %d to Bag", v.chosen.Len()) }, kit.ButtonOptions{}).Style(s.Height(44)).OnClick(func() {
+				kit.Button(func() string { return fmt.Sprintf("Add %d to Bag", v.sel.Count()) }, kit.ButtonOptions{}).Style(s.Height(44)).OnClick(func() {
 					var selected []string
-					for _, id := range v.results.Get().ids {
-						if v.chosen.PeekHas(id) {
-							selected = append(selected, v.prefix+":"+id)
-						}
+					for _, id := range v.sel.SelectedInOrder() {
+						selected = append(selected, v.prefix+":"+id)
 					}
 					v.bag.Set(appendIDs(v.bag.Get(), selected...))
 					v.setPanel(browseIcons)
@@ -144,7 +157,7 @@ func renderIconGrid(g *galleryState, c *iconIndex, store iconStore, semantic *ui
 	ui.Watch(g.iconID.Get, func(id, prev string) {
 		if id != "" && v.state.iconScope.Peek() == c.routeScope() {
 			filters.Set(false)
-			v.cursor.Set(id)
+			v.sel.Focus(id)
 			v.remember(id)
 		} else if prev != "" && v.grid.Valid() {
 			v.grid.Focus()
@@ -194,7 +207,7 @@ func renderIconGrid(g *galleryState, c *iconIndex, store iconStore, semantic *ui
 }
 
 func (v *iconStudio) keepPosition() {
-	v.anchor = v.cursor.Peek()
+	v.anchor, _ = v.sel.Focused()
 	if v.anchor == "" && v.grid.Valid() {
 		v.anchor = v.firstVisible()
 	}
@@ -207,7 +220,7 @@ func (v *iconStudio) sketching() bool { return v.panel.Get() == drawIcons }
 func (v *iconStudio) setPanel(next iconPanel) {
 	if next == selectIcons || v.selecting() {
 		v.keepPosition()
-		v.chosen.Clear()
+		v.sel.Clear()
 	}
 	if next == selectIcons {
 		v.state.iconID.Set("")

@@ -110,7 +110,7 @@ func collectionButton(g *galleryState) {
 }
 func iconWorkspace(g *galleryState, builtin *iconIndex) {
 	store := builtin.openStore()
-	semantic := semanticResource(g.iconQuery)
+	semantic := semanticResource(g.stack.queries, g.iconQuery)
 	ui.DynamicOn(g.iconScope.Get, func(scope string) {
 		switch scope {
 		case "":
@@ -130,22 +130,28 @@ func iconWorkspace(g *galleryState, builtin *iconIndex) {
 		case overview:
 			collectionOverview(g, store, builtin, semantic)
 		default:
-			state, start := iconLoader()
-			retry := func() { start(scope, "", 0) }
-			ui.OnCleanup(ui.Current().After(0, retry))
-			ui.DynamicOn(state.Get, func(st loadState) {
+			state, retry := iconLoader(g.stack.queries, scope)
+			ui.Dynamic(func() {
+				st := state.Get()
+				if st.data == nil {
+					collectionButton(g)
+				}
 				switch st.phase {
 				case reading, fetching, cold:
-					collectionButton(g)
 					kit.EmptyState("Loading "+scope+"…", kit.NoticeOptions{})
-				case failed:
-					collectionButton(g)
+				case failed, stale:
 					loadError(st.err, retry)
-				case refreshing, stale, ready:
-					if st.phase == stale {
-						loadError(st.err, retry)
-					}
-					renderIconGrid(g, st.data.index, store, semantic)
+				}
+			})
+			session := newIconGridSession()
+			ui.DynamicOn(func() string {
+				if data := state.Get().data; data != nil {
+					return data.index.digest
+				}
+				return ""
+			}, func(digest string) {
+				if digest != "" {
+					session.render(g, state.Peek().data.index, store, semantic)
 				}
 			})
 		}

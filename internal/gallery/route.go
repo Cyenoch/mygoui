@@ -3,10 +3,10 @@ package gallery
 import (
 	"net/url"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 
+	"github.com/Cyenoch/mygostack/router"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -26,6 +26,26 @@ func parseKey(s string) (IconKey, bool) {
 	return IconKey{p, id}, validPrefix(p) && validID(id)
 }
 
+type iconSearch struct {
+	query string
+	cats  string
+}
+
+var iconSearchCodec = newIconSearchCodec()
+
+func newIconSearchCodec() router.SearchCodec[iconSearch] {
+	codec := router.Search[iconSearch]().
+		StrNorm("q", func(s *iconSearch) *string { return &s.query }, "", limitQuery).
+		StrCSV("cat", func(s *iconSearch) *string { return &s.cats }, router.CSVOptions{
+			Filter: iconSlug, Sort: true, Dedupe: true,
+		}).
+		WithWriterOptions(router.QueryWriterOptions{PreserveOrder: true, SafeChars: ","})
+	if err := codec.Err(); err != nil {
+		panic(err)
+	}
+	return codec
+}
+
 type route struct{ section, scope, id, query, cats string }
 
 func (r route) hash() string {
@@ -37,15 +57,13 @@ func (r route) hash() string {
 		if r.id != "" {
 			hash += "/" + r.id
 		}
-		var args []string
-		if r.query != "" {
-			args = append(args, "q="+url.QueryEscape(r.query))
-		}
-		if r.cats != "" {
-			args = append(args, "cat="+r.cats)
-		}
-		if len(args) > 0 {
-			hash += "?" + strings.Join(args, "&")
+		if args := iconSearchCodec.EncodeQuery(iconSearch{query: r.query, cats: r.cats}); args != "" {
+			// SafeChars applies to every field, but only category separators are literal.
+			if strings.HasPrefix(args, "q=") {
+				q, _, _ := strings.Cut(args, "&")
+				args = strings.ReplaceAll(q, ",", "%2C") + args[len(q):]
+			}
+			hash += "?" + args
 		}
 		return hash
 	}
@@ -77,10 +95,18 @@ func (c *galleryCatalog) parseHash(hash string) route {
 		section, pages = "Screens", c.AllScreens
 	case "icons":
 		args, err := url.ParseQuery(raw)
+		if err != nil {
+			return fallback
+		}
+		// Gallery links use the first cat parameter, while StrCSV reads all of them.
+		if cats := args["cat"]; len(cats) > 1 {
+			args["cat"] = cats[:1]
+		}
+		search := iconSearchCodec.Decode(router.NewQueryReader(args))
 		scope := ""
-		if rest, ok := strings.CutPrefix(slug, "collections/"); ok && err == nil {
+		if rest, ok := strings.CutPrefix(slug, "collections/"); ok {
 			if rest == "" {
-				return route{section: "Icons", scope: overview, query: limitQuery(args.Get("q"))}
+				return route{section: "Icons", scope: overview, query: search.query}
 			}
 			scope, slug, detail = strings.Cut(rest, "/")
 			if !validPrefix(scope) || detail && !validID(slug) {
@@ -90,7 +116,7 @@ func (c *galleryCatalog) parseHash(hash string) route {
 				scope = ""
 			}
 		}
-		if err != nil || detail && !iconSlug(slug) {
+		if detail && !iconSlug(slug) {
 			return fallback
 		}
 		if c := availableIcons(); scope == "" && detail && c != nil {
@@ -99,10 +125,7 @@ func (c *galleryCatalog) parseHash(hash string) route {
 				return fallback
 			}
 		}
-		cats := strings.Split(args.Get("cat"), ",")
-		cats = slices.DeleteFunc(cats, func(cat string) bool { return !iconSlug(cat) })
-		slices.Sort(cats)
-		return route{section: "Icons", scope: scope, id: slug, query: limitQuery(args.Get("q")), cats: strings.Join(slices.Compact(cats), ",")}
+		return route{section: "Icons", scope: scope, id: slug, query: search.query, cats: search.cats}
 	default:
 		return fallback
 	}

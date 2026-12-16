@@ -1,5 +1,10 @@
 package iconmatch
 
+import (
+	"github.com/Cyenoch/mygostack/history"
+	"github.com/egoist/mygo/ui"
+)
+
 type Point struct{ X, Y int }
 
 type gesture uint8
@@ -9,10 +14,10 @@ const (
 	drawing
 )
 
-// Board keeps a fixed-size raster per edit, independent of pointer frequency.
+// Board draws into a mutable preview and commits only completed edits.
 type Board struct {
 	Pixels    Raster
-	history   []*Raster
+	edits     *history.Stack[*Raster]
 	state     gesture
 	last, pen Point
 	radius    int
@@ -21,39 +26,56 @@ type Board struct {
 
 func (b *Board) Drawing() bool { return b.state == drawing }
 
-func (b *Board) save() {
-	if len(b.history) == 128 {
-		b.history = b.history[1:]
+func (b *Board) timeline() *history.Stack[*Raster] {
+	if b.edits == nil {
+		// Copy pixels at the stack boundary, so growing the timeline moves only pointers.
+		b.edits = history.WithClone(func(src *Raster) *Raster {
+			snapshot := *src
+			return &snapshot
+		}).NewStack(&b.Pixels, history.WithLimit(128))
 	}
-	snapshot := b.Pixels
-	b.history = append(b.history, &snapshot)
+	return b.edits
 }
 
+func (b *Board) CanUndoSignal() ui.Reader[bool] { return b.timeline().CanUndoSignal() }
+func (b *Board) CanRedoSignal() ui.Reader[bool] { return b.timeline().CanRedoSignal() }
+
 func (b *Board) Import(base Raster) {
-	b.Cancel()
-	b.save()
+	b.timeline()
+	b.state = idle
 	b.Pixels = base
+	b.edits.Push(&b.Pixels)
 }
 
 func (b *Board) Clear() { b.Import(Raster{}) }
 
-func (b *Board) Undo() {
+func (b *Board) restore() {
 	b.state = idle
-	if n := len(b.history); n > 0 {
-		b.Pixels = *b.history[n-1]
-		b.history = b.history[:n-1]
+	// Copy the read-only snapshot directly into the preview, avoiding an intermediate clone.
+	b.Pixels = *b.edits.StateSignal().Peek()
+}
+
+func (b *Board) Undo() {
+	if b.Drawing() || b.timeline().Undo() {
+		b.restore()
+	}
+}
+
+func (b *Board) Redo() {
+	if b.timeline().Redo() {
+		b.restore()
 	}
 }
 
 func (b *Board) Cancel() {
-	if b.state == drawing {
-		b.Undo()
+	if b.Drawing() {
+		b.restore()
 	}
 }
 
 func (b *Board) Begin(p Point, radius int, erase bool) {
 	b.Cancel()
-	b.save()
+	b.timeline()
 	b.state = drawing
 	b.radius, b.ink = radius, 255
 	if erase {
@@ -81,6 +103,7 @@ func (b *Board) End(p Point) {
 		b.line(b.last)
 		b.line(p)
 		b.state = idle
+		b.edits.Push(&b.Pixels)
 	}
 }
 

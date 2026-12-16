@@ -2,10 +2,13 @@ package gallery
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/Cyenoch/mygostack/pace"
+	"github.com/Cyenoch/mygostack/query"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -49,7 +52,7 @@ func jointMatches(sketch, text []string) []string {
 func plainQuery(q string) bool { return q != "" && !strings.ContainsAny(q, "!|^$'\\:") }
 
 // The resource belongs to the Icons workspace, not an individual keystroke.
-func semanticResource(query *ui.Signal[string]) *ui.Signal[*semanticIndex] {
+func semanticResource(client *query.Client, input *ui.Signal[string]) *ui.Signal[*semanticIndex] {
 	w := ui.Current()
 	index := ui.NewSignal((*semanticIndex)(nil))
 	ctx, cancel := context.WithCancel(context.Background())
@@ -61,7 +64,7 @@ func semanticResource(query *ui.Signal[string]) *ui.Signal[*semanticIndex] {
 			timer()
 		}
 	})
-	ui.Watch(query.Get, func(q, _ string) {
+	ui.Watch(input.Get, func(q, _ string) {
 		if timer != nil {
 			timer()
 		}
@@ -71,7 +74,7 @@ func semanticResource(query *ui.Signal[string]) *ui.Signal[*semanticIndex] {
 		timer = w.After(200*time.Millisecond, func() {
 			phase = fetching
 			go func() {
-				data, err := remote.loadSemantic(ctx)
+				data, err := loadSemantic(ctx, client)
 				w.Post(func() {
 					if ctx.Err() != nil {
 						return
@@ -134,30 +137,46 @@ type textResults struct {
 	keys  []string
 }
 
+type iconSearchKey struct {
+	Query string
+	Limit int
+}
+
+var onlineSearch = query.Define(query.Spec[iconSearchKey, []IconKey]{
+	Name: "icons.search", Retry: query.NoRetry(),
+	Fetch: func(ctx context.Context, key iconSearchKey) ([]IconKey, error) {
+		hits, err := remote.search(ctx, key.Query, key.Limit)
+		if err != nil {
+			return nil, fmt.Errorf("search: %w", err)
+		}
+		return hits, nil
+	},
+})
+
 func (v *iconStudio) allText(semantic *ui.Signal[*semanticIndex]) *ui.Memo[textResults] {
-	query := ui.NewMemo(func() string { return strings.TrimSpace(v.state.iconQuery.Get()) })
-	search, submit := iconLoader()
-	var stop func()
-	ui.OnCleanup(func() {
-		if stop != nil {
-			stop()
-		}
-	})
+	input := ui.NewMemo(func() string { return strings.TrimSpace(v.state.iconQuery.Get()) })
+	settled := ui.NewSignal("")
+	debounce := pace.UseDebouncer(settled.Set, pace.DebounceOptions{Wait: 250 * time.Millisecond})
 	online := func(q string) bool { return q != "" && strings.IndexFunc(q, func(r rune) bool { return r > 127 }) < 0 }
-	ui.Watch(query.Get, func(q, _ string) {
-		if stop != nil {
-			stop()
-		}
+	ui.Watch(input.Get, func(q, _ string) {
+		settled.Set("")
 		if online(q) {
-			stop = v.window.After(250*time.Millisecond, func() { submit(q, q, 128) })
+			debounce.Trigger(q)
+		} else {
+			debounce.Cancel()
 		}
 	})
-	ui.Show(func() bool { st := search.Get(); return st.phase == failed && st.key == query.Get() }, func() {
-		st := search.Peek()
-		loadError(st.err, func() { submit(st.key, st.key, 128) })
+	search := query.UseConditional(v.state.stack.queries, onlineSearch, func() (iconSearchKey, bool) {
+		q := settled.Get()
+		return iconSearchKey{Query: q, Limit: 128}, q != "" && q == input.Get()
+	})
+	ui.Dynamic(func() {
+		if _, err := iconStatus(search); err != nil {
+			loadError(err, search.Refetch)
+		}
 	})
 	return ui.NewMemoFunc(func() textResults {
-		q := query.Get()
+		q := input.Get()
 		if q == "" {
 			return textResults{phase: cold}
 		}
@@ -169,15 +188,9 @@ func (v *iconStudio) allText(semantic *ui.Signal[*semanticIndex]) *ui.Memo[textR
 		var api []string
 		phase := ready
 		if online(q) {
-			phase = fetching
-			st := search.Get()
-			if st.key == q {
-				phase = st.phase
-				if st.data != nil {
-					for _, k := range st.data.hits {
-						api = append(api, k.String())
-					}
-				}
+			phase, _ = iconStatus(search)
+			for _, k := range search.Data() {
+				api = append(api, k.String())
 			}
 		}
 		for _, list := range [][]string{dense, api} {

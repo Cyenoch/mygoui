@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"time"
 
+	"github.com/Cyenoch/mygostack/query"
 	"github.com/Cyenoch/mygoui/internal/gallery/iconsearch"
 )
 
@@ -56,10 +57,41 @@ func (api *iconAPI) manifest(ctx context.Context, key string, force bool, decode
 	return cacheDownload(ctx, key, r.body)
 }
 
+type shardKey struct{ Path, Digest string }
+
+var shardDef = query.Define(query.Spec[shardKey, []byte]{
+	Name: "icons.shard", StaleTime: 24 * time.Hour, GCTime: 15 * time.Second, Retry: query.NoRetry(),
+	Fetch: func(ctx context.Context, key shardKey) ([]byte, error) {
+		return remote.asset(ctx, key.Path, key.Digest)
+	},
+})
+
+func verifiedShard(b []byte, digest string) bool {
+	return len(b) > 0 && fmt.Sprintf("%x", sha256.Sum256(b)) == digest
+}
+
+func cachedShard(digest string) []byte {
+	b, _, err := cached("asset." + digest)
+	if err != nil || !verifiedShard(b, digest) {
+		return nil
+	}
+	return b
+}
+
+// Callers borrow immutable bytes. Each probe owns its own scan and ranking scratch.
+func ensureShard(ctx context.Context, client *query.Client, path, digest string) ([]byte, error) {
+	b, err := client.Ensure(ctx, shardDef, shardKey{path, digest})
+	// Offline misses skip Fetch entirely, including the persistent cache read.
+	if errors.Is(err, query.ErrOffline) {
+		if disk := cachedShard(digest); disk != nil {
+			return disk, ctx.Err()
+		}
+	}
+	return b, err
+}
+
 func (api *iconAPI) asset(ctx context.Context, path, digest string) ([]byte, error) {
-	key := "asset." + digest
-	valid := func(b []byte) bool { return len(b) > 0 && fmt.Sprintf("%x", sha256.Sum256(b)) == digest }
-	if b, _, err := cached(key); err == nil && valid(b) {
+	if b := cachedShard(digest); b != nil {
 		return b, ctx.Err()
 	}
 	if err := ctx.Err(); err != nil {
@@ -76,10 +108,10 @@ func (api *iconAPI) asset(ctx context.Context, path, digest string) ([]byte, err
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	if !valid(r.body) {
+	if !verifiedShard(r.body, digest) {
 		return nil, fmt.Errorf("%s: SHA-256 mismatch: %w", path, changedIndex)
 	}
-	if err := cacheDownload(ctx, key, r.body); err != nil {
+	if err := cacheDownload(ctx, "asset."+digest, r.body); err != nil {
 		return nil, err
 	}
 	return r.body, nil
@@ -124,14 +156,14 @@ func (v *visualIndex) decodeManifest(b []byte) error {
 	return nil
 }
 
-func (api *iconAPI) loadVisual(ctx context.Context, force bool) (*visualIndex, error) {
+func loadVisual(ctx context.Context, client *query.Client, force bool) (*visualIndex, error) {
 	v := new(visualIndex)
-	if err := api.manifest(ctx, sketchManifest, force, v.decodeManifest); err != nil {
+	if err := remote.manifest(ctx, sketchManifest, force, v.decodeManifest); err != nil {
 		return nil, err
 	}
-	err := v.loadModel(ctx, api)
+	err := v.loadModel(ctx, client)
 	if !force && errors.Is(err, changedIndex) {
-		return api.loadVisual(ctx, true)
+		return loadVisual(ctx, client, true)
 	}
 	if err != nil {
 		return nil, err
@@ -139,8 +171,8 @@ func (api *iconAPI) loadVisual(ctx context.Context, force bool) (*visualIndex, e
 	return v, nil
 }
 
-func (v *visualIndex) loadModel(ctx context.Context, api *iconAPI) error {
-	b, err := api.asset(ctx, "v2/"+v.ModelFile, v.ModelSHA256)
+func (v *visualIndex) loadModel(ctx context.Context, client *query.Client) error {
+	b, err := ensureShard(ctx, client, "v2/"+v.ModelFile, v.ModelSHA256)
 	if err != nil {
 		return err
 	}
@@ -148,7 +180,7 @@ func (v *visualIndex) loadModel(ctx context.Context, api *iconAPI) error {
 	if err != nil {
 		return err
 	}
-	b, err = api.asset(ctx, "v2/"+v.CentroidsFile, v.CentroidsSHA256)
+	b, err = ensureShard(ctx, client, "v2/"+v.CentroidsFile, v.CentroidsSHA256)
 	if err != nil {
 		return err
 	}
@@ -189,21 +221,23 @@ func (m *semanticFiles) decodeManifest(b []byte) error {
 	return nil
 }
 
-func (api *iconAPI) loadSemantic(ctx context.Context) (*semanticIndex, error) {
+func loadSemantic(ctx context.Context, client *query.Client) (*semanticIndex, error) {
 	var files semanticFiles
 	for force := false; ; force = true {
-		if err := api.manifest(ctx, semanticManifest, force, files.decodeManifest); err != nil {
+		if err := remote.manifest(ctx, semanticManifest, force, files.decodeManifest); err != nil {
 			return nil, err
 		}
-		idx, err := files.load(ctx, api)
+		idx, err := files.load(ctx, client)
 		if force || !errors.Is(err, changedIndex) {
 			return idx, err
 		}
 	}
 }
 
-func (m *semanticFiles) load(ctx context.Context, api *iconAPI) (*semanticIndex, error) {
-	get := func(name string) ([]byte, error) { return api.asset(ctx, "v1/semantic/"+name, m.SHA256[name]) }
+func (m *semanticFiles) load(ctx context.Context, client *query.Client) (*semanticIndex, error) {
+	get := func(name string) ([]byte, error) {
+		return ensureShard(ctx, client, "v1/semantic/"+name, m.SHA256[name])
+	}
 	tokens, err := get("tokens.bin")
 	if err != nil {
 		return nil, err

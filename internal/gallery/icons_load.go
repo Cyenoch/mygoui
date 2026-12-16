@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Cyenoch/mygostack/query"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -25,46 +26,40 @@ const (
 	failed
 )
 
+func iconStatus[T any](result *query.Result[T]) (loadPhase, error) {
+	if result.FetchStatus() == query.FetchPaused {
+		if result.HasData() {
+			return stale, query.ErrOffline
+		}
+		return failed, query.ErrOffline
+	}
+	switch result.Phase() {
+	case query.PhaseLoading, query.PhasePlaceholder:
+		return fetching, nil
+	case query.PhaseRefreshing:
+		return refreshing, nil
+	case query.PhaseReady:
+		return ready, nil
+	case query.PhaseStaleError:
+		return stale, result.Err()
+	case query.PhaseError:
+		return failed, result.Err()
+	default:
+		panic("unknown icon query phase")
+	}
+}
+
 type snapshot struct {
 	directory map[string]collectionInfo
 	index     *iconIndex
-	hits      []IconKey
+	cacheErr  error
 }
 type loadState struct {
 	phase loadPhase
-	key   string
-	g     uint64
 	data  *snapshot
 	err   error
 }
-type loadEvent loadState
 
-func (s loadState) next(e loadEvent) loadState {
-	if e.phase == reading && e.g > s.g {
-		return loadState{key: e.key, g: e.g, phase: reading}
-	}
-	if e.g != s.g || e.key != s.key {
-		return s
-	}
-	switch s.phase {
-	case reading:
-		if e.phase == fetching || e.phase == refreshing && e.data != nil || e.phase == ready && e.data != nil {
-			return loadState(e)
-		}
-	case fetching, refreshing:
-		if e.phase == ready && e.data != nil {
-			return loadState(e)
-		}
-		if e.phase == failed && e.err != nil {
-			if s.phase == refreshing {
-				e.phase = stale
-				e.data = s.data
-			}
-			return loadState(e)
-		}
-	}
-	return s
-}
 func cacheTTL(key string) time.Duration {
 	if key == overview {
 		return 24 * time.Hour
@@ -142,105 +137,99 @@ func cacheDownload(ctx context.Context, key string, data []byte) error {
 	}
 	return ctx.Err()
 }
-func loadCollection(ctx context.Context, key string, emit func(loadEvent)) {
-	b, stamp, err := cached(key)
-	if err == nil && b != nil {
-		var data *snapshot
-		data, err = decodeSnapshot(key, b)
-		if err == nil {
-			if time.Since(stamp) < cacheTTL(key) {
-				emit(loadEvent{phase: ready, data: data})
-				return
-			}
-			emit(loadEvent{phase: refreshing, data: data})
-		}
-	}
-	if err != nil || b == nil {
-		emit(loadEvent{phase: fetching})
-	}
-	if ctx.Err() != nil {
-		return
-	}
+
+var (
+	catalogQuery = query.Define(query.Spec[string, *snapshot]{
+		Name: "icons.catalog", StaleTime: cacheTTL(overview), Retry: query.NoRetry(), Fetch: fetchCollection,
+	})
+	collectionQuery = query.Define(query.Spec[string, *snapshot]{
+		Name: "icons.collection", StaleTime: cacheTTL(""), Retry: query.NoRetry(), Fetch: fetchCollection,
+	})
+)
+
+func fetchCollection(ctx context.Context, key string) (*snapshot, error) {
 	fetched := time.Now()
-	b, err = remote.fetch(ctx, key)
-	var data *snapshot
-	if err == nil {
-		data, err = decodeSnapshot(key, b)
-	}
+	b, err := remote.fetch(ctx, key)
 	if err != nil {
-		if key == overview && ctx.Err() == nil {
-			cacheMu.Lock()
-			prefixes, listErr := cachedPrefixes()
-			cacheMu.Unlock()
-			if listErr == nil && len(prefixes) > 0 {
-				directory := map[string]collectionInfo{}
-				for _, prefix := range prefixes {
-					directory[prefix] = collectionInfo{Name: prefix, Category: "Cached"}
-				}
-				emit(loadEvent{phase: failed, err: err, data: &snapshot{directory: directory}})
-				return
-			}
-		}
-		emit(loadEvent{phase: failed, err: err})
-		return
+		return nil, err
+	}
+	data, err := decodeSnapshot(key, b)
+	if err != nil {
+		return nil, err
 	}
 	cacheMu.Lock()
-	if ctx.Err() == nil {
-		err = cacheWrite(key, cacheBytes(b, fetched))
+	defer cacheMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
-	cacheMu.Unlock()
-	emit(loadEvent{phase: ready, data: data, err: err})
+	data.cacheErr = cacheWrite(key, cacheBytes(b, fetched))
+	return data, ctx.Err()
 }
-func iconLoader() (*ui.Signal[loadState], func(string, string, int)) {
-	w := ui.Current()
-	state := ui.NewSignal(loadState{})
-	var generation uint64
-	var cancel context.CancelFunc
-	stop := func() {
-		generation++
-		if cancel != nil {
-			cancel()
-		}
+
+// A missing catalog can still list cached packs, even when the client pauses offline.
+func offlineDirectory() *snapshot {
+	cacheMu.Lock()
+	prefixes, err := cachedPrefixes()
+	cacheMu.Unlock()
+	if err != nil || len(prefixes) == 0 {
+		return nil
 	}
-	ui.OnCleanup(stop)
-	return state, func(key, q string, limit int) {
-		current := state.Peek()
-		if current.key == key && (current.phase == reading || current.phase == fetching || current.phase == refreshing) {
-			return
-		}
-		stop()
-		g := generation
-		ctx, c := context.WithCancel(context.Background())
-		cancel = c
-		state.Set(current.next(loadEvent{phase: reading, key: key, g: g}))
-		emit := func(e loadEvent) {
-			e.g = g
-			e.key = key
-			if ctx.Err() != nil {
-				return
+	directory := map[string]collectionInfo{}
+	for _, prefix := range prefixes {
+		directory[prefix] = collectionInfo{Name: prefix, Category: "Cached"}
+	}
+	return &snapshot{directory: directory}
+}
+
+func iconLoader(client *query.Client, key string) (*ui.Memo[loadState], func()) {
+	def := collectionQuery
+	if key == overview {
+		def = catalogQuery
+	}
+	w := ui.Current()
+	_, warm := client.GetData(def, key)
+	hydrated := ui.NewSignal(warm)
+	var fallback *snapshot
+	if !warm {
+		ctx, cancel := context.WithCancel(context.Background())
+		ui.OnCleanup(cancel)
+		go func() {
+			b, stamp, err := cached(key)
+			var data, offline *snapshot
+			if err == nil && b != nil {
+				data, _ = decodeSnapshot(key, b)
+			}
+			if key == overview && data == nil {
+				offline = offlineDirectory()
 			}
 			w.Post(func() {
-				if generation != g {
+				if ctx.Err() != nil {
 					return
 				}
-				state.Set(state.Peek().next(e))
-				if e.phase == ready && e.err != nil {
-					w.AddToast(ui.Toast{ID: "icon-cache", Title: "Icon cache unavailable", Description: e.err.Error(), Type: "error"})
+				if data != nil {
+					client.SeedIfAbsent(def, key, data, stamp)
 				}
+				fallback = offline
+				hydrated.Set(true)
 			})
-		}
-		go func() {
-			if q == "" {
-				loadCollection(ctx, key, emit)
-				return
-			}
-			emit(loadEvent{phase: fetching})
-			hits, err := remote.search(ctx, q, limit)
-			if err != nil {
-				emit(loadEvent{phase: failed, err: fmt.Errorf("search: %w", err)})
-				return
-			}
-			emit(loadEvent{phase: ready, data: &snapshot{hits: hits}})
 		}()
 	}
+	result := query.UseConditional(client, def, func() (string, bool) { return key, hydrated.Get() })
+	ui.Watch(result.Data, func(data, _ *snapshot) {
+		if data != nil && data.cacheErr != nil {
+			w.AddToast(ui.Toast{ID: "icon-cache", Title: "Icon cache unavailable", Description: data.cacheErr.Error(), Type: "error"})
+		}
+	})
+	state := ui.NewMemo(func() loadState {
+		if !hydrated.Get() {
+			return loadState{phase: reading}
+		}
+		phase, err := iconStatus(result)
+		st := loadState{phase: phase, data: result.Data(), err: err}
+		if st.phase == failed {
+			st.data = fallback
+		}
+		return st
+	})
+	return state, result.Refetch
 }

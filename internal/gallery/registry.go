@@ -1,6 +1,15 @@
 package gallery
 
-import "strings"
+import (
+	"strings"
+	"sync"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/Cyenoch/mygostack/fuzzy"
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
 type docSection struct {
 	ID    string
@@ -65,6 +74,10 @@ type docPage struct {
 	Related       []string
 	Preview       func(reset int)
 	Variants      func(reset int)
+
+	searchReady    bool
+	searchHaystack string
+	searchMeta     string
 }
 
 type categorySpec struct {
@@ -84,6 +97,8 @@ type galleryCatalog struct {
 	ScreenCategories []*categorySpec
 	ScreensByID      map[string]*docPage
 	AllScreens       []*docPage
+	AllDocs          []*docPage
+	searcher         *docSearcher
 }
 
 func indexCategories(cats []*categorySpec, kind string) (map[string]*docPage, []*docPage) {
@@ -96,6 +111,7 @@ func indexCategories(cats []*categorySpec, kind string) (map[string]*docPage, []
 			if p.Filename == "" {
 				p.Filename = strings.ToLower(strings.ReplaceAll(p.ID, " ", "_")) + ".go"
 			}
+			p.initSearchCache()
 			byID[p.ID] = p
 			all = append(all, p)
 		}
@@ -123,6 +139,10 @@ func buildCatalog() *galleryCatalog {
 	byID, all := indexCategories(cats, "Component")
 	blocksByID, allBlocks := indexCategories(blockCats, "Block")
 	screensByID, allScreens := indexCategories(screenCats, "Screen")
+	allDocs := make([]*docPage, 0, len(all)+len(allBlocks)+len(allScreens))
+	allDocs = append(allDocs, all...)
+	allDocs = append(allDocs, allBlocks...)
+	allDocs = append(allDocs, allScreens...)
 	catalog := &galleryCatalog{
 		Categories:       cats,
 		ByID:             byID,
@@ -133,6 +153,8 @@ func buildCatalog() *galleryCatalog {
 		ScreenCategories: screenCats,
 		ScreensByID:      screensByID,
 		AllScreens:       allScreens,
+		AllDocs:          allDocs,
+		searcher:         newDocSearcher(),
 	}
 	enrichCatalogDocs(catalog)
 	return catalog
@@ -220,27 +242,380 @@ func (p *docPage) hasSection(id string) bool {
 	}
 }
 
-func (p *docPage) matches(query string) bool {
-	q := strings.ToLower(strings.TrimSpace(query))
-	if q == "" {
-		return true
+const (
+	docFieldTitle = iota
+	docFieldMeta
+	docFieldKeywords
+	docFieldSummary
+	docFieldCount
+)
+
+func docFieldWeight(field int) int {
+	switch field {
+	case docFieldTitle:
+		return 5
+	case docFieldMeta:
+		return 3
+	case docFieldKeywords:
+		return 2
+	case docFieldSummary:
+		return 2
+	default:
+		return 0
 	}
-	haystack := strings.ToLower(p.Title + " " + p.ID + " " + p.Category + " " + p.Summary + " " + p.Keywords)
-	for _, field := range strings.Fields(q) {
-		if !strings.Contains(haystack, field) {
+}
+
+func buildDocSearchHaystack(p *docPage) string {
+	return strings.ToLower(p.Title + " " + p.ID + " " + p.Category + " " + p.Summary + " " + p.Keywords)
+}
+
+func buildDocSearchMeta(p *docPage) string {
+	slug := pageSlug(p.ID)
+	if slug == "" {
+		return strings.TrimSpace(p.ID + " " + p.Category)
+	}
+	if p.ID == "" && p.Category == "" {
+		return slug
+	}
+	return strings.TrimSpace(slug + " " + p.ID + " " + p.Category)
+}
+
+func (p *docPage) initSearchCache() {
+	if p == nil {
+		return
+	}
+	p.searchHaystack = buildDocSearchHaystack(p)
+	p.searchMeta = buildDocSearchMeta(p)
+	p.searchReady = true
+}
+
+func (p *docPage) haystack() string {
+	if p.searchReady {
+		return p.searchHaystack
+	}
+	return buildDocSearchHaystack(p)
+}
+
+func (p *docPage) searchField(field int) string {
+	switch field {
+	case docFieldTitle:
+		return p.Title
+	case docFieldMeta:
+		if p.searchReady {
+			return p.searchMeta
+		}
+		return buildDocSearchMeta(p)
+	case docFieldKeywords:
+		return p.Keywords
+	case docFieldSummary:
+		return p.Summary
+	default:
+		return ""
+	}
+}
+
+func matchesAllTerms(haystack, qLower string) bool {
+	n := len(qLower)
+	i := 0
+	for i < n {
+		if b := qLower[i]; b < utf8.RuneSelf {
+			if b == ' ' || b == '\t' || b == '\n' || b == '\r' || b == '\v' || b == '\f' {
+				i++
+				continue
+			}
+		} else {
+			r, size := utf8.DecodeRuneInString(qLower[i:])
+			if unicode.IsSpace(r) {
+				i += size
+				continue
+			}
+		}
+		start := i
+		for i < n {
+			if b := qLower[i]; b < utf8.RuneSelf {
+				if b == ' ' || b == '\t' || b == '\n' || b == '\r' || b == '\v' || b == '\f' {
+					break
+				}
+				i++
+			} else {
+				r, size := utf8.DecodeRuneInString(qLower[i:])
+				if unicode.IsSpace(r) {
+					break
+				}
+				i += size
+			}
+		}
+		if !strings.Contains(haystack, qLower[start:i]) {
 			return false
 		}
 	}
 	return true
 }
 
-func visiblePagesInCategory(cat *categorySpec, query string) []*docPage {
-	var out []*docPage
-	for _, p := range cat.Pages {
-		if p.matches(query) {
-			out = append(out, p)
+type compiledQueryEntry struct {
+	query   string
+	pattern fuzzy.Pattern
+	valid   bool
+}
+
+var catalogQueryCache struct {
+	mu      sync.Mutex
+	entries [8]compiledQueryEntry
+	next    int
+}
+
+func compileCatalogPattern(query string) fuzzy.Pattern {
+	catalogQueryCache.mu.Lock()
+	for i := range catalogQueryCache.entries {
+		e := &catalogQueryCache.entries[i]
+		if e.valid && e.query == query {
+			pat := e.pattern
+			catalogQueryCache.mu.Unlock()
+			return pat
 		}
 	}
+	catalogQueryCache.mu.Unlock()
+
+	pat := fuzzy.Compile(query, fuzzy.WithCrossFieldTerms(true), fuzzy.WithMinScore(1))
+
+	catalogQueryCache.mu.Lock()
+	catalogQueryCache.entries[catalogQueryCache.next] = compiledQueryEntry{
+		query:   query,
+		pattern: pat,
+		valid:   true,
+	}
+	catalogQueryCache.next = (catalogQueryCache.next + 1) % len(catalogQueryCache.entries)
+	catalogQueryCache.mu.Unlock()
+	return pat
+}
+
+// docSearchHit represents a matched docPage along with its match tier and safe
+// copied UTF-8 highlight byte ranges for Page.Title.
+type docSearchHit struct {
+	Page        *docPage
+	Exact       bool
+	Score       int
+	TitleRanges []fuzzy.Range
+}
+
+// TitleSpansInto splits Page.Title into plain and highlighted UI spans,
+// reusing dst[:0] without mutating or retaining Matcher scratch state.
+func (h docSearchHit) TitleSpansInto(dst []ui.Span, highlight style.Attr) []ui.Span {
+	if h.Page == nil {
+		return dst[:0]
+	}
+	return fuzzy.SpansInto(dst, h.Page.Title, h.TitleRanges, highlight)
+}
+
+// docSearcher reuses a single fuzzy.Matcher and scratch buffers across catalog
+// queries so repeated searches avoid per-keystroke buffer thrash.
+type docSearcher struct {
+	mu          sync.Mutex
+	matcher     *fuzzy.Matcher
+	matches     []fuzzy.FieldMatch
+	matchByPage []int
+}
+
+func newDocSearcher() *docSearcher {
+	return &docSearcher{matcher: fuzzy.NewMatcher()}
+}
+
+var docSearcherPool = sync.Pool{
+	New: func() any {
+		return newDocSearcher()
+	},
+}
+
+func (s *docSearcher) matchesPage(p *docPage, pat fuzzy.Pattern) bool {
+	s.mu.Lock()
+	_, ok := s.matcher.MatchFields(pat, docFieldCount, func(field int) (string, int) {
+		return p.searchField(field), docFieldWeight(field)
+	})
+	s.mu.Unlock()
+	return ok
+}
+
+func (s *docSearcher) runFuzzyLocked(pages []*docPage, pat fuzzy.Pattern) {
+	s.matches = s.matcher.SearchFieldsInto(s.matches, pat, len(pages), docFieldCount, docFieldWeight,
+		func(i, field int) string { return pages[i].searchField(field) })
+
+	if cap(s.matchByPage) < len(pages) {
+		s.matchByPage = make([]int, len(pages))
+	} else {
+		s.matchByPage = s.matchByPage[:len(pages)]
+		clear(s.matchByPage)
+	}
+	for mi, fm := range s.matches {
+		s.matchByPage[fm.Index] = mi + 1
+	}
+}
+
+func (s *docSearcher) filterPagesInto(dst []*docPage, pages []*docPage, query string) []*docPage {
+	dst = dst[:0]
+	if len(pages) == 0 {
+		return dst
+	}
+	trimmed := strings.TrimSpace(query)
+	if trimmed == "" {
+		return append(dst, pages...)
+	}
+
+	qLower := strings.ToLower(trimmed)
+	pat := compileCatalogPattern(trimmed)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.runFuzzyLocked(pages, pat)
+
+	for i, p := range pages {
+		if p == nil || !matchesAllTerms(p.haystack(), qLower) {
+			continue
+		}
+		if s.matchByPage[i] > 0 {
+			s.matchByPage[i] = -s.matchByPage[i]
+		}
+		dst = append(dst, p)
+	}
+	for _, fm := range s.matches {
+		if s.matchByPage[fm.Index] <= 0 {
+			continue
+		}
+		if p := pages[fm.Index]; p != nil {
+			dst = append(dst, p)
+		}
+	}
+	return dst
+}
+
+func (s *docSearcher) searchPagesInto(
+	dst []docSearchHit,
+	rangeSlab []fuzzy.Range,
+	pages []*docPage,
+	query string,
+) ([]docSearchHit, []fuzzy.Range) {
+	dst = dst[:0]
+	rangeSlab = rangeSlab[:0]
+	if len(pages) == 0 {
+		return dst, rangeSlab
+	}
+	trimmed := strings.TrimSpace(query)
+	if trimmed == "" {
+		for _, p := range pages {
+			if p == nil {
+				continue
+			}
+			dst = append(dst, docSearchHit{Page: p, Exact: true})
+		}
+		return dst, rangeSlab
+	}
+
+	qLower := strings.ToLower(trimmed)
+	pat := compileCatalogPattern(trimmed)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.runFuzzyLocked(pages, pat)
+
+	// Exact all-word substring hits keep their original catalog order.
+	for i, p := range pages {
+		if p == nil || !matchesAllTerms(p.haystack(), qLower) {
+			continue
+		}
+		hit := docSearchHit{Page: p, Exact: true}
+		if mi := s.matchByPage[i]; mi > 0 {
+			hit.Score = s.matches[mi-1].Score
+			s.matchByPage[i] = -mi
+		}
+		dst = append(dst, hit)
+	}
+
+	// Fuzzy-only hits rank below exact hits by descending fuzzy score.
+	for _, fm := range s.matches {
+		if s.matchByPage[fm.Index] <= 0 {
+			continue
+		}
+		p := pages[fm.Index]
+		if p == nil {
+			continue
+		}
+		dst = append(dst, docSearchHit{Page: p, Score: fm.Score})
+	}
+
+	// Highlight title terms even when keywords or metadata won the match.
+	for i := range dst {
+		start := len(rangeSlab)
+		ranges := s.matcher.FieldRangesInto(rangeSlab[start:], dst[i].Page.Title, pat)
+		rangeSlab = append(rangeSlab, ranges...)
+		end := len(rangeSlab)
+		dst[i].TitleRanges = rangeSlab[start:end:end]
+	}
+	return dst, rangeSlab
+}
+
+func (c *galleryCatalog) search(query string) []docSearchHit {
+	if c == nil {
+		return nil
+	}
+	return c.searchPages(c.AllPages, query)
+}
+
+func (c *galleryCatalog) searchAll(query string) []docSearchHit {
+	if c == nil {
+		return nil
+	}
+	return c.searchPages(c.AllDocs, query)
+}
+
+func (c *galleryCatalog) searchPages(pages []*docPage, query string) []docSearchHit {
+	hits, _ := c.searchPagesInto(nil, nil, pages, query)
+	return hits
+}
+
+func (c *galleryCatalog) searchPagesInto(
+	dst []docSearchHit,
+	rangeSlab []fuzzy.Range,
+	pages []*docPage,
+	query string,
+) ([]docSearchHit, []fuzzy.Range) {
+	if c != nil && c.searcher != nil {
+		return c.searcher.searchPagesInto(dst, rangeSlab, pages, query)
+	}
+	s := docSearcherPool.Get().(*docSearcher)
+	hits, slab := s.searchPagesInto(dst, rangeSlab, pages, query)
+	docSearcherPool.Put(s)
+	return hits, slab
+}
+
+func (p *docPage) matches(query string) bool {
+	if p == nil {
+		return false
+	}
+	trimmed := strings.TrimSpace(query)
+	if trimmed == "" {
+		return true
+	}
+	if matchesAllTerms(p.haystack(), strings.ToLower(trimmed)) {
+		return true
+	}
+	pat := compileCatalogPattern(trimmed)
+	s := docSearcherPool.Get().(*docSearcher)
+	ok := s.matchesPage(p, pat)
+	docSearcherPool.Put(s)
+	return ok
+}
+
+func visiblePagesInCategory(cat *categorySpec, query string) []*docPage {
+	if cat == nil || len(cat.Pages) == 0 {
+		return nil
+	}
+	if strings.TrimSpace(query) == "" {
+		return cat.Pages
+	}
+	s := docSearcherPool.Get().(*docSearcher)
+	out := s.filterPagesInto(nil, cat.Pages, query)
+	docSearcherPool.Put(s)
 	return out
 }
 

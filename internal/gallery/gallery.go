@@ -4,7 +4,9 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"time"
 
+	"github.com/Cyenoch/mygostack/db"
 	kit "github.com/Cyenoch/mygoui"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -33,8 +35,11 @@ var zoomSteps = []float32{0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 
 
 type galleryState struct {
 	window           *ui.Context
+	stack            *stackServices
 	catalog          *galleryCatalog
 	appearance       *kit.Appearance
+	appearancePref   *ui.Signal[galleryAppearancePrefs]
+	appearanceStatus ui.Reader[db.Status]
 	activeSection    *ui.Signal[string]
 	activePage       *ui.Signal[string]
 	activeBlock      *ui.Signal[string]
@@ -201,14 +206,205 @@ func (g *galleryState) zoomPct() int {
 
 // View renders the default Gallery application starting in Neutral theme on Tree table.
 func View() {
-	viewWith(Options{}, tabHistory())
+	viewWithOptions(Options{}, tabHistory(), stackServicesOptions{})
 }
 
 // ViewWith renders the Gallery application with custom initial state options.
-func ViewWith(opts Options) { viewWith(opts, nil) }
+func ViewWith(opts Options) { viewWithOptions(opts, nil, stackServicesOptions{memoryPrefs: true}) }
 
 func viewWith(opts Options, history *browserHistory) {
+	viewWithOptions(opts, history, stackServicesOptions{memoryPrefs: true})
+}
+
+const appearancePrefsKey = "appearance"
+
+type galleryAppearancePrefs struct {
+	Theme  string `json:"theme"`
+	Accent string `json:"accent"`
+}
+
+func (p galleryAppearancePrefs) equal(other galleryAppearancePrefs) bool {
+	return p == other
+}
+
+func themePrefName(dark bool) string {
+	if dark {
+		return "dark"
+	}
+	return "light"
+}
+
+func parseThemePref(v string) (dark, ok bool) {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "dark":
+		return true, true
+	case "light":
+		return false, true
+	default:
+		return false, false
+	}
+}
+
+func parseAccentPref(v string) (kit.Accent, bool) {
+	trimmed := strings.TrimSpace(v)
+	for accent := kit.Neutral; accent <= kit.Rose; accent++ {
+		if strings.EqualFold(trimmed, accent.String()) {
+			return accent, true
+		}
+	}
+	return kit.Neutral, false
+}
+
+func bindAppearancePrefs(window *ui.Context, store *db.Store, opts Options) (*kit.Appearance, *ui.Signal[galleryAppearancePrefs], ui.Reader[db.Status]) {
+	systemDark := false
+	if theme := ui.Untrack(window.Theme); theme != nil && theme.Dark {
+		systemDark = true
+	}
+	fallback := galleryAppearancePrefs{
+		Theme:  themePrefName(systemDark),
+		Accent: kit.Neutral.String(),
+	}
+	pref := db.Equal(galleryAppearancePrefs.equal).Persist(
+		store,
+		appearancePrefsKey,
+		fallback,
+		db.Debounce(200*time.Millisecond),
+	)
+	status := db.UseStatus(store, appearancePrefsKey)
+
+	loaded := pref.Peek()
+	initialDark := systemDark
+	if d, ok := parseThemePref(loaded.Theme); ok {
+		initialDark = d
+	}
+	if opts.Dark != nil {
+		initialDark = *opts.Dark
+	}
+	initialAccent := kit.Neutral
+	if a, ok := parseAccentPref(loaded.Accent); ok {
+		initialAccent = a
+	}
+	if opts.Accent != nil {
+		initialAccent = *opts.Accent
+	}
+	appearance := kit.NewAppearance(initialDark, initialAccent)
+
+	var pendingDark *bool
+	var pendingAccent *kit.Accent
+	var hydrating bool
+
+	applyPending := func() {
+		if pendingDark == nil && pendingAccent == nil {
+			return
+		}
+		cur := pref.Peek()
+		changed := false
+		if pendingDark != nil {
+			want := themePrefName(*pendingDark)
+			if curDark, ok := parseThemePref(cur.Theme); !ok || curDark != *pendingDark {
+				cur.Theme = want
+				changed = true
+			}
+			pendingDark = nil
+		}
+		if pendingAccent != nil {
+			want := pendingAccent.String()
+			if curAccent, ok := parseAccentPref(cur.Accent); !ok || curAccent != *pendingAccent {
+				cur.Accent = want
+				changed = true
+			}
+			pendingAccent = nil
+		}
+		if changed {
+			pref.Set(cur)
+		}
+	}
+
+	firstPref := true
+	ui.Watch(pref.Get, func(p, _ galleryAppearancePrefs) {
+		if firstPref {
+			firstPref = false
+			return
+		}
+		hydrating = true
+		defer func() { hydrating = false }()
+		if opts.Dark == nil && pendingDark == nil {
+			if d, ok := parseThemePref(p.Theme); ok && appearance.Dark.Peek() != d {
+				appearance.Dark.Set(d)
+			}
+		}
+		if opts.Accent == nil && pendingAccent == nil {
+			if a, ok := parseAccentPref(p.Accent); ok && appearance.Accent.Peek() != a {
+				appearance.Accent.Set(a)
+			}
+		}
+	})
+
+	firstStatus := true
+	ui.Watch(status.Get, func(st, _ db.Status) {
+		if firstStatus {
+			firstStatus = false
+			if st.State == db.Loading {
+				return
+			}
+		}
+		if st.State != db.Loading {
+			applyPending()
+		}
+	})
+
+	firstDark := true
+	ui.Watch(appearance.Dark.Get, func(dark, _ bool) {
+		if firstDark {
+			firstDark = false
+			return
+		}
+		if hydrating {
+			return
+		}
+		if status.Peek().State == db.Loading {
+			v := dark
+			pendingDark = &v
+			return
+		}
+		cur := pref.Peek()
+		if curDark, ok := parseThemePref(cur.Theme); ok && curDark == dark {
+			return
+		}
+		cur.Theme = themePrefName(dark)
+		pref.Set(cur)
+	})
+
+	firstAccent := true
+	ui.Watch(appearance.Accent.Get, func(accent, _ kit.Accent) {
+		if firstAccent {
+			firstAccent = false
+			return
+		}
+		if hydrating {
+			return
+		}
+		if status.Peek().State == db.Loading {
+			v := accent
+			pendingAccent = &v
+			return
+		}
+		cur := pref.Peek()
+		if curAccent, ok := parseAccentPref(cur.Accent); ok && curAccent == accent {
+			return
+		}
+		cur.Accent = accent.String()
+		pref.Set(cur)
+	})
+
+	ui.OnCleanup(applyPending)
+
+	return appearance, pref, status
+}
+
+func viewWithOptions(opts Options, history *browserHistory, stackOpts stackServicesOptions) *galleryState {
 	window := ui.Current()
+	stack := newStackServices(stackOpts)
 	catalog := buildCatalog()
 	r := route{section: opts.Section, id: opts.Page}
 	if history != nil {
@@ -218,17 +414,7 @@ func viewWith(opts Options, history *browserHistory) {
 	}
 	opts.Section, opts.Page = r.section, r.id
 
-	initialDark := false
-	if theme := ui.Untrack(window.Theme); theme != nil && theme.Dark {
-		initialDark = true
-	}
-	if opts.Dark != nil {
-		initialDark = *opts.Dark
-	}
-	initialAccent := kit.Neutral
-	if opts.Accent != nil {
-		initialAccent = *opts.Accent
-	}
+	appearance, appearancePref, appearanceStatus := bindAppearancePrefs(window, stack.prefs, opts)
 
 	section := opts.Section
 	if section == "" {
@@ -287,8 +473,11 @@ func viewWith(opts Options, history *browserHistory) {
 
 	state := &galleryState{
 		window:           window,
+		stack:            stack,
 		catalog:          catalog,
-		appearance:       kit.NewAppearance(initialDark, initialAccent),
+		appearance:       appearance,
+		appearancePref:   appearancePref,
+		appearanceStatus: appearanceStatus,
 		activeSection:    ui.NewSignal(section),
 		activePage:       ui.NewSignal(pageID),
 		activeBlock:      ui.NewSignal(blockID),
@@ -403,19 +592,7 @@ func viewWith(opts Options, history *browserHistory) {
 	watchSelection(state.activeBlock, state.catalog.BlockCategories, state.catalog.findBlock)
 	watchSelection(state.activeScreen, state.catalog.ScreenCategories, state.catalog.findScreen)
 
-	// Global keyboard shortcuts: Cmd+K command palette + Cmd+/-/0 zoom
-	ui.Shortcut(ui.Cmd, ui.KeyK, func() {
-		state.palette.Open.Set(true)
-	})
-	ui.Shortcut(ui.Cmd, ui.KeyEqual, func() {
-		state.stepZoom(1)
-	})
-	ui.Shortcut(ui.Cmd, ui.KeyMinus, func() {
-		state.stepZoom(-1)
-	})
-	ui.Shortcut(ui.Cmd, ui.Key0, func() {
-		state.setZoom(1)
-	})
+	mountGalleryActions(state, ui.NewMemo(isDocWorkspace))
 
 	activePageMemo := ui.NewMemoFunc(func() []pageInstance {
 		if state.activeSection.Get() != "Components" {
@@ -564,7 +741,8 @@ func viewWith(opts Options, history *browserHistory) {
 		})
 
 		renderFullscreenPreviewDialog(state)
-		renderCommandPalette(state)
+		kit.ActionPalette(state.palette, stack.actions, kit.ActionPaletteOptions{Toggle: paletteAction})
 		kit.ToastStack(kit.ToastOptions{})
 	})
+	return state
 }

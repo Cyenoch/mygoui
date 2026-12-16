@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Cyenoch/mygostack/query"
 	kit "github.com/Cyenoch/mygoui"
 	"github.com/Cyenoch/mygoui/internal/gallery/iconmatch"
 	"github.com/Cyenoch/mygoui/internal/gallery/iconsearch"
@@ -23,7 +24,7 @@ type visualProgress struct {
 	err           error
 }
 
-func (v *visualIndex) probe(ctx context.Context, raster iconmatch.Raster, emit func(visualProgress)) {
+func (v *visualIndex) probe(ctx context.Context, client *query.Client, raster iconmatch.Raster, emit func(visualProgress)) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	ink := iconsearch.Downsample((*[96 * 96]byte)(&raster))
@@ -38,7 +39,7 @@ func (v *visualIndex) probe(ctx context.Context, raster iconmatch.Raster, emit f
 	launch := func(id int) {
 		shard := v.Shards[id]
 		go func() {
-			b, err := remote.asset(ctx, "v2/"+shard.File, shard.SHA256)
+			b, err := ensureShard(ctx, client, "v2/"+shard.File, shard.SHA256)
 			var hits []iconsearch.Match
 			if err == nil && ctx.Err() == nil {
 				if len(b) != shard.Bytes {
@@ -144,6 +145,8 @@ func cachedShapes(ctx context.Context, emit func(localShapes)) {
 }
 
 func (v *iconStudio) allDraw(text *ui.Memo[textResults], open func(string, string)) {
+	v.ensureBoard()
+	client := v.state.stack.queries
 	ctx, closePanel := context.WithCancel(context.Background())
 	ui.OnCleanup(closePanel)
 	var model *visualIndex
@@ -238,7 +241,7 @@ func (v *iconStudio) allDraw(text *ui.Memo[textResults], open func(string, strin
 			keep = prev.keys
 		}
 		status.Set(visualProgress{phase: fetching, keys: keep})
-		go model.probe(job, v.board.Pixels, func(st visualProgress) {
+		go model.probe(job, client, v.board.Pixels, func(st visualProgress) {
 			v.window.Post(func() {
 				if ctx.Err() != nil || job.Err() != nil || gen != searchGen {
 					return
@@ -262,7 +265,7 @@ func (v *iconStudio) allDraw(text *ui.Memo[textResults], open func(string, strin
 		model = nil
 		status.Set(visualProgress{phase: reading})
 		go func() {
-			data, err := remote.loadVisual(ctx, force)
+			data, err := loadVisual(ctx, client, force)
 			v.window.Post(func() {
 				if ctx.Err() != nil || mg != modelGen {
 					return

@@ -4,11 +4,78 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
+
+	"github.com/Cyenoch/mygostack/query"
 )
+
+func TestIconShardSubscribers(t *testing.T) {
+	isolateAssetCache(t)
+	synctest.Test(t, func(t *testing.T) {
+		client := query.NewClient()
+		defer client.Close()
+		old := remote.get
+		defer func() { remote.get = old }()
+		requests := make(chan context.Context, 2)
+		remote.get = func(ctx context.Context, _ string, _ int) (webResponse, error) {
+			requests <- ctx
+			<-ctx.Done()
+			return webResponse{}, ctx.Err()
+		}
+		var cancel [2]context.CancelFunc
+		errCh := make(chan error, 2)
+		for i := range cancel {
+			ctx, stop := context.WithCancel(t.Context())
+			cancel[i] = stop
+			go func() {
+				_, err := ensureShard(ctx, client, "v2/a.bin", strings.Repeat("a", 64))
+				errCh <- err
+			}()
+		}
+		synctest.Wait()
+		if len(requests) != 1 {
+			t.Fatalf("shared shard made %d requests", len(requests))
+		}
+		flight := <-requests
+		cancel[0]()
+		synctest.Wait()
+		if !errors.Is(<-errCh, context.Canceled) || flight.Err() != nil {
+			t.Fatal("first cancellation affected the shared shard")
+		}
+		cancel[1]()
+		synctest.Wait()
+		if !errors.Is(<-errCh, context.Canceled) || flight.Err() != context.Canceled {
+			t.Fatal("last waiter did not cancel the download")
+		}
+	})
+}
+
+func TestIconShardOfflineCache(t *testing.T) {
+	isolateAssetCache(t)
+	client := query.NewClient()
+	defer client.Close()
+	client.SetOnline(false)
+	data := []byte("verified shard")
+	digest := fmt.Sprintf("%x", sha256.Sum256(data))
+	for _, body := range [][]byte{[]byte("wrong shard"), data} {
+		if err := cacheWrite("asset."+digest, cacheBytes(body, time.Now())); err != nil {
+			t.Fatal(err)
+		}
+		got, err := ensureShard(t.Context(), client, "v2/a.bin", digest)
+		if string(body) != string(data) {
+			if !errors.Is(err, query.ErrOffline) || got != nil {
+				t.Fatalf("wrong digest accepted offline: %q, %v", got, err)
+			}
+		} else if err != nil || string(got) != string(data) {
+			t.Fatalf("verified offline shard: %q, %v", got, err)
+		}
+	}
+}
 
 func TestSketchManifestBoundary(t *testing.T) {
 	digest := strings.Repeat("a", 64)
@@ -59,7 +126,9 @@ func TestSemanticManifestRefresh(t *testing.T) {
 		t.Fatal(err)
 	}
 	requests := 0
-	api := iconAPI{get: func(_ context.Context, url string, _ int) (webResponse, error) {
+	old := remote.get
+	defer func() { remote.get = old }()
+	remote.get = func(_ context.Context, url string, _ int) (webResponse, error) {
 		name := strings.TrimPrefix(url, indexSource+"v1/semantic/")
 		if requests == 0 && name == "tokens.bin" {
 			requests++
@@ -73,18 +142,19 @@ func TestSemanticManifestRefresh(t *testing.T) {
 			return webResponse{status: 200, body: b}, nil
 		}
 		return webResponse{}, fmt.Errorf("unexpected request %s", url)
-	}}
+	}
 	for range 2 {
-		idx, err := api.loadSemantic(t.Context())
+		client := query.NewClient()
+		idx, err := loadSemantic(t.Context(), client)
+		client.Close()
 		if err != nil {
 			t.Fatal(err)
 		}
 		if keys := idx.keys("房子", ""); len(keys) != 1 || keys[0] != "test:house" {
 			t.Fatal(keys)
 		}
-		api.get = func(context.Context, string, int) (webResponse, error) {
-			t.Fatal("warm search used network")
-			return webResponse{}, nil
+		remote.get = func(context.Context, string, int) (webResponse, error) {
+			return webResponse{}, errors.New("warm search used network")
 		}
 	}
 }
