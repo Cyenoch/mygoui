@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/Cyenoch/mygoicons/lucide"
+	"github.com/Cyenoch/mygostack/form"
+	"github.com/Cyenoch/mygostack/fsm"
 	kit "github.com/Cyenoch/mygoui"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -524,16 +526,29 @@ func renderTeamAccessBlock() {
 		{"m-4", "Devon Brooks", "devon@acme.dev", "Viewer", "Invited"},
 	}, nil)
 
+	win := ui.Current()
 	query := ui.NewSignal("")
 	filters := ui.NewSignalFunc([]kit.FilterChip(nil), nil)
 	inviteOpen := ui.NewSignal(false)
-	inviteEmail := ui.NewSignal("")
-	inviteRole := ui.NewSignal("Member")
-	inviteErr := ui.NewSignal("")
+	inviteForm := form.New()
+	ui.OnCleanup(func() { inviteForm.HostClosed(win) })
 	nextSeq := 5
 
 	selectedIDs := ui.NewSet[string]()
 	bulkRole := ui.NewSignal("Member")
+
+	inviteEmail := form.NewField(inviteForm, "").WithName("email").WithValidate(form.Trimmed(
+		form.Email("Enter a valid email address."),
+		func(addr string) string {
+			for _, m := range members.Peek() {
+				if strings.EqualFold(m.Email, addr) {
+					return "This email is already a workspace member or invited."
+				}
+			}
+			return ""
+		},
+	))
+	inviteRole := form.NewField(inviteForm, "Member").WithName("role")
 
 	filtered := ui.NewMemoFunc(func() []teamMemberRow {
 		q := strings.ToLower(strings.TrimSpace(query.Get()))
@@ -588,8 +603,7 @@ func renderTeamAccessBlock() {
 					Leading: func() { ui.Icon(lucide.Plus()).BaseStyle(s.Size(14)).AccessHidden(true) },
 				},
 			}).OnClick(func() {
-				inviteEmail.Set("")
-				inviteErr.Set("")
+				inviteForm.Reset()
 				inviteOpen.Set(true)
 			})
 		})
@@ -749,127 +763,183 @@ func renderTeamAccessBlock() {
 			Style:       []s.Attr{s.Width(420), s.MaxWidth(s.Percent(92))},
 		}, func() {
 			ui.Column().BaseStyle(s.Width(s.Fill), s.Gap(12)).Children(func() {
-				kit.Field("Email address", kit.FieldOptions{}, func() {
-					kit.TextInput(inviteEmail, kit.InputOptions{
+				kit.BoundField("Email address", inviteEmail, "", func(sig *ui.Signal[string]) {
+					kit.TextInput(sig, kit.InputOptions{
 						Label:       "Invite email",
 						Placeholder: "alex@company.dev",
 					})
 				})
-				renderFieldError(inviteErr)
-				kit.Field("Role", kit.FieldOptions{}, func() {
-					kit.Select(inviteRole, roles[1:], kit.SelectOptions{Label: "Invite role"})
+				kit.BoundField("Role", inviteRole, "", func(sig *ui.Signal[string]) {
+					kit.Select(sig, roles[1:], kit.SelectOptions{Label: "Invite role"})
 				})
 				ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Justify(s.End), s.Gap(8), s.Width(s.Fill)).Children(func() {
 					kit.Button("Cancel", kit.ButtonOptions{Variant: kit.Secondary}).OnClick(func() {
+						inviteForm.Reset()
 						inviteOpen.Set(false)
 					})
-					kit.Button("Send invite", kit.ButtonOptions{Variant: kit.Primary}).OnClick(func() {
-						addr := strings.TrimSpace(inviteEmail.Peek())
-						localPart, domainPart, ok := strings.Cut(addr, "@")
-						if !ok || localPart == "" || !strings.Contains(domainPart, ".") {
-							inviteErr.Set("Enter a valid email address.")
-							return
-						}
-						inviteErr.Set("")
-						runes := []rune(localPart)
-						name := strings.ToUpper(string(runes[:1])) + string(runes[1:])
-						nextSeq++
-						cur := slices.Clone(members.Peek())
-						cur = append(cur, teamMemberRow{
-							ID:     fmt.Sprintf("m-%d", nextSeq),
-							Name:   name,
-							Email:  addr,
-							Role:   inviteRole.Peek(),
-							Status: "Invited",
+					kit.Button("Send invite", kit.ButtonOptions{Variant: kit.Primary}).
+						Disabled(inviteForm.IsSubmitting).
+						OnClick(func() {
+							if !inviteForm.Submit(nil) {
+								return
+							}
+							addr := strings.TrimSpace(inviteEmail.Peek())
+							role := inviteRole.Peek()
+							localPart, _, _ := strings.Cut(addr, "@")
+							runes := []rune(localPart)
+							name := strings.ToUpper(string(runes[:1])) + string(runes[1:])
+							nextSeq++
+							cur := slices.Clone(members.Peek())
+							cur = append(cur, teamMemberRow{
+								ID:     fmt.Sprintf("m-%d", nextSeq),
+								Name:   name,
+								Email:  addr,
+								Role:   role,
+								Status: "Invited",
+							})
+							members.Set(cur)
+							inviteOpen.Set(false)
+							ui.Current().AddToast(ui.Toast{Title: "Invitation sent to " + addr})
 						})
-						members.Set(cur)
-						inviteOpen.Set(false)
-						ui.Current().AddToast(ui.Toast{Title: "Invitation sent to " + addr})
-					})
 				})
 			})
 		})
 	})
 }
 
+type workspaceSettingsSnapshot struct {
+	Name        string
+	Region      string
+	EnforceSSO  bool
+	AuditStream bool
+	Domains     []string
+}
+
+type workspaceSettingsHooks struct {
+	checkName func(ctx context.Context, name string) (string, error)
+	save      func(ctx context.Context, snap workspaceSettingsSnapshot) error
+}
+
 func renderWorkspaceSettingsBlock() {
+	renderWorkspaceSettingsBlockWith(workspaceSettingsHooks{})
+}
+
+func renderWorkspaceSettingsBlockWith(hooks workspaceSettingsHooks) {
 	tokens := kit.CurrentTokens()
 	win := ui.Current()
 
-	savedName := ui.NewSignal("Acme Production")
-	savedRegion := ui.NewSignal("us-east-1 (Virginia)")
-	savedSSO := ui.NewSignal(true)
-	savedAudit := ui.NewSignal(true)
-	savedDomains := ui.NewSignalFunc([]string{"acme.dev", "acme.io"}, slices.Equal[[]string])
-
-	name := ui.NewSignal(savedName.Peek())
-	region := ui.NewSignal(savedRegion.Peek())
-	enforceSSO := ui.NewSignal(savedSSO.Peek())
-	auditStream := ui.NewSignal(savedAudit.Peek())
-	domains := ui.NewSignalFunc(slices.Clone(savedDomains.Peek()), slices.Equal[[]string])
-
-	isDirty := ui.NewMemo(func() bool {
-		return name.Get() != savedName.Get() ||
-			region.Get() != savedRegion.Get() ||
-			enforceSSO.Get() != savedSSO.Get() ||
-			auditStream.Get() != savedAudit.Get() ||
-			!slices.Equal(domains.Get(), savedDomains.Get())
+	morphPhase := ui.NewSignal(kit.ConfirmIdle)
+	settingsForm := form.New(form.FormOptions{
+		AutoRebase:    true,
+		OnSubmitted:   func() { win.AddToast(ui.Toast{Title: "Workspace settings saved"}) },
+		OnSubmitError: func(error) { win.Announce("Workspace settings could not be saved.") },
 	})
 
-	wsNameErr := ui.NewMemo(func() string {
-		if len(strings.TrimSpace(name.Get())) < 2 {
-			return "Workspace name must be at least 2 characters."
-		}
-		return ""
-	})
-	domainErr := ui.NewMemo(func() string {
-		for _, d := range domains.Get() {
-			trimmed := strings.TrimSpace(d)
-			if trimmed == "" || !strings.Contains(trimmed, ".") || strings.Contains(trimmed, " ") {
-				return fmt.Sprintf("Invalid domain %q (example: acme.dev).", d)
+	asyncCheckName := hooks.checkName
+	if asyncCheckName == nil {
+		asyncCheckName = func(ctx context.Context, v string) (string, error) {
+			if ctx.Err() != nil {
+				return "", ctx.Err()
+			}
+			trimmed := strings.TrimSpace(v)
+			switch strings.ToLower(trimmed) {
+			case "admin", "system", "root":
+				return fmt.Sprintf("Workspace name %q is reserved.", trimmed), nil
+			default:
+				return "", nil
 			}
 		}
-		return ""
+	}
+
+	wsName := form.NewField(settingsForm, "Acme Production").
+		WithName("name").
+		WithValidate(func(v string) string {
+			if len(strings.TrimSpace(v)) < 2 {
+				return "Workspace name must be at least 2 characters."
+			}
+			return ""
+		})
+	// The persisted name already passed the availability check.
+	ui.Watch(wsName.Dirty, func(changed, _ bool) {
+		if changed {
+			wsName.WithAsyncValidate(asyncCheckName, 150*time.Millisecond)
+		} else {
+			wsName.WithAsyncValidate(nil, 0)
+		}
+	})
+
+	wsRegion := form.NewField(settingsForm, "us-east-1 (Virginia)").WithName("region")
+
+	wsDomains := form.NewSliceField(settingsForm, []string{"acme.dev", "acme.io"}).
+		WithName("domains").
+		WithValidate(func(list []string) string {
+			for _, d := range list {
+				trimmed := strings.TrimSpace(d)
+				if trimmed == "" || !strings.Contains(trimmed, ".") || strings.Contains(trimmed, " ") {
+					return fmt.Sprintf("Invalid domain %q (example: acme.dev).", d)
+				}
+			}
+			return ""
+		})
+
+	wsSSO := form.NewField(settingsForm, true).WithName("enforceSSO")
+	wsAudit := form.NewField(settingsForm, true).WithName("auditStream")
+
+	prepareSave := func() func(context.Context) error {
+		if hooks.save == nil {
+			return nil
+		}
+		snap := workspaceSettingsSnapshot{
+			Name:        strings.TrimSpace(wsName.Peek()),
+			Region:      wsRegion.Peek(),
+			EnforceSSO:  wsSSO.Peek(),
+			AuditStream: wsAudit.Peek(),
+			Domains:     slices.Clone(wsDomains.Peek()),
+		}
+		return func(ctx context.Context) error { return hooks.save(ctx, snap) }
+	}
+
+	ui.Watch(morphPhase.Get, func(phase, _ kit.ConfirmMorphPhase) {
+		if phase == kit.ConfirmConfirming && settingsForm.FocusFirstError() {
+			morphPhase.Set(kit.ConfirmIdle)
+		}
+		if phase == kit.ConfirmDone && settingsForm.PeekDirty() {
+			morphPhase.Set(kit.ConfirmIdle)
+		}
 	})
 
 	blockFrame(func() {
 		kit.SettingsSection("General", kit.CardOptions{
 			Description: "Workspace identity, primary compute region, and verified signup domains",
 		}, func() {
-			kit.Field("Workspace name", kit.FieldOptions{
-				Description: "Visible across CLI, audit logs, and billing receipts.",
-			}, func() {
-				kit.TextInput(name, kit.InputOptions{Label: "Workspace name", Placeholder: "Workspace name"})
+			kit.BoundField("Workspace name", wsName, "Visible across CLI, audit logs, and billing receipts.", func(sig *ui.Signal[string]) {
+				kit.TextInput(sig, kit.InputOptions{Label: "Workspace name", Placeholder: "Workspace name"})
 			})
-			ui.Show(func() bool { return wsNameErr.Get() != "" }, func() {
-				ui.Text(wsNameErr).BaseStyle(s.FontSize(kit.TypeScale.XS)).Style(s.TextColor(func() s.Color { return tokens().Danger }))
-			})
-			kit.Field("Primary region", kit.FieldOptions{}, func() {
-				kit.Select(region, []string{"us-east-1 (Virginia)", "eu-west-1 (Dublin)", "ap-northeast-1 (Tokyo)"}, kit.SelectOptions{
+			kit.BoundField("Primary region", wsRegion, "", func(sig *ui.Signal[string]) {
+				kit.Select(sig, []string{"us-east-1 (Virginia)", "eu-west-1 (Dublin)", "ap-northeast-1 (Tokyo)"}, kit.SelectOptions{
 					Label: "Primary region",
 				})
 			})
-			kit.Field("Allowed domains", kit.FieldOptions{
-				Description: "Type a domain and press Enter to add.",
-			}, func() {
-				kit.TagInput(domains, []string{"acme.dev", "acme.io", "acme.co.uk", "internal.acme"}, kit.InputOptions{
+			kit.BoundField("Allowed domains", wsDomains, "Type a domain and press Enter to add.", func(sig *ui.Signal[[]string]) {
+				kit.TagInput(sig, []string{"acme.dev", "acme.io", "acme.co.uk", "internal.acme"}, kit.InputOptions{
 					Label:       "Allowed domains",
 					Placeholder: "Add verified domain...",
 				})
-			})
-			ui.Show(func() bool { return domainErr.Get() != "" }, func() {
-				ui.Text(domainErr).BaseStyle(s.FontSize(kit.TypeScale.XS)).Style(s.TextColor(func() s.Color { return tokens().Danger }))
 			})
 		})
 
 		kit.SettingsSection("Security & telemetry", kit.CardOptions{
 			Description: "Authentication enforcement and real-time event streaming",
 		}, func() {
-			kit.Switch(enforceSSO, "Enforce SAML single sign-on for all members", kit.CheckOptions{})
-			kit.Switch(auditStream, "Stream security audit events to webhook sink", kit.CheckOptions{})
+			form.BindField(wsSSO, kit.Switch(wsSSO.Signal(), "Enforce SAML single sign-on for all members", kit.CheckOptions{}))
+			form.BindField(wsAudit, kit.Switch(wsAudit.Signal(), "Stream security audit events to webhook sink", kit.CheckOptions{}))
 		})
 
-		// Dirty-state save bar (constant single-line status, disabled when clean or invalid)
+		ui.Text(func() string { return settingsForm.FormError() }).
+			BaseStyle(s.FontSize(kit.TypeScale.XS), s.SingleLine(true), s.MinHeight(16)).
+			Style(s.TextColor(func() s.Color { return tokens().Danger }))
+
+		// Dirty-state save bar (constant single-line status, persistent save control across validation)
 		ui.Row().
 			BaseStyle(
 				s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween),
@@ -877,7 +947,7 @@ func renderWorkspaceSettingsBlock() {
 			).
 			Style(s.Dynamic(func() s.Attr {
 				t := tokens()
-				if isDirty.Get() {
+				if settingsForm.Dirty() {
 					return s.Of(s.Background(t.SurfaceMuted), s.BorderColor(t.BorderStrong))
 				}
 				return s.Of(s.Background(t.Surface), s.BorderColor(t.BorderSubtle))
@@ -886,20 +956,23 @@ func renderWorkspaceSettingsBlock() {
 				ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.Grow(1), s.MinWidth(0)).Children(func() {
 					ui.Box().BaseStyle(s.Size(7), s.Radius(999), s.NoShrink(true)).Style(s.Background(func() s.Color {
 						t := tokens()
-						if isDirty.Get() {
+						if settingsForm.Dirty() {
 							return t.Warning
 						}
 						return t.Success
 					}))
 					ui.Text(func() string {
-						if isDirty.Get() {
+						if settingsForm.IsSubmitting() {
+							return "Saving changes..."
+						}
+						if settingsForm.Dirty() {
 							return "Unsaved changes"
 						}
 						return "All changes saved"
 					}).BaseStyle(s.FontSize(kit.TypeScale.XS), s.FontWeight(kit.TypeScale.LabelWeight), s.SingleLine(true), s.Grow(1), s.MinWidth(0)).
 						Style(s.TextColor(func() s.Color {
 							t := tokens()
-							if isDirty.Get() {
+							if settingsForm.Dirty() {
 								return t.Foreground
 							}
 							return t.TextSecondary
@@ -910,31 +983,26 @@ func renderWorkspaceSettingsBlock() {
 					kit.Button("Discard", kit.ButtonOptions{
 						Variant: kit.Ghost,
 						Size:    kit.Small,
-					}).Disabled(func() bool { return !isDirty.Get() }).OnClick(func() {
-						name.Set(savedName.Peek())
-						region.Set(savedRegion.Peek())
-						enforceSSO.Set(savedSSO.Peek())
-						auditStream.Set(savedAudit.Peek())
-						domains.Set(slices.Clone(savedDomains.Peek()))
+					}).Disabled(func() bool { return !settingsForm.Dirty() || morphPhase.Get() == kit.ConfirmPending }).OnClick(func() {
+						settingsForm.Reset()
+						morphPhase.Set(kit.ConfirmIdle)
 					})
 
-					canSave := func() bool { return isDirty.Get() && wsNameErr.Get() == "" && domainErr.Get() == "" }
-					ui.Show(canSave, func() {
-						kit.ConfirmMorph("Save changes", func(_ context.Context) error {
-							win.Post(func() {
-								savedName.Set(name.Peek())
-								savedRegion.Set(region.Peek())
-								savedSSO.Set(enforceSSO.Peek())
-								savedAudit.Set(auditStream.Peek())
-								savedDomains.Set(slices.Clone(domains.Peek()))
-								win.AddToast(ui.Toast{Title: "Workspace settings saved"})
-							})
-							return nil
-						}, kit.ConfirmMorphOptions{
+					showConfirm := func() bool {
+						return settingsForm.Dirty() || morphPhase.Get() != kit.ConfirmIdle
+					}
+					ui.Show(showConfirm, func() {
+						kit.ConfirmMorph("Save changes", settingsForm.UseSubmit(prepareSave), kit.ConfirmMorphOptions{
+							Phase:        morphPhase,
 							Prompt:       "Apply settings?",
 							ConfirmLabel: "Save",
 							DoneLabel:    "Saved",
 							Size:         kit.Small,
+							OnError: func(error) {
+								if settingsForm.FormError() == "" {
+									morphPhase.Set(kit.ConfirmIdle)
+								}
+							},
 						})
 					}, func() {
 						kit.Button("Save changes", kit.ButtonOptions{
@@ -947,19 +1015,193 @@ func renderWorkspaceSettingsBlock() {
 	})
 }
 
-func renderAuthOnboardingBlock() {
-	tokens := kit.CurrentTokens()
-	step := ui.NewSignal(0)
-	email := ui.NewSignal("alex@acme.dev")
-	password := ui.NewSignal("correct-horse-battery")
-	otpCode := ui.NewSignal("")
-	wsName := ui.NewSignal("Acme Core")
-	teamSize := ui.NewSignal("11–50 engineers")
+type onboardingStage uint8
 
-	step1Err := ui.NewSignal("")
-	otpErr := ui.NewSignal("")
-	wsErr := ui.NewSignal("")
+const (
+	stageSignIn onboardingStage = iota
+	stageVerify
+	stageSetup
+	stageDone
+)
+
+type onboardingEvent uint8
+
+const (
+	evOnboardingContinue onboardingEvent = iota
+	evOnboardingSSO
+	evOnboardingCodeDelivered
+	evOnboardingCodeFailed
+	evOnboardingCodeExpired
+	evOnboardingResend
+	evOnboardingVerify
+	evOnboardingBack
+	evOnboardingJumpSignIn
+	evOnboardingJumpVerify
+	evOnboardingJumpSetup
+	evOnboardingLaunch
+	evOnboardingRestart
+	evOnboardingSubmitFailed
+)
+
+type onboardingHooks struct {
+	deliverCode func(ctx context.Context, email string) error
+	verifyOTP   func(ctx context.Context, code string) error
+	provision   func(ctx context.Context, wsName, teamSize string) error
+	codeTTL     time.Duration
+}
+
+func renderAuthOnboardingBlock() {
+	renderAuthOnboardingBlockWith(onboardingHooks{})
+}
+
+func renderAuthOnboardingBlockWith(hooks onboardingHooks) {
+	tokens := kit.CurrentTokens()
+	win := ui.Current()
+
+	wizardForm := form.New()
+
+	signInScope := wizardForm.Scope("signin")
+	verifyScope := wizardForm.Scope("verify")
+	setupScope := wizardForm.Scope("setup")
+
+	emailField := form.NewField(signInScope, "alex@acme.dev").
+		WithName("email").
+		WithValidate(form.Trimmed(form.Email("Provide a valid work email address.")))
+	passwordField := form.NewField(signInScope, "correct-horse-battery").
+		WithName("password").
+		WithValidate(form.MinLen(8, "Password must be at least 8 characters."))
+	confirmField := form.NewField(signInScope, "correct-horse-battery").
+		WithName("confirmPassword").
+		WithMatch(passwordField, "Passwords must match.")
+
+	otpField := form.NewField(verifyScope, "").
+		WithName("otp").
+		WithValidate(func(v string) string {
+			if len(strings.TrimSpace(v)) != 6 {
+				return "Enter all 6 verification digits (or click Fill demo code)."
+			}
+			return ""
+		})
+
+	wsNameField := form.NewField(setupScope, "Acme Core").
+		WithName("workspaceName").
+		WithValidate(form.Required("Workspace name cannot be empty."))
+	teamSizeField := form.NewField(setupScope, "11–50 engineers").WithName("teamSize")
+
 	resendCount := ui.NewSignal(0)
+	deliveryStatus := ui.NewSignal("")
+	usedSSO := ui.NewSignal(false)
+
+	codeTTL := hooks.codeTTL
+	if codeTTL <= 0 {
+		codeTTL = 30 * time.Second
+	}
+
+	b := fsm.New[onboardingStage, onboardingEvent](stageSignIn)
+
+	b.State(stageSignIn).
+		On(evOnboardingContinue, stageVerify).
+		Guard(func() bool {
+			return emailField.PeekStatus().Phase != form.FieldInvalid &&
+				passwordField.PeekStatus().Phase != form.FieldInvalid &&
+				confirmField.PeekStatus().Phase != form.FieldInvalid
+		}).
+		Action(func(_ fsm.Transition[onboardingStage, onboardingEvent]) {
+			usedSSO.Set(false)
+		}).
+		On(evOnboardingSSO, stageSetup).
+		Action(func(_ fsm.Transition[onboardingStage, onboardingEvent]) {
+			usedSSO.Set(true)
+			win.AddToast(ui.Toast{Title: "Verified with Passkey", Type: "success"})
+		})
+
+	b.State(stageVerify).
+		OnEnter(func(_ context.Context, tr fsm.Transition[onboardingStage, onboardingEvent]) {
+			addr := strings.TrimSpace(emailField.Peek())
+			if hooks.deliverCode == nil {
+				deliveryStatus.Set("Enter the 6-digit code sent to " + addr)
+				return
+			}
+			deliveryStatus.Set("Sending 6-digit code to " + addr + "...")
+			tr.Run(func(ctx context.Context) onboardingEvent {
+				if err := hooks.deliverCode(ctx, addr); err != nil {
+					return evOnboardingCodeFailed
+				}
+				return evOnboardingCodeDelivered
+			})
+		}).
+		OnInternal(evOnboardingSubmitFailed).
+		After(codeTTL, evOnboardingCodeExpired).
+		OnInternal(evOnboardingCodeDelivered).
+		Action(func(_ fsm.Transition[onboardingStage, onboardingEvent]) {
+			deliveryStatus.Set("Enter the 6-digit code sent to " + strings.TrimSpace(emailField.Peek()))
+		}).
+		OnInternal(evOnboardingCodeFailed).
+		Action(func(_ fsm.Transition[onboardingStage, onboardingEvent]) {
+			deliveryStatus.Set("Could not send code — click Resend code.")
+		}).
+		OnInternal(evOnboardingCodeExpired).
+		Action(func(_ fsm.Transition[onboardingStage, onboardingEvent]) {
+			deliveryStatus.Set("Verification code expired — click Resend code.")
+		}).
+		OnInternal(evOnboardingResend).
+		Action(func(_ fsm.Transition[onboardingStage, onboardingEvent]) {
+			resendCount.Set(resendCount.Peek() + 1)
+			addr := strings.TrimSpace(emailField.Peek())
+			deliveryStatus.Set("Enter the 6-digit code sent to " + addr)
+			win.AddToast(ui.Toast{Title: "Sent fresh code to " + addr})
+		}).
+		On(evOnboardingVerify, stageSetup).
+		Guard(func() bool {
+			return len(strings.TrimSpace(otpField.Peek())) == 6
+		}).
+		On(evOnboardingBack, stageSignIn).
+		On(evOnboardingJumpSignIn, stageSignIn)
+
+	b.State(stageSetup).
+		OnInternal(evOnboardingSubmitFailed).
+		On(evOnboardingLaunch, stageDone).
+		Guard(func() bool {
+			return strings.TrimSpace(wsNameField.Peek()) != ""
+		}).
+		On(evOnboardingBack, stageSignIn).
+		Guard(usedSSO.Peek).
+		On(evOnboardingBack, stageVerify).
+		On(evOnboardingJumpSignIn, stageSignIn).
+		On(evOnboardingJumpVerify, stageVerify).
+		Guard(func() bool { return !usedSSO.Peek() })
+
+	b.State(stageDone).
+		On(evOnboardingRestart, stageSignIn).
+		Action(func(_ fsm.Transition[onboardingStage, onboardingEvent]) {
+			wizardForm.Reset()
+			resendCount.Set(0)
+			deliveryStatus.Set("")
+			usedSSO.Set(false)
+		}).
+		On(evOnboardingJumpSignIn, stageSignIn).
+		On(evOnboardingJumpVerify, stageVerify).
+		Guard(func() bool { return !usedSSO.Peek() }).
+		On(evOnboardingJumpSetup, stageSetup)
+
+	machine := fsm.UseMachine(b.MustBuild())
+
+	signInScope.ActiveWhen(func() bool { return machine.Is(stageSignIn) })
+	verifyScope.ActiveWhen(func() bool { return machine.Is(stageVerify) })
+	setupScope.ActiveWhen(func() bool { return machine.Is(stageSetup) })
+
+	ui.Watch(machine.Current, func(_, _ onboardingStage) { wizardForm.SetFormError("") })
+	stepSubmit := func(next onboardingEvent, prepare func() func(context.Context) error) func() {
+		submit := wizardForm.UseSubmit(prepare)
+		return func() {
+			machine.Run(func(ctx context.Context) onboardingEvent {
+				if err := submit(ctx); err != nil {
+					return evOnboardingSubmitFailed
+				}
+				return next
+			})
+		}
+	}
 
 	steps := []kit.StepItem{
 		{ID: "signin", Title: "Account", Description: "Credentials"},
@@ -968,7 +1210,7 @@ func renderAuthOnboardingBlock() {
 	}
 
 	pwStrength := func() (label string, ratio float32, tone func(kit.Tokens) s.Color) {
-		n := len(password.Get())
+		n := len(passwordField.Get())
 		switch {
 		case n >= 14:
 			return "Strong", 1.0, func(t kit.Tokens) s.Color { return t.Success }
@@ -980,27 +1222,34 @@ func renderAuthOnboardingBlock() {
 	}
 
 	blockFrame(func() {
-		kit.Steps(steps, step, kit.StepsOptions{
+		kit.Steps(steps, func() int { return int(machine.Current()) }, kit.StepsOptions{
 			Label: "Onboarding progress",
 			OnSelect: func(idx int) {
-				if idx < step.Peek() {
-					step.Set(idx)
+				switch idx {
+				case 0:
+					_ = machine.Send(evOnboardingJumpSignIn)
+				case 1:
+					_ = machine.Send(evOnboardingJumpVerify)
+				case 2:
+					_ = machine.Send(evOnboardingJumpSetup)
 				}
 			},
 		})
 
 		kit.SurfaceMuted(func() {
 			// Step 0: Sign in
-			ui.Show(func() bool { return step.Get() == 0 }, func() {
+			ui.Show(func() bool { return machine.Is(stageSignIn) }, func() {
 				ui.Column().BaseStyle(s.Width(s.Fill), s.Gap(12)).Children(func() {
 					ui.Text("Sign in to continue").BaseStyle(s.FontSize(16), s.FontWeight(kit.TypeScale.HeadingWeight)).
 						Style(s.TextColor(func() s.Color { return tokens().Foreground }))
-					kit.Field("Work email", kit.FieldOptions{}, func() {
-						kit.TextInput(email, kit.InputOptions{Label: "Work email", Placeholder: "name@company.com"})
+					kit.BoundField("Work email", emailField, "", func(sig *ui.Signal[string]) {
+						kit.TextInput(sig, kit.InputOptions{Label: "Work email", Placeholder: "name@company.com"})
 					})
-					renderFieldError(step1Err)
-					kit.Field("Password", kit.FieldOptions{}, func() {
-						kit.PasswordInput(password, kit.PasswordOptions{InputOptions: kit.InputOptions{Label: "Password", Placeholder: "Minimum 8 characters"}})
+					kit.BoundField("Password", passwordField, "", func(sig *ui.Signal[string]) {
+						kit.PasswordInput(sig, kit.PasswordOptions{InputOptions: kit.InputOptions{Label: "Password", Placeholder: "Minimum 8 characters"}})
+					})
+					kit.BoundField("Confirm password", confirmField, "", func(sig *ui.Signal[string]) {
+						kit.PasswordInput(sig, kit.PasswordOptions{InputOptions: kit.InputOptions{Label: "Confirm password", Placeholder: "Re-enter password"}})
 					})
 					ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.Width(s.Fill)).Children(func() {
 						ui.Box().BaseStyle(s.Grow(1), s.Height(4), s.Radius(999), s.Overflow(s.Clip)).
@@ -1022,116 +1271,142 @@ func renderAuthOnboardingBlock() {
 							}))
 					})
 					ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Justify(s.SpaceBetween), s.Align(s.Center), s.Width(s.Fill), s.Wrap(true), s.Gap(8)).Children(func() {
-						kit.Button("Use Passkey / SSO", kit.ButtonOptions{Variant: kit.Ghost, Size: kit.Small}).OnClick(func() {
-							step1Err.Set("")
-							otpErr.Set("")
-							step.Set(2)
-							ui.Current().AddToast(ui.Toast{Title: "Verified with Passkey", Type: "success"})
-						})
-						kit.Button("Continue", kit.ButtonOptions{Variant: kit.Primary}).OnClick(func() {
-							local, dom, ok := strings.Cut(strings.TrimSpace(email.Peek()), "@")
-							if !ok || local == "" || !strings.Contains(dom, ".") || len(password.Peek()) < 8 {
-								step1Err.Set("Provide a valid work email and an 8+ character password.")
-								return
-							}
-							step1Err.Set("")
-							step.Set(1)
-						})
+						kit.Button("Use Passkey / SSO", kit.ButtonOptions{Variant: kit.Ghost, Size: kit.Small}).
+							Disabled(wizardForm.IsSubmitting).
+							OnClick(func() {
+								_ = machine.Send(evOnboardingSSO)
+							})
+						kit.Button("Continue", kit.ButtonOptions{Variant: kit.Primary}).
+							Disabled(wizardForm.IsSubmitting).
+							OnClick(func() {
+								if wizardForm.Submit(nil) {
+									_ = machine.Send(evOnboardingContinue)
+								}
+							})
 					})
 				})
 			})
 
 			// Step 1: 6-digit OTP verification
-			ui.Show(func() bool { return step.Get() == 1 }, func() {
+			ui.Show(func() bool { return machine.Is(stageVerify) }, func() {
 				ui.Column().BaseStyle(s.Width(s.Fill), s.Gap(14)).Children(func() {
 					ui.Column().BaseStyle(s.Gap(4)).Children(func() {
 						ui.Text("Verify your email").BaseStyle(s.FontSize(16), s.FontWeight(kit.TypeScale.HeadingWeight)).
 							Style(s.TextColor(func() s.Color { return tokens().Foreground }))
-						ui.Text(func() string { return "Enter the 6-digit code sent to " + email.Get() }).
-							BaseStyle(s.FontSize(kit.TypeScale.XS)).
+						ui.Text(deliveryStatus).
+							BaseStyle(s.FontSize(kit.TypeScale.XS), s.SingleLine(true), s.MinHeight(16)).
 							Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
 					})
-					kit.OTPInput(otpCode, kit.OTPInputOptions{
-						Label:  "Verification code",
-						Length: 6,
-						Groups: []int{3, 3},
+					kit.BoundField("Verification code", otpField, "", func(sig *ui.Signal[string]) {
+						kit.OTPInput(sig, kit.OTPInputOptions{
+							Label:  "Verification code",
+							Length: 6,
+							Groups: []int{3, 3},
+							InvalidFunc: func() bool {
+								return otpField.Error() != ""
+							},
+						})
 					})
-					renderFieldError(otpErr)
+					ui.Text(func() string { return wizardForm.FormError() }).
+						BaseStyle(s.FontSize(kit.TypeScale.XS), s.SingleLine(true), s.MinHeight(16)).
+						Style(s.TextColor(func() s.Color { return tokens().Danger }))
 					ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Justify(s.SpaceBetween), s.Align(s.Center), s.Width(s.Fill), s.Wrap(true), s.Gap(8)).Children(func() {
 						ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Gap(6)).Children(func() {
-							kit.Button("Fill demo code", kit.ButtonOptions{Variant: kit.Ghost, Size: kit.Small}).OnClick(func() {
-								otpCode.Set("482910")
-								otpErr.Set("")
-							})
+							kit.Button("Fill demo code", kit.ButtonOptions{Variant: kit.Ghost, Size: kit.Small}).
+								Disabled(wizardForm.IsSubmitting).
+								OnClick(func() {
+									otpField.Set("482910")
+								})
 							kit.Button(func() string {
 								if n := resendCount.Get(); n > 0 {
 									return fmt.Sprintf("Resend (%d)", n)
 								}
 								return "Resend code"
-							}, kit.ButtonOptions{Variant: kit.Ghost, Size: kit.Small}).OnClick(func() {
-								resendCount.Set(resendCount.Peek() + 1)
-								ui.Current().AddToast(ui.Toast{Title: "Sent fresh code to " + email.Peek()})
-							})
+							}, kit.ButtonOptions{Variant: kit.Ghost, Size: kit.Small}).
+								Disabled(wizardForm.IsSubmitting).
+								OnClick(func() {
+									_ = machine.Send(evOnboardingResend)
+								})
 						})
 						ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Gap(8)).Children(func() {
-							kit.Button("Back", kit.ButtonOptions{Variant: kit.Secondary}).OnClick(func() { step.Set(0) })
-							kit.Button("Verify code", kit.ButtonOptions{Variant: kit.Primary}).OnClick(func() {
-								if len(strings.TrimSpace(otpCode.Peek())) != 6 {
-									otpErr.Set("Enter all 6 verification digits (or click Fill demo code).")
-									return
-								}
-								otpErr.Set("")
-								step.Set(2)
+							kit.Button("Back", kit.ButtonOptions{Variant: kit.Secondary}).OnClick(func() {
+								_ = machine.Send(evOnboardingBack)
 							})
+							kit.Button(func() string {
+								if wizardForm.IsSubmitting() {
+									return "Verifying..."
+								}
+								return "Verify code"
+							}, kit.ButtonOptions{Variant: kit.Primary}).
+								Disabled(wizardForm.IsSubmitting).
+								OnClick(stepSubmit(evOnboardingVerify, func() func(context.Context) error {
+									if hooks.verifyOTP == nil {
+										return nil
+									}
+									code := strings.TrimSpace(otpField.Peek())
+									return func(ctx context.Context) error { return hooks.verifyOTP(ctx, code) }
+								}))
 						})
 					})
 				})
 			})
 
 			// Step 2: Workspace setup
-			ui.Show(func() bool { return step.Get() == 2 }, func() {
+			ui.Show(func() bool { return machine.Is(stageSetup) }, func() {
 				ui.Column().BaseStyle(s.Width(s.Fill), s.Gap(12)).Children(func() {
 					ui.Text("Configure workspace").BaseStyle(s.FontSize(16), s.FontWeight(kit.TypeScale.HeadingWeight)).
 						Style(s.TextColor(func() s.Color { return tokens().Foreground }))
-					kit.Field("Workspace name", kit.FieldOptions{}, func() {
-						kit.TextInput(wsName, kit.InputOptions{Label: "Onboarding workspace name", Placeholder: "Acme Core"})
+					kit.BoundField("Workspace name", wsNameField, "", func(sig *ui.Signal[string]) {
+						kit.TextInput(sig, kit.InputOptions{Label: "Onboarding workspace name", Placeholder: "Acme Core"})
 					})
-					renderFieldError(wsErr)
-					kit.Field("Team size", kit.FieldOptions{}, func() {
-						kit.Select(teamSize, []string{"1–10 engineers", "11–50 engineers", "51–250 engineers", "250+ engineers"}, kit.SelectOptions{
+					kit.BoundField("Team size", teamSizeField, "", func(sig *ui.Signal[string]) {
+						kit.Select(sig, []string{"1–10 engineers", "11–50 engineers", "51–250 engineers", "250+ engineers"}, kit.SelectOptions{
 							Label: "Team size",
 						})
 					})
+					ui.Text(func() string { return wizardForm.FormError() }).
+						BaseStyle(s.FontSize(kit.TypeScale.XS), s.SingleLine(true), s.MinHeight(16)).
+						Style(s.TextColor(func() s.Color { return tokens().Danger }))
 					ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Justify(s.End), s.Gap(8), s.Width(s.Fill)).Children(func() {
-						kit.Button("Back", kit.ButtonOptions{Variant: kit.Secondary}).OnClick(func() { step.Set(1) })
-						kit.Button("Launch workspace", kit.ButtonOptions{Variant: kit.Primary}).OnClick(func() {
-							if strings.TrimSpace(wsName.Peek()) == "" {
-								wsErr.Set("Workspace name cannot be empty.")
-								return
-							}
-							wsErr.Set("")
-							step.Set(3)
+						kit.Button("Back", kit.ButtonOptions{Variant: kit.Secondary}).OnClick(func() {
+							_ = machine.Send(evOnboardingBack)
 						})
+						kit.Button(func() string {
+							if wizardForm.IsSubmitting() {
+								return "Launching..."
+							}
+							return "Launch workspace"
+						}, kit.ButtonOptions{Variant: kit.Primary}).
+							Disabled(wizardForm.IsSubmitting).
+							OnClick(stepSubmit(evOnboardingLaunch, func() func(context.Context) error {
+								if hooks.provision == nil {
+									return nil
+								}
+								name, size := strings.TrimSpace(wsNameField.Peek()), teamSizeField.Peek()
+								return func(ctx context.Context) error { return hooks.provision(ctx, name, size) }
+							}))
 					})
 				})
 			})
 
 			// Step 3: Complete
-			ui.Show(func() bool { return step.Get() >= 3 }, func() {
+			ui.Show(func() bool { return machine.Is(stageDone) }, func() {
+				desc := "Verified " + strings.TrimSpace(emailField.Peek()) + " and provisioned " + strings.TrimSpace(wsNameField.Peek()) + "."
+				if usedSSO.Peek() {
+					desc = "Verified via Passkey / SSO and provisioned " + strings.TrimSpace(wsNameField.Peek()) + "."
+				}
 				kit.Result(kit.ResultOptions{
 					Tone:        kit.SuccessTone,
 					Title:       "Workspace ready",
-					Description: "Verified " + email.Peek() + " and provisioned " + wsName.Peek() + ".",
+					Description: desc,
 					Actions: func() {
 						kit.Button("Restart flow", kit.ButtonOptions{Variant: kit.Secondary, Size: kit.Small}).OnClick(func() {
-							otpCode.Set("")
-							resendCount.Set(0)
-							step.Set(0)
+							_ = machine.Send(evOnboardingRestart)
 						})
 					},
 				})
 			})
-		}, s.Width(s.Fill), s.MinHeight(290), s.Padding(18), s.Radius(14))
+		}, s.Width(s.Fill), s.MinHeight(360), s.Padding(18), s.Radius(14))
 	})
 }
 
