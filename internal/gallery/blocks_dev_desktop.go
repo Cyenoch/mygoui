@@ -2,64 +2,49 @@ package gallery
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"iter"
 	"slices"
 	"strings"
+	"sync/atomic"
+	"time"
 
 	"github.com/Cyenoch/mygoicons/lucide"
+	"github.com/Cyenoch/mygostack/ai"
 	kit "github.com/Cyenoch/mygoui"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-func renderAICopilotBlock() {
-	tokens := kit.CurrentTokens()
-	model := ui.NewSignal("Hydrogen 4")
-	mode := ui.NewSignal(0) // 0=Ask, 1=Patch, 2=Review
-	msgSeq := 3
-	patchStatus := ui.NewSignal("Pending") // Pending, Applied, Rejected
-	showReasoning := ui.NewSignal(false)
-	reasoningText := ui.NewSignal("1. Inspected edge-router cache-control rules.\n2. Correlated 14:20 deploy diff with connection pool saturation.\n3. Synthesized 50ms context timeout + no-store header.")
-	oldHealthCode := `func healthHandler(w http.ResponseWriter, r *http.Request) {
+type copilotPatchInput struct {
+	Filename string `json:"filename"`
+	Note     string `json:"note"`
+	Snippet  string `json:"snippet"`
+}
+
+func (copilotPatchInput) ToolMetadata() (string, string) {
+	return "propose_patch", "Propose a bounded Go source patch for operator approval."
+}
+
+func (copilotPatchInput) ToolSchema() json.RawMessage {
+	return json.RawMessage(`{"type":"object","properties":{"filename":{"type":"string"},"note":{"type":"string"},"snippet":{"type":"string"}},"required":["filename","snippet"],"additionalProperties":false}`)
+}
+
+type copilotPatchOutput struct {
+	Filename string `json:"filename"`
+	Applied  bool   `json:"applied"`
+}
+
+const (
+	copilotBaseHealthCode = `func healthHandler(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }`
-	latestSnippet := ui.NewSignal(`func healthHandler(w http.ResponseWriter, r *http.Request) {
+	copilotInitialHealthCode = `func healthHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
-}`)
-	latestNote := ui.NewSignal("**Diagnosis:** Edge cache misses jumped after the 14:20 deploy because `/health` responses lacked explicit `Cache-Control` headers.")
-
-	messages := ui.NewSignalFunc([]kit.ChatMessage{
-		{
-			ID: "c-1", Author: "You", Role: kit.ChatUser, Timestamp: "14:22",
-			Text: "Why did p95 latency rise on api-prod after the 14:20 rollout?",
-		},
-		{
-			ID: "c-2", Author: "Copilot", Role: kit.ChatAssistant, Timestamp: "14:22",
-			Text: "P95 climbed from 38 ms to 94 ms after health-check probes bypassed edge pooling. Adding Cache-Control: no-store isolates probe traffic and restores steady worker reuse.",
-		},
-	}, nil)
-
-	modeNames := []string{"Ask", "Patch", "Review"}
-	sendPrompt := func(prompt string) {
-		trimmed := strings.TrimSpace(prompt)
-		if trimmed == "" {
-			return
-		}
-		curMode := modeNames[max(0, min(len(modeNames)-1, mode.Peek()))]
-		cur := slices.Clone(messages.Peek())
-		msgSeq++
-		cur = append(cur, kit.ChatMessage{
-			ID: fmt.Sprintf("c-%d", msgSeq), Author: "You", Role: kit.ChatUser, Timestamp: "Now", Text: trimmed,
-		})
-		replyText := fmt.Sprintf("[%s · %s] Analyzed %q: suggested guarding the worker pool with a bounded context timeout.", model.Peek(), curMode, trimmed)
-		switch curMode {
-		case "Patch":
-			replyText = fmt.Sprintf("[%s · Patch] Generated a candidate diff for %q and updated health.go below.", model.Peek(), trimmed)
-			patchStatus.Set("Pending")
-			reasoningText.Set("1. Parsed handler AST.\n2. Bounded probePool call with 50ms context deadline.\n3. Verified HTTP 503 fallback path.")
-			latestNote.Set("**Patch proposal:** Added bounded request timeout and explicit `Cache-Control: no-store` guard.")
-			latestSnippet.Set(`func healthHandler(w http.ResponseWriter, r *http.Request) {
+}`
+	copilotCandidatePatchCode = `func healthHandler(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 50*time.Millisecond)
 	defer cancel()
 	w.Header().Set("Cache-Control", "no-store")
@@ -68,43 +53,293 @@ func renderAICopilotBlock() {
 		return
 	}
 	w.WriteHeader(http.StatusOK)
-}`)
-		case "Review":
-			replyText = fmt.Sprintf("[%s · Review] Checked %q: 0 concurrency hazards found; verify error propagation on upstream timeouts.", model.Peek(), trimmed)
-			latestNote.Set("**Review findings:** Zero blocking issues in handler path; recommend asserting `503` fallback under timeout.")
-		default:
-			if strings.Contains(strings.ToLower(trimmed), "test") {
-				replyText = fmt.Sprintf("[%s · Ask] Generated a table-driven Go test covering nominal and timeout paths.", model.Peek())
-				latestNote.Set("**Test note:** Added `TestPoolTimeout` using deterministic `ui.Tester` clock advancement.")
-				latestSnippet.Set(`func TestPoolTimeout(t *testing.T) {
+}`
+	copilotTestSnippetCode = `func TestPoolTimeout(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 	defer cancel()
 	if err := probePool(ctx); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-}`)
-			} else if strings.Contains(strings.ToLower(trimmed), "diff") {
-				replyText = fmt.Sprintf("[%s · Ask] Summarized 2 modified files: reduced lock contention in `scheduler.go` and eliminated a redundant slice copy.", model.Peek())
+}`
+)
+
+func buildCopilotSSEChunks(req ai.Request, delay time.Duration) []gallerySSEChunk {
+	var chunks []gallerySSEChunk
+	push := func(seq int, ev ai.Event, d time.Duration) {
+		chunks = append(chunks, gallerySSEChunk{
+			raw:   encodeGallerySSEEvent(fmt.Sprintf("cp-%d-%d", req.Step, seq), ev),
+			delay: d,
+		})
+	}
+
+	var lastMsg ai.Message
+	if len(req.Messages) > 0 {
+		lastMsg = req.Messages[len(req.Messages)-1]
+	}
+
+	if req.Step >= 2 {
+		denied := false
+		for _, p := range lastMsg.Parts {
+			if p.Kind == ai.PartToolResult && p.ToolName == "propose_patch" && p.Outcome == ai.OutcomeDenied {
+				denied = true
+			}
+		}
+		push(1, ai.RunStart(req.RunID, ""), 0)
+		if denied {
+			push(2, ai.TextDelta("Discarded proposed patch; keeping current health.go handler unchanged."), delay)
+		} else {
+			push(2, ai.TextDelta("Applied bounded 50ms probe timeout and explicit Cache-Control: no-store guard to health.go."), delay)
+		}
+		push(3, ai.RunFinish(ai.FinishStop, ai.Usage{InputTokens: 42, OutputTokens: 24, TotalTokens: 66}), 0)
+		chunks = append(chunks, gallerySSEChunk{raw: []byte("data: [DONE]\n\n")})
+		return chunks
+	}
+
+	curMode, _ := req.Params["mode"].(string)
+	if curMode == "" {
+		curMode = "Ask"
+	}
+	modelName := req.Model
+	if modelName == "" {
+		modelName = "Hydrogen 4"
+	}
+	prompt := strings.TrimSpace(lastMsg.Text())
+
+	push(1, ai.RunStart(req.RunID, ""), 0)
+	switch curMode {
+	case "Patch":
+		argsRaw, _ := json.Marshal(copilotPatchInput{
+			Filename: "health.go",
+			Note:     "**Patch proposal:** Added bounded 50ms request timeout and explicit `Cache-Control: no-store` guard.",
+			Snippet:  copilotCandidatePatchCode,
+		})
+		push(2, ai.ReasoningDelta("1. Parsed healthHandler AST.\n2. Bounded probePool call with 50ms context deadline.\n3. Staging propose_patch for operator approval."), 0)
+		push(3, ai.ReasoningDone("sig-patch", false), 0)
+		push(4, ai.TextDelta(fmt.Sprintf("[%s · Patch] Staged a candidate diff for %q on health.go — approve below to apply.", modelName, prompt)), delay)
+		callID := "patch-" + req.RunID
+		push(5, ai.ToolCallStart(callID, "propose_patch"), delay)
+		push(6, ai.ToolCallDone(callID, argsRaw), 0)
+		push(7, ai.RunFinish(ai.FinishToolCalls, ai.Usage{InputTokens: 36, OutputTokens: 48, ReasoningTokens: 20, TotalTokens: 104}), 0)
+	case "Review":
+		push(2, ai.ReasoningDelta("Auditing lock scope, context cancellation propagation, and HTTP 503 fallback path."), 0)
+		push(3, ai.ReasoningDone("sig-review", false), 0)
+		push(4, ai.TextDelta(fmt.Sprintf("[%s · Review] Checked %q: 0 concurrency hazards found; verify error propagation on upstream timeouts.", modelName, prompt)), delay)
+		push(5, ai.RunFinish(ai.FinishStop, ai.Usage{InputTokens: 30, OutputTokens: 32, ReasoningTokens: 14, TotalTokens: 76}), 0)
+	default:
+		reply := fmt.Sprintf("[%s · Ask] Analyzed %q: suggested guarding the worker pool with a bounded context timeout.", modelName, prompt)
+		if strings.Contains(strings.ToLower(prompt), "test") {
+			reply = fmt.Sprintf("[%s · Ask] Generated a deterministic Go test covering nominal and timeout paths.", modelName)
+		} else if strings.Contains(strings.ToLower(prompt), "diff") {
+			reply = fmt.Sprintf("[%s · Ask] Summarized 2 modified files: reduced lock contention in scheduler.go and eliminated a redundant slice copy.", modelName)
+		}
+		push(2, ai.ReasoningDelta("Correlating 14:20 rollout diff against edge-router connection pool metrics."), 0)
+		push(3, ai.ReasoningDone("sig-ask", false), 0)
+		push(4, ai.TextDelta(reply), delay)
+		push(5, ai.RunFinish(ai.FinishStop, ai.Usage{InputTokens: 28, OutputTokens: 34, ReasoningTokens: 12, TotalTokens: 74}), 0)
+	}
+	chunks = append(chunks, gallerySSEChunk{raw: []byte("data: [DONE]\n\n")})
+	return chunks
+}
+
+func renderAICopilotBlock() {
+	tokens := kit.CurrentTokens()
+	win := ui.Current()
+	streamMode := captureGalleryStreamMode()
+	var closed atomic.Bool
+	ui.OnCleanup(func() { closed.Store(true) })
+
+	model := ui.NewSignal("Hydrogen 4")
+	mode := ui.NewSignal(0) // 0=Ask, 1=Patch, 2=Review
+	appliedSnippet := ui.NewSignal(copilotInitialHealthCode)
+	latestNote := ui.NewSignal("**Diagnosis:** Edge cache misses jumped after the 14:20 deploy because `/health` responses lacked explicit `Cache-Control` headers.")
+
+	patchTool := ai.DefineTool(ai.ToolSpec[copilotPatchInput, copilotPatchOutput]{
+		Approval: ai.RequireApproval,
+		Execute: func(_ context.Context, in copilotPatchInput) (copilotPatchOutput, error) {
+			win.Post(func() {
+				if closed.Load() {
+					return
+				}
+				if in.Snippet != "" {
+					appliedSnippet.Set(in.Snippet)
+				}
+				if in.Note != "" {
+					latestNote.Set(in.Note)
+				}
+			})
+			return copilotPatchOutput{Filename: in.Filename, Applied: true}, nil
+		},
+	})
+
+	transport := ai.TransportFunc(func(ctx context.Context, req ai.Request) iter.Seq2[ai.Event, error] {
+		return streamGallerySSE(ctx, buildCopilotSSEChunks(req, streamMode.stepDelay))
+	})
+
+	modeNames := []string{"Ask", "Patch", "Review"}
+	chat := ai.UseChat(transport, ai.SessionOptions{
+		ThreadID: "copilot-health",
+		Model:    model.Peek(),
+		Params:   map[string]any{"mode": modeNames[0]},
+		Tools:    []ai.Tool{patchTool},
+		Clock:    ai.ContextClock(win),
+		InitialMessages: []ai.Message{
+			{
+				ID:    "c-1",
+				Rev:   1,
+				Role:  ai.RoleUser,
+				Parts: []ai.Part{ai.TextPart("Why did p95 latency rise on api-prod after the 14:20 rollout?")},
+			},
+			{
+				ID:    "c-2",
+				Rev:   1,
+				Role:  ai.RoleAssistant,
+				Model: "Hydrogen 4",
+				Parts: []ai.Part{
+					ai.ReasoningPart("1. Inspected edge-router cache-control rules.\n2. Correlated 14:20 deploy diff with connection pool saturation.\n3. Synthesized 50ms context timeout + no-store header."),
+					ai.TextPart("P95 climbed from 38 ms to 94 ms after health-check probes bypassed edge pooling. Adding Cache-Control: no-store isolates probe traffic and restores steady worker reuse."),
+				},
+				Usage: ai.Usage{InputTokens: 18, OutputTokens: 32, ReasoningTokens: 16, TotalTokens: 66},
+			},
+		},
+	})
+
+	ui.Watch(model.Get, func(m, _ string) {
+		chat.Session().SetModel(m)
+	})
+	ui.Watch(mode.Get, func(idx, _ int) {
+		chat.Session().SetParam("mode", modeNames[max(0, min(len(modeNames)-1, idx))])
+	})
+
+	pendingPatch := func() (ai.ApprovalRequest, copilotPatchInput, bool) {
+		for _, req := range chat.PendingApprovals().Get() {
+			if req.ToolName == "propose_patch" {
+				var in copilotPatchInput
+				_ = json.Unmarshal(req.Args, &in)
+				return req, in, true
+			}
+		}
+		return ai.ApprovalRequest{}, copilotPatchInput{}, false
+	}
+
+	peekPendingPatch := func() (ai.ApprovalRequest, bool) {
+		for _, req := range chat.PendingApprovals().Peek() {
+			if req.ToolName == "propose_patch" {
+				return req, true
+			}
+		}
+		return ai.ApprovalRequest{}, false
+	}
+
+	lastPatchOutcome := func() ai.ToolOutcome {
+		msgs := chat.Committed()
+		for i := len(msgs) - 1; i >= 0; i-- {
+			for j := len(msgs[i].Parts) - 1; j >= 0; j-- {
+				p := msgs[i].Parts[j]
+				if p.Kind == ai.PartToolCall && p.ToolName == "propose_patch" {
+					return p.Outcome
+				}
+			}
+		}
+		return ai.OutcomePending
+	}
+
+	approvePending := func(notify bool) {
+		req, ok := peekPendingPatch()
+		if !ok {
+			return
+		}
+		if err := chat.ApproveTool(req.CallID); err == nil {
+			streamMode.settle(chat.Session())
+			if notify {
+				win.AddToast(ui.Toast{Title: "Applied patch to health.go", Type: "success"})
+			}
+		}
+	}
+
+	denyPending := func(notify bool) {
+		req, ok := peekPendingPatch()
+		if !ok {
+			return
+		}
+		if err := chat.DenyTool(req.CallID, "Discarded proposed patch"); err == nil {
+			latestNote.Set("**Patch discarded:** Retained current `health.go` handler without timeout changes.")
+			streamMode.settle(chat.Session())
+			if notify {
+				win.AddToast(ui.Toast{Title: "Discarded proposed patch"})
+			}
+		}
+	}
+
+	sendPrompt := func(prompt string) {
+		trimmed := strings.TrimSpace(prompt)
+		if trimmed == "" {
+			return
+		}
+		if chat.PeekStatus().CanStop() {
+			chat.Stop()
+		}
+		curMode := modeNames[max(0, min(len(modeNames)-1, mode.Peek()))]
+		chat.Session().SetModel(model.Peek())
+		chat.Session().SetParam("mode", curMode)
+
+		switch curMode {
+		case "Patch":
+			latestNote.Set("**Patch proposal:** Staged bounded 50ms request timeout and `Cache-Control: no-store` guard — awaiting approval.")
+		case "Review":
+			latestNote.Set("**Review findings:** Zero blocking issues in handler path; recommend asserting `503` fallback under timeout.")
+		default:
+			lower := strings.ToLower(trimmed)
+			if strings.Contains(lower, "test") {
+				latestNote.Set("**Test note:** Added `TestPoolTimeout` using deterministic clock advancement.")
+				appliedSnippet.Set(copilotTestSnippetCode)
+			} else if strings.Contains(lower, "diff") {
 				latestNote.Set("**Diff summary:** `-24 / +11` lines across `scheduler.go` and `pool_test.go`. Zero API changes.")
 			}
 		}
-		msgSeq++
-		cur = append(cur, kit.ChatMessage{
-			ID: fmt.Sprintf("c-%d", msgSeq), Author: "Copilot", Role: kit.ChatAssistant, Timestamp: "Now", Text: replyText,
-		})
-		messages.Set(cur)
+		if err := chat.Send(trimmed); err == nil {
+			streamMode.settle(chat.Session())
+		}
+	}
+
+	showDiffSection := func() bool {
+		_, _, hasPending := pendingPatch()
+		return mode.Get() == 1 || hasPending
+	}
+
+	diffBadgeLabel := func() string {
+		if _, _, ok := pendingPatch(); ok {
+			return "Needs approval"
+		}
+		switch lastPatchOutcome() {
+		case ai.OutcomeOK:
+			return "Applied"
+		case ai.OutcomeDenied:
+			return "Rejected"
+		default:
+			return "Ready"
+		}
+	}
+
+	activeDiffSnippet := func() string {
+		if _, in, ok := pendingPatch(); ok && in.Snippet != "" {
+			return in.Snippet
+		}
+		if mode.Get() == 1 && lastPatchOutcome() == ai.OutcomePending {
+			return copilotCandidatePatchCode
+		}
+		return appliedSnippet.Get()
 	}
 
 	blockFrame(func() {
-		blockHeaderBar("AI Copilot", "Model-aware assistant thread with prompt chips and Markdown/code context", func() {
+		blockHeaderBar("AI Copilot", "Model-aware assistant thread with prompt chips, tool approval gates, and code context", func() {
 			kit.Select(model, []string{"Hydrogen 4", "Neon 4", "Flash Lite"}, kit.SelectOptions{
 				Label:   "Copilot model",
 				Trigger: kit.Override{Style: []s.Attr{s.MinWidth(136)}},
 			})
 			blockSegmentedControl(mode, "Copilot mode", "Ask", "Patch", "Review")
 			kit.Button("Clear chat", kit.ButtonOptions{Variant: kit.Ghost, Size: kit.Small}).OnClick(func() {
-				messages.Set(nil)
-				ui.Current().AddToast(ui.Toast{Title: "Cleared Copilot conversation"})
+				chat.Clear()
+				win.AddToast(ui.Toast{Title: "Cleared Copilot conversation"})
 			})
 		})
 
@@ -120,58 +355,56 @@ func renderAICopilotBlock() {
 					},
 				}).OnClick(func() { sendPrompt(p) })
 			}
-			galleryTogglePill(showReasoning, "Reasoning", lucide.BrainCircuit, s.Height(28), s.MinHeight(28), s.Radius(999))
 		})
 
-		ui.Show(showReasoning.Get, func() {
-			kit.SurfaceMuted(func() {
-				ui.Text("Model reasoning trace").BaseStyle(s.FontSize(kit.TypeScale.XS), s.FontWeight(kit.TypeScale.LabelWeight)).
-					Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
-				ui.Text(reasoningText).BaseStyle(s.FontSize(kit.TypeScale.XS), s.LineHeight(1.45)).
-					Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
-			}, s.Width(s.Fill), s.Padding(10, 12), s.Gap(4), s.Radius(10))
-		})
-
-		kit.ChatThread(messages, kit.ChatThreadOptions{
-			Label:       "Copilot chat thread",
-			Placeholder: "Ask about logs, traces, or code...",
-			Height:      250,
-			OnSend:      sendPrompt,
+		kit.AIChatThread(chat, kit.AIChatOptions{
+			Label:           "Copilot chat thread",
+			AssistantAuthor: "Copilot",
+			Placeholder:     "Ask about logs, traces, or code...",
+			Height:          268,
+			OnSend:          sendPrompt,
+			OnApprove: func(_ ai.ApprovalRequest) {
+				streamMode.settle(chat.Session())
+				win.AddToast(ui.Toast{Title: "Applied patch to health.go", Type: "success"})
+			},
+			OnDeny: func(_ ai.ApprovalRequest) {
+				latestNote.Set("**Patch discarded:** Retained current `health.go` handler without timeout changes.")
+				streamMode.settle(chat.Session())
+				win.AddToast(ui.Toast{Title: "Discarded proposed patch"})
+			},
 		})
 
 		kit.SurfaceMuted(func() {
 			ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Width(s.Fill), s.Wrap(true), s.Gap(8)).Children(func() {
 				ui.Text("Context artifact · health.go").BaseStyle(s.FontSize(kit.TypeScale.XS), s.FontWeight(kit.TypeScale.LabelWeight)).
 					Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
-				ui.Show(func() bool { return mode.Get() == 1 }, func() {
+				ui.Show(showDiffSection, func() {
+					hasPending := func() bool {
+						_, _, ok := pendingPatch()
+						return ok
+					}
 					ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6)).Children(func() {
-						kit.BadgeWith(patchStatus, kit.BadgeOptions{Tone: kit.BadgeInfo, Size: kit.Small, Pill: true})
+						kit.BadgeWith(diffBadgeLabel, kit.BadgeOptions{Tone: kit.BadgeInfo, Size: kit.Small, Pill: true})
 						kit.Button("Apply patch", kit.ButtonOptions{Variant: kit.Primary, Size: kit.Small}).
-							Disabled(func() bool { return patchStatus.Get() == "Applied" }).
-							OnClick(func() {
-								patchStatus.Set("Applied")
-								ui.Current().AddToast(ui.Toast{Title: "Applied patch to health.go", Type: "success"})
-							})
+							Disabled(func() bool { return !hasPending() }).
+							OnClick(func() { approvePending(true) })
 						kit.Button("Reject", kit.ButtonOptions{Variant: kit.Ghost, Size: kit.Small}).
-							Disabled(func() bool { return patchStatus.Get() == "Rejected" }).
-							OnClick(func() {
-								patchStatus.Set("Rejected")
-								ui.Current().AddToast(ui.Toast{Title: "Discarded proposed patch"})
-							})
+							Disabled(func() bool { return !hasPending() }).
+							OnClick(func() { denyPending(true) })
 					})
 				})
 			})
 			kit.MarkdownView(latestNote, kit.MarkdownOptions{})
-			ui.Show(func() bool { return mode.Get() == 1 }, func() {
-				galleryKeyedView(latestSnippet.Get, func(cur string) {
-					kit.DiffViewer(oldHealthCode, cur, kit.DiffViewerOptions{
+			ui.Show(showDiffSection, func() {
+				galleryKeyedView(activeDiffSnippet, func(cur string) {
+					kit.DiffViewer(copilotBaseHealthCode, cur, kit.DiffViewerOptions{
 						Filename:  "health.go",
 						Language:  "go",
 						MaxHeight: 190,
 					})
 				})
 			}, func() {
-				kit.CodeBlock(latestSnippet, kit.CodeBlockOptions{
+				kit.CodeBlock(appliedSnippet, kit.CodeBlockOptions{
 					Filename:    "health.go",
 					Language:    "go",
 					LineNumbers: true,
@@ -1178,6 +1411,72 @@ func renderCommandNotificationsBlock() {
 	})
 }
 
+func buildPromptStudioSSEChunks(req ai.Request) []gallerySSEChunk {
+	temp, _ := req.Params["temperature"].(float64)
+	maxTok, _ := req.Params["max_tokens"].(int)
+	if maxTok <= 0 {
+		maxTok = 1024
+	}
+	modelName := req.Model
+	if modelName == "" {
+		modelName = "Hydrogen 4"
+	}
+	var userText string
+	if len(req.Messages) > 0 {
+		userText = req.Messages[len(req.Messages)-1].Text()
+	}
+
+	segments := []string{
+		fmt.Sprintf("[%s · temp=%.1f · max=%d] ", modelName, temp, maxTok),
+		fmt.Sprintf("Response for %q: ", userText),
+		"Root cause traced to unpooled health probes bypassing the edge cache. ",
+		"Immediate mitigation: restore connection reuse, apply Cache-Control: no-store, ",
+		"and verify p95 returns below 40ms. ",
+		fmt.Sprintf("System rule applied: %s", req.System),
+	}
+
+	var chunks []gallerySSEChunk
+	chunks = append(chunks, gallerySSEChunk{
+		raw: encodeGallerySSEEvent("ps-0", ai.RunStart(req.RunID, "")),
+	})
+	outTok := 0
+	for i, seg := range segments {
+		stepTok := max(4, (len(seg)+3)/4)
+		if outTok+stepTok > maxTok {
+			break
+		}
+		outTok += stepTok
+		d := 18 * time.Millisecond
+		if i == 0 {
+			d = 0
+		}
+		chunks = append(chunks,
+			gallerySSEChunk{
+				raw:   encodeGallerySSEEvent(fmt.Sprintf("ps-t-%d", i+1), ai.TextDelta(seg)),
+				delay: d,
+			},
+			gallerySSEChunk{
+				raw: encodeGallerySSEEvent(fmt.Sprintf("ps-u-%d", i+1), ai.UsageEvent(ai.Usage{
+					InputTokens:  24,
+					OutputTokens: outTok,
+					TotalTokens:  24 + outTok,
+				})),
+			},
+		)
+	}
+	chunks = append(chunks,
+		gallerySSEChunk{
+			raw: encodeGallerySSEEvent("ps-end", ai.RunFinish(ai.FinishStop, ai.Usage{
+				InputTokens:  24,
+				OutputTokens: outTok,
+				TotalTokens:  24 + outTok,
+			})),
+		},
+		gallerySSEChunk{raw: []byte("data: [DONE]\n\n")},
+	)
+	return chunks
+}
+
 func renderPromptStudioBlock() {
 	tokens := kit.CurrentTokens()
 	model := ui.NewSignal("Hydrogen 4")
@@ -1192,56 +1491,62 @@ func renderPromptStudioBlock() {
 	varTopic := ui.NewSignal("checkout p95 spike")
 	varTone := ui.NewSignal("calm")
 
-	streaming := ui.NewSignal(false)
-	streamedOut := ui.NewSignal("Click Run prompt to stream a simulated response using the interpolated template and model parameters.")
-	streamTokens := ui.NewSignal(0)
-
-	fullReply := ""
-	wordIdx := 0
-	var streamLoop *ui.FrameLoop
-	streamLoop = ui.OnFrame(func(ui.Frame) bool {
-		if !streaming.Peek() {
-			return false
-		}
-		words := strings.Fields(fullReply)
-		if wordIdx >= len(words) {
-			streaming.Set(false)
-			return false
-		}
-		step := min(len(words), wordIdx+3)
-		streamedOut.Set(strings.Join(words[:step], " "))
-		streamTokens.Set(step * 2)
-		wordIdx = step
-		if wordIdx >= len(words) {
-			streaming.Set(false)
-			return false
-		}
-		return true
+	transport := ai.TransportFunc(func(ctx context.Context, req ai.Request) iter.Seq2[ai.Event, error] {
+		return streamGallerySSE(ctx, buildPromptStudioSSEChunks(req))
 	})
-	streamLoop.Stop()
-	ui.OnCleanup(streamLoop.Stop)
+	chat := ai.UseChat(transport, ai.SessionOptions{
+		ThreadID: "prompt-studio",
+		Model:    model.Peek(),
+		System:   v2System.Peek(),
+		Params: map[string]any{
+			"temperature": temperature.Peek(),
+			"max_tokens":  int(maxTokens.Peek()),
+		},
+		Clock: ai.ContextClock(ui.Current()),
+	})
 
 	interpolatedPrompt := func() string {
 		p := strings.ReplaceAll(userPrompt.Get(), "{{topic}}", varTopic.Get())
 		return strings.ReplaceAll(p, "{{tone}}", varTone.Get())
 	}
+	peekInterpolatedPrompt := func() string {
+		p := strings.ReplaceAll(userPrompt.Peek(), "{{topic}}", varTopic.Peek())
+		return strings.ReplaceAll(p, "{{tone}}", varTone.Peek())
+	}
+
 	runPrompt := func() {
-		if streaming.Peek() {
-			streaming.Set(false)
-			streamLoop.Stop()
+		if chat.PeekStatus().CanStop() {
+			chat.Stop()
 			return
 		}
 		sys := v1System
 		if versionTab.Peek() != 0 {
 			sys = v2System.Peek()
 		}
-		fullReply = fmt.Sprintf("[%s · temp=%.1f · max=%d] Summary for %q (%s tone): Root cause traced to unpooled health probes bypassing the edge cache. Immediate mitigation: restore connection reuse, apply Cache-Control: no-store, and verify p95 returns below 40ms. System rule applied: %s",
-			model.Peek(), temperature.Peek(), int(maxTokens.Peek()), varTopic.Peek(), varTone.Peek(), sys)
-		wordIdx = 0
-		streamedOut.Set("")
-		streamTokens.Set(0)
-		streaming.Set(true)
-		streamLoop.Start()
+		chat.Clear()
+		chat.Session().SetModel(model.Peek())
+		chat.Session().SetSystem(sys)
+		chat.Session().SetParam("temperature", temperature.Peek())
+		chat.Session().SetParam("max_tokens", int(maxTokens.Peek()))
+		_ = chat.Send(peekInterpolatedPrompt())
+	}
+
+	outputText := func() string {
+		if live := chat.StreamingText().Get(); live != "" {
+			return live
+		}
+		refs := chat.CommittedRefs().Get()
+		for i := len(refs) - 1; i >= 0; i-- {
+			if refs[i].Role == ai.RoleAssistant {
+				if msg, ok := chat.Message(refs[i].ID); ok && msg.Text() != "" {
+					return msg.Text()
+				}
+			}
+		}
+		if chat.Status().Busy() {
+			return ""
+		}
+		return "Click Run prompt to stream a simulated response using the interpolated template and model parameters."
 	}
 
 	blockFrame(func() {
@@ -1325,7 +1630,7 @@ func renderPromptStudioBlock() {
 				})
 				ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.NoShrink(true)).Children(func() {
 					kit.BadgeWith(func() string {
-						return fmt.Sprintf("Prod: %s · %d tok", prodVer.Get(), streamTokens.Get())
+						return fmt.Sprintf("Prod: %s · %d tok", prodVer.Get(), chat.Usage().OutputTokens)
 					}, kit.BadgeOptions{Tone: kit.BadgeNeutral, Size: kit.Small, Pill: true})
 					kit.Button("Promote v2", kit.ButtonOptions{Variant: kit.Secondary, Size: kit.Small}).
 						Disabled(func() bool { return prodVer.Get() == "v2" }).
@@ -1334,7 +1639,7 @@ func renderPromptStudioBlock() {
 							ui.Current().AddToast(ui.Toast{Title: "Promoted v2 prompt to production", Type: "success"})
 						})
 					kit.Button(func() string {
-						if streaming.Get() {
+						if chat.Status().CanStop() {
 							return "Stop"
 						}
 						return "Run prompt"
@@ -1342,7 +1647,7 @@ func renderPromptStudioBlock() {
 				})
 			})
 			kit.Separator()
-			ui.Text(streamedOut).BaseStyle(s.FontSize(kit.TypeScale.SM), s.LineHeight(1.5)).
+			ui.Text(outputText).BaseStyle(s.FontSize(kit.TypeScale.SM), s.LineHeight(1.5)).
 				Style(s.TextColor(func() s.Color { return tokens().Foreground }))
 		}, s.Width(s.Fill), s.Padding(12), s.Gap(10), s.Radius(12))
 	})
@@ -1917,15 +2222,15 @@ func aiDeveloperBlocks() []*docPage {
 		{
 			ID:       "AICopilotPanel",
 			Title:    "AI Copilot panel",
-			Summary:  "Model and mode switcher, starter prompt chips, interactive ChatThread, and MarkdownView + CodeBlock context.",
-			Keywords: "ai copilot chatthread markdownview codeblock prompt",
+			Summary:  "Model and mode switcher, starter prompt chips, Two-Lane AIChatThread with tool approval gates, and DiffViewer + CodeBlock context.",
+			Keywords: "ai copilot aichatthread chatthread markdownview codeblock diffviewer approval prompt",
 			Filename: "ai_copilot.go",
 			WhenToUse: []string{
-				"Embed an interactive developer assistant with structured code artifacts and one-click diagnostic prompts.",
+				"Embed an interactive developer assistant with human-in-the-loop tool approvals, structured code diffs, and one-click diagnostic prompts.",
 			},
-			Code: `kit.Select(model, models, kit.SelectOptions{Label: "Copilot model"})
-kit.ChatThread(messages, kit.ChatThreadOptions{Height: 250, OnSend: sendPrompt})
-kit.MarkdownView(latestNote, kit.MarkdownOptions{})`,
+			Code: `chat := ai.UseChat(transport, ai.SessionOptions{Model: model.Peek(), Tools: []ai.Tool{patchTool}})
+kit.AIChatThread(chat, kit.AIChatOptions{Height: 268, OnSend: sendPrompt})
+kit.DiffViewer(baseCode, candidateCode, kit.DiffViewerOptions{Filename: "health.go"})`,
 			Preview: func(_ int) { renderAICopilotBlock() },
 		},
 		{
@@ -1958,14 +2263,15 @@ kit.Popconfirm(revBtn, popOpen, kit.PopconfirmOptions{Title: "Revoke key?", Dest
 		{
 			ID:       "PromptStudio",
 			Title:    "Prompt studio",
-			Summary:  "Interactive prompt template editor with model/temperature controls, variable interpolation, v1/v2 DiffViewer, and streaming output.",
-			Keywords: "prompt studio ai template variables diffviewer streaming temperature",
+			Summary:  "Interactive prompt template editor with model/temperature controls, variable interpolation, v1/v2 DiffViewer, and UseChat streaming output.",
+			Keywords: "prompt studio ai usechat template variables diffviewer streaming temperature",
 			Filename: "prompt_studio.go",
 			WhenToUse: []string{
 				"Iterate on system and user prompt templates with live variable binding, version diffs, and streaming test runs.",
 			},
-			Code: `kit.Slider(temperature, kit.NumberOptions{Label: "Temperature", Min: 0, Max: 1, Step: 0.1})
-kit.DiffViewer(v1System, v2System, kit.DiffViewerOptions{Filename: "system_prompt.txt"})`,
+			Code: `chat := ai.UseChat(transport, ai.SessionOptions{Params: map[string]any{"temperature": 0.3, "max_tokens": 1024}})
+kit.Slider(temperature, kit.NumberOptions{Label: "Temperature", Min: 0, Max: 1, Step: 0.1})
+ui.Text(chat.StreamingText().Get)`,
 			Preview: func(_ int) { renderPromptStudioBlock() },
 		},
 		{

@@ -405,6 +405,7 @@ func bindAppearancePrefs(window *ui.Context, store *db.Store, opts Options) (*ki
 func viewWithOptions(opts Options, history *browserHistory, stackOpts stackServicesOptions) *galleryState {
 	window := ui.Current()
 	stack := newStackServices(stackOpts)
+	stack.attachWindow(window)
 	catalog := buildCatalog()
 	r := route{section: opts.Section, id: opts.Page}
 	if history != nil {
