@@ -142,7 +142,10 @@ func rankPaletteEntries(items []command.Item, query string) []paletteEntry {
 		}
 		return entries
 	}
+	return groupPaletteEntries(ranked)
+}
 
+func groupPaletteEntries(ranked []rankedCommand) []paletteEntry {
 	// Preserve group order when unfiltered, or order groups by top match score when filtering.
 	var groupOrder []string
 	byGroup := make(map[string][]int)
@@ -315,9 +318,15 @@ var (
 // CommandPalette binds Cmd/Ctrl+K for the component's lifetime and renders a uiarc-styled
 // modal command palette with real group headers, frameless search header, and neutral selection.
 func CommandPalette[Items ui.ListValue[command.Item]](state *command.State, items Items, choose func(string)) {
-	tokens := CurrentTokens()
 	readItems := readListValue[command.Item](items)
 	ui.Shortcut(ui.Cmd, ui.KeyK, func() { state.Open.Set(true) })
+	commandPalette(state, func(q string) []paletteEntry {
+		return rankPaletteEntries(readItems(), q)
+	}, choose, nil)
+}
+
+func commandPalette(state *command.State, rank func(string) []paletteEntry, choose func(string), actions *actionSearch) {
+	tokens := CurrentTokens()
 	ui.Watch(state.Open.Get, func(open, _ bool) {
 		if !open {
 			state.Query.Set("")
@@ -380,10 +389,9 @@ func CommandPalette[Items ui.ListValue[command.Item]](state *command.State, item
 		var prevQuery string
 		firstBuild := true
 		ui.Effect(func() {
-			catalog := readItems()
 			q := state.Query.Get()
+			entries := rank(q)
 			ui.Untrack(func() struct{} {
-				entries := rankPaletteEntries(catalog, q)
 				shownEntries.Set(entries)
 				curID := chosen.Peek()
 				nextIdx := -1
@@ -469,13 +477,13 @@ func CommandPalette[Items ui.ListValue[command.Item]](state *command.State, item
 			}
 		}
 
-		hl := newMatchHighlight(func() []string {
-			q := strings.TrimSpace(state.Query.Get())
-			if q == "" {
-				return nil
-			}
-			return strings.Fields(q)
-		}, tokens)
+		var title func(string) ui.Element
+		if actions != nil {
+			title = actions.titles(state.Query, tokens)
+		} else {
+			hl := newMatchHighlight(func() []string { return strings.Fields(state.Query.Get()) }, tokens)
+			title = func(text string) ui.Element { return ui.Text(text).HighlightText(hl) }
+		}
 
 		// Top 54px frameless search header.
 		searchBar := ui.Row().BaseStyle(paletteSearchBarFace).
@@ -551,6 +559,9 @@ func CommandPalette[Items ui.ListValue[command.Item]](state *command.State, item
 			}
 			return true
 		})
+		if actions != nil {
+			actions.bindInput(input)
+		}
 
 		list = ui.List(shownEntries, func(e paletteEntry) string { return e.key }, func(entry paletteEntry, row ui.ListRow) {
 			if entry.isGroup {
@@ -589,9 +600,9 @@ func CommandPalette[Items ui.ListValue[command.Item]](state *command.State, item
 				})).AccessHidden(true)
 
 			ui.Row().BaseStyle(style.Direction(style.Horizontal), style.Grow(1), style.MinWidth(0), style.Align(style.Baseline), style.Gap(8)).Children(func() {
-				ui.Text(it.Title).BaseStyle(
+				title(it.Title).BaseStyle(
 					style.FontSize(TypeScale.SM), style.FontWeight(TypeScale.BodyWeight), style.SingleLine(true),
-				).HighlightText(hl).Style(style.TextColor(func() style.Color { return tokens().Foreground }))
+				).Style(style.TextColor(func() style.Color { return tokens().Foreground }))
 				if it.Detail != "" {
 					ui.Text(it.Detail).BaseStyle(
 						style.FontSize(TypeScale.XS), style.SingleLine(true), style.MinWidth(0),

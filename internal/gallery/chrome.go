@@ -5,10 +5,10 @@ import (
 	"strings"
 
 	"github.com/Cyenoch/mygoicons/lucide"
+	"github.com/Cyenoch/mygostack/action"
 	kit "github.com/Cyenoch/mygoui"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/command"
 )
 
 var (
@@ -152,11 +152,7 @@ func renderTopBar(state *galleryState) {
 							},
 						},
 					}).OnClick(func() {
-						if isCompact() {
-							state.compactDrawer.Set(!state.compactDrawer.Peek())
-							return
-						}
-						state.sidebarCollapsed.Set(!state.sidebarCollapsed.Peek())
+						state.stack.actions.Invoke("action:sidebar", action.SourceButton)
 					})
 				})
 
@@ -236,7 +232,7 @@ func renderTopBar(state *galleryState) {
 							return s.Of(attrs...)
 						})).
 						OnClick(func() {
-							state.palette.Open.Set(true)
+							state.stack.actions.Invoke(paletteAction, action.SourceButton)
 						}).
 						Children(func() {
 							ui.Icon(lucide.Search()).BaseStyle(s.Size(14), s.NoShrink(true)).
@@ -247,7 +243,12 @@ func renderTopBar(state *galleryState) {
 							ui.Row().BaseStyle(s.Align(s.Center), s.NoShrink(true)).
 								Hidden(isCompact).
 								Children(func() {
-									kit.KbdSubtle(ui.KeyShortcut{Mods: ui.Cmd, Key: ui.KeyK}, kit.Override{})
+									binding := state.stack.actions.Binding(paletteAction)
+									ui.DynamicOn(func() string { return binding.Get().ShortcutText }, func(text string) {
+										if text != "" {
+											kit.KbdText(text, kit.KbdOptions{Subtle: true})
+										}
+									})
 								})
 						})
 
@@ -718,112 +719,105 @@ func renderInspector(state *galleryState) {
 		})
 }
 
-func renderCommandPalette(state *galleryState) {
-	groups := []kit.CommandGroup{
+const paletteAction action.ID = "action:palette"
+
+func mountGalleryActions(state *galleryState, docs ui.Reader[bool]) {
+	r := state.stack.actions
+	action.UseScopeWhen(r, "docs", docs)
+	specs := []action.Spec{
 		{
-			Label: "Actions",
-			Items: []command.Item{
-				{ID: "action:theme", Title: "Toggle Light / Dark mode", Keywords: "theme dark light appearance"},
-				{ID: "action:neutral", Title: "Reset accent to Neutral", Keywords: "accent neutral default"},
-				{ID: "action:blocks", Title: "Open Blocks showcase", Keywords: "blocks kpi drilldown uptime metric account billing waterfall team settings auth copilot deployments webhooks desktop shell notifications"},
-				{ID: "action:screens", Title: "Open Screens showcase", Keywords: "screens full app desktop dashboard market terminal trading kanban project overview ai workbench settings"},
-				{ID: "action:icons", Title: "Browse Lucide Icons", Keywords: "icons lucide svg catalog"},
-				{ID: "action:sidebar", Title: "Toggle component sidebar", Keywords: "sidebar collapse drawer"},
-				{ID: "action:zoom-in", Title: "Zoom In (Cmd+=)", Keywords: "zoom scale larger"},
-				{ID: "action:zoom-out", Title: "Zoom Out (Cmd+-)", Keywords: "zoom scale smaller"},
-				{ID: "action:zoom-reset", Title: "Reset Zoom to 100% (Cmd+0)", Keywords: "zoom reset 100"},
+			ID: paletteAction, Label: "Command palette",
+			Shortcuts: []action.Chord{action.Single(ui.Cmd, ui.KeyK)},
+			Run: func(action.ExecContext) {
+				if !state.window.ShortcutRepeated() {
+					state.palette.Open.Set(!state.palette.Open.Peek())
+				}
 			},
 		},
+		{
+			ID: "action:theme", Category: "Actions", Label: "Toggle Light / Dark mode",
+			Keywords: "theme dark light appearance",
+			Run: func(action.ExecContext) {
+				state.appearance.Dark.Set(!state.appearance.Dark.Peek())
+			},
+		},
+		{
+			ID: "action:neutral", Category: "Actions", Label: "Reset accent to Neutral",
+			Keywords: "accent neutral default",
+			Run: func(action.ExecContext) {
+				state.appearance.Accent.Set(kit.Neutral)
+			},
+		},
+		{
+			ID: "action:blocks", Category: "Actions", Label: "Open Blocks showcase",
+			Keywords: "blocks kpi drilldown uptime metric account billing waterfall team settings auth copilot deployments webhooks desktop shell notifications",
+			Run: func(action.ExecContext) {
+				state.navigateTo("Blocks", "")
+			},
+		},
+		{
+			ID: "action:screens", Category: "Actions", Label: "Open Screens showcase",
+			Keywords: "screens full app desktop dashboard market terminal trading kanban project overview ai workbench settings",
+			Run: func(action.ExecContext) {
+				state.navigateTo("Screens", "")
+			},
+		},
+		{
+			ID: "action:icons", Category: "Actions", Label: "Browse Lucide Icons",
+			Keywords: "icons lucide svg catalog",
+			Run: func(action.ExecContext) {
+				state.navigateTo("Icons", "")
+			},
+		},
+		{
+			ID: "action:sidebar", Category: "Actions", Label: "Toggle component sidebar",
+			Keywords: "sidebar collapse drawer", Scopes: []action.Scope{"docs"},
+			Run: func(action.ExecContext) {
+				if state.window.Size().Peek().Width < 780 {
+					state.compactDrawer.Set(!state.compactDrawer.Peek())
+					return
+				}
+				state.sidebarCollapsed.Set(!state.sidebarCollapsed.Peek())
+			},
+		},
+		{
+			ID: "action:zoom-in", Category: "Actions", Label: "Zoom In", Keywords: "zoom scale larger",
+			Shortcuts: []action.Chord{action.Single(ui.Cmd, ui.KeyEqual)},
+			Run:       func(action.ExecContext) { state.stepZoom(1) },
+		},
+		{
+			ID: "action:zoom-out", Category: "Actions", Label: "Zoom Out", Keywords: "zoom scale smaller",
+			Shortcuts: []action.Chord{action.Single(ui.Cmd, ui.KeyMinus)},
+			Run:       func(action.ExecContext) { state.stepZoom(-1) },
+		},
+		{
+			ID: "action:zoom-reset", Category: "Actions", Label: "Reset Zoom to 100%", Keywords: "zoom reset 100",
+			Shortcuts: []action.Chord{action.Single(ui.Cmd, ui.Key0)},
+			Run:       func(action.ExecContext) { state.setZoom(1) },
+		},
 	}
-
-	// Accent presets
-	accentItems := make([]command.Item, 0, 8)
 	for accent := kit.Neutral; accent <= kit.Rose; accent++ {
-		accentItems = append(accentItems, command.Item{
-			ID:       fmt.Sprintf("accent:%d", accent),
-			Title:    "Accent: " + accent.String(),
-			Keywords: "theme color accent " + strings.ToLower(accent.String()),
+		specs = append(specs, action.Spec{
+			ID: action.ID(fmt.Sprintf("accent:%d", accent)), Category: "Accent", Label: "Accent: " + accent.String(), Keywords: "theme color accent " + accent.String(),
+			Run: func(action.ExecContext) { state.appearance.Accent.Set(accent) },
 		})
 	}
-	groups = append(groups, kit.CommandGroup{Label: "Accent", Items: accentItems})
-
-	// All component categories
-	for _, cat := range state.catalog.Categories {
-		items := make([]command.Item, 0, len(cat.Pages))
-		for _, p := range cat.Pages {
-			items = append(items, command.Item{
-				ID:       "page:" + p.ID,
-				Title:    p.Title,
-				Keywords: strings.ToLower(p.Category + " " + p.Summary + " " + p.Keywords),
+	addDocs := func(section, prefix, category string, pages []*docPage) {
+		for _, p := range pages {
+			group := category
+			if group == "" {
+				group = p.Category
+			}
+			specs = append(specs, action.Spec{
+				ID: action.ID(prefix + p.ID), Category: group, Label: p.Title,
+				Keywords: p.Category + " " + p.Summary + " " + p.Keywords,
+				Run:      func(action.ExecContext) { state.navigateTo(section, p.ID) },
 			})
 		}
-		groups = append(groups, kit.CommandGroup{Label: cat.Title, Items: items})
 	}
-
-	// Blocks
-	blockItems := make([]command.Item, 0, len(state.catalog.AllBlocks))
-	for _, b := range state.catalog.AllBlocks {
-		blockItems = append(blockItems, command.Item{
-			ID:       "block:" + b.ID,
-			Title:    b.Title,
-			Keywords: "blocks " + strings.ToLower(b.Category+" "+b.Summary+" "+b.Keywords),
-		})
-	}
-	groups = append(groups, kit.CommandGroup{Label: "Blocks", Items: blockItems})
-
-	// Screens
-	screenItems := make([]command.Item, 0, len(state.catalog.AllScreens))
-	for _, sc := range state.catalog.AllScreens {
-		screenItems = append(screenItems, command.Item{
-			ID:       "screen:" + sc.ID,
-			Title:    sc.Title,
-			Keywords: "screens " + strings.ToLower(sc.Category+" "+sc.Summary+" "+sc.Keywords),
-		})
-	}
-	groups = append(groups, kit.CommandGroup{Label: "Screens", Items: screenItems})
-
-	kit.CommandPalette(state.palette, kit.GroupCommands(groups...), func(id string) {
-		switch {
-		case id == "action:theme":
-			state.appearance.Dark.Set(!state.appearance.Dark.Peek())
-		case id == "action:neutral":
-			state.appearance.Accent.Set(kit.Neutral)
-		case id == "action:blocks":
-			state.activeBlock.Set("")
-			state.activeSection.Set("Blocks")
-		case id == "action:screens":
-			state.activeScreen.Set("")
-			state.activeSection.Set("Screens")
-		case id == "action:icons":
-			state.activeSection.Set("Icons")
-		case id == "action:sidebar":
-			state.sidebarCollapsed.Set(!state.sidebarCollapsed.Peek())
-		case id == "action:zoom-in":
-			state.stepZoom(1)
-		case id == "action:zoom-out":
-			state.stepZoom(-1)
-		case id == "action:zoom-reset":
-			state.setZoom(1)
-		case strings.HasPrefix(id, "accent:"):
-			var idx int
-			if _, err := fmt.Sscanf(id, "accent:%d", &idx); err == nil && idx >= int(kit.Neutral) && idx <= int(kit.Rose) {
-				state.appearance.Accent.Set(kit.Accent(idx))
-			}
-		case strings.HasPrefix(id, "block:"):
-			blockID := strings.TrimPrefix(id, "block:")
-			state.blockQuery.Set("")
-			state.activeSection.Set("Blocks")
-			state.selectBlock(blockID)
-		case strings.HasPrefix(id, "screen:"):
-			screenID := strings.TrimPrefix(id, "screen:")
-			state.screenQuery.Set("")
-			state.activeSection.Set("Screens")
-			state.selectScreen(screenID)
-		case strings.HasPrefix(id, "page:"):
-			pageID := strings.TrimPrefix(id, "page:")
-			state.sidebarQuery.Set("")
-			state.activeSection.Set("Components")
-			state.selectPage(pageID)
-		}
-	})
+	addDocs("Components", "page:", "", state.catalog.AllPages)
+	addDocs("Blocks", "block:", "Blocks", state.catalog.AllBlocks)
+	addDocs("Screens", "screen:", "Screens", state.catalog.AllScreens)
+	ui.OnCleanup(r.RegisterAll(specs...))
+	action.Mount(r)
 }

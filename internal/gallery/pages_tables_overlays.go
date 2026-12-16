@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 
 	"github.com/Cyenoch/mygoicons/lucide"
+	"github.com/Cyenoch/mygostack/action"
 	kit "github.com/Cyenoch/mygoui"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -968,21 +969,15 @@ kit.CommandPalette(palette, items, handleCommand)`,
 			Preview: func(_ int) {
 				localPalette := command.NewState()
 				localPalette.Placeholder = "Search workspace actions..."
-				items := kit.GroupCommands(
-					kit.CommandGroup{
-						Label: "Workspace",
-						Items: []command.Item{
-							{ID: "deploy", Title: "Deploy release", Keywords: "ship publish"},
-							{ID: "invite", Title: "Invite teammate", Keywords: "member share"},
-						},
-					},
-					kit.CommandGroup{
-						Label: "Appearance",
-						Items: []command.Item{
-							{ID: "theme", Title: "Toggle theme", Keywords: "dark light"},
-						},
-					},
-				)
+				localRegistry := action.NewRegistry()
+				run := func(c action.ExecContext) {
+					ui.Current().AddToast(ui.Toast{Title: "Executed command: " + string(c.ID)})
+				}
+				ui.OnCleanup(localRegistry.RegisterAll(
+					action.Spec{ID: "deploy", Label: "Deploy release", Category: "Workspace", Keywords: "ship publish", Run: run},
+					action.Spec{ID: "invite", Label: "Invite teammate", Category: "Workspace", Keywords: "member share", Run: run},
+					action.Spec{ID: "theme", Label: "Toggle theme", Category: "Appearance", Keywords: "dark light", Run: run},
+				))
 				demoRow(func() {
 					kit.Button("Open local CommandPalette", kit.ButtonOptions{
 						Variant: kit.Primary,
@@ -992,9 +987,7 @@ kit.CommandPalette(palette, items, handleCommand)`,
 					}).OnClick(func() { localPalette.Open.Set(true) })
 					demoMutedNote("Or press Cmd+K anywhere for Gallery's global palette.")
 				})
-				kit.CommandPalette(localPalette, items, func(id string) {
-					ui.Current().AddToast(ui.Toast{Title: "Executed command: " + id})
-				})
+				kit.ActionPalette(localPalette, localRegistry)
 			},
 		},
 	}
