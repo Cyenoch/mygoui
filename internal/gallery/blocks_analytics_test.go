@@ -68,6 +68,22 @@ func clickAnalyticsControl(t *testing.T, tt *ui.Tester, label string) {
 	}
 }
 
+func scrollAccountHeaderIntoView(t *testing.T, tt *ui.Tester, scrollAt ui.Point) ui.AccessInfo {
+	t.Helper()
+	for range 8 {
+		if h, ok := tt.AccessByRole(ui.RoleColumnHeader, "Account"); ok && h.Bounds.W > 0 && h.Bounds.H >= 20 {
+			return h
+		}
+		tt.Scroll(scrollAt, 0, 240)
+		tt.Frame()
+	}
+	h, ok := tt.AccessByRole(ui.RoleColumnHeader, "Account")
+	if !ok {
+		t.Fatal("missing Account column header")
+	}
+	return h
+}
+
 func TestAccountHealthFlexWidthAndResponsive(t *testing.T) {
 	tt := ui.NewTesterWith(func() {
 		ViewWith(Options{Section: "Blocks", Page: "AccountHealth"})
@@ -75,17 +91,11 @@ func TestAccountHealthFlexWidthAndResponsive(t *testing.T) {
 	checkAnalyticsRetained(t, tt, 0)
 	tt.Frame()
 
-	acct1440, ok := tt.AccessByRole(ui.RoleColumnHeader, "Account")
-	if !ok {
-		t.Fatal("missing Account column header at 1440")
-	}
+	acct1440 := scrollAccountHeaderIntoView(t, tt, ui.Point{X: 720, Y: 450})
 
 	tt.Resize(1024, 900)
 	tt.Frame()
-	acct1024, ok := tt.AccessByRole(ui.RoleColumnHeader, "Account")
-	if !ok {
-		t.Fatal("missing Account column header at 1024")
-	}
+	acct1024 := scrollAccountHeaderIntoView(t, tt, ui.Point{X: 600, Y: 450})
 	if acct1440.Bounds.W <= acct1024.Bounds.W || acct1024.Bounds.W <= 150 {
 		t.Fatalf("expected Account flex width to expand across viewports: 1024=%v, 1440=%v",
 			acct1024.Bounds.W, acct1440.Bounds.W)
@@ -93,17 +103,10 @@ func TestAccountHealthFlexWidthAndResponsive(t *testing.T) {
 
 	tt.Resize(390, 844)
 	tt.Frame()
-	for range 6 {
-		if h, okH := tt.AccessByRole(ui.RoleColumnHeader, "Account"); okH && h.Bounds.W > 0 {
-			break
-		}
-		tt.Scroll(ui.Point{X: 195, Y: 422}, 0, 240)
-		tt.Frame()
-	}
-	acct390, ok := tt.AccessByRole(ui.RoleColumnHeader, "Account")
+	acct390 := scrollAccountHeaderIntoView(t, tt, ui.Point{X: 195, Y: 422})
 	tbl390, okTbl := tt.AccessByRole(ui.RoleTable, "Account health directory")
-	if !ok || !okTbl {
-		t.Fatalf("missing Account (%v) or table (%v) at 390", ok, okTbl)
+	if !okTbl {
+		t.Fatalf("missing table at 390")
 	}
 	if acct390.Bounds.W < 150 {
 		t.Fatalf("Account column collapsed below MinWidth 150 at 390px: %+v (tbl=%+v)", acct390.Bounds, tbl390.Bounds)

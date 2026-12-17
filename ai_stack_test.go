@@ -243,10 +243,10 @@ func TestAIChatThreadReasoningDisclosureToolLatencyAndApprovals(t *testing.T) {
 		var approvedIDs, deniedIDs []string
 		tester := ui.NewTesterWith(func() {
 			chat = ai.UseChat(transport, ai.SessionOptions{
-				ThreadID:          "approval-test",
-				Model:             "Hydrogen 4",
-				Clock:             clock,
-				Tools:             []ai.Tool{metricsTool, patchTool},
+				ThreadID: "approval-test",
+				Model:    "Hydrogen 4",
+				Clock:    clock,
+				Tools:    []ai.Tool{metricsTool, patchTool},
 			})
 			kit.AIChatThread(chat, kit.AIChatOptions{
 				Label:             "Approval thread",

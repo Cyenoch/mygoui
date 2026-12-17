@@ -12,22 +12,22 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func clickInStage(t *testing.T, tester *ui.Tester, label string) {
+func clickInScrollArea(t *testing.T, tester *ui.Tester, pt ui.Point, minY, maxY float32, label string) {
 	t.Helper()
 	if r, ok := tester.Find(label); ok {
-		if r.Y < 56 {
+		if r.Y < minY {
 			for range 6 {
-				tester.Scroll(ui.Point{X: 720, Y: 450}, 0, -240)
+				tester.Scroll(pt, 0, -240)
 				tester.Frame()
-				if r2, ok2 := tester.Find(label); ok2 && r2.Y >= 56 {
+				if r2, ok2 := tester.Find(label); ok2 && r2.Y >= minY {
 					break
 				}
 			}
-		} else if r.Y+r.H > 840 {
+		} else if r.Y+r.H > maxY {
 			for range 6 {
-				tester.Scroll(ui.Point{X: 720, Y: 450}, 0, 240)
+				tester.Scroll(pt, 0, 240)
 				tester.Frame()
-				if r2, ok2 := tester.Find(label); ok2 && r2.Y+r2.H <= 840 {
+				if r2, ok2 := tester.Find(label); ok2 && r2.Y+r2.H <= maxY {
 					break
 				}
 			}
@@ -37,7 +37,7 @@ func clickInStage(t *testing.T, tester *ui.Tester, label string) {
 		return
 	}
 	for _, dy := range []float32{240, 240, 240, 240, -480, -480, -480, -480} {
-		tester.Scroll(ui.Point{X: 720, Y: 450}, 0, dy)
+		tester.Scroll(pt, 0, dy)
 		tester.Frame()
 		if err := tester.Click(label); err == nil {
 			return
@@ -46,6 +46,28 @@ func clickInStage(t *testing.T, tester *ui.Tester, label string) {
 	if err := tester.Click(label); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func clickInStage(t *testing.T, tester *ui.Tester, label string) {
+	t.Helper()
+	clickInScrollArea(t, tester, ui.Point{X: 720, Y: 450}, 56, 840, label)
+}
+
+func clickInSidebar(t *testing.T, tester *ui.Tester, label string) {
+	t.Helper()
+	clickInScrollArea(t, tester, ui.Point{X: 120, Y: 450}, 110, 825, label)
+}
+
+func scrollStageTableIntoView(t *testing.T, tt *ui.Tester, label string, minH float32) (ui.AccessInfo, bool) {
+	t.Helper()
+	for range 8 {
+		if tbl, ok := tt.AccessByRole(ui.RoleTable, label); ok && tbl.Bounds.H >= minH {
+			return tbl, true
+		}
+		tt.Scroll(ui.Point{X: 720, Y: 450}, 0, 240)
+		tt.Frame()
+	}
+	return tt.AccessByRole(ui.RoleTable, label)
 }
 
 func TestGalleryDefaultNeutralTreeTableAndThreeColumns(t *testing.T) {
@@ -173,9 +195,10 @@ func TestGallerySidebarFilterAutoExpandsAndRestoresFoldState(t *testing.T) {
 	}
 	tester.Type("Dialog")
 	tester.Frame()
-	if err := tester.Click("Dialog"); err != nil {
-		t.Fatalf("expected auto-expanded Dialog item to be clickable when filtering: %v", err)
+	if _, found := tester.Find("Dialog"); !found {
+		t.Fatal("expected auto-expanded Dialog item to be visible when filtering")
 	}
+	clickInSidebar(t, tester, "Dialog")
 	tester.Frame()
 	if _, ok := tester.AccessByRole(ui.RoleHeading, "Dialog"); !ok {
 		t.Fatal("clicking filtered Dialog item did not navigate to Dialog page")
@@ -256,9 +279,7 @@ func TestGalleryPreviewCodeViewportAndReset(t *testing.T) {
 	}
 	tester.Type("Select")
 	tester.Frame()
-	if err := tester.Click("Select"); err != nil {
-		t.Fatal(err)
-	}
+	clickInSidebar(t, tester, "Select")
 	tester.Frame()
 	if _, ok := tester.AccessByRole(ui.RoleHeading, "Select"); !ok {
 		t.Fatal("failed to open Select page")
@@ -2106,7 +2127,7 @@ func TestGalleryBatch3BlocksAndScreens(t *testing.T) {
 		}, 1440, 900, ui.TesterOptions{ReduceMotion: true})
 		checkRetained(t, billTT)
 		billTT.Frame()
-		billTbl, okBT := billTT.AccessByRole(ui.RoleTable, "Recent invoices")
+		billTbl, okBT := scrollStageTableIntoView(t, billTT, "Recent invoices", 170)
 		billRec, okBR := billTT.AccessByRole(ui.RoleColumnHeader, "Receipt")
 		if !okBT || !okBR {
 			t.Fatalf("PlanBilling missing Recent invoices=%v or Receipt=%v", okBT, okBR)
@@ -2131,7 +2152,7 @@ func TestGalleryBatch3BlocksAndScreens(t *testing.T) {
 		}, 1440, 900, ui.TesterOptions{ReduceMotion: true})
 		checkRetained(t, ahTT)
 		ahTT.Frame()
-		ahTbl, okAT := ahTT.AccessByRole(ui.RoleTable, "Account health directory")
+		ahTbl, okAT := scrollStageTableIntoView(t, ahTT, "Account health directory", 240)
 		ahAct, okAA := ahTT.AccessByRole(ui.RoleColumnHeader, "Action")
 		if !okAT || !okAA {
 			t.Fatalf("AccountHealth missing table=%v or Action=%v", okAT, okAA)
