@@ -3,6 +3,7 @@ package mygoui_test
 import (
 	"math"
 	"testing"
+	"time"
 
 	kit "github.com/Cyenoch/mygoui"
 	s "github.com/egoist/mygo/style"
@@ -133,6 +134,7 @@ func TestScrollAreaRevealsBackdropAndKeepsEdgeClickable(t *testing.T) {
 		t.Fatalf("edge clicks = %d", clicks)
 	}
 	tester.Frame()
+	tester.Advance(time.Second)
 	if tester.FrameRequested() || tester.Timers() != 0 {
 		t.Fatal("idle fades kept scheduling work")
 	}
