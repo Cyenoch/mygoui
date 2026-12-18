@@ -567,7 +567,7 @@ func renderCatalogSidebar(
 		},
 		Footer: func() {
 			ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Padding(10, 14), s.Gap(8)).Children(func() {
-				ui.Text("v0.5.11 · MyGo beta.13").BaseStyle(s.FontSize(11), s.SingleLine(true), s.MinWidth(0)).
+				ui.Text("v0.5.11 · MyGo beta.14").BaseStyle(s.FontSize(11), s.SingleLine(true), s.MinWidth(0)).
 					Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
 				ui.Show(func() bool { return state.zoomPct() != 100 }, func() {
 					ui.ButtonBase().Label("Reset zoom").

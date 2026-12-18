@@ -312,7 +312,7 @@ kit.KbdSubtle(ui.KeyShortcut{Mods: ui.Cmd, Key: ui.KeyK}, kit.Override{})`,
 					})
 					kit.Callout("Check your Go version", kit.NoticeOptions{
 						Tone:        kit.ErrorTone,
-						Description: "Requires Go 1.24+ and github.com/egoist/mygo@v1.0.0-beta.13.",
+						Description: "Requires Go 1.27.3+ and github.com/egoist/mygo@v1.0.0-beta.14.",
 					})
 				})
 			},

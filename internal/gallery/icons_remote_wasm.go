@@ -261,8 +261,8 @@ var memoryEntries map[string][]byte
 var accessOrder []string
 
 func quotaExceeded(err error) bool {
-	var e js.Error
-	return errors.As(err, &e) && e.Get("name").String() == "QuotaExceededError" || strings.Contains(err.Error(), "QuotaExceeded")
+	e, ok := errors.AsType[js.Error](err)
+	return ok && e.Get("name").String() == "QuotaExceededError" || strings.Contains(err.Error(), "QuotaExceeded")
 }
 func webCache(op cacheOp, key string, b []byte) ([]byte, []string, error) {
 	var warning error
