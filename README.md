@@ -113,7 +113,7 @@ python3 -m http.server 8080 --directory dist/web
 
 - **[uiarc.dev](https://uiarc.dev/)** ([`kuratlielia/uiarc`](https://github.com/kuratlielia/uiarc)) — Deeply inspired our Oklab token calibration, concentric radii, elevation hierarchy, tactile spring motion, and the craft behind our components, Blocks, and Screens. If you build for React or the web, support the original **[uiarc.dev](https://uiarc.dev/)**.
 - **[Icônes](https://icones.js.org/)** — Inspired the browsing ergonomics, inspector workflow, and collection discovery experience in **Icons Studio**.
-- **[`github.com/egoist/mygo`](https://github.com/egoist/mygo)** — Pure Go retained-mode GPU UI engine (`v1.0.0-beta.13`), reactive signals, `ui/chart`, `ui/markdown`, and cross-platform native/WASM packaging.
+- **[`github.com/egoist/mygo`](https://github.com/egoist/mygo)** — Pure Go retained-mode GPU UI engine (`v1.0.0-beta.14`), reactive signals, `ui/chart`, `ui/markdown`, and cross-platform native/WASM packaging.
 
 ## License
 
