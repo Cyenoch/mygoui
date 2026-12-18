@@ -518,7 +518,7 @@ func commandPalette(state *command.State, rank func(string) []paletteEntry, choo
 
 			ui.Show(func() bool { return state.Query.Get() != "" }, func() {
 				ui.ButtonBase().KeepFocus().Label("Clear search").
-					BaseStyle(shellIconButtonFace, style.Size(24), style.Radius(7)).
+					BaseStyle(shellIconButtonFace, style.Size(24), style.HitSlop(4), style.Radius(7)).
 					Style(style.Dynamic(func() style.Attr { return shellIconColors(tokens()) })).
 					OnClick(func() { input.ReplaceText(0, math.MaxInt, "") }).
 					Children(func() { ui.Icon(lucide.X()).BaseStyle(style.Size(14)) })

@@ -255,7 +255,7 @@ func MultiSelect[Values ui.ListValue[string]](selected *ui.Signal[[]string], val
 						Children(func() {
 							ui.Text(options.name(value)).BaseStyle(s.SingleLine(true), s.MaxWidth(110))
 							ui.ButtonBase().KeepFocus().Label("Remove "+options.name(value)).
-								BaseStyle(shellIconButtonFace, s.Size(16), s.Radius(Radii.Pill), s.Pressed(s.Scale(.92))).
+								BaseStyle(shellIconButtonFace, s.Size(16), s.HitSlop(4), s.Radius(Radii.Pill), s.Pressed(s.Scale(.92))).
 								Style(s.Dynamic(func() s.Attr { return shellIconColors(tokens()) })).
 								OnClick(func() { removeChoice(value) }).
 								Children(func() { ui.Icon(lucide.X()).BaseStyle(s.Size(11)) })
@@ -850,7 +850,7 @@ func TagInput[Values ui.ListValue[string]](tags *ui.Signal[[]string], suggestion
 				Children(func() {
 					ui.Text(tok).BaseStyle(s.FontSize(TypeScale.SM), s.FontWeight(TypeScale.BodyWeight), s.NoWrap(true))
 					ui.Box().KeepFocus().Role(ui.RoleButton).Label("Remove "+tok).
-						BaseStyle(shellIconButtonFace, s.Size(18), s.Radius(Radii.Pill), s.Pressed(s.Scale(.92))).
+						BaseStyle(shellIconButtonFace, s.Size(18), s.HitSlop(3), s.Radius(Radii.Pill), s.Pressed(s.Scale(.92))).
 						Style(s.Dynamic(removeColors)).
 						OnClick(func() { remove(tok) }).
 						Children(func() { ui.Icon(lucide.X()).BaseStyle(s.Size(12)) })

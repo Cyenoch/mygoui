@@ -1167,3 +1167,28 @@ func TestStepsVerticalSingleFocusAndTimelineExpandReduceMotion(t *testing.T) {
 		}
 	}
 }
+
+func TestDocumentTabsCloseHitSlop(t *testing.T) {
+	tabs := ui.NewSignalFunc([]kit.DocumentTab{
+		{Key: "a", Title: "alpha.go"},
+		{Key: "b", Title: "beta.go"},
+	}, nil)
+	selected := ui.NewSignal(1)
+	tester := ui.NewTesterWith(func() {
+		ui.Box().BaseStyle(s.Padding(16), s.Width(400)).Children(func() {
+			kit.DocumentTabs(tabs, selected, kit.DocumentTabsOptions{Label: "Docs"})
+		})
+	}, 440, 100, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+	tester.Frame()
+
+	closeBox, ok := tester.Find("Close tab alpha.go")
+	if !ok {
+		t.Fatal("missing Close tab alpha.go button")
+	}
+	tester.ClickAt(ui.Point{X: closeBox.Center().X, Y: closeBox.Y - 2})
+	tester.Frame()
+	if len(tabs.Peek()) != 1 || tester.HasExactText("alpha.go") {
+		t.Fatalf("expected HitSlop above close button to close alpha.go, tabs=%v", tabs.Peek())
+	}
+}

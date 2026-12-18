@@ -170,7 +170,7 @@ func SearchInput(query *ui.Signal[string], options InputOptions) *ui.TextInputEl
 		}
 		ui.Show(func() bool { return query.Get() != "" }, func() {
 			ui.ButtonBase().KeepFocus().Label(clearLabel).
-				BaseStyle(shellIconButtonFace, s.Size(24), s.Radius(Radii.Pill)).
+				BaseStyle(shellIconButtonFace, s.Size(24), s.HitSlop(4), s.Radius(Radii.Pill)).
 				Style(s.Dynamic(func() s.Attr { return shellIconColors(tokens()) })).
 				OnClick(func() {
 					if !textEditorEditable(editor, &focused) {

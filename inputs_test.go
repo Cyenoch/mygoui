@@ -263,3 +263,22 @@ func TestSearchInputCustomClearLabel(t *testing.T) {
 		t.Fatalf("expected custom clear button to clear query, got %q", q.Peek())
 	}
 }
+
+func TestSearchInputClearHitSlop(t *testing.T) {
+	q := ui.NewSignal("hello")
+	tester := ui.NewTesterWith(func() {
+		kit.SearchInput(q, kit.InputOptions{Label: "Find", Style: []style.Attr{style.Width(240)}})
+	}, 280, 80, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+	tester.Frame()
+
+	clearBox, ok := tester.Find("Clear")
+	if !ok {
+		t.Fatal("missing Clear button")
+	}
+	tester.ClickAt(ui.Point{X: clearBox.Center().X, Y: clearBox.Y - 2})
+	tester.Frame()
+	if q.Peek() != "" {
+		t.Fatalf("expected HitSlop above Clear button to clear query, got %q", q.Peek())
+	}
+}

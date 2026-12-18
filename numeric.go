@@ -969,7 +969,7 @@ func RangeSlider(low, high *ui.Signal[float64], options NumberOptions) ui.Elemen
 				if options.Label != "" {
 					thumbName = options.Label + " " + suffix
 				}
-				thumb := ui.Box().BaseStyle(s.Position(s.Absolute), s.Top((sliderTouchH-sliderThumbSize)/2), s.Size(sliderThumbSize), s.Radius(Radii.Pill), s.Cursor(s.CursorPointer)).
+				thumb := ui.Box().BaseStyle(s.Position(s.Absolute), s.Top((sliderTouchH-sliderThumbSize)/2), s.Size(sliderThumbSize), s.HitSlop(4), s.Radius(Radii.Pill), s.Cursor(s.CursorPointer)).
 					Focusable().Role(ui.RoleSlider).Label(thumbName).
 					Range(lo, hi, sig.Get).Step(keyStep).
 					Style(s.Dynamic(func() s.Attr {

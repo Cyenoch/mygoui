@@ -209,7 +209,7 @@ func DocumentTabs(tabs *ui.Signal[[]DocumentTab], selected *ui.Signal[int], opti
 
 						if !options.NoClose && !row.Pinned {
 							closeBtn := parts.CloseButton().Label(closeLabel+" "+row.Title).
-								BaseStyle(shellIconButtonFace, s.Size(18), s.Radius(Radii.Pill), s.MarginLeft(2)).
+								BaseStyle(shellIconButtonFace, s.Size(18), s.HitSlop(4), s.Radius(Radii.Pill), s.MarginLeft(2)).
 								Style(s.Dynamic(func() s.Attr { return shellIconColors(tokens()) }))
 							closeBtn.Children(func() {
 								ui.Icon(lucide.X()).BaseStyle(s.Size(11)).AccessHidden(true)

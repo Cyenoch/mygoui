@@ -606,3 +606,36 @@ func TestSelectOnChangeFiresOnlyOnUserSelection(test *testing.T) {
 		test.Fatalf("re-selecting current option fired OnChange: %v", changes)
 	}
 }
+
+func TestChipRemoveHitSlop(test *testing.T) {
+	picked := ui.NewSignalFunc([]string{"go", "rust"}, nil)
+	tags := ui.NewSignalFunc([]string{"alpha", "beta"}, nil)
+	tester := ui.NewTesterWith(func() {
+		ui.Column().Style(style.Width(320), style.Padding(16), style.Gap(12)).Children(func() {
+			kit.MultiSelect(picked, []string{"go", "rust", "zig"}, kit.SelectOptions{Label: "Langs"})
+			kit.TagInput(tags, []string(nil), kit.InputOptions{Label: "Tags"})
+		})
+	}, 360, 200, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(test, tester)
+	tester.Frame()
+
+	rmMulti, ok := tester.Find("Remove go")
+	if !ok {
+		test.Fatal("missing Remove go button")
+	}
+	tester.ClickAt(ui.Point{X: rmMulti.Center().X, Y: rmMulti.Y - 2})
+	tester.Frame()
+	if !slices.Equal(picked.Peek(), []string{"rust"}) {
+		test.Fatalf("expected HitSlop on MultiSelect remove to remove go, got %v", picked.Peek())
+	}
+
+	rmTag, ok := tester.Find("Remove alpha")
+	if !ok {
+		test.Fatal("missing Remove alpha button")
+	}
+	tester.ClickAt(ui.Point{X: rmTag.Center().X, Y: rmTag.Y - 2})
+	tester.Frame()
+	if !slices.Equal(tags.Peek(), []string{"beta"}) {
+		test.Fatalf("expected HitSlop on TagInput remove to remove alpha, got %v", tags.Peek())
+	}
+}
