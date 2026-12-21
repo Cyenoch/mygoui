@@ -259,8 +259,16 @@ func computePaginationSlots(current, total int) [maxPaginationSlots]pageSlot {
 	return slots
 }
 
-// Pagination renders a uiarc page-number button bar with ellipsis folding, or compact summary when Compact/Summary is set.
-func Pagination(pages *PaginationState, options PaginationOptions) ui.Element {
+// PaginationModel supplies reactive, one-based page numbers. Page and Pages
+// both return zero for an empty collection.
+type PaginationModel interface {
+	Page() int
+	Pages() int
+	GoTo(page int)
+}
+
+// Pagination renders a page bar with ellipsis folding or a compact summary.
+func Pagination(pages PaginationModel, options PaginationOptions) ui.Element {
 	tokens := CurrentTokens()
 	slotsMemo := ui.NewMemo(func() [maxPaginationSlots]pageSlot {
 		return computePaginationSlots(pages.Page(), pages.Pages())
@@ -332,7 +340,7 @@ func Pagination(pages *PaginationState, options PaginationOptions) ui.Element {
 	})
 }
 
-func pageStepButton(pages *PaginationState, step int, label string, override Override, tokens func() Tokens) {
+func pageStepButton(pages PaginationModel, step int, label string, override Override, tokens func() Tokens) {
 	if override.Content.Render == nil {
 		window := ui.Current()
 		override.Content.Render = func() ui.Element {

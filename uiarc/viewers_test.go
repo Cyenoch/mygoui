@@ -1,6 +1,8 @@
 package uiarc_test
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"testing"
@@ -79,12 +81,42 @@ func TestJSONViewerExpandSearchHighlightCopyAndInvalid(t *testing.T) {
 }
 
 func TestJSONViewerCopiesOriginalSnapshot(t *testing.T) {
-	data := map[string]any{"port": 8080}
-	tester := ui.NewTester(func() { kit.JSONViewer(data, kit.JSONViewerOptions{}) }, 420, 180)
+	ports := []int{8080}
+	child := map[string]any{"ports": ports}
+	data := map[string]any{"child": child}
+	tester := ui.NewTester(func() { kit.JSONViewer(data, kit.JSONViewerOptions{}) }, 520, 300)
 	checkRetained(t, tester)
-	data["port"] = 9090
-	if err := tester.Click("Copy JSON"); err != nil || tester.Clipboard() != "{\n  \"port\": 8080\n}" {
-		t.Fatalf("copied %q, want the displayed snapshot: %v", tester.Clipboard(), err)
+	ports[0] = 9090
+	child["changed"] = true
+	for label, want := range map[string]string{
+		"Copy JSON":                `{"child":{"ports":[8080]}}`,
+		"Copy value of root.child": `{"ports":[8080]}`,
+	} {
+		if err := tester.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		var compact bytes.Buffer
+		if err := json.Compact(&compact, []byte(tester.Clipboard())); err != nil || compact.String() != want {
+			t.Errorf("%s copied %q", label, tester.Clipboard())
+		}
+	}
+}
+
+func TestJSONViewerPreservesNumbersAndRejectsTrailingInput(t *testing.T) {
+	const raw = `{"id":9007199254740993,"amount":1.2300e-7}`
+	for _, data := range []any{raw, []byte(raw), json.RawMessage(raw)} {
+		tt := ui.NewTester(func() { kit.JSONViewer(data, kit.JSONViewerOptions{}) }, 520, 300)
+		for key, want := range map[string]string{"id": "9007199254740993", "amount": "1.2300e-7"} {
+			if err := tt.Click("Copy value of root." + key); err != nil || tt.Clipboard() != want || !tt.HasText(want) {
+				t.Errorf("%T %s: display %v, clipboard %q, err %v", data, key, tt.Texts(), tt.Clipboard(), err)
+			}
+		}
+		tt.Close()
+	}
+	tt := ui.NewTester(func() { kit.JSONViewer(raw+" {}", kit.JSONViewerOptions{}) }, 520, 300)
+	defer tt.Close()
+	if !tt.HasText("Invalid JSON") {
+		t.Fatal("accepted trailing JSON")
 	}
 }
 

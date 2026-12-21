@@ -255,8 +255,8 @@ func (st *otpFieldState) applyInput(index int, raw string, notifyPaste func()) {
 	prevLen := len(cur)
 	in := []rune(cleaned)
 	if len(in) == 0 {
-		// Clearing this slot (e.g. Backspace/Delete or rejected single char).
-		if notifyPaste == nil && !rejected && index < len(cur) {
+		// Only an empty editor represents deletion. Filtering may also yield no digits.
+		if notifyPaste == nil && raw == "" && index < len(cur) {
 			cur = append(cur[:index], cur[index+1:]...)
 			next := string(cur)
 			st.value.Set(next)

@@ -7,6 +7,31 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func TestOTPFilteredInputDoesNotDeleteFilledSlot(t *testing.T) {
+	code := ui.NewSignal("1234")
+	tt := ui.NewTester(func() {
+		parts := OTPField(code, 4)
+		parts.Root.Children(func() {
+			for i := range 4 {
+				parts.Input(i)
+			}
+		})
+	}, 400, 120)
+	defer tt.Close()
+	if err := tt.Focus("Digit 2 of 4"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type(" ")
+	if got := code.Peek(); got != "1234" {
+		t.Fatalf("space changed code to %q", got)
+	}
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Key(0, ui.KeyBackspace)
+	if got := code.Peek(); got != "134" {
+		t.Fatalf("deleting the second digit left %q", got)
+	}
+}
+
 func TestOTPEditorsShareValidationAndCompletion(t *testing.T) {
 	for _, mode := range []string{"native", "slots"} {
 		t.Run(mode, func(t *testing.T) {

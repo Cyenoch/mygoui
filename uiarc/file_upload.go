@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 
 	"github.com/Cyenoch/mygoicons/lucide"
 	"github.com/Cyenoch/mygoui/headless"
@@ -142,65 +141,90 @@ func FileUpload(files *ui.Signal[[]FileUploadItem], options FileUploadOptions) u
 		}
 	}
 
-	type uploadTask struct {
-		gen    uint64
-		cancel context.CancelFunc
-	}
-	var mu sync.Mutex
-	cancels := map[string]uploadTask{}
-	var uploadGen uint64
+	// Handlers, cleanup and posted callbacks all run on the UI thread.
+	cancels := make(map[string]context.CancelFunc)
 	nextSeq := 0
 	cancelItem := func(id string) {
-		mu.Lock()
-		if task, ok := cancels[id]; ok {
-			task.cancel()
+		if cancel := cancels[id]; cancel != nil {
+			cancel()
 			delete(cancels, id)
 		}
-		mu.Unlock()
 	}
 	ui.OnCleanup(func() {
-		mu.Lock()
-		for id, task := range cancels {
-			task.cancel()
-			delete(cancels, id)
+		if len(cancels) == 0 {
+			return
 		}
-		mu.Unlock()
+		for _, cancel := range cancels {
+			cancel()
+		}
+		list := files.Peek()
+		var next []FileUploadItem
+		for i, item := range list {
+			if cancels[item.ID] == nil || item.Status != FileUploading {
+				continue
+			}
+			if next == nil {
+				next = slices.Clone(list)
+			}
+			next[i].Status = FileFailed
+			next[i].Progress = 0
+			next[i].Error = "Upload canceled."
+		}
+		clear(cancels)
+		if next != nil {
+			files.Set(next)
+		}
 	})
 
 	var root ui.Element
 	updateItem := func(id string, edit func(*FileUploadItem)) {
-		list := slices.Clone(files.Peek())
-		changed := false
+		list := files.Peek()
 		for i := range list {
 			if list[i].ID == id {
-				edit(&list[i])
-				changed = true
-				break
+				next := slices.Clone(list)
+				edit(&next[i])
+				files.Set(next)
+				return
 			}
 		}
-		if changed {
-			files.Set(list)
+	}
+
+	checkFile := func(item *FileUploadItem) {
+		size, err := statFn(item.Path)
+		item.Size = size
+		switch {
+		case !matchesAcceptedExt(item.Name, options.Accept):
+			item.Error = "File type is not accepted."
+		case options.MaxSize > 0 && (err != nil || size < 0):
+			item.Error = "Could not read file size."
+		case options.MaxSize > 0 && size > options.MaxSize:
+			item.Error = "Exceeds max size of " + formatFileBytes(options.MaxSize) + "."
+		default:
+			return
 		}
+		item.Status = FileFailed
 	}
 
 	canRetry := func(it FileUploadItem) bool {
-		return options.Upload != nil && matchesAcceptedExt(it.Name, options.Accept) && (options.MaxSize <= 0 || it.Size <= options.MaxSize)
+		return options.Upload != nil && matchesAcceptedExt(it.Name, options.Accept)
 	}
 
 	startUpload := func(item FileUploadItem) {
-		if !canRetry(item) {
-			return
-		}
 		cancelItem(item.ID)
+		if item.Status == FileFailed && options.MaxSize > 0 {
+			item.Status, item.Progress, item.Error = FileReady, 0, ""
+			checkFile(&item)
+			if item.Status == FileFailed {
+				updateItem(item.ID, func(it *FileUploadItem) { *it = item })
+				return
+			}
+		}
 		ctx, cancel := context.WithCancel(context.Background())
-		mu.Lock()
-		uploadGen++
-		runGen := uploadGen
-		cancels[item.ID] = uploadTask{gen: runGen, cancel: cancel}
-		mu.Unlock()
+		cancels[item.ID] = cancel
 
 		updateItem(item.ID, func(it *FileUploadItem) {
 			it.Status = FileUploading
+			it.Size = item.Size
 			it.Progress = 0
 			it.Error = ""
 		})
@@ -220,14 +244,11 @@ func FileUpload(files *ui.Signal[[]FileUploadItem], options FileUploadOptions) u
 				})
 			})
 			window.Post(func() {
-				mu.Lock()
-				if task, ok := cancels[item.ID]; ok && task.gen == runGen {
-					delete(cancels, item.ID)
-				}
-				mu.Unlock()
+				// A canceled attempt may finish after its replacement starts.
 				if !root.Valid() || ctx.Err() != nil {
 					return
 				}
+				cancelItem(item.ID)
 				updateItem(item.ID, func(it *FileUploadItem) {
 					if err != nil {
 						it.Status = FileFailed
@@ -240,6 +261,16 @@ func FileUpload(files *ui.Signal[[]FileUploadItem], options FileUploadOptions) u
 				})
 			})
 		}()
+	}
+
+	retry := func(id string) {
+		for _, item := range files.Peek() {
+			if item.ID != id || item.Status != FileFailed || !canRetry(item) {
+				continue
+			}
+			startUpload(item)
+			return
+		}
 	}
 
 	dropErr := ui.NewSignal("")
@@ -265,25 +296,22 @@ func FileUpload(files *ui.Signal[[]FileUploadItem], options FileUploadOptions) u
 		if options.SingleFile && len(paths) > 1 {
 			paths = paths[:1]
 		}
-		var added []FileUploadItem
+		used := make(map[string]bool, len(files.Peek()))
+		for _, item := range files.Peek() {
+			used[item.ID] = true
+		}
+		added := make([]FileUploadItem, 0, len(paths))
 		for _, p := range paths {
-			nextSeq++
-			name := filepath.Base(p)
-			size, _ := statFn(p)
-			item := FileUploadItem{
-				ID:     fmt.Sprintf("%s#%d", p, nextSeq),
-				Name:   name,
-				Path:   p,
-				Size:   size,
-				Status: FileReady,
+			var id string
+			for {
+				nextSeq++
+				id = fmt.Sprintf("%s#%d", p, nextSeq)
+				if !used[id] {
+					break
+				}
 			}
-			if !matchesAcceptedExt(name, options.Accept) {
-				item.Status = FileFailed
-				item.Error = "File type is not accepted."
-			} else if options.MaxSize > 0 && size > options.MaxSize {
-				item.Status = FileFailed
-				item.Error = "Exceeds max size of " + formatFileBytes(options.MaxSize) + "."
-			}
+			item := FileUploadItem{ID: id, Name: filepath.Base(p), Path: p, Status: FileReady}
+			checkFile(&item)
 			added = append(added, item)
 		}
 		if options.SingleFile {
@@ -410,12 +438,7 @@ func FileUpload(files *ui.Signal[[]FileUploadItem], options FileUploadOptions) u
 												options.OnRetry(id)
 												return
 											}
-											for _, item := range files.Peek() {
-												if item.ID == id {
-													startUpload(item)
-													break
-												}
-											}
+											retry(id)
 										}).
 										Children(func() {
 											ui.Icon(lucide.RotateCw()).BaseStyle(s.Size(14)).AccessHidden(true)

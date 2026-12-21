@@ -1,12 +1,12 @@
 package uiarc
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"maps"
 	"reflect"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -73,42 +73,90 @@ type JSONViewerOptions struct {
 	Style              []s.Attr
 }
 
+func decodeJSONDocument(raw []byte) (any, error) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var value any
+	if err := dec.Decode(&value); err != nil {
+		return nil, err
+	}
+	if len(bytes.Trim(raw[dec.InputOffset():], " \t\r\n")) != 0 {
+		return nil, fmt.Errorf("unexpected data after JSON value at byte %d", dec.InputOffset())
+	}
+	return value, nil
+}
+
 func normalizeJSONInput(data any) (any, error) {
 	switch v := data.(type) {
-	case nil:
-		return nil, nil
 	case string:
-		var parsed any
-		if err := json.Unmarshal([]byte(v), &parsed); err != nil {
-			return nil, err
-		}
-		return parsed, nil
+		return decodeJSONDocument([]byte(v))
 	case []byte:
-		var parsed any
-		if err := json.Unmarshal(v, &parsed); err != nil {
-			return nil, err
-		}
-		return parsed, nil
+		return decodeJSONDocument(v)
 	case json.RawMessage:
-		var parsed any
-		if err := json.Unmarshal(v, &parsed); err != nil {
-			return nil, err
-		}
-		return parsed, nil
-	case map[string]any, []any, bool, float64, float32, int, int64:
-		return v, nil
+		return decodeJSONDocument(v)
 	default:
-		raw, err := json.Marshal(v)
-		if err != nil {
-			return nil, err
-		}
-		var parsed any
-		if err := json.Unmarshal(raw, &parsed); err != nil {
-			return nil, err
-		}
-		return parsed, nil
+		return snapshotJSON(data, make(map[jsonContainer]bool))
 	}
 }
+
+type jsonContainer struct {
+	pointer uintptr
+	length  int
+}
+
+// Copy native containers before building the view. The active path detects
+// cycles while allowing two siblings to refer to the same object.
+func snapshotJSON(value any, active map[jsonContainer]bool) (any, error) {
+	switch v := value.(type) {
+	case nil, string, bool, int, int64:
+		return v, nil
+	case map[string]any, []any:
+		rv := reflect.ValueOf(v)
+		if rv.IsNil() {
+			return nil, nil
+		}
+		// Leave the hidden part of deep documents to the standard codec.
+		if len(active) >= maxJSONDepth {
+			break
+		}
+		id := jsonContainer{rv.Pointer(), rv.Len()}
+		if active[id] {
+			return circularJSON{}, nil
+		}
+		active[id] = true
+		defer delete(active, id)
+		if object, ok := v.(map[string]any); ok {
+			out := make(map[string]any, len(object))
+			for k, item := range object {
+				child, err := snapshotJSON(item, active)
+				if err != nil {
+					return nil, err
+				}
+				out[k] = child
+			}
+			return out, nil
+		}
+		items := v.([]any)
+		out := make([]any, len(items))
+		for i, item := range items {
+			child, err := snapshotJSON(item, active)
+			if err != nil {
+				return nil, err
+			}
+			out[i] = child
+		}
+		return out, nil
+	}
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return nil, err
+	}
+	return decodeJSONDocument(raw)
+}
+
+type circularJSON struct{}
+
+func (circularJSON) MarshalJSON() ([]byte, error) { return []byte("null"), nil }
 
 func isJSONIdent(key string) bool {
 	if key == "" {
@@ -139,7 +187,7 @@ func childJSONPath(parent, key string, index int) string {
 	return parent + "[" + string(b) + "]"
 }
 
-func buildJSONTree(val any, path, key string, index, level int, visited map[uintptr]bool) *jsonNode {
+func buildJSONTree(val any, path, key string, index, level int) *jsonNode {
 	node := &jsonNode{
 		Path:  path,
 		Key:   key,
@@ -157,12 +205,9 @@ func buildJSONTree(val any, path, key string, index, level int, visited map[uint
 	case string:
 		node.Kind = jsonString
 		node.DisplayValue = `"` + v + `"`
-	case float64:
+	case json.Number:
 		node.Kind = jsonNumber
-		node.DisplayValue = strconv.FormatFloat(v, 'g', -1, 64)
-	case float32:
-		node.Kind = jsonNumber
-		node.DisplayValue = strconv.FormatFloat(float64(v), 'g', -1, 32)
+		node.DisplayValue = v.String()
 	case int:
 		node.Kind = jsonNumber
 		node.DisplayValue = strconv.Itoa(v)
@@ -176,23 +221,12 @@ func buildJSONTree(val any, path, key string, index, level int, visited map[uint
 			node.DisplayValue = "[Max depth]"
 			return node
 		}
-		ptr := reflect.ValueOf(v).Pointer()
-		if ptr != 0 && visited[ptr] {
-			node.Kind = jsonNull
-			node.Value = nil
-			node.DisplayValue = "[Circular]"
-			return node
-		}
-		if ptr != 0 {
-			visited[ptr] = true
-			defer delete(visited, ptr)
-		}
 		node.Kind = jsonArray
 		node.ChildCount = len(v)
 		node.DisplayValue = formatJSONSummary(jsonArray, len(v))
 		node.Children = make([]*jsonNode, len(v))
 		for i, item := range v {
-			node.Children[i] = buildJSONTree(item, childJSONPath(path, "", i), "", i, level+1, visited)
+			node.Children[i] = buildJSONTree(item, childJSONPath(path, "", i), "", i, level+1)
 		}
 	case map[string]any:
 		if level >= maxJSONDepth {
@@ -201,32 +235,17 @@ func buildJSONTree(val any, path, key string, index, level int, visited map[uint
 			node.DisplayValue = "[Max depth]"
 			return node
 		}
-		ptr := reflect.ValueOf(v).Pointer()
-		if ptr != 0 && visited[ptr] {
-			node.Kind = jsonNull
-			node.Value = nil
-			node.DisplayValue = "[Circular]"
-			return node
-		}
-		if ptr != 0 {
-			visited[ptr] = true
-			defer delete(visited, ptr)
-		}
 		node.Kind = jsonObject
 		node.ChildCount = len(v)
 		node.DisplayValue = formatJSONSummary(jsonObject, len(v))
-		keys := make([]string, 0, len(v))
-		for k := range v {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
+		keys := slices.Sorted(maps.Keys(v))
 		node.Children = make([]*jsonNode, len(keys))
 		for i, k := range keys {
-			node.Children[i] = buildJSONTree(v[k], childJSONPath(path, k, -1), k, -1, level+1, visited)
+			node.Children[i] = buildJSONTree(v[k], childJSONPath(path, k, -1), k, -1, level+1)
 		}
-	default:
-		node.Kind = jsonString
-		node.DisplayValue = fmt.Sprint(v)
+	case circularJSON:
+		node.Kind = jsonNull
+		node.DisplayValue = "[Circular]"
 	}
 	return node
 }
@@ -380,7 +399,7 @@ func JSONViewer(data any, options JSONViewerOptions) ui.Element {
 		maxH = 340
 	}
 
-	treeRoot := buildJSONTree(parsed, rootName, rootName, -1, 0, map[uintptr]bool{})
+	treeRoot := buildJSONTree(parsed, rootName, rootName, -1, 0)
 
 	initialExpanded := map[string]bool{}
 	collectBranchesToDepth(treeRoot, expandDepth, initialExpanded)
@@ -523,7 +542,6 @@ func JSONViewer(data any, options JSONViewerOptions) ui.Element {
 	root := viewerPanel(options.Label, options.Style, tokens)
 	return root.Children(func() {
 		if !options.HideToolbar {
-			fullPretty := jsonCopyPayload(treeRoot)
 			ui.Row().BaseStyle(
 				s.Direction(s.Horizontal), s.Align(s.Center), s.Width(s.Fill), s.MinHeight(46),
 				s.Padding(7, 10), s.Gap(4), s.BorderWidth(0, 0, 1, 0),
@@ -602,7 +620,7 @@ func JSONViewer(data any, options JSONViewerOptions) ui.Element {
 					}).
 					Children(func() { ui.Icon(lucide.ChevronsDownUp()).BaseStyle(s.Size(15)).AccessHidden(true) })
 
-				iconCopyButton("Copy JSON", toolHeight, toolRadius, func() string { return fullPretty }, func(text string) {
+				iconCopyButton("Copy JSON", toolHeight, toolRadius, func() string { return jsonCopyPayload(treeRoot) }, func(text string) {
 					if options.OnCopy != nil {
 						options.OnCopy("value", rootName, text)
 					}
