@@ -1,0 +1,142 @@
+# MyGo UI 0.6 · Headless
+
+Import `github.com/Cyenoch/mygoui/headless` in a MyGo view. The application owns the signals, layout, content, icons and theme. The package uses MyGo 1.0.0-beta.14 and MyGoStack 0.6.0 directly. It can be used independently of the styled root package and its providers.
+
+## A custom switch
+
+```go
+import (
+    "github.com/Cyenoch/mygoui/headless"
+    s "github.com/egoist/mygo/style"
+    "github.com/egoist/mygo/ui"
+)
+
+func volumeSetting(enabled *ui.Signal[bool]) {
+    ui.Row().Style(s.Align(s.Center), s.Gap(12)).Children(func() {
+        label := ui.Text("Normalize volume")
+        headless.Switch(enabled, "Normalize volume").LabelledBy(label).
+            Style(s.Width(46), s.Height(26), s.Padding(4), s.Radius(13),
+                s.Background(s.Hex("#797979")),
+                s.Checked(s.Background(s.Hex("#296348")), s.Justify(s.End))).
+            Children(func() {
+                ui.Box().Style(s.Size(18), s.Radius(9), s.Background(s.Hex("#ffffff")))
+            })
+    })
+}
+```
+
+Create elements in the view and use bindings for changing properties. Use `OnChange` for user edits. MyGo replaces an existing activation handler when you call `OnClick`. Reserve it for elements that ask for an action, such as `Button`. Pass text elements to `LabelledBy` because MyGo installs a click handler on the label.
+
+## Shared selection
+
+```go
+// Also import "github.com/Cyenoch/mygostack/selection".
+func quality() {
+    choices := selection.New[int](selection.Options{
+        Mode: selection.Single, DisallowEmpty: true,
+    })
+    choices.Sync([]int{0, 1, 2})
+    group := headless.ToggleGroup(choices, "Quality", ui.Horizontal)
+    group.Root.Children(func() {
+        for key, name := range []string{"Auto", "High", "Lossless"} {
+            group.Item(key, name).
+                Style(s.Padding(8, 14), s.Checked(s.FontWeight(s.Bold))).
+                Children(func() { ui.Text(name) })
+        }
+    })
+}
+```
+
+Keep the model synchronized with the visible key order. For disabled entries use `SyncDisabled` and bind the corresponding element's `Disabled` property. The model decides selection and bulk actions. The element decides input, focus and accessibility. Use `selection.Multiple` for independent toggles. An accordion can share the same model.
+
+## A validated form
+
+Use the same submit handler for a button and the editor's Enter key. Prepare the request on the UI thread, then use the captured string in the background. The form owns cancellation when its view disappears.
+
+```go
+// Also import "context" and "github.com/Cyenoch/mygostack/form".
+func profile(save func(context.Context, string) error) {
+    model := form.New()
+    name := form.NewField(model, "").WithValidate(form.Required("Enter a name"))
+    editor := headless.Form(model, "Profile", func() func(context.Context) error {
+        value := name.Peek()
+        return func(ctx context.Context) error { return save(ctx, value) }
+    })
+    editor.Root.Children(func() {
+        field := headless.Field(name)
+        field.Root.Children(func() {
+            field.Label("Display name")
+            input := headless.Input(name.Signal()).OnSubmit(editor.SubmitForm)
+            field.Control(input.Element)
+            field.Error()
+        })
+        editor.Error()
+        editor.Submit("Save").Children(func() { ui.Text("Save") })
+    })
+}
+```
+
+For a composite editor, supply the element that receives focus on validation failure as the second argument to `field.Control`. For example, use `field.Control(otp.Root, first.Element)` where `first` is the first OTP input.
+
+## Composing custom controls
+
+For a toolbar or navigation menu with `NoLoop`, register each custom native focus target with `bar.Item(element)` or `nav.Item(element)`. The built-in constructors register their own controls. Pass a toolbar action directly to `MenuOn` so its disabled policy applies to menu activation. Use its `Element` field for native properties.
+
+In Combobox and Autocomplete, construct grouped suggestions with `group := picker.Group("Recent")`. Call `group.Item` inside `group.Children` for every member, including items created later by `ui.For`. Set `Disabled` on the group or suggestion to update keyboard navigation and the accessibility tree together.
+
+MyGo has one hover handler per element. When a controlled Tooltip shares an anchor with another hover interaction, pass the existing hover signal's `Get` as `TooltipOptions.Hovered`. For a hover-triggered Popover, pass `popover.TriggerHovered`. Use `OnAnchorMove` to share pointer movement with a tooltip that follows the pointer.
+
+## Native fit by component
+
+The reference is the [Base UI React 1.10.0 release](https://base-ui.com/react/overview/releases/v1-10-0). Each link below identifies the reference behavior. The right column describes the native scope and important differences. The preview labels follow Base UI.
+
+| Component | MyGo implementation and limits |
+| --- | --- |
+| [Accordion](https://base-ui.com/react/components/accordion) | `Accordion` combines MyGo disclosures with a selection model for exclusive, multiple or required expansion. Arrow keys, Home and End move between headers. |
+| [Alert Dialog](https://base-ui.com/react/components/alert-dialog) | `AlertDialog` blocks outside dismissal, exposes the alert role and permits a separate Escape policy. |
+| [Autocomplete](https://base-ui.com/react/components/autocomplete) | `Autocomplete` keeps free text and suggests matches using MyGoStack fuzzy filtering or caller results. Suggestions use a one-dimensional list. |
+| [Avatar](https://base-ui.com/react/components/avatar) | `Avatar` switches between an image and a delayed fallback. The app supplies the image and loading status. |
+| [Button](https://base-ui.com/react/components/button) | `Button` gives arbitrary content a named native activation target. Ordinary disabled buttons leave the focus order. |
+| [Checkbox](https://base-ui.com/react/components/checkbox) | `Checkbox` and `TriStateCheckbox` expose binary and mixed state. Render the indicator in children. |
+| [Checkbox Group](https://base-ui.com/react/components/checkbox-group) | `CheckboxGroup` supports a mixed parent and bulk selection of enabled visible items. |
+| [Collapsible](https://base-ui.com/react/components/collapsible) | `Collapsible` mounts the panel while open. Keep persistent state outside its callback. |
+| [Combobox](https://base-ui.com/react/components/combobox) | `Combobox` and `ComboboxMultiple` separate query and selection, support filtering, keyboard navigation and removable chips. Clicking a chip outside the popup can dismiss it. |
+| [Context Menu](https://base-ui.com/react/components/context-menu) | `ContextMenu` attaches to an existing element with MyGo secondary-click and keyboard invocation. Touch long-press requires host support. |
+| [Dialog](https://base-ui.com/react/components/dialog) | `Dialog` combines triggers, backdrop, title, description, focus management and cancellable dismissal. Layers own mounting and focus restoration. |
+| [Drawer](https://base-ui.com/react/components/drawer) | `Drawer` adds directional dragging and snap points. Nested scroll handoff and virtual keyboard insets belong to the host. |
+| [Field](https://base-ui.com/react/components/field) | `Field` binds a MyGoStack field to its control, accessible labels, descriptions, blur validation and errors. |
+| [Fieldset](https://base-ui.com/react/components/fieldset) | `Fieldset` provides a named group and legend. Disable its root to disable descendants. |
+| [Form](https://base-ui.com/react/components/form) | `Form` uses MyGoStack validation and submission. Capture values in prepare and return the background operation. Connect `SubmitForm` to an input's `OnSubmit` for Enter. |
+| [Input](https://base-ui.com/react/components/input) | `Input` exposes MyGo's text editor with native selection, composition and clipboard support. |
+| [Listbox](https://base-ui.com/react/components/listbox) (preview) | `Listbox` supports single, multiple, range and keyboard selection. Set the multiselect accessibility flag for modifier-based multiple selection. Typeahead uses ASCII keys. |
+| [Menu](https://base-ui.com/react/components/menu) | `Menu` and `MenuOn` cover actions, groups, radio and check items, submenus and keyboard navigation. Use `KeepOpen` for persistent items. Searchable dropdowns use Combobox. |
+| [Menubar](https://base-ui.com/react/components/menubar) | `Menubar` coordinates sibling popups, hover switching and arrow navigation within an application window. |
+| [Meter](https://base-ui.com/react/components/meter) | `Meter` exposes a bounded measurement, formatted value and indicator fraction. |
+| [Navigation Menu](https://base-ui.com/react/components/navigation-menu) | `NavigationMenu` uses MyGoStack pace for delayed hover and accepts a link action. Reserve the key's zero value for closed. |
+| [Number Field](https://base-ui.com/react/components/number-field) | `NumberField` supports text edits, stepping, scrubbing and custom parsing and formatting. The model holds a float64. |
+| [OTP Field](https://base-ui.com/react/components/otp-field) | `OTPField` distributes typing and paste across slots, validates characters and reports completion. The app chooses when to submit. |
+| [Password Field](https://base-ui.com/react/components/password-field) (preview) | `PasswordField` links masking, reveal toggle and autofill. The app owns the reveal signal across form resets. |
+| [Popover](https://base-ui.com/react/components/popover) | `Popover` attaches a layer to an anchor with dismissal, optional hover and native placement. |
+| [Preview Card](https://base-ui.com/react/components/preview-card) | `PreviewCard` uses native hover intent and placement. Its change callback observes the updated state. |
+| [Progress](https://base-ui.com/react/components/progress) | `Progress` exposes determinate, complete and indeterminate states. Supply the animation for an unknown duration. |
+| [Radio Group](https://base-ui.com/react/components/radio-group) | `RadioGroup` gives typed radio choices a common value, one tab stop and arrow selection. |
+| [Scroll Area](https://base-ui.com/react/components/scroll-area) | `ScrollArea` exposes viewport, content, overflow distances, scrollbars, draggable thumbs and corner. Offset changes drive the scrolling state. |
+| [Select](https://base-ui.com/react/components/select) | `Select` and `SelectMultiple` support native dropdowns. MyGo owns multiple-selection popup visibility. Use Combobox for text filtering. |
+| [Separator](https://base-ui.com/react/components/separator) | `Separator` supplies orientation and an accessibility role. Give it dimensions and a visual treatment. |
+| [Slider](https://base-ui.com/react/components/slider) | `Slider` uses one thumb, with orientation, steps, drag and commit. Multi-thumb collision and minimum-distance rules remain open. |
+| [Switch](https://base-ui.com/react/components/switch) | `Switch` binds a binary setting to a switch role. The app draws both track and thumb. |
+| [Tabs](https://base-ui.com/react/components/tabs) | `Tabs` uses automatic activation. `Panel` keeps inactive children mounted and links the tab to a named panel. |
+| [Toast](https://base-ui.com/react/components/toast) | `ToastViewport` renders native notifications with optional swipe dismissal. MyGo manages timeouts and limits the visible stack to three. |
+| [Toggle](https://base-ui.com/react/components/toggle) | `Toggle` exposes persistent pressed state through a boolean signal and checked styles. |
+| [Toggle Group](https://base-ui.com/react/components/toggle-group) | `ToggleGroup` uses MyGoStack selection and roving focus. Arrow movement and activation are separate. |
+| [Toolbar](https://base-ui.com/react/components/toolbar) | `Toolbar` groups actions, links, toggles and text inputs with one tab stop. Pass actions to the constructors so disabled controls stay inert. |
+| [Tooltip](https://base-ui.com/react/components/tooltip) | `Tooltip` accepts custom contents and optional controlled visibility. Supply children to the tip to override MyGo's fallback presentation. |
+
+## Platform utilities and composition
+
+- [Direction Provider](https://base-ui.com/react/utils/direction-provider) maps to `Element.Direction` before building children. Use logical insets and verify both reading directions.
+- [useRender](https://base-ui.com/react/utils/use-render) maps to native part constructors and `Children`. Use native element references for focus and measurement.
+- [mergeProps](https://base-ui.com/react/utils/merge-props) maps to MyGo's own composition rules. Styles merge in order. `OnChange` chains, `OnKey` runs the latest handler first and a true result consumes the key.
+- [CSP Provider](https://base-ui.com/react/utils/csp-provider) concerns inline browser scripts and styles. The web host controls its content security policy.
+
+Use signals and style predicates for state, MyGo layers for portals, and native transitions for motion. HTML form serialization, DOM attributes and CSS variables have no direct role in the native element tree.

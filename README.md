@@ -32,6 +32,12 @@
 
 ---
 
+## Headless UI · 0.6
+
+Use `github.com/Cyenoch/mygoui/headless` for native interaction, keyboard navigation and accessibility with application-defined visuals. The [component guide](./docs/headless.md) includes a custom switch, shared selection and the native scope of each Base UI component.
+
+The gallery and examples below use the styled root package.
+
 ## Install
 
 ```sh

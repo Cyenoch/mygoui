@@ -1,0 +1,125 @@
+package headless
+
+import (
+	"github.com/Cyenoch/mygostack/form"
+	"github.com/egoist/mygo/ui"
+)
+
+// FieldParts groups an unstyled field container with its label, control link,
+// description, and validation error message, backed by a *form.Field[T].
+type FieldParts[T any] struct {
+	Root  ui.Element
+	model *form.Field[T]
+	st    *fieldState
+}
+
+type fieldState struct {
+	label   ui.Element
+	control ui.Element
+	descs   []ui.Element
+	errEl   ui.Element
+}
+
+// Field returns unstyled parts bound to model. Leaving focus from Root blurs
+// the field to trigger blur-based validation. Call Control with any composable
+// control element to link label, descriptions, error message, invalid state,
+// and form.BindField regardless of part construction order.
+func Field[T any](model *form.Field[T]) FieldParts[T] {
+	if model == nil {
+		panic("headless.Field: nil *form.Field")
+	}
+	root := ui.Column().OnFocusLeave(model.Blur)
+	return FieldParts[T]{
+		Root:  root,
+		model: model,
+		st:    &fieldState{},
+	}
+}
+
+// Label returns an unstyled text element that names the field's control and
+// forwards clicks to focus or toggle it.
+func (f FieldParts[T]) Label(text string) ui.Element {
+	el := ui.Text(text)
+	f.st.label = el
+	if f.st.control.Valid() {
+		f.st.control.LabelledBy(el)
+	}
+	return el
+}
+
+// Control attaches el as the field's control, marks it invalid reactively from
+// model.Error, links any Label, Description, and Error parts, and registers the focus target
+// with form.BindField. For composite controls, pass the actual input as the
+// second argument, e.g. field.Control(otp.Root, first.Element).
+func (f FieldParts[T]) Control(el ui.Element, focus ...ui.Element) ui.Element {
+	if len(focus) > 1 {
+		panic("headless.Field.Control: expected at most one focus target")
+	}
+	if !el.Valid() {
+		return el
+	}
+	st := f.st
+	target := el
+	if len(focus) == 1 {
+		target = focus[0]
+	}
+	st.control = target
+	m := f.model
+	target.Invalid(func() bool { return m.Error() != "" })
+	if st.label.Valid() {
+		target.LabelledBy(st.label)
+	}
+	for _, desc := range st.descs {
+		if desc.Valid() {
+			target.DescribedBy(desc)
+		}
+	}
+	if st.errEl.Valid() {
+		target.ErrorMessage(st.errEl)
+	}
+	form.BindField(m, target)
+	return el
+}
+
+// Description returns an unstyled text element linked to the field's control
+// via DescribedBy. Multiple descriptions are read in construction order.
+func (f FieldParts[T]) Description(text string) ui.Element {
+	el := ui.Text(text)
+	f.st.descs = append(f.st.descs, el)
+	if f.st.control.Valid() {
+		f.st.control.DescribedBy(el)
+	}
+	return el
+}
+
+// Error returns an unstyled alert element showing model.Error while non-empty
+// and linked to the field's control via ErrorMessage.
+func (f FieldParts[T]) Error() ui.Element {
+	m := f.model
+	el := ui.Text(m.Error).
+		Role(ui.RoleAlert).
+		Hidden(func() bool { return m.Error() == "" })
+	f.st.errEl = el
+	if f.st.control.Valid() {
+		f.st.control.ErrorMessage(el)
+	}
+	return el
+}
+
+// Status returns the field's current validation status reactively.
+func (f FieldParts[T]) Status() form.FieldStatus { return f.model.Status() }
+
+// Invalid reports whether the field currently has a non-empty error reactively.
+func (f FieldParts[T]) Invalid() bool { return f.model.Error() != "" }
+
+// Valid reports whether the field has passed validation reactively.
+func (f FieldParts[T]) Valid() bool { return f.model.Phase() == form.FieldValid }
+
+// Dirty reports whether the field differs from its baseline reactively.
+func (f FieldParts[T]) Dirty() bool { return f.model.Dirty() }
+
+// Touched reports whether the field has been edited or blurred reactively.
+func (f FieldParts[T]) Touched() bool { return f.model.Touched() }
+
+// Blurred reports whether the field has lost focus reactively.
+func (f FieldParts[T]) Blurred() bool { return f.model.Blurred() }

@@ -1,0 +1,842 @@
+package headless
+
+import (
+	"math"
+	"reflect"
+	"slices"
+	"strings"
+	"sync"
+
+	"github.com/Cyenoch/mygostack/fuzzy"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+// FilteredItem represents a single filtered option with its fuzzy score and
+// coalesced UTF-8 byte highlight ranges from mygostack/fuzzy.
+type FilteredItem[T any] struct {
+	Value  T
+	Label  string
+	Score  int
+	Ranges []fuzzy.Range
+}
+
+// FilterFunc reports whether item matches query using label to extract text.
+type FilterFunc[T any] func(item T, query string, label func(T) string) bool
+
+// FuzzyOptions configures default mygostack/fuzzy filtering.
+type FuzzyOptions struct {
+	CaseSensitive bool
+	MultiTerm     bool // zero value enables multi-term unless DisableMultiTerm is true
+	// DisableMultiTerm treats the query as a single contiguous pattern instead
+	// of whitespace-separated AND terms.
+	DisableMultiTerm bool
+	Limit            int
+	MinScore         int
+	Weights          *fuzzy.Weights
+}
+
+func (o FuzzyOptions) toFuzzyOpts() []fuzzy.Option {
+	var opts []fuzzy.Option
+	if o.CaseSensitive {
+		opts = append(opts, fuzzy.WithCaseSensitive(true))
+	}
+	if o.DisableMultiTerm {
+		opts = append(opts, fuzzy.WithMultiTerm(false))
+	}
+	if o.Limit > 0 {
+		opts = append(opts, fuzzy.WithMaxResults(o.Limit))
+	}
+	if o.MinScore != 0 {
+		opts = append(opts, fuzzy.WithMinScore(o.MinScore))
+	}
+	if o.Weights != nil {
+		opts = append(opts, fuzzy.WithWeights(*o.Weights))
+	}
+	return opts
+}
+
+var pickerMatcherPool = sync.Pool{
+	New: func() any { return fuzzy.NewMatcher() },
+}
+
+// FuzzyFilter filters and ranks items against query using mygostack/fuzzy.
+// Empty queries preserve input order (respecting opts.Limit).
+func FuzzyFilter[T any](items []T, query string, label func(T) string, opts ...FuzzyOptions) []FilteredItem[T] {
+	if len(items) == 0 {
+		return nil
+	}
+	var cfg FuzzyOptions
+	if len(opts) > 0 {
+		cfg = opts[0]
+	}
+	trimmed := strings.TrimSpace(query)
+	if trimmed == "" {
+		limit := len(items)
+		if cfg.Limit > 0 && cfg.Limit < limit {
+			limit = cfg.Limit
+		}
+		out := make([]FilteredItem[T], limit)
+		for i := range limit {
+			out[i] = FilteredItem[T]{Value: items[i], Label: label(items[i])}
+		}
+		return out
+	}
+
+	pat := fuzzy.Compile(trimmed, cfg.toFuzzyOpts()...)
+	m := pickerMatcherPool.Get().(*fuzzy.Matcher)
+	defer pickerMatcherPool.Put(m)
+
+	matches := m.SearchInto(nil, pat, len(items), func(i int) string {
+		return label(items[i])
+	})
+	if len(matches) == 0 {
+		return nil
+	}
+	out := make([]FilteredItem[T], len(matches))
+	for i, hit := range matches {
+		var ranges []fuzzy.Range
+		if len(hit.Ranges) > 0 {
+			ranges = make([]fuzzy.Range, len(hit.Ranges))
+			copy(ranges, hit.Ranges)
+		}
+		out[i] = FilteredItem[T]{
+			Value:  items[hit.Index],
+			Label:  label(items[hit.Index]),
+			Score:  hit.Score,
+			Ranges: ranges,
+		}
+	}
+	return out
+}
+
+// HighlightSpans converts fuzzy byte ranges into alternating plain and
+// highlighted ui.Span values using caller-supplied highlight attributes.
+func HighlightSpans(text string, ranges []fuzzy.Range, highlight s.Attr) []ui.Span {
+	return fuzzy.Spans(text, ranges, highlight)
+}
+
+type suggestItem[T comparable] struct {
+	group    *ui.Signal[bool]
+	id       uint64
+	disabled bool
+	value    T
+	label    string
+	el       ui.Element
+}
+
+func (item *suggestItem[T]) isDisabled() bool {
+	return item.disabled || item.group != nil && item.group.Peek()
+}
+
+type suggestConfig[T comparable] struct {
+	autoHighlight         bool
+	loopFocus             bool
+	openOnClick           bool
+	disableHoverHighlight bool
+	keepHighlight         bool
+	disabled              bool
+	readOnly              bool
+	limit                 int
+	filter                FilterFunc[T]
+	externalFilter        bool
+	fuzzyOpts             FuzzyOptions
+	autoComplete          ui.AutoComplete
+	inlinePreview         bool // true for AutocompleteBoth / AutocompleteInline
+	disableFiltering      bool // true for AutocompleteInline / AutocompleteNone
+	multiselectable       bool
+	selectAllOnClick      bool
+	onChoose              func(value T, label string)
+	onLeave               func()
+	onEscape              func()
+	onEmptyBackspace      func() bool
+	isSelected            func(value T) bool
+	onHighlightChange     func(value T, label string, ok bool, byKey bool)
+	onFilterQueryChange   func(query string)
+}
+
+// pickerSuggest is the shared headless engine powering Combobox and
+// Autocomplete on top of ui.TextInputBase, ui.PopoverBase, and mygostack/fuzzy.
+type pickerSuggest[T comparable] struct {
+	Input *ui.TextInputElement
+
+	text *ui.Signal[string]
+	open *ui.Signal[bool]
+	cfg  suggestConfig[T]
+
+	filtering *ui.Signal[bool]
+	baseQuery *ui.Signal[string]
+	inline    *ui.Signal[bool]
+	itemCount *ui.Signal[int]
+	hiID      *ui.Signal[uint64]
+	hiSel     *ui.Selector[uint64]
+	changes   *ui.Signal[int]
+
+	nextSeq    uint64
+	seenText   string
+	preview    bool
+	itemsByID  map[uint64]*suggestItem[T]
+	itemsList  []*suggestItem[T]
+	order      []T
+	pendingDir int
+}
+
+func newPickerSuggest[T comparable](
+	text *ui.Signal[string],
+	open *ui.Signal[bool],
+	cfg suggestConfig[T],
+) *pickerSuggest[T] {
+	if text == nil {
+		text = ui.NewSignal("")
+	}
+	if open == nil {
+		open = ui.NewSignal(false)
+	}
+	in := ui.TextInputBase(text)
+	ps := &pickerSuggest[T]{
+		Input:     in,
+		text:      text,
+		open:      open,
+		cfg:       cfg,
+		filtering: ui.NewSignal(false).OwnedWrite(),
+		baseQuery: ui.NewSignal(text.Peek()).OwnedWrite(),
+		inline:    ui.NewSignal(false).OwnedWrite(),
+		itemCount: ui.NewSignal(0).OwnedWrite(),
+		hiID:      ui.NewSignal[uint64](0).OwnedWrite(),
+		changes:   ui.NewSignal(0).OwnedWrite(),
+		seenText:  text.Peek(),
+		itemsByID: make(map[uint64]*suggestItem[T]),
+	}
+	ps.hiSel = ui.NewSelector[uint64](ps.hiID)
+
+	in.AutoComplete(cfg.autoComplete).
+		ReadOnly(cfg.readOnly)
+	in.Role(ui.RoleComboBox).
+		Expanded(func() bool { return ps.open.Get() || ps.inline.Get() }).
+		Disabled(cfg.disabled)
+
+	// React to user typing in text signal.
+	ui.Watch(text.Get, func(v, _ string) {
+		if v == ps.seenText {
+			return
+		}
+		ps.seenText = v
+		ps.pendingDir = 0
+		if cfg.disabled || cfg.readOnly {
+			return
+		}
+		ps.preview = false
+		ps.baseQuery.Set(v)
+		if cfg.onFilterQueryChange != nil {
+			cfg.onFilterQueryChange(v)
+		}
+		ps.filtering.Set(true)
+		if !ps.open.Peek() && !ps.inline.Peek() {
+			ps.open.Set(true)
+		}
+		if ps.cfg.autoHighlight {
+			ps.highlightEdge(1, false)
+		} else {
+			ps.setHighlight(0, false)
+		}
+	})
+
+	// Keep highlight valid and follow autoHighlight as filtered items update.
+	ui.Watch(ps.changes.Get, func(int, int) {
+		if !ps.open.Peek() && !ps.inline.Peek() {
+			return
+		}
+		if ps.pendingDir != 0 {
+			ps.highlightEdge(ps.pendingDir, true)
+			if ps.hiID.Peek() != 0 {
+				ps.pendingDir = 0
+			}
+			return
+		}
+		if item := ps.itemsByID[ps.hiID.Peek()]; item != nil && !item.isDisabled() {
+			return
+		}
+		if ps.cfg.autoHighlight && (ps.filtering.Peek() || ps.inline.Peek()) {
+			ps.highlightEdge(1, false)
+		} else {
+			ps.setHighlight(0, false)
+		}
+	})
+
+	// Keep assistive-tech ActiveDescendant synced with highlighted option.
+	ui.Effect(func() {
+		id := ps.hiID.Get()
+		if id == 0 {
+			ps.Input.ActiveDescendant(ui.Element{})
+			return
+		}
+		if it, ok := ps.itemsByID[id]; ok && it.el.Valid() {
+			ps.Input.ActiveDescendant(it.el)
+		} else {
+			ps.Input.ActiveDescendant(ui.Element{})
+		}
+	})
+
+	in.OnClick(func() {
+		if cfg.disabled || cfg.readOnly {
+			return
+		}
+		if cfg.openOnClick && !ps.open.Peek() && !ps.inline.Peek() {
+			ps.filtering.Set(false)
+			ps.open.Set(true)
+			if cfg.selectAllOnClick && text.Peek() != "" {
+				in.SetTextSelection(0, len([]rune(text.Peek())))
+			}
+		}
+	})
+
+	in.OnFocusLeave(func() {
+		if !ps.inline.Peek() {
+			ps.closeInternal()
+		}
+		if ps.cfg.onLeave != nil {
+			ps.cfg.onLeave()
+		}
+	})
+
+	in.OnTextKey(ps.handleTextKey)
+	return ps
+}
+
+func (ps *pickerSuggest[T]) Label(text string) ui.Element {
+	lbl := ui.Text(text)
+	ps.Input.LabelledBy(lbl)
+	lbl.OnClick(func() {
+		if !ps.cfg.disabled {
+			ps.Input.Focus()
+		}
+	})
+	return lbl
+}
+
+func (ps *pickerSuggest[T]) Trigger(label string) ui.Element {
+	btn := ui.ButtonBase().
+		Label(label).
+		KeepFocus().
+		Disabled(ps.cfg.disabled || ps.cfg.readOnly).
+		Expanded(func() bool { return ps.open.Get() || ps.inline.Get() })
+	// ObserveInput runs before PopoverBase dismisses a press outside
+	// the input. By the time OnClick runs, open may already be false.
+	closeOnClick := false
+	btn.ObserveInput(func(ev ui.InputEvent) {
+		switch ev.Kind {
+		case ui.InputPointerDown:
+			closeOnClick = ev.Button == 0 && ps.open.Peek()
+		case ui.InputKeyDown:
+			closeOnClick = false
+		}
+	})
+	btn.OnPointer(func(ev ui.PointerEvent) {
+		if ev.Kind == ui.PointerCancel || ev.Kind == ui.PointerRelease && !btn.Bounds().Contains(ev.Window) {
+			closeOnClick = false
+		}
+	})
+	btn.OnClick(func() {
+		if closeOnClick || ps.open.Peek() {
+			ps.closeInternal()
+			if ps.cfg.onLeave != nil {
+				ps.cfg.onLeave()
+			}
+		} else {
+			ps.SetOpen(true)
+		}
+		closeOnClick = false
+		ps.Input.Focus()
+	})
+	return btn
+}
+
+func (ps *pickerSuggest[T]) Popup(fn func(panel ui.Element), place ...ui.Placement) {
+	ui.PopoverBase(ps.Input.Element, ps.open, func(panel ui.Element) {
+		ps.fillPanel(panel, fn)
+	}, place...)
+}
+
+func (ps *pickerSuggest[T]) Inline(fn func(panel ui.Element)) ui.Element {
+	ps.inline.Set(true)
+	panel := ui.Column().BaseStyle(s.Gap(0))
+	panel.Children(func() {
+		ps.fillPanel(panel, fn)
+	})
+	ui.OnCleanup(func() {
+		ps.inline.Set(false)
+	})
+	return panel
+}
+
+func (ps *pickerSuggest[T]) fillPanel(panel ui.Element, fn func(ui.Element)) {
+	panel.Role(ui.RoleListBox).
+		KeepFocus().
+		Multiselectable(ps.cfg.multiselectable)
+	ps.Input.Controls(panel)
+	fn(panel)
+	ui.OnCleanup(func() {
+		ps.pendingDir = 0
+		ps.order = nil
+		ps.setHighlight(0, false)
+		ps.Input.Controls(ui.Element{})
+	})
+}
+
+// SuggestGroup provides the item constructor for a group, including rows
+// mounted later by Show or For. Group and row disabling combine with OR.
+type SuggestGroup[T comparable] struct {
+	SuggestOption
+	picker   *pickerSuggest[T]
+	disabled *ui.Signal[bool]
+}
+
+func (ps *pickerSuggest[T]) Group(label string) SuggestGroup[T] {
+	disabled := ui.NewSignal(false).OwnedWrite()
+	ui.Watch(disabled.Get, func(next, prev bool) {
+		if next != prev {
+			ps.changes.Set(ps.changes.Peek() + 1)
+		}
+	})
+	return SuggestGroup[T]{
+		SuggestOption: SuggestOption{Element: ui.Column().Role(ui.RoleGroup).Label(label), setDisabled: disabled.Set},
+		picker:        ps, disabled: disabled,
+	}
+}
+
+// Item creates an option that follows this group's disabled state.
+func (g SuggestGroup[T]) Item(value T, label string) SuggestOption {
+	return g.picker.item(value, label, g.disabled)
+}
+
+func (ps *pickerSuggest[T]) GroupLabel(text string) ui.Element {
+	return ui.Text(text)
+}
+
+func (ps *pickerSuggest[T]) Separator() ui.Element {
+	return ui.Box().Role(ui.RoleSeparator)
+}
+
+func (ps *pickerSuggest[T]) Empty(fn func()) {
+	ui.Show(func() bool { return ps.itemCount.Get() == 0 }, func() {
+		box := ui.Column().Role(ui.RoleStatus).BaseStyle(s.Gap(0))
+		box.Children(fn)
+	})
+}
+
+func (ps *pickerSuggest[T]) Status(fn func()) ui.Element {
+	st := ui.Box().Role(ui.RoleStatus)
+	st.Children(fn)
+	return st
+}
+
+// SuggestOption couples a suggestion's native disabled state to keyboard
+// navigation. Use its Element field to access other native properties.
+type SuggestOption struct {
+	Element     ui.Element
+	setDisabled func(bool)
+}
+
+// Disabled binds both the native row and picker to the same state.
+func (o SuggestOption) Disabled[V ui.BoolValue](value V) SuggestOption {
+	apply := func(disabled, _ bool) {
+		o.Element.Disabled(disabled)
+		o.setDisabled(disabled)
+	}
+	switch v := any(value).(type) {
+	case func() bool:
+		ui.Watch(v, apply)
+	case ui.Reader[bool]:
+		ui.Watch(v.Get, apply)
+	default:
+		// BoolValue also permits named boolean types.
+		apply(reflect.ValueOf(value).Bool(), false)
+	}
+	return o
+}
+
+// Style applies attributes while retaining the option's Disabled method.
+func (o SuggestOption) Style(attrs ...s.Attr) SuggestOption {
+	o.Element.Style(attrs...)
+	return o
+}
+
+// Label sets the accessible name while retaining the option's state bindings.
+func (o SuggestOption) Label[V ui.StringValue](v V) SuggestOption {
+	o.Element.Label(v)
+	return o
+}
+
+// Children mounts custom content and preserves the option's disabled policy.
+func (o SuggestOption) Children(fn func()) SuggestOption {
+	o.Element.Children(fn)
+	return o
+}
+
+func (ps *pickerSuggest[T]) item(value T, label string, group *ui.Signal[bool]) SuggestOption {
+	ps.nextSeq++
+	id := ps.nextSeq
+	el := ui.Row().
+		Role(ui.RoleOption).
+		Label(label).
+		KeepFocus().
+		BaseStyle(s.Gap(0))
+
+	rec := &suggestItem[T]{id: id, value: value, label: label, el: el, group: group}
+	ps.itemsByID[id] = rec
+	ps.itemsList = append(ps.itemsList, rec)
+	ps.itemCount.Set(len(ps.itemsByID))
+	ps.changes.Set(ps.changes.Peek() + 1)
+
+	ui.OnCleanup(func() {
+		delete(ps.itemsByID, id)
+		for i, cur := range ps.itemsList {
+			if cur == rec {
+				ps.itemsList = slices.Delete(ps.itemsList, i, i+1)
+				break
+			}
+		}
+		ps.itemCount.Set(len(ps.itemsByID))
+		ps.changes.Set(ps.changes.Peek() + 1)
+	})
+
+	if ps.cfg.isSelected != nil {
+		el.AccessSelected(func() bool { return ps.cfg.isSelected(value) })
+	} else {
+		el.AccessSelected(func() bool { return ps.hiSel.Is(id) })
+	}
+	el.Checked(func() bool { return ps.hiSel.Is(id) })
+
+	if !ps.cfg.disableHoverHighlight {
+		el.OnHover(func(in bool) {
+			if ps.cfg.disabled {
+				return
+			}
+			if in {
+				ps.setHighlight(id, false)
+			} else if !ps.cfg.keepHighlight && ps.hiID.Peek() == id {
+				ps.setHighlight(0, false)
+			}
+		})
+	}
+	el.OnClick(func() { ps.chooseItem(rec) })
+	setDisabled := func(disabled bool) {
+		if rec.disabled != disabled {
+			rec.disabled = disabled
+			ps.changes.Set(ps.changes.Peek() + 1)
+		}
+	}
+	return SuggestOption{Element: el, setDisabled: setDisabled}
+}
+
+// Filtered filters items according to the active query (using mygostack/fuzzy
+// by default, custom FilterFunc if set, or passthrough when ExternalFilter or
+// disableFiltering is enabled) and records display order for keyboard stepping.
+func (ps *pickerSuggest[T]) Filtered(items []T, label func(T) string) []FilteredItem[T] {
+	query := ps.FilterQuery()
+
+	var out []FilteredItem[T]
+	switch {
+	case ps.cfg.externalFilter || ps.cfg.disableFiltering || query == "":
+		limit := len(items)
+		if ps.cfg.limit > 0 && ps.cfg.limit < limit {
+			limit = ps.cfg.limit
+		}
+		out = make([]FilteredItem[T], limit)
+		for i := range limit {
+			out[i] = FilteredItem[T]{Value: items[i], Label: label(items[i])}
+		}
+	case ps.cfg.filter != nil:
+		limit := ps.cfg.limit
+		for _, it := range items {
+			if ps.cfg.filter(it, query, label) {
+				out = append(out, FilteredItem[T]{Value: it, Label: label(it)})
+				if limit > 0 && len(out) >= limit {
+					break
+				}
+			}
+		}
+	default:
+		fo := ps.cfg.fuzzyOpts
+		if ps.cfg.limit > 0 && (fo.Limit <= 0 || ps.cfg.limit < fo.Limit) {
+			fo.Limit = ps.cfg.limit
+		}
+		out = FuzzyFilter(items, query, label, fo)
+	}
+
+	clear(ps.order)
+	ps.order = ps.order[:0]
+	for i := range out {
+		ps.order = append(ps.order, out[i].Value)
+	}
+	return out
+}
+
+func (ps *pickerSuggest[T]) Open() bool { return ps.open.Get() || ps.inline.Get() }
+
+func (ps *pickerSuggest[T]) SetOpen(on bool) {
+	if on == ps.open.Peek() {
+		return
+	}
+	if !on {
+		ps.closeInternal()
+		return
+	}
+	ps.filtering.Set(false)
+	ps.open.Set(true)
+}
+
+func (ps *pickerSuggest[T]) Close() { ps.closeInternal() }
+
+func (ps *pickerSuggest[T]) closeInternal() {
+	ps.pendingDir = 0
+	ps.restoreBaseQuery()
+	ps.filtering.Set(false)
+	ps.seenText = ps.text.Peek()
+	ps.setHighlight(0, false)
+	if !ps.inline.Peek() {
+		ps.open.Set(false)
+	}
+}
+
+func (ps *pickerSuggest[T]) Filtering() bool { return ps.filtering.Get() }
+
+func (ps *pickerSuggest[T]) FilterQuery() string {
+	if !ps.filtering.Get() {
+		return ""
+	}
+	return ps.baseQuery.Get()
+}
+
+func (ps *pickerSuggest[T]) Highlighted() (T, bool) {
+	id := ps.hiID.Get()
+	if id == 0 {
+		var zero T
+		return zero, false
+	}
+	if it, ok := ps.itemsByID[id]; ok {
+		return it.value, true
+	}
+	var zero T
+	return zero, false
+}
+
+func (ps *pickerSuggest[T]) IsHighlighted(value T) bool {
+	id := ps.hiID.Get()
+	if id == 0 {
+		return false
+	}
+	it, ok := ps.itemsByID[id]
+	return ok && it.value == value
+}
+
+func (ps *pickerSuggest[T]) setTextQuiet(v string, selectFrom, selectTo int) {
+	ps.seenText = v
+	ps.Input.ReplaceText(0, math.MaxInt, v)
+	if selectFrom >= 0 && selectTo >= selectFrom {
+		ps.Input.SetTextSelection(selectFrom, selectTo)
+	}
+}
+
+func (ps *pickerSuggest[T]) applyPreview(label string) {
+	if !ps.cfg.inlinePreview {
+		return
+	}
+	base := ps.baseQuery.Peek()
+	ps.preview = true
+	baseRunes := len([]rune(base))
+	labelRunes := len([]rune(label))
+	if base != "" && strings.HasPrefix(strings.ToLower(label), strings.ToLower(base)) && labelRunes >= baseRunes {
+		ps.setTextQuiet(label, baseRunes, labelRunes)
+		return
+	}
+	ps.setTextQuiet(label, 0, labelRunes)
+}
+
+func (ps *pickerSuggest[T]) restoreBaseQuery() {
+	if !ps.preview {
+		return
+	}
+	ps.preview = false
+	base := ps.baseQuery.Peek()
+	n := len([]rune(base))
+	ps.setTextQuiet(base, n, n)
+}
+
+func (ps *pickerSuggest[T]) orderedItems() []*suggestItem[T] {
+	enabled := make([]*suggestItem[T], 0, len(ps.itemsList))
+	for _, it := range ps.itemsList {
+		if !it.isDisabled() {
+			enabled = append(enabled, it)
+		}
+	}
+	if len(ps.order) == 0 {
+		return enabled
+	}
+	byVal := make(map[T]*suggestItem[T], len(enabled))
+	for _, it := range enabled {
+		byVal[it.value] = it
+	}
+	out := make([]*suggestItem[T], 0, len(enabled))
+	seen := make(map[uint64]bool, len(enabled))
+	for _, k := range ps.order {
+		if it, ok := byVal[k]; ok && !seen[it.id] {
+			out = append(out, it)
+			seen[it.id] = true
+		}
+	}
+	for _, it := range enabled {
+		if !seen[it.id] {
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
+func (ps *pickerSuggest[T]) setHighlight(id uint64, byKey bool) {
+	if item := ps.itemsByID[id]; item != nil && item.isDisabled() {
+		return
+	}
+	if ps.hiID.Peek() == id {
+		return
+	}
+	ps.hiID.Set(id)
+	if it, ok := ps.itemsByID[id]; ok {
+		if byKey {
+			ps.applyPreview(it.label)
+		} else {
+			ps.restoreBaseQuery()
+		}
+		if ps.cfg.onHighlightChange != nil {
+			ps.cfg.onHighlightChange(it.value, it.label, true, byKey)
+		}
+		return
+	}
+	ps.restoreBaseQuery()
+	if ps.cfg.onHighlightChange != nil {
+		var zero T
+		ps.cfg.onHighlightChange(zero, "", false, byKey)
+	}
+}
+
+func (ps *pickerSuggest[T]) highlightEdge(dir int, byKey bool) {
+	list := ps.orderedItems()
+	if len(list) == 0 {
+		ps.setHighlight(0, byKey)
+		return
+	}
+	if dir >= 0 {
+		ps.setHighlight(list[0].id, byKey)
+		return
+	}
+	ps.setHighlight(list[len(list)-1].id, byKey)
+}
+
+func (ps *pickerSuggest[T]) moveHighlight(dir int) {
+	list := ps.orderedItems()
+	if len(list) == 0 {
+		return
+	}
+	cur := ps.hiID.Peek()
+	idx := -1
+	for i, it := range list {
+		if it.id == cur {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		if dir > 0 {
+			ps.setHighlight(list[0].id, true)
+		} else {
+			ps.setHighlight(list[len(list)-1].id, true)
+		}
+		return
+	}
+	next := idx + dir
+	if next < 0 || next >= len(list) {
+		if ps.cfg.loopFocus {
+			ps.setHighlight(0, true)
+		}
+		return
+	}
+	ps.setHighlight(list[next].id, true)
+}
+
+func (ps *pickerSuggest[T]) chooseItem(rec *suggestItem[T]) {
+	if ps.cfg.disabled || ps.cfg.readOnly || rec.isDisabled() || ps.itemsByID[rec.id] != rec {
+		return
+	}
+	ps.preview = false
+	if ps.cfg.onChoose != nil {
+		ps.cfg.onChoose(rec.value, rec.label)
+	}
+	ps.Input.SetChanged()
+}
+
+func (ps *pickerSuggest[T]) handleTextKey(k ui.TextKey) bool {
+	if ps.cfg.disabled || ps.Input.Composing() {
+		return false
+	}
+	open := ps.open.Peek() || ps.inline.Peek()
+	switch k.Key {
+	case ui.KeyDown, ui.KeyUp:
+		if k.Mods != 0 || ps.cfg.readOnly {
+			return false
+		}
+		dir := 1
+		if k.Key == ui.KeyUp {
+			dir = -1
+		}
+		if !open {
+			// The popup mounts after this event. Its changes watcher
+			// applies the first arrow once the rows have registered.
+			ps.pendingDir = dir
+			ps.SetOpen(true)
+		} else {
+			ps.moveHighlight(dir)
+		}
+		return true
+	case ui.KeyEnter:
+		if k.Mods != 0 || !open || ps.cfg.readOnly {
+			return false
+		}
+		if id := ps.hiID.Peek(); id != 0 {
+			if rec, ok := ps.itemsByID[id]; ok {
+				ps.chooseItem(rec)
+				return true
+			}
+		}
+		return false
+	case ui.KeyEscape:
+		if k.Mods != 0 || !open {
+			return false
+		}
+		if ps.inline.Peek() {
+			if ps.preview {
+				ps.restoreBaseQuery()
+				ps.setHighlight(0, false)
+				return true
+			}
+			return false
+		}
+		ps.closeInternal()
+		if ps.cfg.onEscape != nil {
+			ps.cfg.onEscape()
+		}
+		return true
+	case ui.KeyTab:
+		if open && !ps.inline.Peek() {
+			ps.closeInternal()
+			if ps.cfg.onLeave != nil {
+				ps.cfg.onLeave()
+			}
+		}
+		return false
+	case ui.KeyBackspace:
+		if k.Mods == 0 && k.Text() == "" && ps.cfg.onEmptyBackspace != nil {
+			return ps.cfg.onEmptyBackspace()
+		}
+	}
+	return false
+}

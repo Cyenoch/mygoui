@@ -1,0 +1,362 @@
+package headless
+
+import (
+	"time"
+
+	"github.com/Cyenoch/mygostack/pace"
+	"github.com/egoist/mygo/ui"
+)
+
+const defaultNavMenuDelay = 50 * time.Millisecond
+
+// NavigationMenuOptions configures a NavigationMenu.
+type NavigationMenuOptions struct {
+	// Orientation defaults to ui.Horizontal.
+	Orientation ui.Orientation
+	// Delay before hovering a trigger opens its content. Zero uses Base UI's
+	// 50ms default; negative opens immediately.
+	Delay time.Duration
+	// CloseDelay before leaving both trigger and content closes the content.
+	// Zero uses Base UI's 50ms default; negative closes immediately.
+	CloseDelay time.Duration
+	// Nested omits the RoleNavigation landmark for nested navigation menus.
+	Nested bool
+	// NoLoop disables arrow-key wrap-around across list triggers and links.
+	NoLoop bool
+}
+
+// NavigationMenuParts composes an unstyled navigation menu driven by an
+// external active signal. The zero value of K represents the closed state.
+type NavigationMenuParts[K comparable] struct {
+	Root ui.Element
+	List ui.Element
+
+	active *ui.Signal[K]
+	axis   ui.Orientation
+
+	openDebouncer  *pace.Debouncer[K]
+	closeDebouncer *pace.Debouncer[K]
+	hoveredTrigger K
+	hoveredContent K
+	hasTrigHover   bool
+	hasContHover   bool
+
+	listItems         []ui.Element
+	entries           map[K]*navMenuEntry
+	currentPanelEntry *navMenuEntry
+	currentPanelValue K
+}
+
+type navMenuEntry struct {
+	trigger     ui.Element
+	panel       ui.Element
+	links       []ui.Element
+	open        *ui.Signal[bool]
+	focusOnOpen bool
+}
+
+// NavigationMenu builds an unstyled navigation menu controlled by active.
+// Hover open/close delays reuse mygostack/pace bound to the UI context clock,
+// so timers cancel automatically on unmount and advance cleanly in ui.Tester.
+func NavigationMenu[K comparable](active *ui.Signal[K], label string, opts ...NavigationMenuOptions) *NavigationMenuParts[K] {
+	if len(opts) > 1 {
+		panic("headless: NavigationMenu takes at most one NavigationMenuOptions")
+	}
+	var o NavigationMenuOptions
+	if len(opts) == 1 {
+		o = opts[0]
+	}
+	axis := o.Orientation
+	if axis == 0 {
+		axis = ui.Horizontal
+	}
+	delay := o.Delay
+	switch {
+	case delay == 0:
+		delay = defaultNavMenuDelay
+	case delay < 0:
+		delay = 0
+	}
+	closeDelay := o.CloseDelay
+	switch {
+	case closeDelay == 0:
+		closeDelay = defaultNavMenuDelay
+	case closeDelay < 0:
+		closeDelay = 0
+	}
+
+	var root, list ui.Element
+	if axis == ui.Vertical {
+		root = ui.Column()
+		root.Children(func() { list = ui.Column() })
+	} else {
+		root = ui.Row()
+		root.Children(func() { list = ui.Row() })
+	}
+	if !o.Nested {
+		root.Role(ui.RoleNavigation).Label(label)
+	}
+	root.Orientation(axis)
+	list.Role(ui.RoleGroup).Orientation(axis).FocusGroup(axis)
+
+	nm := &NavigationMenuParts[K]{
+		Root:    root,
+		List:    list,
+		active:  active,
+		axis:    axis,
+		entries: map[K]*navMenuEntry{},
+	}
+
+	if delay > 0 {
+		nm.openDebouncer = pace.UseDebouncer(func(val K) {
+			if nm.hasTrigHover && nm.hoveredTrigger == val {
+				nm.active.Set(val)
+			}
+		}, pace.DebounceOptions{Wait: delay})
+	}
+	if closeDelay > 0 {
+		nm.closeDebouncer = pace.UseDebouncer(func(val K) {
+			var zero K
+			if (!nm.hasTrigHover || nm.hoveredTrigger != val) &&
+				(!nm.hasContHover || nm.hoveredContent != val) &&
+				nm.active.Peek() == val {
+				nm.active.Set(zero)
+			}
+		}, pace.DebounceOptions{Wait: closeDelay})
+	}
+
+	if o.NoLoop {
+		list.OnKey(boundedMenuKeys(axis, &nm.listItems))
+	}
+	ui.Watch(active.Get, func(next, prev K) {
+		if next != prev {
+			nm.cancelTimers()
+		}
+	})
+	return nm
+}
+
+func (nm *NavigationMenuParts[K]) entryFor(value K) *navMenuEntry {
+	if e, ok := nm.entries[value]; ok {
+		return e
+	}
+	e := &navMenuEntry{
+		open: ui.NewSignal(nm.active.Peek() == value),
+	}
+	nm.entries[value] = e
+	ui.OnCleanup(func() {
+		delete(nm.entries, value)
+		if nm.hasTrigHover && nm.hoveredTrigger == value {
+			nm.hasTrigHover = false
+			if nm.openDebouncer != nil {
+				nm.openDebouncer.Cancel()
+			}
+		}
+		if nm.active.Peek() == value {
+			nm.Close()
+		}
+	})
+
+	var zero K
+	ui.Watch(func() bool { return nm.active.Get() == value }, func(on, _ bool) {
+		e.open.Set(on)
+	})
+	ui.Watch(e.open.Get, func(on, prev bool) {
+		if !on && prev && nm.active.Peek() == value {
+			nm.active.Set(zero)
+		}
+	})
+	return e
+}
+
+func (nm *NavigationMenuParts[K]) cancelTimers() {
+	if nm.openDebouncer != nil {
+		nm.openDebouncer.Cancel()
+	}
+	if nm.closeDebouncer != nil {
+		nm.closeDebouncer.Cancel()
+	}
+}
+
+func (nm *NavigationMenuParts[K]) scheduleOpen(value K) {
+	var zero K
+	if nm.closeDebouncer != nil {
+		nm.closeDebouncer.Cancel()
+	}
+	// When another panel is already open, switch immediately without flicker.
+	if nm.active.Peek() != zero {
+		if nm.openDebouncer != nil {
+			nm.openDebouncer.Cancel()
+		}
+		nm.active.Set(value)
+		return
+	}
+	if nm.openDebouncer == nil {
+		nm.active.Set(value)
+		return
+	}
+	nm.openDebouncer.Trigger(value)
+}
+
+func (nm *NavigationMenuParts[K]) scheduleClose(value K) {
+	var zero K
+	if nm.openDebouncer != nil && nm.hoveredTrigger == value {
+		nm.openDebouncer.Cancel()
+	}
+	if nm.closeDebouncer == nil {
+		if (!nm.hasTrigHover || nm.hoveredTrigger != value) &&
+			(!nm.hasContHover || nm.hoveredContent != value) &&
+			nm.active.Peek() == value {
+			nm.active.Set(zero)
+		}
+		return
+	}
+	nm.closeDebouncer.Trigger(value)
+}
+
+// Close clears the active navigation item.
+func (nm *NavigationMenuParts[K]) Close() {
+	var zero K
+	nm.cancelTimers()
+	nm.active.Set(zero)
+}
+
+// Item registers a custom focus target in List for NoLoop navigation.
+func (nm *NavigationMenuParts[K]) Item(el ui.Element) ui.Element {
+	menuRegisterFocusable(&nm.listItems, el)
+	return el
+}
+
+// Trigger creates a navigation menu trigger button for value inside List.
+// Click/Enter/Space toggles its content; hover opens after Delay and switches
+// immediately while another item is open. Down (horizontal) or Right (vertical)
+// moves focus into the open Content panel.
+func (nm *NavigationMenuParts[K]) Trigger(value K, label string) ui.Element {
+	var zero K
+	e := nm.entryFor(value)
+	el := ui.ButtonBase().Label(label).HasPopup(ui.PopupMenu)
+	e.trigger = el
+	menuRegisterFocusable(&nm.listItems, el)
+
+	el.OnClick(func() {
+		nm.cancelTimers()
+		if nm.active.Peek() == value {
+			nm.active.Set(zero)
+		} else {
+			nm.active.Set(value)
+		}
+	})
+	el.OnHover(func(in bool) {
+		if in {
+			nm.hasTrigHover = true
+			nm.hoveredTrigger = value
+			nm.scheduleOpen(value)
+		} else {
+			if nm.hasTrigHover && nm.hoveredTrigger == value {
+				nm.hasTrigHover = false
+			}
+			nm.scheduleClose(value)
+		}
+	})
+	el.OnKey(func(k ui.KeyEvent) bool {
+		if k.Mods != 0 {
+			return false
+		}
+		enterKey := ui.KeyDown
+		if nm.axis == ui.Vertical {
+			enterKey = ui.KeyRight
+		}
+		switch logicalKey(nm.List, k.Key) {
+		case enterKey:
+			if nm.active.Peek() == value {
+				if !focusMenuItem(e.links) && e.panel.Valid() {
+					e.panel.Focus()
+				}
+				return true
+			}
+			nm.cancelTimers()
+			e.focusOnOpen = true
+			nm.active.Set(value)
+			return true
+		case ui.KeyEscape:
+			if nm.active.Peek() == value {
+				nm.Close()
+				return true
+			}
+		}
+		return false
+	})
+	return el
+}
+
+// Content renders the positioned popup panel for value while active holds value.
+// Call this after Trigger so it anchors to that trigger element.
+func (nm *NavigationMenuParts[K]) Content(value K, fn func(panel ui.Element), place ...ui.Placement) {
+	e := nm.entryFor(value)
+	if !e.trigger.Valid() {
+		return
+	}
+	ui.PopoverBase(e.trigger, e.open, func(panel ui.Element) {
+		e.panel = panel
+		e.links = nil
+		panel.TabStop(false)
+		panel.OnHover(func(in bool) {
+			if in {
+				nm.hasContHover = true
+				nm.hoveredContent = value
+				if nm.closeDebouncer != nil {
+					nm.closeDebouncer.Cancel()
+				}
+			} else {
+				if nm.hasContHover && nm.hoveredContent == value {
+					nm.hasContHover = false
+				}
+				nm.scheduleClose(value)
+			}
+		})
+		ui.OnCleanup(func() {
+			if e.panel == panel {
+				e.panel = ui.Element{}
+				e.links = nil
+				if nm.hoveredContent == value {
+					nm.hasContHover = false
+				}
+			}
+		})
+		prevPanel := nm.currentPanelEntry
+		prevVal := nm.currentPanelValue
+		nm.currentPanelEntry = e
+		nm.currentPanelValue = value
+		fn(panel)
+		nm.currentPanelEntry = prevPanel
+		nm.currentPanelValue = prevVal
+
+		if e.focusOnOpen {
+			e.focusOnOpen = false
+			focusMenuOnMount(panel.AutoFocus(), e.links)
+		}
+	}, place...)
+}
+
+// Link creates a focusable navigation link. When closeOnClick is true,
+// activating the link closes the navigation menu after activate runs.
+// Use Current(ui.CurrentPage) on the returned element to mark the active page.
+func (nm *NavigationMenuParts[K]) Link(label string, closeOnClick bool, activate func()) ui.Element {
+	el := ui.ButtonBase().Role(ui.RoleLink).Label(label)
+	inPanel := nm.currentPanelEntry != nil
+	panelVal := nm.currentPanelValue
+	if inPanel {
+		e := nm.currentPanelEntry
+		menuRegisterFocusable(&e.links, el)
+	} else {
+		menuRegisterFocusable(&nm.listItems, el)
+	}
+	return el.OnClick(func() {
+		if activate != nil {
+			activate()
+		}
+		if closeOnClick && (!inPanel || nm.active.Peek() == panelVal) {
+			nm.Close()
+		}
+	})
+}
