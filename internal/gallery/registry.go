@@ -88,17 +88,20 @@ type categorySpec struct {
 }
 
 type galleryCatalog struct {
-	Categories       []*categorySpec
-	ByID             map[string]*docPage
-	AllPages         []*docPage
-	BlockCategories  []*categorySpec
-	BlocksByID       map[string]*docPage
-	AllBlocks        []*docPage
-	ScreenCategories []*categorySpec
-	ScreensByID      map[string]*docPage
-	AllScreens       []*docPage
-	AllDocs          []*docPage
-	searcher         *docSearcher
+	HeadlessCategories []*categorySpec
+	HeadlessByID       map[string]*docPage
+	AllHeadless        []*docPage
+	Categories         []*categorySpec
+	ByID               map[string]*docPage
+	AllPages           []*docPage
+	BlockCategories    []*categorySpec
+	BlocksByID         map[string]*docPage
+	AllBlocks          []*docPage
+	ScreenCategories   []*categorySpec
+	ScreensByID        map[string]*docPage
+	AllScreens         []*docPage
+	AllDocs            []*docPage
+	searcher           *docSearcher
 }
 
 func indexCategories(cats []*categorySpec, kind string) (map[string]*docPage, []*docPage) {
@@ -134,27 +137,33 @@ func buildCatalog() *galleryCatalog {
 		{ID: "charts", Title: "Charts", Open: true, Pages: chartsPages()},
 		{ID: "desktop-shell", Title: "Desktop & Shell", Open: false, Pages: desktopAndShellPages()},
 	}
+	headlessCats := headlessCategories()
+	headlessByID, allHeadless := indexCategories(headlessCats, "Headless")
 	blockCats := buildBlockCategories()
 	screenCats := buildScreenCategories()
 	byID, all := indexCategories(cats, "Component")
 	blocksByID, allBlocks := indexCategories(blockCats, "Block")
 	screensByID, allScreens := indexCategories(screenCats, "Screen")
-	allDocs := make([]*docPage, 0, len(all)+len(allBlocks)+len(allScreens))
+	allDocs := make([]*docPage, 0, len(allHeadless)+len(all)+len(allBlocks)+len(allScreens))
+	allDocs = append(allDocs, allHeadless...)
 	allDocs = append(allDocs, all...)
 	allDocs = append(allDocs, allBlocks...)
 	allDocs = append(allDocs, allScreens...)
 	catalog := &galleryCatalog{
-		Categories:       cats,
-		ByID:             byID,
-		AllPages:         all,
-		BlockCategories:  blockCats,
-		BlocksByID:       blocksByID,
-		AllBlocks:        allBlocks,
-		ScreenCategories: screenCats,
-		ScreensByID:      screensByID,
-		AllScreens:       allScreens,
-		AllDocs:          allDocs,
-		searcher:         newDocSearcher(),
+		HeadlessCategories: headlessCats,
+		HeadlessByID:       headlessByID,
+		AllHeadless:        allHeadless,
+		Categories:         cats,
+		ByID:               byID,
+		AllPages:           all,
+		BlockCategories:    blockCats,
+		BlocksByID:         blocksByID,
+		AllBlocks:          allBlocks,
+		ScreenCategories:   screenCats,
+		ScreensByID:        screensByID,
+		AllScreens:         allScreens,
+		AllDocs:            allDocs,
+		searcher:           newDocSearcher(),
 	}
 	enrichCatalogDocs(catalog)
 	return catalog
@@ -194,6 +203,9 @@ func (c *galleryCatalog) findScreen(id string) *docPage {
 }
 
 func (c *galleryCatalog) findAny(id string) (string, *docPage) {
+	if p := c.HeadlessByID[id]; p != nil {
+		return "Headless", p
+	}
 	if p, ok := c.ByID[id]; ok {
 		return "Components", p
 	}
@@ -214,7 +226,7 @@ func (p *docPage) hasSection(id string) bool {
 	case "preview":
 		return true
 	case "usage":
-		return strings.TrimSpace(p.Code) != ""
+		return p.Kind != "Headless" && strings.TrimSpace(p.Code) != ""
 	case "examples":
 		return len(p.Examples) > 0
 	case "variants":

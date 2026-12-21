@@ -11,7 +11,7 @@ import (
 )
 
 // Button returns a named activation target. Supply its action with OnClick.
-func Button(label string) ui.Element {
+func Button[Label ui.StringValue](label Label) ui.Element {
 	return ui.ButtonBase().Label(label)
 }
 

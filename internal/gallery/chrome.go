@@ -6,7 +6,7 @@ import (
 
 	"github.com/Cyenoch/mygoicons/lucide"
 	"github.com/Cyenoch/mygostack/action"
-	kit "github.com/Cyenoch/mygoui"
+	kit "github.com/Cyenoch/mygoui/uiarc"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -59,29 +59,30 @@ func renderMyGoUIBrandMark(tokens func() kit.Tokens) {
 	})
 }
 
+func stackedTabs() bool { return ui.Current().Size().Get().Width < 1000 }
+
 func renderTabs(state *galleryState) {
 	tokens := kit.CurrentTokens()
-	for _, section := range []string{"Components", "Blocks", "Screens", "Icons"} {
+	for _, section := range []string{"Headless", "Components", "Blocks", "Screens", "Icons"} {
 		active := func() bool { return state.activeSection.Get() == section }
-		ui.ButtonBase().Role(ui.RoleTab).Label(section).Selected(active).
+		ui.ButtonBase().Role(ui.RoleTab).Label(sectionLabel(section)).Selected(active).
 			BaseStyle(
 				s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center),
-				s.Height(52), s.MinHeight(52), s.Padding(0, 6), s.NoShrink(true),
-				s.BorderWidth(0, 0, 2, 0), s.Cursor(s.CursorPointer),
+				s.Height(34), s.MinHeight(34), s.Padding(0, 8), s.NoShrink(true),
+				s.Radius(9), s.Cursor(s.CursorPointer),
 				s.FontWeight(kit.TypeScale.LabelWeight),
-			).Style(s.When(phone, s.Height(36), s.MinHeight(36), s.Padding(0, 3))).
+			).Style(s.When(stackedTabs, s.Padding(0, 3))).
 			Style(s.Dynamic(func() s.Attr {
 				t := tokens()
 				if active() {
 					return s.Of(
 						s.TextColor(t.Foreground),
-						s.BorderColor(t.Foreground),
+						s.Background(t.SurfaceMuted),
 					)
 				}
 				return s.Of(
 					s.TextColor(t.TextSecondary),
-					s.BorderColor(s.Transparent),
-					s.Hover(s.TextColor(t.Foreground)),
+					s.Hover(s.TextColor(t.Foreground), s.Background(t.SurfaceMuted)),
 				)
 			})).
 			OnClick(func() {
@@ -95,15 +96,14 @@ func renderTabs(state *galleryState) {
 				state.compactDrawer.Set(false)
 			}).
 			Children(func() {
-				ui.Text(section).BaseStyle(s.FontSize(kit.TypeScale.SM), s.NoWrap(true)).Style(s.When(phone, s.FontSize(12)))
+				ui.Text(sectionLabel(section)).BaseStyle(s.FontSize(kit.TypeScale.SM), s.NoWrap(true)).Style(s.When(stackedTabs, s.FontSize(12)))
 			})
 	}
 }
 
 func renderMobileTabs(state *galleryState) {
-	tokens := kit.CurrentTokens()
-	ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Width(s.Fill), s.Padding(0, 8), s.Justify(s.SpaceBetween), s.NoShrink(true), s.BorderWidth(0, 0, 1, 0)).
-		Style(s.BorderColor(func() s.Color { return tokens().Border })).
+	ui.Row().Role(ui.RoleTabList).Label("Gallery sections").
+		BaseStyle(s.Direction(s.Horizontal), s.Width(s.Fill), s.Padding(1, 6), s.Justify(s.SpaceBetween), s.NoShrink(true)).
 		Children(func() { renderTabs(state) })
 }
 
@@ -123,7 +123,7 @@ func renderTopBar(state *galleryState) {
 	kit.TitleBar(kit.TitleBarOptions{
 		Label:     "Gallery navigation",
 		Style:     []s.Attr{s.When(phone, s.Padding(0, 8), s.Gap(4))},
-		MinHeight: 52,
+		MinHeight: 53,
 		Leading: func() {
 			ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.NoShrink(true)).
 				Style(s.When(phone, s.Gap(4))).
@@ -168,27 +168,17 @@ func renderTopBar(state *galleryState) {
 					return s.Of(s.TextColor(t.Foreground), s.Hover(s.Background(t.SurfaceMuted)))
 				})).
 				OnClick(func() {
-					state.sidebarQuery.Set("")
-					state.activeSection.Set("Components")
-					state.selectPage("TreeTable")
+					state.home()
 				}).
 				Children(func() {
 					renderMyGoUIBrandMark(tokens)
 				})
 
-			ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.NoShrink(true)).
-				Style(s.Dynamic(func() s.Attr {
-					if isCompact() {
-						return s.Of(s.Gap(4), s.Margin(0, 0, 0, 2))
-					}
-					if isNarrowBar() {
-						return s.Of(s.Gap(8), s.Margin(0, 0, 0, 4))
-					}
-					return s.Of(s.Gap(16), s.Margin(0, 0, 0, 10))
-				})).
+			ui.Row().Role(ui.RoleTabList).Label("Gallery sections").BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.NoShrink(true)).
+				Style(s.Gap(4), s.Margin(0, 0, 0, 6)).
 				Children(func() {
 					renderTabs(state)
-				}).Hidden(phone)
+				}).Hidden(stackedTabs)
 		},
 		Trailing: func() {
 			ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.NoShrink(true)).
@@ -327,7 +317,7 @@ func renderTopBar(state *galleryState) {
 				})
 		},
 	})
-	ui.Show(phone, func() { renderMobileTabs(state) })
+	ui.Show(stackedTabs, func() { renderMobileTabs(state) })
 }
 
 func renderAppearancePopover(anchor ui.Element, state *galleryState) {
@@ -520,8 +510,11 @@ func renderSidebar(state *galleryState, borderless bool) {
 	if !borderless {
 		clear(state.sidebarSectionEl)
 	}
+	ui.Show(func() bool { return state.activeSection.Get() == "Headless" }, func() {
+		renderCatalogSidebar(state, state.catalog.HeadlessCategories, state.activeHeadless, state.headlessQuery, "Headless directory", "Filter Headless", false, borderless)
+	})
 	ui.Show(func() bool { return state.activeSection.Get() == "Components" }, func() {
-		renderCatalogSidebar(state, state.catalog.Categories, state.activePage, state.sidebarQuery, "Components directory", "Filter components", false, borderless)
+		renderCatalogSidebar(state, state.catalog.Categories, state.activePage, state.sidebarQuery, "UIArc directory", "Filter components", false, borderless)
 	})
 	ui.Show(func() bool { return state.activeSection.Get() == "Blocks" }, func() {
 		renderCatalogSidebar(state, state.catalog.BlockCategories, state.activeBlock, state.blockQuery, "Blocks directory", "Filter blocks", true, borderless)
@@ -567,7 +560,7 @@ func renderCatalogSidebar(
 		},
 		Footer: func() {
 			ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Padding(10, 14), s.Gap(8)).Children(func() {
-				ui.Text("v0.5.11 · MyGo beta.14").BaseStyle(s.FontSize(11), s.SingleLine(true), s.MinWidth(0)).
+				ui.Text("v0.6 dev · MyGo beta.14").BaseStyle(s.FontSize(11), s.SingleLine(true), s.MinWidth(0)).
 					Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
 				ui.Show(func() bool { return state.zoomPct() != 100 }, func() {
 					ui.ButtonBase().Label("Reset zoom").
@@ -593,7 +586,7 @@ func renderCatalogSidebar(
 		}
 		for _, cat := range cats {
 			c := cat
-			openSig := state.sectionOpen[c.ID]
+			openSig := state.sectionOpen[c]
 			// Always show sections that have visible items; hide empty sections during filtering.
 			hasVisible := func() bool {
 				return len(visiblePagesInCategory(c, query.Get())) > 0
@@ -612,7 +605,7 @@ func renderCatalogSidebar(
 				}
 			})
 			if !borderless {
-				state.sidebarSectionEl[c.ID] = sec
+				state.sidebarSectionEl[c] = sec
 			}
 			sec.Hidden(func() bool { return !hasVisible() })
 		}
@@ -683,16 +676,7 @@ func renderInspector(state *galleryState) {
 								ui.Text(entry.Title).BaseStyle(s.FontSize(13), s.SingleLine(true))
 							}).
 							Hidden(func() bool {
-								var active *docPage
-								switch state.activeSection.Get() {
-								case "Blocks":
-									active = state.catalog.findBlock(state.activeBlock.Get())
-								case "Screens":
-									active = state.catalog.findScreen(state.activeScreen.Get())
-								default:
-									active = state.catalog.find(state.activePage.Get())
-								}
-								return !active.hasSection(entry.ID)
+								return !state.currentDoc().hasSection(entry.ID)
 							})
 					}
 				})
@@ -770,7 +754,7 @@ func mountGalleryActions(state *galleryState, docs ui.Reader[bool]) {
 			},
 		},
 		{
-			ID: "action:sidebar", Category: "Actions", Label: "Toggle component sidebar",
+			ID: "action:sidebar", Category: "Actions", Label: "Toggle sidebar",
 			Keywords: "sidebar collapse drawer", Scopes: []action.Scope{"docs"},
 			Run: func(action.ExecContext) {
 				if state.window.Size().Peek().Width < 780 {
@@ -804,18 +788,21 @@ func mountGalleryActions(state *galleryState, docs ui.Reader[bool]) {
 	}
 	addDocs := func(section, prefix, category string, pages []*docPage) {
 		for _, p := range pages {
+			label := p.Title
 			group := category
-			if group == "" {
+			if section == "Headless" || section == "Components" {
+				label += " · " + category
 				group = p.Category
 			}
 			specs = append(specs, action.Spec{
-				ID: action.ID(prefix + p.ID), Category: group, Label: p.Title,
+				ID: action.ID(prefix + p.ID), Category: group, Label: label,
 				Keywords: p.Category + " " + p.Summary + " " + p.Keywords,
 				Run:      func(action.ExecContext) { state.navigateTo(section, p.ID) },
 			})
 		}
 	}
-	addDocs("Components", "page:", "", state.catalog.AllPages)
+	addDocs("Headless", "headless:", "Headless", state.catalog.AllHeadless)
+	addDocs("Components", "page:", "UIArc", state.catalog.AllPages)
 	addDocs("Blocks", "block:", "Blocks", state.catalog.AllBlocks)
 	addDocs("Screens", "screen:", "Screens", state.catalog.AllScreens)
 	ui.OnCleanup(r.RegisterAll(specs...))

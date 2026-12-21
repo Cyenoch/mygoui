@@ -5,8 +5,8 @@ import (
 	"time"
 
 	"github.com/Cyenoch/mygoicons/lucide"
-	kit "github.com/Cyenoch/mygoui"
 	"github.com/Cyenoch/mygoui/internal/iconcatalog"
+	kit "github.com/Cyenoch/mygoui/uiarc"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )

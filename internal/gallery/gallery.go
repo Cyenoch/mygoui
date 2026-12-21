@@ -1,13 +1,12 @@
 package gallery
 
 import (
-	"fmt"
 	"math"
 	"strings"
 	"time"
 
 	"github.com/Cyenoch/mygostack/db"
-	kit "github.com/Cyenoch/mygoui"
+	kit "github.com/Cyenoch/mygoui/uiarc"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/command"
@@ -27,8 +26,9 @@ type Options struct {
 }
 
 type pageInstance struct {
-	id    string
-	reset int
+	section string
+	page    *docPage
+	reset   int
 }
 
 var zoomSteps = []float32{0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0}
@@ -41,6 +41,7 @@ type galleryState struct {
 	appearancePref   *ui.Signal[galleryAppearancePrefs]
 	appearanceStatus ui.Reader[db.Status]
 	activeSection    *ui.Signal[string]
+	activeHeadless   *ui.Signal[string]
 	activePage       *ui.Signal[string]
 	activeBlock      *ui.Signal[string]
 	activeScreen     *ui.Signal[string]
@@ -48,15 +49,16 @@ type galleryState struct {
 	previewWidth     *ui.Signal[int]
 	resetNonce       *ui.Signal[int]
 	fullscreenOpen   *ui.Signal[bool]
+	headlessQuery    *ui.Signal[string]
 	sidebarQuery     *ui.Signal[string]
 	blockQuery       *ui.Signal[string]
 	screenQuery      *ui.Signal[string]
 	sidebarWidth     *ui.Signal[float32]
 	sidebarCollapsed *ui.Signal[bool]
 	compactDrawer    *ui.Signal[bool]
-	sectionOpen      map[string]*ui.Signal[bool]
-	sidebarSectionEl map[string]ui.Element
-	savedSectionOpen map[string]bool
+	sectionOpen      map[*categorySpec]*ui.Signal[bool]
+	sidebarSectionEl map[*categorySpec]ui.Element
+	savedSectionOpen map[*categorySpec]bool
 	palette          *command.State
 	appearanceOpen   *ui.Signal[bool]
 	scrollState      *ui.ScrollState
@@ -71,110 +73,94 @@ type galleryState struct {
 	history          *browserHistory
 }
 
-func (g *galleryState) selectCatalogEntry(target *ui.Signal[string], cats []*categorySpec, find func(string) *docPage, id string) {
-	if id == "" {
-		target.Set("")
-		g.activeAnchor.Set("preview")
-		g.scrollState.ScrollTo(0, 0)
-		return
-	}
-	entry := find(id)
-	if entry == nil {
-		return
-	}
-	target.Set(entry.ID)
-	g.openCategory(cats, entry.Category)
-	g.activeAnchor.Set("preview")
-	g.scrollState.ScrollTo(0, 0)
+func (g *galleryState) home() {
+	g.viewTab.Set(0)
+	g.navigateTo("Headless", headlessHome)
 }
 
-func (g *galleryState) selectPage(id string) {
-	p := g.catalog.find(id)
-	if p == nil {
-		return
+func (g *galleryState) currentDoc() *docPage {
+	switch g.activeSection.Get() {
+	case "Headless":
+		return g.catalog.HeadlessByID[g.activeHeadless.Get()]
+	case "Components":
+		return g.catalog.ByID[g.activePage.Get()]
+	case "Blocks":
+		return g.catalog.findBlock(g.activeBlock.Get())
+	case "Screens":
+		return g.catalog.findScreen(g.activeScreen.Get())
 	}
-	g.activePage.Set(p.ID)
-	g.openCategory(g.catalog.Categories, p.Category)
-	g.activeAnchor.Set("preview")
-	g.scrollState.ScrollTo(0, 0)
-}
-
-func (g *galleryState) selectBlock(id string) {
-	g.selectCatalogEntry(g.activeBlock, g.catalog.BlockCategories, g.catalog.findBlock, id)
-}
-
-func (g *galleryState) selectScreen(id string) {
-	g.selectCatalogEntry(g.activeScreen, g.catalog.ScreenCategories, g.catalog.findScreen, id)
+	return nil
 }
 
 func (g *galleryState) navigateTo(section, id string) {
 	switch section {
 	case "Icons":
 		g.activeSection.Set("Icons")
+		return
 	case "Blocks":
 		g.blockQuery.Set("")
-		g.activeSection.Set("Blocks")
-		g.selectBlock(id)
+		if g.catalog.BlocksByID[id] == nil {
+			id = ""
+		}
+		g.activeBlock.Set(id)
 	case "Screens":
 		g.screenQuery.Set("")
-		g.activeSection.Set("Screens")
-		g.selectScreen(id)
-	default:
+		if g.catalog.ScreensByID[id] == nil {
+			id = ""
+		}
+		g.activeScreen.Set(id)
+	case "Components", "UIArc":
+		section = "Components"
 		g.sidebarQuery.Set("")
-		g.activeSection.Set("Components")
-		g.selectPage(id)
+		g.activePage.Set(g.catalog.find(id).ID)
+	default:
+		if section != "Headless" || g.catalog.HeadlessByID[id] == nil {
+			id = headlessHome
+		}
+		section = "Headless"
+		g.headlessQuery.Set("")
+		g.activeHeadless.Set(id)
 	}
-}
-
-func (g *galleryState) openCategory(cats []*categorySpec, title string) {
-	for _, cat := range cats {
-		if cat.Title == title {
-			if sig := g.sectionOpen[cat.ID]; sig != nil {
-				sig.Set(true)
+	g.activeSection.Set(section)
+	// Re-selecting the current page also reveals it in a folded directory.
+	if page := ui.Untrack(g.currentDoc); page != nil {
+		for _, cat := range g.categories(section) {
+			if cat.Title == page.Category {
+				g.sectionOpen[cat].Set(true)
+				g.savedSectionOpen[cat] = true
+				break
 			}
 		}
+	}
+	g.activeAnchor.Set("preview")
+	g.scrollState.ScrollTo(0, 0)
+}
+
+func (g *galleryState) categories(section string) []*categorySpec {
+	switch section {
+	case "Headless":
+		return g.catalog.HeadlessCategories
+	case "Blocks":
+		return g.catalog.BlockCategories
+	case "Screens":
+		return g.catalog.ScreenCategories
+	default:
+		return g.catalog.Categories
 	}
 }
 
 func (g *galleryState) openCategoryAndSelectFirst(section, title string) {
-	cats := g.catalog.Categories
-	activeSig := g.activePage
-	selectFn := g.selectPage
-	switch section {
-	case "Blocks":
-		g.blockQuery.Set("")
-		g.activeSection.Set("Blocks")
-		cats = g.catalog.BlockCategories
-		activeSig = g.activeBlock
-		selectFn = g.selectBlock
-	case "Screens":
-		g.screenQuery.Set("")
-		g.activeSection.Set("Screens")
-		cats = g.catalog.ScreenCategories
-		activeSig = g.activeScreen
-		selectFn = g.selectScreen
-	default:
-		g.sidebarQuery.Set("")
-		g.activeSection.Set("Components")
-	}
+	cats := g.categories(section)
 	for _, cat := range cats {
 		if cat.Title != title {
 			continue
 		}
-		if sig := g.sectionOpen[cat.ID]; sig != nil {
-			sig.Set(true)
-		}
-		if sec, ok := g.sidebarSectionEl[cat.ID]; ok && sec.Valid() {
-			sec.ScrollIntoView(ui.ScrollIntoViewOptions{Align: s.Start, NearestContainer: true})
-		}
+		g.sectionOpen[cat].Set(true)
 		if len(cat.Pages) > 0 {
-			firstID := cat.Pages[0].ID
-			if activeSig.Peek() == firstID {
-				g.activeAnchor.Set("preview")
-				g.scrollState.ScrollTo(0, 0)
-			} else {
-				selectFn(firstID)
-			}
+			g.navigateTo(section, cat.Pages[0].ID)
+		}
+		if sec := g.sidebarSectionEl[cat]; sec.Valid() {
+			sec.ScrollIntoView(ui.ScrollIntoViewOptions{Align: s.Start, NearestContainer: true})
 		}
 		return
 	}
@@ -204,7 +190,7 @@ func (g *galleryState) zoomPct() int {
 	return int(math.Round(float64(g.zoom.Get() * 100)))
 }
 
-// View renders the default Gallery application starting in Neutral theme on Tree table.
+// View renders the default Gallery application starting in Neutral theme on Headless Button.
 func View() {
 	viewWithOptions(Options{}, tabHistory(), stackServicesOptions{})
 }
@@ -413,56 +399,39 @@ func viewWithOptions(opts Options, history *browserHistory, stackOpts stackServi
 	} else if r.section == "Icons" {
 		r = catalog.parseHash(r.hash())
 	}
-	opts.Section, opts.Page = r.section, r.id
-
-	appearance, appearancePref, appearanceStatus := bindAppearancePrefs(window, stack.prefs, opts)
-
-	section := opts.Section
-	if section == "" {
-		section = "Components"
+	if r.section == "" {
+		r.section, _ = catalog.findAny(r.id)
 	}
-	pageID := "TreeTable"
-	blockID := ""
-	screenID := ""
-	switch section {
+
+	iconID := ""
+	headlessID, pageID := headlessHome, "TreeTable"
+	blockID, screenID := "", ""
+	switch r.section {
 	case "Icons":
+		iconID = r.id
 	case "Blocks":
-		if b := catalog.findBlock(opts.Page); b != nil {
-			blockID = b.ID
+		if catalog.BlocksByID[r.id] != nil {
+			blockID = r.id
 		}
 	case "Screens":
-		if sc := catalog.findScreen(opts.Page); sc != nil {
-			screenID = sc.ID
+		if catalog.ScreensByID[r.id] != nil {
+			screenID = r.id
+		}
+	case "Components", "UIArc":
+		r.section = "Components"
+		pageID = catalog.find(r.id).ID
+	case "Headless":
+		if catalog.HeadlessByID[r.id] != nil {
+			headlessID = r.id
 		}
 	default:
-		if opts.Page != "" {
-			pageID = catalog.find(opts.Page).ID
-		} else {
-			pageID = catalog.find(pageID).ID
-		}
+		r.section = "Headless"
 	}
+	appearance, appearancePref, appearanceStatus := bindAppearancePrefs(window, stack.prefs, opts)
 
-	totalCats := len(catalog.Categories) + len(catalog.BlockCategories) + len(catalog.ScreenCategories)
-	sectionOpen := make(map[string]*ui.Signal[bool], totalCats)
-	savedSectionOpen := make(map[string]bool, totalCats)
-	initCats := func(cats []*categorySpec, activeID string) {
-		for _, cat := range cats {
-			open := cat.Open
-			for _, p := range cat.Pages {
-				if p.ID == activeID {
-					open = true
-				}
-			}
-			sectionOpen[cat.ID] = ui.NewSignal(open)
-			savedSectionOpen[cat.ID] = open
-		}
-	}
-	initCats(catalog.Categories, pageID)
-	initCats(catalog.BlockCategories, blockID)
-	initCats(catalog.ScreenCategories, screenID)
-
+	totalCats := len(catalog.HeadlessCategories) + len(catalog.Categories) + len(catalog.BlockCategories) + len(catalog.ScreenCategories)
 	palette := command.NewState()
-	palette.Placeholder = "Search components, blocks, screens, or actions"
+	palette.Placeholder = "Search docs and actions"
 	if opts.OpenPalette {
 		palette.Open = ui.NewSignal(true)
 	}
@@ -479,7 +448,8 @@ func viewWithOptions(opts Options, history *browserHistory, stackOpts stackServi
 		appearance:       appearance,
 		appearancePref:   appearancePref,
 		appearanceStatus: appearanceStatus,
-		activeSection:    ui.NewSignal(section),
+		activeSection:    ui.NewSignal(r.section),
+		activeHeadless:   ui.NewSignal(headlessID),
 		activePage:       ui.NewSignal(pageID),
 		activeBlock:      ui.NewSignal(blockID),
 		activeScreen:     ui.NewSignal(screenID),
@@ -487,31 +457,29 @@ func viewWithOptions(opts Options, history *browserHistory, stackOpts stackServi
 		previewWidth:     ui.NewSignal(initPreviewWidth),
 		resetNonce:       ui.NewSignal(0),
 		fullscreenOpen:   ui.NewSignal(false),
+		headlessQuery:    ui.NewSignal(""),
 		sidebarQuery:     ui.NewSignal(""),
 		blockQuery:       ui.NewSignal(""),
 		screenQuery:      ui.NewSignal(""),
 		sidebarWidth:     ui.NewSignal[float32](248),
 		sidebarCollapsed: ui.NewSignal(opts.SidebarCollapsed),
 		compactDrawer:    ui.NewSignal(false),
-		sectionOpen:      sectionOpen,
-		sidebarSectionEl: make(map[string]ui.Element, totalCats),
-		savedSectionOpen: savedSectionOpen,
+		sectionOpen:      make(map[*categorySpec]*ui.Signal[bool], totalCats),
+		sidebarSectionEl: make(map[*categorySpec]ui.Element, totalCats),
+		savedSectionOpen: make(map[*categorySpec]bool, totalCats),
 		palette:          palette,
 		appearanceOpen:   ui.NewSignal(opts.OpenAppearance),
 		scrollState:      ui.NewScrollState(),
 		activeAnchor:     ui.NewSignal("preview"),
 		sectionEls:       make(map[string]ui.Element, 6),
 		zoom:             ui.NewSignal(ui.Untrack(window.Zoom)),
-		iconScope:        ui.NewSignal(""),
-		iconQuery:        ui.NewSignal(""),
-		iconGroup:        ui.NewSignal(""),
-		iconID:           ui.NewSignal(""),
+		iconScope:        ui.NewSignal(r.scope),
+		iconQuery:        ui.NewSignal(r.query),
+		iconGroup:        ui.NewSignal(r.cats),
+		iconID:           ui.NewSignal(iconID),
 		history:          history,
 	}
 
-	if history != nil || section == "Icons" {
-		state.applyRoute(r)
-	}
 	if history != nil {
 		history.bind(state)
 	}
@@ -532,10 +500,7 @@ func viewWithOptions(opts Options, history *browserHistory, stackOpts stackServi
 		if winSize.Get().Width < 1180 {
 			return false
 		}
-		sec := state.activeSection.Get()
-		return sec == "Components" ||
-			(sec == "Blocks" && state.activeBlock.Get() != "") ||
-			(sec == "Screens" && state.activeScreen.Get() != "")
+		return state.currentDoc() != nil
 	}
 	sidebarHidden := func() bool {
 		return isCompact() || state.sidebarCollapsed.Get()
@@ -543,35 +508,39 @@ func viewWithOptions(opts Options, history *browserHistory, stackOpts stackServi
 
 	// Auto-expand collapsed categories when searching,
 	// and restore user-configured section fold state when clearing the filter.
-	watchCategoryFilter := func(cats []*categorySpec, query *ui.Signal[string]) {
+	watchCategoryFilter := func(cats []*categorySpec, query *ui.Signal[string], selected *docPage) {
+		for _, cat := range cats {
+			state.sectionOpen[cat] = ui.NewSignal(cat.Open || selected != nil && cat.Title == selected.Category)
+		}
 		wasFiltering := false
 		ui.Watch(query.Get, func(q, _ string) {
 			filtering := strings.TrimSpace(q) != ""
 			if filtering {
 				if !wasFiltering {
 					for _, cat := range cats {
-						state.savedSectionOpen[cat.ID] = state.sectionOpen[cat.ID].Peek()
+						state.savedSectionOpen[cat] = state.sectionOpen[cat].Peek()
 					}
 					wasFiltering = true
 				}
 				for _, cat := range cats {
 					if len(visiblePagesInCategory(cat, q)) > 0 {
-						state.sectionOpen[cat.ID].Set(true)
+						state.sectionOpen[cat].Set(true)
 					}
 				}
 			} else if wasFiltering {
 				wasFiltering = false
 				for _, cat := range cats {
-					if saved, ok := state.savedSectionOpen[cat.ID]; ok {
-						state.sectionOpen[cat.ID].Set(saved)
+					if saved, ok := state.savedSectionOpen[cat]; ok {
+						state.sectionOpen[cat].Set(saved)
 					}
 				}
 			}
 		})
 	}
-	watchCategoryFilter(catalog.Categories, state.sidebarQuery)
-	watchCategoryFilter(catalog.BlockCategories, state.blockQuery)
-	watchCategoryFilter(catalog.ScreenCategories, state.screenQuery)
+	watchCategoryFilter(catalog.HeadlessCategories, state.headlessQuery, catalog.HeadlessByID[headlessID])
+	watchCategoryFilter(catalog.Categories, state.sidebarQuery, catalog.ByID[pageID])
+	watchCategoryFilter(catalog.BlockCategories, state.blockQuery, catalog.BlocksByID[blockID])
+	watchCategoryFilter(catalog.ScreenCategories, state.screenQuery, catalog.ScreensByID[screenID])
 	ui.Watch(phone, func(small, _ bool) {
 		if small {
 			state.previewWidth.Set(0)
@@ -582,54 +551,7 @@ func viewWithOptions(opts Options, history *browserHistory, stackOpts stackServi
 			state.compactDrawer.Set(false)
 		}
 	})
-	watchSelection := func(sig *ui.Signal[string], cats []*categorySpec, find func(string) *docPage) {
-		ui.Watch(sig.Get, func(id, _ string) {
-			if p := find(id); p != nil {
-				state.openCategory(cats, p.Category)
-			}
-		})
-	}
-	watchSelection(state.activePage, state.catalog.Categories, state.catalog.find)
-	watchSelection(state.activeBlock, state.catalog.BlockCategories, state.catalog.findBlock)
-	watchSelection(state.activeScreen, state.catalog.ScreenCategories, state.catalog.findScreen)
-
 	mountGalleryActions(state, ui.NewMemo(isDocWorkspace))
-
-	activePageMemo := ui.NewMemoFunc(func() []pageInstance {
-		if state.activeSection.Get() != "Components" {
-			return nil
-		}
-		return []pageInstance{{
-			id:    state.activePage.Get(),
-			reset: state.resetNonce.Get(),
-		}}
-	}, nil)
-	activeBlockMemo := ui.NewMemoFunc(func() []pageInstance {
-		if state.activeSection.Get() != "Blocks" {
-			return nil
-		}
-		id := state.activeBlock.Get()
-		if id == "" {
-			return nil
-		}
-		return []pageInstance{{
-			id:    id,
-			reset: state.resetNonce.Get(),
-		}}
-	}, nil)
-	activeScreenMemo := ui.NewMemoFunc(func() []pageInstance {
-		if state.activeSection.Get() != "Screens" {
-			return nil
-		}
-		id := state.activeScreen.Get()
-		if id == "" {
-			return nil
-		}
-		return []pageInstance{{
-			id:    id,
-			reset: state.resetNonce.Get(),
-		}}
-	}, nil)
 
 	sectionMotion := s.Of(
 		ui.Animate(&ui.Transition{
@@ -646,7 +568,7 @@ func viewWithOptions(opts Options, history *browserHistory, stackOpts stackServi
 	kit.KitProvider(state.appearance, func() {
 		renderTopBar(state)
 
-		// 1. Unified 3-column workspace for Components, Blocks, and Screens
+		// 1. Unified 3-column documentation workspace
 		ui.Column().
 			BaseStyle(
 				s.Width(s.Fill), s.Grow(1), s.MinWidth(0), s.MinHeight(0),
@@ -670,37 +592,22 @@ func viewWithOptions(opts Options, history *browserHistory, stackOpts stackServi
 							Style:     []s.Attr{s.Grow(1), s.MinWidth(0), s.Height(s.Fill)},
 						}, func() {
 							ui.Column().BaseStyle(s.Width(s.Fill), s.MinWidth(0), s.Align(s.Center)).Children(func() {
-								ui.For(activePageMemo, func(item pageInstance) string {
-									return fmt.Sprintf("comp:%s#%d", item.id, item.reset)
-								}, func(item pageInstance) {
-									renderDocStage(state, "Components", state.catalog.find(item.id), item.reset)
-								})
-
-								ui.Show(func() bool {
-									return state.activeSection.Get() == "Blocks" && state.activeBlock.Get() == ""
-								}, func() {
-									renderBlocksOverview(state)
-								})
-
-								ui.For(activeBlockMemo, func(item pageInstance) string {
-									return fmt.Sprintf("block:%s#%d", item.id, item.reset)
-								}, func(item pageInstance) {
-									if b := state.catalog.findBlock(item.id); b != nil {
-										renderDocStage(state, "Blocks", b, item.reset)
+								stage := ui.NewMemoFunc(func() []pageInstance {
+									section := state.activeSection.Get()
+									if section == "Icons" {
+										return nil
 									}
-								})
-
-								ui.Show(func() bool {
-									return state.activeSection.Get() == "Screens" && state.activeScreen.Get() == ""
-								}, func() {
-									renderScreensOverview(state)
-								})
-
-								ui.For(activeScreenMemo, func(item pageInstance) string {
-									return fmt.Sprintf("screen:%s#%d", item.id, item.reset)
-								}, func(item pageInstance) {
-									if sc := state.catalog.findScreen(item.id); sc != nil {
-										renderDocStage(state, "Screens", sc, item.reset)
+									return []pageInstance{{section: section, page: state.currentDoc(), reset: state.resetNonce.Get()}}
+								}, nil)
+								ui.For(stage, func(item pageInstance) pageInstance { return item }, func(item pageInstance) {
+									clear(state.sectionEls)
+									switch {
+									case item.page != nil:
+										renderDocStage(state, item.section, item.page, item.reset)
+									case item.section == "Blocks":
+										renderBlocksOverview(state)
+									case item.section == "Screens":
+										renderScreensOverview(state)
 									}
 								})
 							})
@@ -736,7 +643,7 @@ func viewWithOptions(opts Options, history *browserHistory, stackOpts stackServi
 				Label: "Directory navigation",
 				Style: []s.Attr{s.Padding(0), s.Width(280), s.Overflow(s.Clip)},
 			}, func() {
-				ui.Show(phone, func() { renderMobileTabs(state) })
+				ui.Show(stackedTabs, func() { renderMobileTabs(state) })
 				renderSidebar(state, true)
 			})
 		})

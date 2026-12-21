@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"time"
 
-	kit "github.com/Cyenoch/mygoui"
+	kit "github.com/Cyenoch/mygoui/uiarc"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )

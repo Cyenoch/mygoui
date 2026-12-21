@@ -8,8 +8,8 @@ import (
 
 	"github.com/Cyenoch/mygoicons/lucide"
 	"github.com/Cyenoch/mygostack/table"
-	kit "github.com/Cyenoch/mygoui"
 	"github.com/Cyenoch/mygoui/stacktable"
+	kit "github.com/Cyenoch/mygoui/uiarc"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )

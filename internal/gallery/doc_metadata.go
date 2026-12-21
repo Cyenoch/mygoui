@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"github.com/Cyenoch/mygoicons/lucide"
-	kit "github.com/Cyenoch/mygoui"
+	kit "github.com/Cyenoch/mygoui/uiarc"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -1227,7 +1227,7 @@ func defaultAINotesFor(p *docPage, category, kind string) []string {
 		}
 	}
 	return []string{
-		fmt.Sprintf("Import kit \"github.com/Cyenoch/mygoui\" and wrap your window root in kit.KitProvider to supply %s tokens automatically.", p.Title),
+		fmt.Sprintf("Import kit \"github.com/Cyenoch/mygoui/uiarc\" and wrap your window root in kit.KitProvider to supply %s tokens automatically.", p.Title),
 		"Keep mutable state in caller-owned ui.Signal values and pass reactive readers rather than rebuilding the view tree.",
 	}
 }

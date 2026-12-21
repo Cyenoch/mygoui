@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/Cyenoch/mygoicons/lucide"
-	kit "github.com/Cyenoch/mygoui"
+	kit "github.com/Cyenoch/mygoui/uiarc"
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -122,7 +122,7 @@ func controlsPages() []*docPage {
 			Variants: func(_ int) {
 				demoPanel("Custom confirmation text", func() {
 					demoRow(func() {
-						kit.CopyButton("Share link", func() string { return "https://mygoui.dev" }, kit.CopyOptions{
+						kit.CopyButton("Share link", func() string { return "https://uiarc.dev" }, kit.CopyOptions{
 							Success:     "Link copied",
 							NotifyToast: true,
 						})

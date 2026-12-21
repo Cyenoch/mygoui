@@ -13,8 +13,8 @@ import (
 	"github.com/Cyenoch/mygostack/db"
 	"github.com/Cyenoch/mygostack/db/persist"
 	"github.com/Cyenoch/mygostack/router"
-	kit "github.com/Cyenoch/mygoui"
 	"github.com/Cyenoch/mygoui/internal/iconcatalog"
+	kit "github.com/Cyenoch/mygoui/uiarc"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -88,10 +88,10 @@ func TestIconSearchCodecAndRouteEdgeCases(t *testing.T) {
 	c := buildCatalog()
 
 	// Malformed percent encoding in query falls back safely before QueryReader.
-	if got := c.parseHash("#/icons?%ZZ"); got != (route{section: "Components", id: "TreeTable"}) {
+	if got := c.parseHash("#/icons?%ZZ"); got != (route{section: "Headless", id: "HeadlessButton"}) {
 		t.Fatalf("malformed query resolved to %+v", got)
 	}
-	if got := c.parseHash("#/icons/collections/tabler/home?%ZZ"); got != (route{section: "Components", id: "TreeTable"}) {
+	if got := c.parseHash("#/icons/collections/tabler/home?%ZZ"); got != (route{section: "Headless", id: "HeadlessButton"}) {
 		t.Fatalf("malformed collection query resolved to %+v", got)
 	}
 

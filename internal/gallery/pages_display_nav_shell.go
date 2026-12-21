@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/Cyenoch/mygoicons/lucide"
-	kit "github.com/Cyenoch/mygoui"
+	kit "github.com/Cyenoch/mygoui/uiarc"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -530,7 +530,7 @@ kit.CodeBlock(sourceCode, kit.CodeBlockOptions{
 					kit.CodeBlock(`package main
 
 import (
-	kit "github.com/Cyenoch/mygoui"
+	kit "github.com/Cyenoch/mygoui/uiarc"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )

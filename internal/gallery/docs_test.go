@@ -40,6 +40,9 @@ func TestCatalogDocsIntegrityAcrossAllEntries(t *testing.T) {
 				}
 			}
 			md := buildPageMarkdown(section, p)
+			if strings.Contains(md, `kit "github.com/Cyenoch/mygoui"`) {
+				t.Errorf("%s/%s must import kit from the UIArc subpackage", section, p.ID)
+			}
 			if !strings.Contains(md, "# "+p.Title) || !strings.Contains(md, "## Notes for AI") {
 				t.Errorf("%s/%s generated incomplete Markdown", section, p.ID)
 			}

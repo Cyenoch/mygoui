@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	"github.com/Cyenoch/mygostack/action"
-	kit "github.com/Cyenoch/mygoui"
+	kit "github.com/Cyenoch/mygoui/uiarc"
 	"github.com/egoist/mygo/ui"
 )
 

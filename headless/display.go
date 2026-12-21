@@ -749,6 +749,16 @@ type SliderParts struct {
 	track       *ui.Element
 }
 
+// SliderControl creates a single slider element for custom drawing, with no
+// wrapper or styles. The range is used as given. Padding insets the track.
+func SliderControl(value *ui.Signal[float64], label string, lo, hi float64, opts ...ui.SliderOptions) ui.Element {
+	ctrl := ui.SliderBase(value, lo, hi, opts...)
+	if label != "" {
+		ctrl.Label(label)
+	}
+	return ctrl
+}
+
 // Slider returns an unstyled single-thumb slider backed by ui.SliderBase.
 func Slider(value *ui.Signal[float64], label string, opts ...SliderOptions) SliderParts {
 	var o SliderOptions
@@ -769,15 +779,12 @@ func Slider(value *ui.Signal[float64], label string, opts ...SliderOptions) Slid
 	root := ui.Column()
 	var ctrl ui.Element
 	root.Children(func() {
-		ctrl = ui.SliderBase(value, lo, hi, ui.SliderOptions{
+		ctrl = SliderControl(value, label, lo, hi, ui.SliderOptions{
 			Orientation: orient,
 			Step:        o.Step,
 			LargeStep:   o.LargeStep,
 		})
 	})
-	if label != "" {
-		ctrl.Label(label)
-	}
 	setValue := func(next float64) {
 		if next != value.Peek() {
 			value.Set(next)
@@ -807,32 +814,29 @@ func Slider(value *ui.Signal[float64], label string, opts ...SliderOptions) Slid
 	}
 	ctrl.OnPointer(pointer)
 	track := ctrl
-	var onThumb func(ui.PointerEvent)
-	if o.Step == 0 {
-		// SliderBase always writes the float32 pointer fraction on press.
-		// Capture center presses on the thumb before that can fire OnChange.
-		var start ui.Point
-		onThumb = func(ev ui.PointerEvent) {
-			if ev.Button != 0 {
-				return
+	// Drag from the grab point anywhere on the thumb. SliderBase would
+	// instead jump to the absolute pointer position on press.
+	var start ui.Point
+	onThumb := func(ev ui.PointerEvent) {
+		if ev.Button != 0 {
+			return
+		}
+		pointer(ev)
+		switch ev.Kind {
+		case ui.PointerPress:
+			ctrl.Focus()
+			start = ev.Window
+		case ui.PointerMove:
+			b := track.Bounds()
+			delta, length := ev.Window.X-start.X, b.W
+			if orient == ui.Vertical {
+				delta, length = start.Y-ev.Window.Y, b.H
+			} else if rightToLeft(ctrl) {
+				delta = -delta
 			}
-			pointer(ev)
-			switch ev.Kind {
-			case ui.PointerPress:
-				ctrl.Focus()
-				start = ev.Window
-			case ui.PointerMove:
-				b := track.Bounds()
-				delta, length := ev.Window.X-start.X, b.W
-				if orient == ui.Vertical {
-					delta, length = start.Y-ev.Window.Y, b.H
-				} else if rightToLeft(ctrl) {
-					delta = -delta
-				}
-				fraction := float64(delta) / float64(max(length, 1))
-				next := max(lo, min(hi, dragStart+fraction*(hi-lo)))
-				setValue(next)
-			}
+			fraction := float64(delta) / float64(max(length, 1))
+			next := max(lo, min(hi, dragStart+fraction*(hi-lo)))
+			setValue(displaySnap(next, lo, hi, o.Step))
 		}
 	}
 	// ui.SliderBase ignores keys with modifiers; add Shift+Arrow for LargeStep
@@ -950,30 +954,23 @@ func (sl SliderParts) Thumb() ui.Element {
 	} else {
 		thumb.BaseStyle(s.Attach(s.AnchorTopStart, s.AnchorTop)).Style(s.InsetStart(position))
 	}
-	if sl.onThumb != nil {
-		held := false
-		ui.OnCleanup(func() {
-			if held {
-				sl.dragging.Set(false)
+	held := false
+	ui.OnCleanup(func() {
+		if held {
+			sl.dragging.Set(false)
+		}
+	})
+	thumb.DragAxis(axis).OnPointer(func(ev ui.PointerEvent) {
+		if ev.Button == 0 {
+			switch ev.Kind {
+			case ui.PointerPress:
+				held = true
+			case ui.PointerCancel, ui.PointerRelease:
+				held = false
 			}
-		})
-		thumb.DragAxis(axis).OnPointer(func(ev ui.PointerEvent) {
-			if ev.Button == 0 {
-				switch ev.Kind {
-				case ui.PointerPress:
-					held = true
-				case ui.PointerCancel, ui.PointerRelease:
-					held = false
-				}
-			}
-			sl.onThumb(ev)
-		}).HitTest(func(x, y float32, r ui.Rect) bool {
-			if axis == s.Vertical {
-				return y == r.Center().Y
-			}
-			return x == r.Center().X
-		})
-	}
+		}
+		sl.onThumb(ev)
+	})
 	return thumb
 }
 

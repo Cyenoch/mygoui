@@ -327,6 +327,39 @@ func TestDisplayScrollAreaTrackPressAndKeepMounted(t *testing.T) {
 	displayNoReactivityWarnings(t, tt)
 }
 
+func TestSliderControlContentBoundsAndDisabled(t *testing.T) {
+	value := ui.NewSignal(50.0)
+	disabled := ui.NewSignal(false)
+	var control ui.Element
+	tt := ui.NewTester(func() {
+		control = SliderControl(value, "Gain", 0, 100, ui.SliderOptions{Step: 1}).
+			Disabled(disabled).Style(s.Width(s.Percent(100)), s.Height(28), s.PaddingX(11))
+	}, 222, 80)
+	defer tt.Close()
+	for _, tc := range []struct {
+		width float32
+		want  float64
+	}{{222, 60}, {122, 70}} {
+		tt.Resize(tc.width, 80)
+		at := control.Bounds().Center()
+		at.X += 20
+		tt.ClickAt(at)
+		node, ok := tt.AccessByRole(ui.RoleSlider, "Gain")
+		if !ok || node.Now != tc.want || node.Step != 1 || value.Peek() != tc.want {
+			t.Fatalf("width %v: want %v, value %v, access %+v", tc.width, tc.want, value.Peek(), node)
+		}
+	}
+	disabled.Set(true)
+	tt.Frame()
+	tt.ClickAt(control.Bounds().Center())
+	tt.Key(0, ui.KeyRight)
+	node, ok := tt.AccessByRole(ui.RoleSlider, "Gain")
+	if !ok || !node.Disabled || value.Peek() != 70 {
+		t.Fatalf("disabled: value %v, access %+v", value.Peek(), node)
+	}
+	displayNoReactivityWarnings(t, tt)
+}
+
 func TestDisplaySliderKeyboardDragAndCommit(t *testing.T) {
 	vol := ui.NewSignal(20.0)
 	var committed []float64
@@ -345,7 +378,7 @@ func TestDisplaySliderKeyboardDragAndCommit(t *testing.T) {
 			sl.Control.Style(s.Width(200), s.Height(20)).Children(func() {
 				sl.Track().Style(s.Width(200), s.Height(4)).Children(func() {
 					indEl = sl.Indicator().Style(s.Height(4))
-					thumbEl = sl.Thumb().Style(s.Width(8), s.Height(8))
+					thumbEl = sl.Thumb().Style(s.Width(20), s.Height(8))
 				})
 			})
 		})
@@ -364,8 +397,8 @@ func TestDisplaySliderKeyboardDragAndCommit(t *testing.T) {
 	if w := indEl.LayoutBounds().W; w != 40 {
 		t.Fatalf("indicator width = %v, want 40", w)
 	}
-	if x := thumbEl.LayoutBounds().X - indEl.LayoutBounds().X; x != 36 {
-		t.Fatalf("thumb offset = %v, want 36", x)
+	if x := thumbEl.LayoutBounds().X - indEl.LayoutBounds().X; x != 30 {
+		t.Fatalf("thumb offset = %v, want 30", x)
 	}
 
 	// Clicking the associated Label focuses Control via LabelledBy.
@@ -401,6 +434,22 @@ func TestDisplaySliderKeyboardDragAndCommit(t *testing.T) {
 	if vol.Peek() != 50 || changes != 0 || len(committed) != 0 {
 		t.Fatalf("stepped center: value %v, changes %d, commits %v", vol.Peek(), changes, committed)
 	}
+	grab := thumbEl.Bounds().Center()
+	grab.X += 7
+	tt.PressButton(grab, 0, 1)
+	if vol.Peek() != 50 || changes != 0 || len(committed) != 0 {
+		t.Fatalf("stepped grab: value %v, changes %d, commits %v", vol.Peek(), changes, committed)
+	}
+	grab.X += 9
+	tt.MoveTo(grab)
+	tt.ReleaseButton(grab, 0)
+	if vol.Peek() != 55 || changes != 1 || !slices.Equal(committed, []float64{55}) {
+		t.Fatalf("stepped drag: value %v, changes %d, commits %v", vol.Peek(), changes, committed)
+	}
+	committed = nil
+	changes = 0
+	vol.Set(50)
+	tt.Frame()
 	ctrlBox, ok := tt.Find("Volume")
 	if !ok {
 		t.Fatal("missing Volume bounds")
@@ -524,6 +573,15 @@ func TestDisplaySliderCenterAndDirection(t *testing.T) {
 				}
 			}
 			start := thumb.Bounds().Center()
+			if tc.axis == ui.Vertical {
+				start.Y += 3
+			} else {
+				start.X += 3
+			}
+			tt.ClickAt(start)
+			if len(changes)+len(commits) != 0 {
+				t.Fatalf("off-center thumb click: changes %v, commits %v", changes, commits)
+			}
 			end := start
 			if tc.axis == ui.Vertical {
 				end.Y -= 0.125
@@ -540,7 +598,7 @@ func TestDisplaySliderCenterAndDirection(t *testing.T) {
 			tt.MoveTo(start)
 			tt.ReleaseButton(start, 0)
 			if value.Peek() != initial || !slices.Equal(changes, []float64{want, initial}) || len(commits) != 0 {
-				t.Fatalf("returned to center: value %v, changes %v, commits %v", value.Peek(), changes, commits)
+				t.Fatalf("returned to press point: value %v, changes %v, commits %v", value.Peek(), changes, commits)
 			}
 			tt.PressButton(start, 0, 1)
 			tt.MoveTo(end)
@@ -587,7 +645,9 @@ func TestDisplaySliderContinuousTouchAndTrack(t *testing.T) {
 			})
 		})
 	}, 160, 80)
-	start := thumb.Bounds().Center()
+	center := thumb.Bounds().Center()
+	start := center
+	start.X += 3
 	tt.FingerDown(start)
 	tt.FingerUp(start)
 	if value.Peek() != 60 || len(changes)+len(commits) != 0 {
@@ -597,7 +657,7 @@ func TestDisplaySliderContinuousTouchAndTrack(t *testing.T) {
 	tt.FingerDown(start)
 	tt.FingerMove(end)
 	tt.FingerUp(end)
-	tt.ClickAt(ui.Point{X: start.X - 35, Y: start.Y})
+	tt.ClickAt(ui.Point{X: center.X - 35, Y: center.Y})
 	want := []float64{80, 25}
 	if !slices.Equal(changes, want) || !slices.Equal(commits, want) {
 		t.Fatalf("touch drag and track click: changes %v, commits %v", changes, commits)

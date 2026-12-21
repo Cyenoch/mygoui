@@ -4,7 +4,7 @@ import (
 	"fmt"
 
 	"github.com/Cyenoch/mygoicons/lucide"
-	kit "github.com/Cyenoch/mygoui"
+	kit "github.com/Cyenoch/mygoui/uiarc"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -121,9 +121,7 @@ func renderBlocksOverview(state *galleryState) {
 				BreadcrumbFor: "Blocks overview breadcrumb",
 				OnBreadcrumb: func(idx int) {
 					if idx == 0 {
-						state.sidebarQuery.Set("")
-						state.activeSection.Set("Components")
-						state.selectPage("TreeTable")
+						state.home()
 					}
 				},
 				Description: fmt.Sprintf("%d interactive Web & Desktop application blocks built from core MyGo UI primitives and M0 tokens.", len(state.catalog.AllBlocks)),
@@ -169,7 +167,7 @@ func renderBlocksOverview(state *galleryState) {
 									)
 								})).
 								OnClick(func() {
-									state.selectBlock(b.ID)
+									state.navigateTo("Blocks", b.ID)
 								}).
 								Children(func() {
 									ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Width(s.Fill), s.Gap(8)).Children(func() {

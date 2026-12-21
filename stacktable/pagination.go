@@ -7,7 +7,7 @@ import (
 
 	"github.com/Cyenoch/mygoicons/lucide"
 	"github.com/Cyenoch/mygostack/table"
-	"github.com/Cyenoch/mygoui"
+	"github.com/Cyenoch/mygoui/uiarc"
 	style "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -66,11 +66,11 @@ func computePaginationSlots(current, total int) [maxPaginationSlots]pageSlot {
 // Pagination renders a controlled page bar backed directly by a table model.
 // Page numbers display as 1-based (0 when empty) while clicks update the
 // model's zero-based PageIndex.
-func Pagination[T any](m *table.Table[T], opts mygoui.PaginationOptions) ui.Element {
+func Pagination[T any](m *table.Table[T], opts uiarc.PaginationOptions) ui.Element {
 	if m == nil {
 		panic("stacktable: Pagination requires a non-nil table")
 	}
-	tokens := mygoui.CurrentTokens()
+	tokens := uiarc.CurrentTokens()
 	window := ui.Current()
 
 	page := func() int {
@@ -88,7 +88,7 @@ func Pagination[T any](m *table.Table[T], opts mygoui.PaginationOptions) ui.Elem
 		m.SetPageIndex(clamped - 1)
 	}
 
-	stepButton := func(step int, label string, override mygoui.Override) {
+	stepButton := func(step int, label string, override uiarc.Override) {
 		ov := override
 		if ov.Content.Render == nil {
 			ov.Content.Render = func() ui.Element {
@@ -101,15 +101,15 @@ func Pagination[T any](m *table.Table[T], opts mygoui.PaginationOptions) ui.Elem
 			}
 		}
 		base := []style.Attr{
-			style.Size(mygoui.ControlHeights.Small),
-			style.MinHeight(mygoui.ControlHeights.Small),
+			style.Size(uiarc.ControlHeights.Small),
+			style.MinHeight(uiarc.ControlHeights.Small),
 			style.Padding(0),
-			style.Radius(mygoui.Radii.Control),
+			style.Radius(uiarc.Radii.Control),
 		}
 		ov.Style = append(base, slices.Clone(ov.Style)...)
-		mygoui.Button("", mygoui.ButtonOptions{
-			Variant:  mygoui.Ghost,
-			Size:     mygoui.Small,
+		uiarc.Button("", uiarc.ButtonOptions{
+			Variant:  uiarc.Ghost,
+			Size:     uiarc.Small,
 			Override: ov,
 		}).Label(label).Disabled(func() bool {
 			if step < 0 {
@@ -138,7 +138,7 @@ func Pagination[T any](m *table.Table[T], opts mygoui.PaginationOptions) ui.Elem
 			if render == nil {
 				render = func() ui.Element {
 					return ui.Text(func() string { return fmt.Sprintf("%d / %d", page(), m.PageCount()) }).
-						BaseStyle(style.NoWrap(true), style.Padding(0, 8), style.FontSize(mygoui.TypeScale.XS), style.FontFeatures("tnum")).
+						BaseStyle(style.NoWrap(true), style.Padding(0, 8), style.FontSize(uiarc.TypeScale.XS), style.FontFeatures("tnum")).
 						Style(style.TextColor(func() style.Color { return tokens().TextSecondary }))
 				}
 			}
@@ -152,8 +152,8 @@ func Pagination[T any](m *table.Table[T], opts mygoui.PaginationOptions) ui.Elem
 					btn := ui.ButtonBase().
 						BaseStyle(
 							style.Direction(style.Horizontal), style.Align(style.Center), style.Justify(style.Center),
-							style.Size(mygoui.ControlHeights.Small), style.Radius(mygoui.Radii.Control), style.BorderWidth(1),
-							style.FontSize(mygoui.TypeScale.XS), style.FontFeatures("tnum"), style.Cursor(style.CursorPointer),
+							style.Size(uiarc.ControlHeights.Small), style.Radius(uiarc.Radii.Control), style.BorderWidth(1),
+							style.FontSize(uiarc.TypeScale.XS), style.FontFeatures("tnum"), style.Cursor(style.CursorPointer),
 						).
 						Label(pageLabel).
 						AccessSelected(isCurrent).
@@ -162,12 +162,12 @@ func Pagination[T any](m *table.Table[T], opts mygoui.PaginationOptions) ui.Elem
 							if isCurrent() {
 								return style.Of(
 									style.Background(t.Surface), style.BorderColor(t.Border), style.TextColor(t.Foreground),
-									style.FontWeight(mygoui.TypeScale.LabelWeight), t.Shadows.RestingAttr(),
+									style.FontWeight(uiarc.TypeScale.LabelWeight), t.Shadows.RestingAttr(),
 								)
 							}
 							return style.Of(
 								style.Background(style.Transparent), style.BorderColor(style.Transparent), style.TextColor(t.TextSecondary),
-								style.FontWeight(mygoui.TypeScale.BodyWeight),
+								style.FontWeight(uiarc.TypeScale.BodyWeight),
 								style.Hover(style.Background(t.SurfaceMuted), style.TextColor(t.Foreground)),
 								style.Pressed(style.Background(t.SurfaceMuted), style.TextColor(t.Foreground)),
 							)
@@ -191,7 +191,7 @@ func Pagination[T any](m *table.Table[T], opts mygoui.PaginationOptions) ui.Elem
 				ui.Show(func() bool { return slot().kind == pageSlotEllipsis }, func() {
 					ui.Row().BaseStyle(
 						style.Direction(style.Horizontal), style.Align(style.Center), style.Justify(style.Center),
-						style.Size(mygoui.ControlHeights.Small), style.FontSize(mygoui.TypeScale.XS),
+						style.Size(uiarc.ControlHeights.Small), style.FontSize(uiarc.TypeScale.XS),
 					).Style(style.TextColor(func() style.Color { return tokens().TextMuted })).
 						AccessHidden(true).
 						Children(func() { ui.Text("…") })

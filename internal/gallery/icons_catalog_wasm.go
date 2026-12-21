@@ -11,9 +11,9 @@ import (
 	"sync/atomic"
 	"syscall/js"
 
-	kit "github.com/Cyenoch/mygoui"
 	"github.com/Cyenoch/mygoui/internal/gallery/iconmatch"
 	"github.com/Cyenoch/mygoui/internal/iconcatalog"
+	kit "github.com/Cyenoch/mygoui/uiarc"
 	"github.com/egoist/mygo/ui"
 )
 

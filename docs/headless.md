@@ -1,6 +1,6 @@
 # MyGo UI 0.6 · Headless
 
-Import `github.com/Cyenoch/mygoui/headless` in a MyGo view. The application owns the signals, layout, content, icons and theme. The package uses MyGo 1.0.0-beta.14 and MyGoStack 0.6.0 directly. It can be used independently of the styled root package and its providers.
+Import `github.com/Cyenoch/mygoui/headless` in a MyGo view. The application owns the signals, layout, content, icons and theme. The package uses MyGo 1.0.0-beta.14 and MyGoStack 0.6.0 directly. The [UIArc package](../uiarc) consumes these controls and supplies its own tokens and motion. Applications can use Headless independently. See the [Base UI coverage matrix](base-ui-coverage.md) for the differences by component.
 
 ## A custom switch
 
@@ -35,7 +35,9 @@ func quality() {
     choices := selection.New[int](selection.Options{
         Mode: selection.Single, DisallowEmpty: true,
     })
-    choices.Sync([]int{0, 1, 2})
+    ui.OnCleanup(ui.Current().After(0, func() {
+        choices.Sync([]int{0, 1, 2})
+    }))
     group := headless.ToggleGroup(choices, "Quality", ui.Horizontal)
     group.Root.Children(func() {
         for key, name := range []string{"Auto", "High", "Lossless"} {

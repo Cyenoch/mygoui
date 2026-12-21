@@ -48,6 +48,23 @@ func newIconSearchCodec() router.SearchCodec[iconSearch] {
 
 type route struct{ section, scope, id, query, cats string }
 
+const headlessHome = "HeadlessButton"
+
+func sectionLabel(section string) string {
+	if section == "Components" {
+		return "UIArc"
+	}
+	return section
+}
+
+func (r route) slug() string {
+	id := r.id
+	if r.section == "Headless" {
+		id = strings.TrimPrefix(id, "Headless")
+	}
+	return pageSlug(id)
+}
+
 func (r route) hash() string {
 	hash := "#/" + strings.ToLower(r.section)
 	if r.section == "Icons" {
@@ -68,13 +85,13 @@ func (r route) hash() string {
 		return hash
 	}
 	if r.id != "" {
-		hash += "/" + pageSlug(r.id)
+		hash += "/" + r.slug()
 	}
 	return hash
 }
 
 func (c *galleryCatalog) parseHash(hash string) route {
-	fallback := route{section: "Components", id: "TreeTable"}
+	fallback := route{section: "Headless", id: headlessHome}
 	path, ok := strings.CutPrefix(hash, "#/")
 	if !ok {
 		return fallback
@@ -87,7 +104,12 @@ func (c *galleryCatalog) parseHash(hash string) route {
 	var section string
 	var pages []*docPage
 	switch group {
+	case "headless":
+		section, pages = "Headless", c.AllHeadless
 	case "components":
+		if !detail {
+			return route{section: "Components", id: "TreeTable"}
+		}
 		section, pages = "Components", c.AllPages
 	case "blocks":
 		section, pages = "Blocks", c.AllBlocks
@@ -129,11 +151,11 @@ func (c *galleryCatalog) parseHash(hash string) route {
 	default:
 		return fallback
 	}
-	if !detail && section != "Components" {
+	if !detail && (section == "Blocks" || section == "Screens") {
 		return route{section: section}
 	}
 	for _, page := range pages {
-		if pageSlug(page.ID) == slug {
+		if (route{section: section, id: page.ID}).slug() == slug {
 			return route{section: section, id: page.ID}
 		}
 	}
@@ -146,6 +168,8 @@ func (g *galleryState) route() route {
 	case "Icons":
 		r.scope = g.iconScope.Get()
 		r.id, r.query, r.cats = g.iconID.Get(), g.iconQuery.Get(), g.iconGroup.Get()
+	case "Headless":
+		r.id = g.activeHeadless.Get()
 	case "Components":
 		r.id = g.activePage.Get()
 	case "Blocks":

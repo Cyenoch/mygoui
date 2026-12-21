@@ -36,13 +36,15 @@
 
 Use `github.com/Cyenoch/mygoui/headless` for native interaction, keyboard navigation and accessibility with application-defined visuals. The [component guide](./docs/headless.md) includes a custom switch, shared selection and the native scope of each Base UI component.
 
-The gallery and examples below use the styled root package.
+The Gallery opens on **Headless → Button**. Each of the 39 pages displays the source of its running example. See the [Base UI coverage matrix](./docs/base-ui-coverage.md) for API differences and platform limits.
 
-## Install
+**UIArc** is the first styled library built on Headless. It owns the theme, layout, motion and drawing. It also provides native menus, composite editors, tables, charts and application shells. Choose UIArc in the Gallery to browse the styled components. Existing `#/components/…` links still work.
 
-```sh
-go get github.com/Cyenoch/mygoui@latest
-```
+To migrate a 0.5 application, change the styled import to `kit "github.com/Cyenoch/mygoui/uiarc"`. Keep your existing `kit.` calls. If you previously used the default package name, use the alias `mygoui` or rename the qualifier to `uiarc`.
+
+## Trying 0.6 locally
+
+Run `go run ./cmd/gallery` from this checkout. Until 0.6 is published, use a local module replacement in a consuming project pointing `github.com/Cyenoch/mygoui` to this checkout.
 
 Requires Go `1.27.3` or newer. Zero-CGO builds powered by [`github.com/egoist/mygo`](https://github.com/egoist/mygo).
 
@@ -54,7 +56,7 @@ package main
 import (
 	"log"
 
-	kit "github.com/Cyenoch/mygoui"
+	kit "github.com/Cyenoch/mygoui/uiarc"
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -94,7 +96,7 @@ func counterCard(app *kit.Appearance, count *ui.Signal[float64]) {
 
 ## Capabilities
 
-- **113 Documented Components (50+ Core Primitives)** — Light/Dark Oklab-calibrated palettes, 8 accent ramps, controls, pickers, 10k-row virtualized `DataTable` / `TreeTable`, overlays, developer viewers (`CodeBlock`, `DiffViewer`, `JSONViewer`, `LogViewer`), and GPU-accelerated `ui/chart` visualizations (`LineChart`, `BarChart`, `DonutChart`, `Gauge`, `Sparkline`, `ActivityHeatmap`).
+- **113 UIArc Components (50+ Core Primitives)** — Light/Dark Oklab-calibrated palettes, 8 accent ramps, controls, pickers, 10k-row virtualized `DataTable` / `TreeTable`, overlays, developer viewers (`CodeBlock`, `DiffViewer`, `JSONViewer`, `LogViewer`), and GPU-accelerated `ui/chart` visualizations (`LineChart`, `BarChart`, `DonutChart`, `Gauge`, `Sparkline`, `ActivityHeatmap`).
 - **22 Interactive Blocks** — Composed analytics KPIs, cohort retention matrices, subscription & pricing calculators, kanban drag-and-drop boards, code review panels, and release readiness gates.
 - **12 Full Screens** — End-to-end desktop and mobile workspace views (including `19.5:9` phone preview frames) built purely from `MyGo UI` primitives.
 - **273-Set Icons Studio** — On-demand Iconify collection browser with **Draw to Match** sketch search, visually similar neighbors, high-contrast checkerboard plates, multi-format copy/export, and offline bilingual Lucide search.

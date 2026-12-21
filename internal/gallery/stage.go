@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"github.com/Cyenoch/mygoicons/lucide"
-	kit "github.com/Cyenoch/mygoui"
+	kit "github.com/Cyenoch/mygoui/uiarc"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -326,7 +326,6 @@ func renderIPhone18ProMaxFrame(tokens func() kit.Tokens, rootSection string, pag
 
 func renderDocStage(state *galleryState, rootSection string, page *docPage, reset int) {
 	tokens := kit.CurrentTokens()
-	clear(state.sectionEls)
 
 	stageW := stageMaxWidth
 	stagePadX := float32(36)
@@ -355,25 +354,12 @@ func renderDocStage(state *galleryState, rootSection string, page *docPage, rese
 			// 1. Header: Interactive Breadcrumb + Title + Summary (clean, zero CLI/badge noise)
 			ui.Column().BaseStyle(s.Width(s.Fill), s.Gap(12), s.MinWidth(0)).Children(func() {
 				kit.Breadcrumb(
-					[]string{rootSection, page.Category, page.Title},
-					rootSection+" breadcrumb",
+					[]string{sectionLabel(rootSection), page.Category, page.Title},
+					sectionLabel(rootSection)+" breadcrumb",
 					func(idx int) {
 						switch idx {
 						case 0:
-							switch rootSection {
-							case "Blocks":
-								state.blockQuery.Set("")
-								state.activeSection.Set("Blocks")
-								state.selectBlock("")
-							case "Screens":
-								state.screenQuery.Set("")
-								state.activeSection.Set("Screens")
-								state.selectScreen("")
-							default:
-								state.sidebarQuery.Set("")
-								state.activeSection.Set("Components")
-								state.selectPage("TreeTable")
-							}
+							state.navigateTo(rootSection, "")
 						case 1:
 							state.openCategoryAndSelectFirst(rootSection, page.Category)
 						}
@@ -426,7 +412,7 @@ func renderDocStage(state *galleryState, rootSection string, page *docPage, rese
 							renderIPhone18ProMaxFrame(tokens, rootSection, page, reset)
 						})
 					}, func() {
-						if rootSection == "Components" {
+						if rootSection == "Components" || rootSection == "Headless" {
 							// Atomic components retain their single-layer preview stage card.
 							ui.Column().
 								BaseStyle(
@@ -478,7 +464,7 @@ func renderDocStage(state *galleryState, rootSection string, page *docPage, rese
 							Filename:          page.Filename,
 							Language:          "go",
 							LineNumbers:       true,
-							LineNumbersToggle: true,
+							LineNumbersToggle: page.Kind != "Headless",
 							NotifyToast:       true,
 						})
 					})
@@ -486,7 +472,7 @@ func renderDocStage(state *galleryState, rootSection string, page *docPage, rese
 			})
 
 			// 3. Usage (example.go CodeBlock)
-			if strings.TrimSpace(page.Code) != "" {
+			if page.hasSection("usage") {
 				usageSec := ui.Column().BaseStyle(s.Width(s.Fill), s.Gap(14), s.MinWidth(0))
 				state.sectionEls["usage"] = usageSec
 				usageSec.Children(func() {
@@ -631,11 +617,11 @@ func renderStageTabBar(state *galleryState) {
 		BaseStyle(
 			s.Direction(s.Horizontal), s.Align(s.Center), s.Width(s.Fill),
 			s.Gap(12), s.Wrap(true),
-		).
+		).Style(s.When(phone, s.Gap(2))).
 		Children(func() {
 			kit.TabsUnderline(state.viewTab, kit.Choices{
 				Label: "Documentation view",
-				Style: []s.Attr{s.BorderWidth(0), s.Gap(18), s.AlignSelf(s.End)},
+				Style: []s.Attr{s.BorderWidth(0), s.Gap(18), s.When(phone, s.Gap(10)), s.AlignSelf(s.End)},
 				Items: []kit.Choice{
 					tabChoice("Preview", lucide.Eye),
 					tabChoice("Code", lucide.Code2),
@@ -662,7 +648,9 @@ func renderStageTabBar(state *galleryState) {
 						}
 						return "Live · keyboard ready"
 					}
-				}).Hidden(phone).BaseStyle(s.FontSize(kit.TypeScale.XS), s.NoWrap(true)).
+				}).Hidden(func() bool {
+					return phone() || state.activeSection.Get() == "Headless" && state.previewWidth.Get() == 0
+				}).BaseStyle(s.FontSize(kit.TypeScale.XS), s.NoWrap(true)).
 					Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
 
 				kit.SegmentedControl(state.previewWidth, kit.Choices{
@@ -709,16 +697,10 @@ func renderFullscreenPreviewDialog(state *galleryState) {
 		Label: "Fullscreen preview",
 		Style: []s.Attr{s.Width(s.Percent(92)), s.MaxWidth(1220), s.MaxHeight(s.Percent(90)), s.When(compact, s.Width(s.Fill), s.MaxHeight(s.Fill))},
 	}, func() {
-		var p *docPage
+		p := ui.Untrack(state.currentDoc)
 		pad := float32(28)
-		switch state.activeSection.Peek() {
-		case "Blocks":
-			p = state.catalog.findBlock(state.activeBlock.Peek())
-		case "Screens":
-			p = state.catalog.findScreen(state.activeScreen.Peek())
+		if state.activeSection.Peek() == "Screens" {
 			pad = 16
-		default:
-			p = state.catalog.find(state.activePage.Peek())
 		}
 		if p != nil && p.Preview != nil {
 			ui.Column().Role(ui.RoleGroup).Label("Fullscreen preview canvas").BaseStyle(s.Width(s.Fill), s.Padding(pad), s.Gap(16)).Style(s.When(compact, s.Padding(0))).Children(func() { p.Preview(state.resetNonce.Peek()) })

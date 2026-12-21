@@ -4,7 +4,7 @@ import (
 	"fmt"
 
 	"github.com/Cyenoch/mygoicons/lucide"
-	kit "github.com/Cyenoch/mygoui"
+	kit "github.com/Cyenoch/mygoui/uiarc"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -74,9 +74,7 @@ func renderScreensOverview(state *galleryState) {
 					"Screens overview breadcrumb",
 					func(idx int) {
 						if idx == 0 {
-							state.sidebarQuery.Set("")
-							state.activeSection.Set("Components")
-							state.selectPage("TreeTable")
+							state.home()
 						}
 					},
 				)
@@ -122,7 +120,7 @@ func renderScreensOverview(state *galleryState) {
 									)
 								})).
 								OnClick(func() {
-									state.selectScreen(screen.ID)
+									state.navigateTo("Screens", screen.ID)
 								}).
 								Children(func() {
 									renderScreenThumbCanvas(screen.ID, tokens)

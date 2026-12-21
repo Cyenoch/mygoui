@@ -10,7 +10,7 @@ import (
 
 	"github.com/Cyenoch/mygoicons/lucide"
 	"github.com/Cyenoch/mygostack/action"
-	kit "github.com/Cyenoch/mygoui"
+	kit "github.com/Cyenoch/mygoui/uiarc"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/command"
@@ -585,7 +585,7 @@ kit.Dialog(open, kit.ModalOptions{
 			},
 			Preview: func(_ int) {
 				open := ui.NewSignal(false)
-				email := ui.NewSignal("olivia@mygoui.dev")
+				email := ui.NewSignal("olivia@uiarc.dev")
 				kit.Button("Open Dialog", kit.ButtonOptions{Variant: kit.Primary}).OnClick(func() { open.Set(true) })
 				kit.Dialog(open, kit.ModalOptions{
 					Title:       "Invite collaborator",

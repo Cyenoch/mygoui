@@ -4,8 +4,8 @@ import (
 	"log"
 	"runtime"
 
-	kit "github.com/Cyenoch/mygoui"
 	"github.com/Cyenoch/mygoui/internal/gallery"
+	kit "github.com/Cyenoch/mygoui/uiarc"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )

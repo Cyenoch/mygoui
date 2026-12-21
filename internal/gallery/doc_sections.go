@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/Cyenoch/mygoicons/lucide"
-	kit "github.com/Cyenoch/mygoui"
+	kit "github.com/Cyenoch/mygoui/uiarc"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -97,74 +97,77 @@ func renderMonoPill(text string, muted bool, tokens func() kit.Tokens) {
 
 func renderAPITableSection(page *docPage, tokens func() kit.Tokens) {
 	sectionHeadingWithSubtitle("API reference", "", tokens)
-	ui.Column().BaseStyle(s.Width(s.Fill), s.Gap(4), s.MinWidth(0)).Children(func() {
-		ui.Text(page.Title).
-			BaseStyle(s.FontSize(15), s.FontWeight(kit.TypeScale.LabelWeight)).
-			Style(s.TextColor(func() s.Color { return tokens().Foreground }))
-		ui.Text(page.Summary).
-			BaseStyle(s.FontSize(kit.TypeScale.SM), s.LineHeight(1.45)).
-			Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
-	})
-
-	ui.Column().
+	if page.Kind != "Headless" {
+		ui.Column().BaseStyle(s.Width(s.Fill), s.Gap(4), s.MinWidth(0)).Children(func() {
+			ui.Text(page.Title).
+				BaseStyle(s.FontSize(15), s.FontWeight(kit.TypeScale.LabelWeight)).
+				Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+			ui.Text(page.Summary).
+				BaseStyle(s.FontSize(kit.TypeScale.SM), s.LineHeight(1.45)).
+				Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
+		})
+	}
+	table := ui.Column().
 		BaseStyle(s.Width(s.Fill), s.Radius(16), s.BorderWidth(1), s.Overflow(s.Clip)).
 		Style(s.Dynamic(func() s.Attr {
 			t := tokens()
 			return s.Of(s.Background(t.Surface), s.BorderColor(t.Border))
-		})).
-		Children(func() {
+		}))
+	size := table.Size()
+	narrow := func() bool { return size.Get().Width < 640 }
+	table.Children(func() {
+		ui.Row().
+			BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Width(s.Fill), s.Padding(11, 16), s.Gap(12), s.BorderWidth(0, 0, 1, 0)).Hidden(narrow).
+			Style(s.Dynamic(func() s.Attr {
+				t := tokens()
+				return s.Of(s.Background(t.SurfaceMuted), s.BorderColor(t.Border))
+			})).
+			Children(func() {
+				ui.Text("Prop").BaseStyle(s.Width(148), s.NoShrink(true), s.FontSize(kit.TypeScale.XS), s.FontWeight(kit.TypeScale.LabelWeight)).
+					Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+				ui.Text("Type").BaseStyle(s.Width(186), s.NoShrink(true), s.FontSize(kit.TypeScale.XS), s.FontWeight(kit.TypeScale.LabelWeight)).
+					Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+				ui.Text("Default").BaseStyle(s.Width(112), s.NoShrink(true), s.FontSize(kit.TypeScale.XS), s.FontWeight(kit.TypeScale.LabelWeight)).
+					Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+				ui.Text("Description").BaseStyle(s.Grow(1), s.MinWidth(0), s.FontSize(kit.TypeScale.XS), s.FontWeight(kit.TypeScale.LabelWeight)).
+					Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+			})
+
+		for i, r := range page.API {
+			borderW := float32(1)
+			if i == len(page.API)-1 {
+				borderW = 0
+			}
+			defVal := r.Default
+			if defVal == "" && page.Kind != "Headless" {
+				defVal = inferGoDefault(r.Type)
+			}
 			ui.Row().
-				BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Width(s.Fill), s.Padding(11, 16), s.Gap(12), s.BorderWidth(0, 0, 1, 0)).Hidden(compact).
+				BaseStyle(s.Direction(s.Horizontal), s.Align(s.Start), s.Width(s.Fill), s.Padding(14, 16), s.Gap(12), s.BorderWidth(0, 0, borderW, 0)).Style(s.When(narrow, s.Direction(s.Vertical), s.Gap(6), s.Padding(12))).
 				Style(s.Dynamic(func() s.Attr {
-					t := tokens()
-					return s.Of(s.Background(t.SurfaceMuted), s.BorderColor(t.Border))
+					return s.BorderColor(tokens().BorderSubtle)
 				})).
 				Children(func() {
-					ui.Text("Prop").BaseStyle(s.Width(148), s.NoShrink(true), s.FontSize(kit.TypeScale.XS), s.FontWeight(kit.TypeScale.LabelWeight)).
-						Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
-					ui.Text("Type").BaseStyle(s.Width(186), s.NoShrink(true), s.FontSize(kit.TypeScale.XS), s.FontWeight(kit.TypeScale.LabelWeight)).
-						Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
-					ui.Text("Default").BaseStyle(s.Width(112), s.NoShrink(true), s.FontSize(kit.TypeScale.XS), s.FontWeight(kit.TypeScale.LabelWeight)).
-						Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
-					ui.Text("Description").BaseStyle(s.Grow(1), s.MinWidth(0), s.FontSize(kit.TypeScale.XS), s.FontWeight(kit.TypeScale.LabelWeight)).
-						Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
-				})
-
-			for i, r := range page.API {
-				borderW := float32(1)
-				if i == len(page.API)-1 {
-					borderW = 0
-				}
-				defVal := r.Default
-				if defVal == "" {
-					defVal = inferGoDefault(r.Type)
-				}
-				ui.Row().
-					BaseStyle(s.Direction(s.Horizontal), s.Align(s.Start), s.Width(s.Fill), s.Padding(14, 16), s.Gap(12), s.BorderWidth(0, 0, borderW, 0)).Style(s.When(compact, s.Direction(s.Vertical), s.Gap(6), s.Padding(12))).
-					Style(s.Dynamic(func() s.Attr {
-						return s.BorderColor(tokens().BorderSubtle)
-					})).
-					Children(func() {
-						ui.Text(r.Name).BaseStyle(s.Width(148), s.NoShrink(true), s.Font("monospace"), s.FontSize(12.5), s.FontWeight(kit.TypeScale.LabelWeight), s.LineHeight(1.4)).Style(s.When(compact, s.Width(s.Fill))).
-							Style(s.TextColor(func() s.Color { return tokens().Foreground }))
-						ui.Column().BaseStyle(s.Width(186), s.NoShrink(true), s.Align(s.Start), s.MinWidth(0)).Style(s.When(compact, s.Width(s.Fill))).Children(func() {
-							renderMonoPill(r.Type, false, tokens)
-						})
-						ui.Column().BaseStyle(s.Width(112), s.NoShrink(true), s.Align(s.Start), s.MinWidth(0)).Style(s.When(compact, s.Width(s.Fill))).Children(func() {
-							if defVal == "" || defVal == "—" {
-								ui.Text("—").BaseStyle(s.FontSize(12.5)).
-									Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
-							} else {
-								ui.Show(compact, func() {
-									ui.Text("Default: " + defVal).BaseStyle(s.FontSize(12)).Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
-								}, func() { renderMonoPill(defVal, true, tokens) })
-							}
-						})
-						ui.Text(r.Description).BaseStyle(s.Grow(1), s.MinWidth(0), s.FontSize(kit.TypeScale.SM), s.LineHeight(1.48)).
-							Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
+					ui.Text(r.Name).BaseStyle(s.Width(148), s.NoShrink(true), s.Font("monospace"), s.FontSize(12.5), s.FontWeight(kit.TypeScale.LabelWeight), s.LineHeight(1.4)).Style(s.When(narrow, s.Width(s.Fill))).
+						Style(s.TextColor(func() s.Color { return tokens().Foreground }))
+					ui.Column().BaseStyle(s.Width(186), s.NoShrink(true), s.Align(s.Start), s.MinWidth(0)).Style(s.When(narrow, s.Width(s.Fill))).Children(func() {
+						renderMonoPill(r.Type, false, tokens)
 					})
-			}
-		})
+					ui.Column().BaseStyle(s.Width(112), s.NoShrink(true), s.Align(s.Start), s.MinWidth(0)).Style(s.When(narrow, s.Width(s.Fill))).Hidden(func() bool { return narrow() && (defVal == "" || defVal == "—") }).Children(func() {
+						if defVal == "" || defVal == "—" {
+							ui.Text("—").BaseStyle(s.FontSize(12.5)).
+								Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+						} else {
+							ui.Show(narrow, func() {
+								ui.Text("Default: " + defVal).BaseStyle(s.FontSize(12)).Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+							}, func() { renderMonoPill(defVal, true, tokens) })
+						}
+					})
+					ui.Text(r.Description).BaseStyle(s.Grow(1), s.MinWidth(0), s.FontSize(kit.TypeScale.SM), s.LineHeight(1.48)).
+						Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
+				})
+		}
+	})
 }
 
 func renderKeyboardSection(rows []keyRow, tokens func() kit.Tokens) {
@@ -246,7 +249,7 @@ func pageMarkdownPath(rootSection string, page *docPage) string {
 	if group == "" {
 		group = "components"
 	}
-	return fmt.Sprintf("mygoui/%s/%s.md", group, pageSlug(page.ID))
+	return fmt.Sprintf("mygoui/%s/%s.md", group, (route{section: rootSection, id: page.ID}).slug())
 }
 
 func buildPageMarkdown(rootSection string, page *docPage) string {
@@ -278,7 +281,7 @@ func buildPageMarkdown(rootSection string, page *docPage) string {
 		b.WriteString("## API reference\n\n| Prop | Type | Default | Description |\n| --- | --- | --- | --- |\n")
 		for _, r := range page.API {
 			def := r.Default
-			if def == "" {
+			if def == "" && page.Kind != "Headless" {
 				def = inferGoDefault(r.Type)
 			}
 			if def == "" {
