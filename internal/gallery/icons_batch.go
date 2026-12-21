@@ -1,6 +1,7 @@
 package gallery
 
 import (
+	"context"
 	"encoding/json"
 	"encoding/xml"
 	"errors"
@@ -12,9 +13,7 @@ import (
 
 type bagItem struct {
 	IconKey
-	raw     string
-	mono    bool
-	plate   iconPlate
+	drawing
 	symbol  string
 	problem string
 }
@@ -56,7 +55,10 @@ func uniqueName(used map[string]bool, base, sep string) string {
 	return name
 }
 
-func prepareBag(keys []string, packs map[string]*iconPack) (iconBatch, error) {
+func prepareBag(ctx context.Context, keys []string, packs map[string]*iconPack) (iconBatch, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	keys = slices.Clone(keys)
 	slices.Sort(keys)
 	var batch iconBatch
@@ -64,6 +66,9 @@ func prepareBag(keys []string, packs map[string]*iconPack) (iconBatch, error) {
 	symbols := map[string]bool{}
 	packages := map[string]bool{}
 	for _, key := range keys {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		k, ok := parseKey(key)
 		if !ok {
 			return nil, fmt.Errorf("invalid icon key %q", key)
@@ -87,12 +92,16 @@ func prepareBag(keys []string, packs map[string]*iconPack) (iconBatch, error) {
 		item := bagItem{IconKey: k, symbol: uniqueName(symbols, k.Prefix+"-"+k.ID, "--")}
 		switch {
 		case k.Prefix == "lucide":
-			item.raw = availableIcons().item(k.ID).Source
-			item.mono = true
-			if item.raw == "" {
+			raw := availableIcons().item(k.ID).Source
+			if raw == "" {
 				item.problem = "Unknown Lucide icon"
-			} else if _, err := (drawing{raw: item.raw}).parse(); err != nil {
-				item.problem = err.Error()
+			} else {
+				d, err := (drawing{raw: raw, mono: true}).parse()
+				if err != nil {
+					item.problem = err.Error()
+				} else {
+					item.drawing = d
+				}
 			}
 		case pack == nil || pack.Prefix != k.Prefix:
 			item.problem = "Unavailable offline · Load collection to export"
@@ -101,7 +110,7 @@ func prepareBag(keys []string, packs map[string]*iconPack) (iconBatch, error) {
 			if err != nil {
 				item.problem = err.Error()
 			} else {
-				item.raw, item.mono, item.plate = d.raw, d.mono, d.plate
+				item.drawing = d
 				if strings.TrimSpace(set.info.Author.Name) == "" || strings.TrimSpace(set.info.license()) == "" || strings.TrimSpace(set.info.License.URL) == "" {
 					item.problem = "Missing author or license information"
 				}

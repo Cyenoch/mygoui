@@ -31,7 +31,7 @@ func (v *iconStudio) browser() {
 	focus := v.sel.BindFocus("__unfocused__")
 
 	ui.DynamicOn(func() mode { return mode{v.view.Get(), v.selecting()} }, func(m mode) {
-		mounted := map[string]ui.Element{}
+		mounted := map[string]ui.ListRow{}
 		var scroll func(int, s.Alignment, ...ui.Animation)
 		open := func(id string) {
 			if !m.many {
@@ -40,7 +40,7 @@ func (v *iconStudio) browser() {
 		}
 		cell := func(id string, row ui.ListRow) {
 			el := row.Element()
-			mounted[id] = el
+			mounted[id] = row
 			ui.OnCleanup(func() { delete(mounted, id) })
 			if !m.many {
 				el.OnClick(func() { open(id) })
@@ -94,10 +94,10 @@ func (v *iconStudio) browser() {
 			var anchor string
 			bounds := grid.Bounds()
 			first := len(v.ids)
-			for id, el := range mounted {
-				r := el.Bounds()
+			for id, row := range mounted {
+				r := row.Element().Bounds()
 				if r.Y+r.H > bounds.Y {
-					if i := slices.Index(ids.Peek(), id); i >= 0 && i < first {
+					if i := row.Index(); i >= 0 && i < first {
 						first, anchor = i, id
 					}
 				}

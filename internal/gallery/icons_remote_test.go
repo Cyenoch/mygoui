@@ -189,3 +189,14 @@ func TestCollectionIdentity(t *testing.T) {
 		}
 	}
 }
+
+func TestPreviewNotFound(t *testing.T) {
+	isolateAssetCache(t)
+	api := iconAPI{get: func(context.Context, string, int) (webResponse, error) {
+		return webResponse{status: 200, body: []byte(`{"prefix":"mdi","icons":{},"not_found":["missing"]}`)}, nil
+	}}
+	got, err := api.partial(t.Context(), "mdi", []string{"missing"})
+	if err != nil || len(got) != 0 {
+		t.Fatal(got, err)
+	}
+}

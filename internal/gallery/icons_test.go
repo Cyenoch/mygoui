@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -295,42 +296,53 @@ func TestIconStudio(t *testing.T) {
 }
 
 func TestIconBagUndo(t *testing.T) {
-	for _, key := range []string{"HOME", "XDG_CONFIG_HOME", "AppData"} {
-		t.Setenv(key, t.TempDir())
-	}
-	tt := ui.NewTesterWith(func() { ViewWith(Options{Section: "Icons"}) }, 1440, 900, ui.TesterOptions{ReduceMotion: true})
-	defer tt.Close()
-	click := func(label string) {
-		t.Helper()
-		if err := tt.Click(label); err != nil {
+	isolateIcons(t)
+	synctest.Test(t, func(t *testing.T) {
+		var state *galleryState
+		tt := ui.NewTesterWith(func() {
+			state = viewWithOptions(Options{Section: "Icons"}, nil, stackServicesOptions{memoryPrefs: true})
+		}, 1440, 900, ui.TesterOptions{ReduceMotion: true})
+		defer tt.Close()
+		click := func(label string) {
+			t.Helper()
+			if err := tt.Click(label); err != nil {
+				t.Fatal(err)
+			}
+			settleFrames(tt, 2)
+		}
+		click("Select multiple")
+		click("AArrowDown")
+		rect, ok := tt.Find("ALargeSmall")
+		if !ok {
+			t.Fatal("expected third grid item")
+		}
+		tt.Press(rect.Center(), ui.Shift)
+		tt.Release(rect.Center())
+		tt.Frame()
+		click("Add 3 to Bag")
+		click("Icon Bag")
+		click("Remove a-arrow-up")
+		click("Clear bag")
+		state.activeSection.Set("Blocks")
+		settleTester(tt)
+		click("Undo")
+		state.activeSection.Set("Icons")
+		settleTester(tt)
+		if got := tt.OwnedWrites(); len(got) != 0 {
+			t.Errorf("unexpected signal writes: %v", got)
+		}
+		if !tt.HasText("Bag 2") {
+			t.Error("restored bag missing after navigation")
+		}
+		data, err := readIcons()
+		if err != nil {
 			t.Fatal(err)
 		}
-		for range 30 {
-			tt.Frame()
+		lib, err := desktopIcons.decodeLibrary(data)
+		if err != nil || !slices.Equal(lib.Bag, []string{"a-arrow-down", "a-large-small"}) {
+			t.Fatal(lib, err)
 		}
-	}
-	click("Select multiple")
-	click("AArrowDown")
-	rect, ok := tt.Find("ALargeSmall")
-	if !ok {
-		t.Fatal("expected third grid item")
-	}
-	tt.Press(rect.Center(), ui.Shift)
-	tt.Release(rect.Center())
-	tt.Frame()
-	click("Add 3 to Bag")
-	click("Icon Bag")
-	click("Remove a-arrow-up")
-	click("Clear bag")
-	click("Undo")
-	data, err := readIcons()
-	if err != nil {
-		t.Fatal(err)
-	}
-	lib, err := desktopIcons.decodeLibrary(data)
-	if err != nil || !slices.Equal(lib.Bag, []string{"a-arrow-down", "a-large-small"}) {
-		t.Fatal(lib, err)
-	}
+	})
 }
 
 func TestIconZIP(t *testing.T) {
@@ -483,4 +495,26 @@ func TestIconGridScrollFadeFollowsTheme(t *testing.T) {
 			t.Fatalf("dark=%v, background %d, faded top %d, hovered row %d", dark, bg, edge, row)
 		}
 	}
+}
+
+func TestBagPreparation(t *testing.T) {
+	isolateIcons(t)
+	synctest.Test(t, func(t *testing.T) {
+		bag := ui.NewSignalFunc([]string(nil), slices.Equal)
+		tt := ui.NewTester(func() {
+			v := &iconStudio{iconIndex: desktopIcons, iconStore: iconStore{bag: bag}, window: ui.Current()}
+			ui.Column().Children(v.bagContents)
+		}, 420, 720)
+		defer tt.Close()
+		bag.Set([]string{"lucide:search"})
+		tt.Frame()
+		if !tt.HasText("Checking sources…") {
+			t.Error("Lucide bag prepared synchronously")
+		}
+		bag.Set([]string{"lucide:house", "missing:icon"})
+		settleFrames(tt, 2)
+		if !tt.HasText("Export blocked") || tt.HasText("lucide:search") {
+			t.Fatal("expected only current mixed bag")
+		}
+	})
 }

@@ -5,7 +5,9 @@ package gallery
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"encoding/xml"
+	"errors"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -28,9 +30,16 @@ func TestMixedPackage(t *testing.T) {
 	packs := map[string]*iconPack{"a-b": batchFixture("a-b", "c"), "a": batchFixture("a", "b-c")}
 	packs["a"].Icons["b-c2"] = iconData{Body: `<path d="M0 0H16V16Z" fill="currentColor"/>`}
 	keys := []string{"a:b-c2", "a:b-c", "a-b:c", "lucide:house"}
-	bag, err := prepareBag(keys, packs)
+	bag, err := prepareBag(t.Context(), keys, packs)
 	if err != nil {
 		t.Fatal(err)
+	}
+	for _, set := range bag {
+		for _, item := range set.items {
+			if item.svg == nil {
+				t.Fatalf("missing prepared drawing for %s", item.String())
+			}
+		}
 	}
 	src := bag.goCode()
 	if !strings.Contains(src, "ui.Image(") || !strings.Contains(src, "ui.Icon(") || strings.Count(src, "sync.OnceValue(") != 4 {
@@ -48,18 +57,18 @@ func TestMixedPackage(t *testing.T) {
 func TestBagRefusesPartialExport(t *testing.T) {
 	p := batchFixture("a", "home")
 	p.Info.License.URL = ""
-	_, err := prepareBag([]string{"lucide:search", "a:home", "b:lost"}, map[string]*iconPack{"a": p})
+	_, err := prepareBag(t.Context(), []string{"lucide:search", "a:home", "b:lost"}, map[string]*iconPack{"a": p})
 	if err == nil || !strings.Contains(err.Error(), "b:lost") || !strings.Contains(err.Error(), "a:home") {
 		t.Fatal(err)
 	}
 	for _, bad := range []string{"a:home;echo", "../x:icon", "a:icon\n"} {
-		if _, err := prepareBag([]string{bad}, nil); err == nil {
+		if _, err := prepareBag(t.Context(), []string{bad}, nil); err == nil {
 			t.Fatal(bad)
 		}
 	}
 }
 func TestMixedSprite(t *testing.T) {
-	bag, err := prepareBag([]string{"a:b-c", "a-b:c", "lucide:search"}, map[string]*iconPack{"a-b": batchFixture("a-b", "c"), "a": batchFixture("a", "b-c")})
+	bag, err := prepareBag(t.Context(), []string{"a:b-c", "a-b:c", "lucide:search"}, map[string]*iconPack{"a-b": batchFixture("a-b", "c"), "a": batchFixture("a", "b-c")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +103,7 @@ func TestMixedSprite(t *testing.T) {
 }
 func TestMixedArchiveAndSubset(t *testing.T) {
 	p := batchFixture("go", "123")
-	bag, err := prepareBag([]string{"go:123", "lucide:search"}, map[string]*iconPack{"go": p})
+	bag, err := prepareBag(t.Context(), []string{"go:123", "lucide:search"}, map[string]*iconPack{"go": p})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,5 +140,16 @@ func TestMixedArchiveAndSubset(t *testing.T) {
 	bag[0].items[0].ID = "con"
 	if err = bag.writeZIP(&out); err == nil {
 		t.Fatal("reserved filename")
+	}
+}
+
+func TestCanceledBagPreparation(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	for _, keys := range [][]string{{"lucide:house"}, {"lucide:house", "test:home"}} {
+		batch, err := prepareBag(ctx, keys, nil)
+		if !errors.Is(err, context.Canceled) || len(batch) != 0 {
+			t.Fatalf("%v: got %d collections, %v", keys, len(batch), err)
+		}
 	}
 }

@@ -317,6 +317,7 @@ func TestIconSelectionFilterAndCollectionClear(t *testing.T) {
 		gs := newTestGalleryState(t)
 		tt := ui.NewTesterWith(func() {
 			ui.Column().Style(s.Size(s.Fill)).Children(func() {
+				gs.initIconStore()
 				iconWorkspace(gs, desktopIcons)
 			})
 		}, 1440, 900, ui.TesterOptions{ReduceMotion: true})

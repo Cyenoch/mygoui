@@ -66,6 +66,8 @@ type galleryState struct {
 	activeAnchor     *ui.Signal[string]
 	sectionEls       map[string]ui.Element
 	zoom             *ui.Signal[float32]
+	iconCatalog      *ui.Signal[*iconIndex]
+	iconStore        *ui.Signal[iconStore]
 	iconScope        *ui.Signal[string]
 	iconQuery        *ui.Signal[string]
 	iconGroup        *ui.Signal[string]
@@ -480,6 +482,7 @@ func viewWithOptions(opts Options, history *browserHistory, stackOpts stackServi
 		history:          history,
 	}
 
+	state.initIconStore()
 	if history != nil {
 		history.bind(state)
 	}

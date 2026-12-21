@@ -54,6 +54,10 @@ type iconPack struct {
 }
 
 func decodePack(prefix string, data []byte) (*iconPack, error) {
+	return decodeIconSet(prefix, data, false)
+}
+
+func decodeIconSet(prefix string, data []byte, preview bool) (*iconPack, error) {
 	var p iconPack
 	if len(data) > maxPack {
 		return nil, errors.New("icon set exceeds 32 MiB")
@@ -61,7 +65,8 @@ func decodePack(prefix string, data []byte) (*iconPack, error) {
 	if err := json.Unmarshal(data, &p); err != nil {
 		return nil, err
 	}
-	if !validPrefix(prefix) || p.Prefix != prefix || len(p.Icons) == 0 || len(p.Icons)+len(p.Aliases) > 50000 || len(p.Categories)+len(p.Prefixes)+len(p.Suffixes)+len(p.Themes) > 512 {
+	empty := len(p.Icons) == 0 && !(preview && len(p.NotFound) > 0)
+	if !validPrefix(prefix) || p.Prefix != prefix || empty || len(p.Icons)+len(p.Aliases) > 50000 || len(p.Categories)+len(p.Prefixes)+len(p.Suffixes)+len(p.Themes) > 512 {
 		return nil, errors.New("invalid icon set: " + prefix)
 	}
 	if !p.Info.valid() {

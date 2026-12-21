@@ -171,7 +171,7 @@ func (api *iconAPI) partial(ctx context.Context, prefix string, ids []string) (m
 		}
 		p, err := api.previewPack(ctx, prefix, endpoint)
 		if err != nil {
-			return nil, err
+			return out, err
 		}
 		for _, id := range ids[:n] {
 			if !slices.Contains(p.NotFound, id) {
@@ -182,9 +182,6 @@ func (api *iconAPI) partial(ctx context.Context, prefix string, ids []string) (m
 		}
 		ids = ids[n:]
 	}
-	if len(out) == 0 {
-		return nil, errors.New("no static previews available for " + prefix)
-	}
 	return out, nil
 }
 
@@ -192,7 +189,7 @@ func (api *iconAPI) previewPack(ctx context.Context, prefix, endpoint string) (*
 	key := fmt.Sprintf("preview.%x", sha256.Sum256([]byte(endpoint)))
 	b, stamp, err := cached(key)
 	if err == nil && b != nil && time.Since(stamp) < cacheTTL(prefix) {
-		if pack, e := decodePack(prefix, b); e == nil {
+		if pack, e := decodeIconSet(prefix, b, true); e == nil {
 			return pack, nil
 		}
 	}
@@ -200,7 +197,7 @@ func (api *iconAPI) previewPack(ctx context.Context, prefix, endpoint string) (*
 	if err != nil {
 		return nil, err
 	}
-	pack, err := decodePack(prefix, r.body)
+	pack, err := decodeIconSet(prefix, r.body, true)
 	if err != nil {
 		return nil, err
 	}

@@ -241,17 +241,47 @@ func previewBatch(builtin *iconIndex, prefix string, ids []string, render func(s
 	w := ui.Current()
 	ctx, cancel := context.WithCancel(context.Background())
 	ui.OnCleanup(cancel)
-	drawings := ui.NewSignalFunc(map[string]drawing(nil), nil)
-	ui.DynamicOn(func() bool { return drawings.Get() != nil }, func(done bool) {
-		if done {
+	data := ui.NewSignal((*previewResult)(nil))
+	load := func() {
+		fetchPreviews(ctx, w, prefix, ids, data.Set)
+	}
+	ui.DynamicOn(data.Get, func(result *previewResult) {
+		if result == nil {
+			return
+		}
+		renderSamples := func() {
 			for _, id := range ids {
-				render(id, drawings.Peek()[id])
+				if d, ok := result.drawings[id]; ok {
+					render(id, d)
+				}
 			}
 		}
+		if result.err != nil {
+			opts := kit.ButtonOptions{Size: kit.Small, Variant: kit.Secondary}
+			if len(result.drawings) > 0 {
+				ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(renderSamples)
+				opts.Override.Content.Render = func() ui.Element { return ui.Icon(lucide.RotateCw()).Style(s.Size(16)) }
+				opts.Override.Style = []s.Attr{s.Size(32), s.Padding(0)}
+			}
+			kit.Button("Retry preview", opts).OnClick(func() {
+				data.Set(nil)
+				load()
+			})
+		} else if len(result.drawings) == 0 {
+			ui.Text("No preview available").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+		} else {
+			renderSamples()
+		}
 	})
-	fetchPreviews(ctx, w, prefix, ids, drawings.Set)
+	load()
 }
-func fetchPreviews(ctx context.Context, w *ui.Context, prefix string, ids []string, publish func(map[string]drawing)) {
+
+type previewResult struct {
+	drawings map[string]drawing
+	err      error
+}
+
+func fetchPreviews(ctx context.Context, w *ui.Context, prefix string, ids []string, publish func(*previewResult)) {
 	go func() {
 		select {
 		case previewSlots <- struct{}{}:
@@ -259,22 +289,22 @@ func fetchPreviews(ctx context.Context, w *ui.Context, prefix string, ids []stri
 			return
 		}
 		defer func() { <-previewSlots }()
-		result := map[string]drawing{}
+		result := &previewResult{drawings: map[string]drawing{}}
 		if b, _, e := cached(prefix); e == nil && b != nil {
 			if pack, e := decodePack(prefix, b); e == nil {
 				for _, id := range ids {
 					if d, e := pack.draw(id); e == nil {
-						result[id] = d
+						result.drawings[id] = d
 					}
 				}
 			}
 		}
-		if len(result) < len(ids) && ctx.Err() == nil {
-			missing := slices.DeleteFunc(slices.Clone(ids), func(id string) bool { _, ok := result[id]; return ok })
-			if batch, e := remote.partial(ctx, prefix, missing); e == nil {
-				for id, d := range batch {
-					result[id] = d
-				}
+		if len(result.drawings) < len(ids) && ctx.Err() == nil {
+			missing := slices.DeleteFunc(slices.Clone(ids), func(id string) bool { _, ok := result.drawings[id]; return ok })
+			batch, err := remote.partial(ctx, prefix, missing)
+			result.err = err
+			for id, d := range batch {
+				result.drawings[id] = d
 			}
 		}
 		if ctx.Err() == nil {
@@ -318,15 +348,18 @@ func (v *iconStudio) searchGrid(keys *ui.Memo[[]string], open func(string, strin
 	ctx, stop := context.WithCancel(context.Background())
 	ui.OnCleanup(stop)
 	pending := map[string][]string{}
-	signals := map[string]*ui.Signal[*drawing]{}
+	selected := ui.NewSignal("")
+	signals := map[string]*ui.Signal[*iconPreview]{}
 	type previewBatch struct {
-		keys []string
-		stop context.CancelFunc
+		targets map[string]*ui.Signal[*iconPreview]
+		stop    context.CancelFunc
 	}
-	var batches []previewBatch
+	var batches []*previewBatch
 	var cancel func()
-	ui.WatchFunc(keys.Get, func(next, _ []string) {
-		if len(next) == 0 {
+	// Keep the detail preview alive if a newer result batch displaces it.
+	ui.Effect(func() {
+		next, detail := keys.Get(), selected.Get()
+		if len(next) == 0 && detail == "" {
 			clear(pending)
 			if cancel != nil {
 				cancel()
@@ -334,20 +367,20 @@ func (v *iconStudio) searchGrid(keys *ui.Memo[[]string], open func(string, strin
 			}
 		}
 		for key := range signals {
-			if !slices.Contains(next, key) {
+			if key != detail && !slices.Contains(next, key) {
 				delete(signals, key)
 			}
 		}
-		batches = slices.DeleteFunc(batches, func(batch previewBatch) bool {
-			for _, key := range batch.keys {
-				if signals[key] != nil {
+		batches = slices.DeleteFunc(batches, func(batch *previewBatch) bool {
+			for key, target := range batch.targets {
+				if signals[key] == target {
 					return false
 				}
 			}
 			batch.stop()
 			return true
 		})
-	}, slices.Equal)
+	})
 	flush := func() {
 		cancel = nil
 		if gate != nil && gate.paused {
@@ -362,19 +395,25 @@ func (v *iconStudio) searchGrid(keys *ui.Memo[[]string], open func(string, strin
 				continue
 			}
 			job, cancelBatch := context.WithCancel(ctx)
-			var active []string
+			targets := make(map[string]*ui.Signal[*iconPreview], len(ids))
 			for _, id := range ids {
-				active = append(active, p+":"+id)
+				key := p + ":" + id
+				targets[key] = signals[key]
 			}
-			batches = append(batches, previewBatch{active, cancelBatch})
-			fetchPreviews(job, w, p, ids, func(result map[string]drawing) {
-				if job.Err() != nil {
-					return
-				}
+			batch := &previewBatch{targets, cancelBatch}
+			batches = append(batches, batch)
+			fetchPreviews(job, w, p, ids, func(result *previewResult) {
+				cancelBatch()
+				batches = slices.DeleteFunc(batches, func(b *previewBatch) bool { return b == batch })
 				for _, id := range ids {
-					d := result[id]
-					if signal := signals[p+":"+id]; signal != nil {
-						signal.Set(&d)
+					key := p + ":" + id
+					if signal := signals[key]; signal == targets[key] {
+						d, ok := result.drawings[id]
+						value := &iconPreview{drawing: d}
+						if !ok {
+							value.err = result.err
+						}
+						signal.Set(value)
 					}
 				}
 			})
@@ -427,7 +466,6 @@ func (v *iconStudio) searchGrid(keys *ui.Memo[[]string], open func(string, strin
 			cancel = nil
 		}
 	})
-	selected := ui.NewSignal("")
 	activate := selected.Set
 	ui.DynamicOn(selected.Get, func(key string) {
 		if key == "" {
@@ -444,9 +482,20 @@ func (v *iconStudio) searchGrid(keys *ui.Memo[[]string], open func(string, strin
 		kit.Dialog(show, kit.ModalOptions{Label: "Icon details", Title: id, Description: p, Style: []s.Attr{s.Width(350)}}, func() {
 			ui.Row().Style(s.Width(s.Fill), s.Height(140), s.Justify(s.Center), s.Align(s.Center)).Children(func() {
 				if signal != nil {
-					ui.DynamicOn(signal.Get, func(d *drawing) {
-						if d != nil {
-							sampleGraphic(*d, 96)
+					ui.DynamicOn(signal.Get, func(d *iconPreview) {
+						switch {
+						case d == nil:
+							ui.Text("Loading preview…")
+						case d.err != nil:
+							v.button("Retry preview", func() {
+								signal.Set(nil)
+								pending[p] = append(pending[p], id)
+								scheduleFlush(false)
+							})
+						case d.svg == nil:
+							ui.Text("No preview available")
+						default:
+							sampleGraphic(d.drawing, 96)
 						}
 					})
 				} else if ic := v.item(id); p == "lucide" && ic.SVG != nil {
@@ -477,16 +526,18 @@ func (v *iconStudio) searchGrid(keys *ui.Memo[[]string], open func(string, strin
 		} else {
 			signal := signals[key]
 			if signal == nil {
-				signal = ui.NewSignal((*drawing)(nil))
+				signal = ui.NewSignal((*iconPreview)(nil))
 				signals[key] = signal
 				if !slices.Contains(pending[p], id) {
 					pending[p] = append(pending[p], id)
 				}
 				scheduleFlush(true)
 			}
-			ui.DynamicOn(signal.Get, func(d *drawing) {
-				if d != nil {
-					sampleGraphic(*d, 32)
+			ui.DynamicOn(signal.Get, func(d *iconPreview) {
+				if d != nil && d.err != nil {
+					ui.Text("Preview failed").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Height(32))
+				} else if d != nil {
+					sampleGraphic(d.drawing, 32)
 				}
 			})
 		}

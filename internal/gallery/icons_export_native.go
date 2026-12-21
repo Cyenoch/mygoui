@@ -24,7 +24,7 @@ func (v *iconStudio) zipButton(batch iconBatch) {
 func (c *iconIndex) writeZIP(w io.Writer, ids []string) error {
 	batch := iconBatch{{prefix: "lucide"}}
 	for _, id := range ids {
-		batch[0].items = append(batch[0].items, bagItem{IconKey: IconKey{"lucide", id}, raw: c.item(id).Source})
+		batch[0].items = append(batch[0].items, bagItem{IconKey: IconKey{"lucide", id}, drawing: drawing{raw: c.item(id).Source}})
 	}
 	return batch.writeZIP(w)
 }

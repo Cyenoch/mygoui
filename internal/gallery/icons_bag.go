@@ -48,11 +48,6 @@ func (v *iconStudio) bagContents() {
 			ui.Text("Your bag is empty")
 			return
 		}
-		if len(localIDs(keys, "lucide")) == len(keys) {
-			batch, err := prepareBag(keys, nil)
-			v.renderBag(batch, err)
-			return
-		}
 		ctx, cancel := context.WithCancel(context.Background())
 		ui.OnCleanup(cancel)
 		type result struct {
@@ -87,7 +82,10 @@ func (v *iconStudio) bagContents() {
 					}
 				}
 			}
-			batch, err := prepareBag(keys, packs)
+			batch, err := prepareBag(ctx, keys, packs)
+			if ctx.Err() != nil {
+				return
+			}
 			v.window.Post(func() {
 				if ctx.Err() == nil {
 					data.Set(&result{batch, err})
@@ -111,11 +109,7 @@ func (v *iconStudio) renderBag(batch iconBatch, problem error) {
 	list := ui.List(keys, func(key string) string { return key }, func(key string, row ui.ListRow) {
 		item := items[key]
 		row.Element().Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(10), s.Padding(0, 6))
-		var d drawing
-		if item.raw != "" {
-			d, _ = (drawing{raw: item.raw, mono: item.mono, plate: item.plate}).parse()
-		}
-		sampleGraphic(d, 25)
+		sampleGraphic(item.drawing, 25)
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Align(s.Start), s.Gap(3)).Children(func() {
 			ui.Text(key).Style(s.FontSize(14), s.SingleLine(true), s.Width(s.Fill))
 			if item.problem != "" {
@@ -139,9 +133,10 @@ func (v *iconStudio) renderBag(batch iconBatch, problem error) {
 	}
 	kit.Separator()
 	v.button("Clear bag", func() {
-		previous := v.bag.Peek()
-		v.bag.Set(nil)
-		v.window.AddToast(ui.Toast{ID: "bag-clear", Title: "Bag cleared", Action: "Undo", OnAction: func() { v.bag.Set(appendIDs(previous, v.bag.Peek()...)) }})
+		bag := v.bag
+		previous := bag.Peek()
+		bag.Set(nil)
+		v.window.AddToast(ui.Toast{ID: "bag-clear", Title: "Bag cleared", Action: "Undo", OnAction: func() { bag.Set(appendIDs(previous, bag.Peek()...)) }})
 	})
 }
 

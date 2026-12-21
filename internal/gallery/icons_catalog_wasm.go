@@ -27,6 +27,7 @@ func renderIconsView(state *galleryState) {
 			})
 		},
 		Content: func(result *ui.Async[*iconIndex]) {
+			ui.Watch(result.Get, func(items, _ *iconIndex) { state.iconCatalog.Set(items) })
 			ui.DynamicOn(result.Get, func(items *iconIndex) {
 				iconWorkspace(state, items)
 			})

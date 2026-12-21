@@ -109,7 +109,13 @@ func collectionButton(g *galleryState) {
 	kit.Button("All Collections", kit.ButtonOptions{Variant: kit.Secondary, Override: kit.Override{Leading: func() { ui.Icon(lucide.Layers()).Style(s.Size(16)) }}}).Style(s.Width(s.Fill), s.Height(44)).OnClick(func() { g.applyRoute(route{section: "Icons", scope: overview}) })
 }
 func iconWorkspace(g *galleryState, builtin *iconIndex) {
-	store := builtin.openStore()
+	ui.DynamicOn(g.iconStore.Get, func(store iconStore) {
+		if store.bag != nil {
+			renderIconWorkspace(g, builtin, store)
+		}
+	})
+}
+func renderIconWorkspace(g *galleryState, builtin *iconIndex, store iconStore) {
 	semantic := semanticResource(g.stack.queries, g.iconQuery)
 	ui.DynamicOn(g.iconScope.Get, func(scope string) {
 		switch scope {

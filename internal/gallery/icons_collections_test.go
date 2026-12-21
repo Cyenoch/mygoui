@@ -3,11 +3,16 @@
 package gallery
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/Cyenoch/mygoui/internal/iconcatalog"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 )
 
 func TestCollectionRoutes(t *testing.T) {
@@ -61,4 +66,79 @@ func TestIconCategoryMembership(t *testing.T) {
 	if !slices.Equal(labels, []string{"Buildings", "Places"}) {
 		t.Fatal(labels)
 	}
+}
+
+func TestSearchPreviewRetry(t *testing.T) {
+	isolateIcons(t)
+	synctest.Test(t, func(t *testing.T) {
+		old := remote.get
+		defer func() { remote.get = old }()
+		calls := 0
+		remote.get = func(context.Context, string, int) (webResponse, error) {
+			calls++
+			if calls == 1 {
+				return webResponse{status: 503}, nil
+			}
+			return webResponse{status: 200, body: []byte(`{"prefix":"mdi","icons":{"home":{"body":"<path d='M0 0H8V8Z'/>"}}}`)}, nil
+		}
+		results := ui.NewSignalFunc([]string{"mdi:home"}, slices.Equal[[]string])
+		tt := ui.NewTesterWith(func() {
+			v := &iconStudio{iconIndex: desktopIcons, iconStore: desktopIcons.openStore(), window: ui.Current()}
+			keys := ui.NewMemoFunc(results.Get, slices.Equal)
+			ui.Column().Style(s.Size(s.Fill)).Children(func() { v.searchGrid(keys, nil, nil) })
+		}, 600, 600, ui.TesterOptions{ReduceMotion: true})
+		defer tt.Close()
+		settle := func() {
+			tt.Advance(100 * time.Millisecond)
+			synctest.Wait()
+			settleTester(tt)
+		}
+		settle()
+		if err := tt.Click("mdi:home"); err != nil {
+			t.Fatal(err)
+		}
+		// A later search batch can replace the visible hits while details stay open.
+		results.Set([]string{"lucide:house"})
+		settleTester(tt)
+		if err := tt.Click("Retry preview"); err != nil {
+			t.Fatal(calls, err)
+		}
+		settle()
+		if calls != 2 || !tt.HasText("Copy SVG") {
+			t.Fatal("retry failed", calls)
+		}
+	})
+}
+
+func TestCollectionPreviewRetryThenMissing(t *testing.T) {
+	isolateIcons(t)
+	synctest.Test(t, func(t *testing.T) {
+		old := remote.get
+		defer func() { remote.get = old }()
+		calls := 0
+		remote.get = func(context.Context, string, int) (webResponse, error) {
+			calls++
+			if calls == 1 {
+				return webResponse{status: 503}, nil
+			}
+			return webResponse{status: 200, body: []byte(`{"prefix":"mdi","icons":{},"not_found":["missing"]}`)}, nil
+		}
+		opened := false
+		tt := ui.NewTester(func() {
+			entries := map[string]collectionInfo{"mdi": {Name: "Test collection", Samples: []string{"missing"}}}
+			ui.Column().Style(s.Size(s.Fill)).Children(func() {
+				collectionGrid(entries, desktopIcons.openStore(), desktopIcons, func(string, string) { opened = true })
+			})
+		}, 390, 640)
+		defer tt.Close()
+		settleFrames(tt, 2)
+		if err := tt.Click("Retry preview"); err != nil {
+			t.Fatal(err)
+		}
+		settleFrames(tt, 2)
+		if opened || calls != 2 || !tt.HasText("No preview available") || tt.HasText("Retry preview") {
+			t.Fatalf("opened=%t, requests=%d, texts=%v", opened, calls, tt.Texts())
+		}
+		assertCleanDiagnostics(t, tt)
+	})
 }

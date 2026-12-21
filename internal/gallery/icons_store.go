@@ -103,6 +103,23 @@ type iconStore struct {
 	view                                *ui.Signal[string]
 }
 
+// Own persistence at window scope so toast actions outlive the Icons page.
+// The catalog arrives lazily on the web.
+func (g *galleryState) initIconStore() {
+	g.iconCatalog = ui.NewSignal((*iconIndex)(nil))
+	g.iconStore = ui.NewSignal(iconStore{})
+	ui.Watch(g.activeSection.Get, func(section, _ string) {
+		if section == "Icons" {
+			g.iconCatalog.Set(availableIcons())
+		}
+	})
+	ui.Watch(g.iconCatalog.Get, func(index, _ *iconIndex) {
+		if index != nil {
+			g.iconStore.Set(index.openStore())
+		}
+	})
+}
+
 func (c *iconIndex) openStore() iconStore {
 	window := ui.Current()
 	prev, err := readIcons()
@@ -136,7 +153,7 @@ func (c *iconIndex) openStore() iconStore {
 		}
 		disk, err := readIcons()
 		if err == nil && !bytes.Equal(prev, disk) {
-			err = fmt.Errorf("icon library changed in another window; reopen Icons")
+			err = fmt.Errorf("icon library changed in another window; reopen the window")
 		}
 		if err == nil {
 			next, e := json.Marshal(current)
