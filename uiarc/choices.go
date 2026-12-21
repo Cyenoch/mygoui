@@ -322,15 +322,23 @@ func radios(selected *ui.Signal[int], choices Choices, groupBase []s.Attr, rowFa
 	}).BaseStyle(groupBase...).Style(choices.Style...)
 }
 
+func itemToggles(label string, items []ToggleItem) headless.ToggleGroupParts[int] {
+	signals := headless.ToggleSignals[int](func(i int) *ui.Signal[bool] { return items[i].On })
+	return headless.ToggleGroup(signals, label, ui.Horizontal)
+}
+
 func ToggleGroup(label string, items []ToggleItem, attrs ...s.Attr) ui.Element {
 	tokens := CurrentTokens()
 	outerRadius := Radii.Inner(Radii.Control, 3)
 	isOn := func(i int) bool {
 		return i >= 0 && i < len(items) && items[i].On != nil && items[i].On.Get()
 	}
-	group := ui.ToggleGroup(func() {
+	group := itemToggles(label, items)
+	return group.Root.FocusGroup(ui.Horizontal | ui.Vertical).BaseStyle(toggleTray).
+		Style(s.Dynamic(func() s.Attr { t := tokens(); return trayStyle(t, t.Surface, t.Border) })).
+		Style(attrs...).Children(func() {
 		for index, item := range items {
-			buildChoiceItem(item.Choice, headless.Toggle(item.On, item.Label), toggleFace, func(t Tokens) s.Attr {
+			buildChoiceItem(item.Choice, group.Item(index, item.Label), toggleFace, func(t Tokens) s.Attr {
 				alpha := float32(.11)
 				if t.Dark {
 					alpha = .14
@@ -356,28 +364,34 @@ func ToggleGroup(label string, items []ToggleItem, attrs ...s.Attr) ui.Element {
 			}, nil, false)
 		}
 	})
-	return group.Element.Label(label).BaseStyle(toggleTray).
-		Style(s.Dynamic(func() s.Attr { t := tokens(); return trayStyle(t, t.Surface, t.Border) })).
-		Style(attrs...)
+}
+
+func chipColors(t Tokens) s.Attr {
+	return s.Of(
+		s.Background(t.Surface), s.BorderColor(t.Border), s.TextColor(t.TextSecondary),
+		s.Shadow(s.BoxShadow{}),
+		s.Hover(s.BorderColor(t.BorderStrong), s.TextColor(t.Foreground)),
+		s.Checked(
+			s.BorderColor(t.AccentBorder),
+			s.Background(t.AccentSubtle),
+			s.TextColor(t.AccentStrong),
+			s.Shadow(s.BoxShadow{Inset: true, Spread: 0.5, Color: t.AccentBorder}),
+		),
+		s.Disabled(s.Opacity(.5)),
+	)
+}
+
+// Toggle renders a single independently pressed chip. Use ChipGroup for
+// related choices that share one tab stop.
+func Toggle(on *ui.Signal[bool], choice Choice) ui.Element {
+	return buildChoiceItem(choice, headless.Toggle(on, choice.Label), chipFace, chipColors, nil, false)
 }
 
 func ChipGroup(label string, items []ToggleItem, attrs ...s.Attr) ui.Element {
-	return ui.Row().Role(ui.RoleGroup).Label(label).FocusGroup(ui.Horizontal).BaseStyle(chipRow).Style(attrs...).Children(func() {
-		for _, item := range items {
-			buildChoiceItem(item.Choice, headless.Toggle(item.On, item.Label), chipFace, func(t Tokens) s.Attr {
-				return s.Of(
-					s.Background(t.Surface), s.BorderColor(t.Border), s.TextColor(t.TextSecondary),
-					s.Shadow(s.BoxShadow{}),
-					s.Hover(s.BorderColor(t.BorderStrong), s.TextColor(t.Foreground)),
-					s.Checked(
-						s.BorderColor(t.AccentBorder),
-						s.Background(t.AccentSubtle),
-						s.TextColor(t.AccentStrong),
-						s.Shadow(s.BoxShadow{Inset: true, Spread: 0.5, Color: t.AccentBorder}),
-					),
-					s.Disabled(s.Opacity(.5)),
-				)
-			}, nil, false)
+	group := itemToggles(label, items)
+	return group.Root.BaseStyle(chipRow).Style(attrs...).Children(func() {
+		for i, item := range items {
+			buildChoiceItem(item.Choice, group.Item(i, item.Label), chipFace, chipColors, nil, false)
 		}
 	})
 }

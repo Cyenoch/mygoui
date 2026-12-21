@@ -2,7 +2,6 @@ package headless
 
 import (
 	"math"
-	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -135,6 +134,7 @@ type suggestConfig[T comparable] struct {
 	openOnClick           bool
 	disableHoverHighlight bool
 	keepHighlight         bool
+	keepHighlightOnEdit   bool
 	disabled              bool
 	readOnly              bool
 	limit                 int
@@ -179,6 +179,11 @@ type pickerSuggest[T comparable] struct {
 	itemsList  []*suggestItem[T]
 	order      []T
 	pendingDir int
+	// A bound list follows the focused editor and mounts only for nonempty results.
+	visible   *ui.Signal[bool]
+	onEdit    func(string) string
+	onSubmit  func(string) bool
+	preferred func(T) bool
 }
 
 func newPickerSuggest[T comparable](
@@ -212,7 +217,7 @@ func newPickerSuggest[T comparable](
 	in.AutoComplete(cfg.autoComplete).
 		ReadOnly(cfg.readOnly)
 	in.Role(ui.RoleComboBox).
-		Expanded(func() bool { return ps.open.Get() || ps.inline.Get() }).
+		Expanded(ps.expanded).
 		Disabled(cfg.disabled)
 
 	// React to user typing in text signal.
@@ -225,6 +230,19 @@ func newPickerSuggest[T comparable](
 		if cfg.disabled || cfg.readOnly {
 			return
 		}
+		if ps.onEdit != nil {
+			if tail := ps.onEdit(v); tail != v {
+				ps.setTextQuiet(tail, -1, -1)
+				v = tail
+			}
+			if strings.TrimSpace(v) == "" {
+				ps.closeInternal()
+				return
+			}
+		}
+		if ps.visible != nil && !ps.editable() {
+			return
+		}
 		ps.preview = false
 		ps.baseQuery.Set(v)
 		if cfg.onFilterQueryChange != nil {
@@ -234,7 +252,12 @@ func newPickerSuggest[T comparable](
 		if !ps.open.Peek() && !ps.inline.Peek() {
 			ps.open.Set(true)
 		}
-		if ps.cfg.autoHighlight {
+		if ps.visible != nil {
+			if !ps.cfg.keepHighlightOnEdit {
+				ps.setHighlight(0, false)
+				ps.changes.Set(ps.changes.Peek() + 1)
+			}
+		} else if ps.cfg.autoHighlight {
 			ps.highlightEdge(1, false)
 		} else {
 			ps.setHighlight(0, false)
@@ -256,7 +279,7 @@ func newPickerSuggest[T comparable](
 		if item := ps.itemsByID[ps.hiID.Peek()]; item != nil && !item.isDisabled() {
 			return
 		}
-		if ps.cfg.autoHighlight && (ps.filtering.Peek() || ps.inline.Peek()) {
+		if ps.cfg.autoHighlight && (ps.visible != nil || ps.filtering.Peek() || ps.inline.Peek()) {
 			ps.highlightEdge(1, false)
 		} else {
 			ps.setHighlight(0, false)
@@ -272,16 +295,19 @@ func newPickerSuggest[T comparable](
 		}
 		if it, ok := ps.itemsByID[id]; ok && it.el.Valid() {
 			ps.Input.ActiveDescendant(it.el)
+			if ps.visible != nil {
+				it.el.Reveal(ui.Rect{W: 1, H: it.el.Bounds().H})
+			}
 		} else {
 			ps.Input.ActiveDescendant(ui.Element{})
 		}
 	})
 
 	in.OnClick(func() {
-		if cfg.disabled || cfg.readOnly {
+		if cfg.disabled || cfg.readOnly || ps.visible != nil && !ps.editable() {
 			return
 		}
-		if cfg.openOnClick && !ps.open.Peek() && !ps.inline.Peek() {
+		if cfg.openOnClick && (ps.visible != nil || !ps.open.Peek()) && !ps.inline.Peek() {
 			ps.filtering.Set(false)
 			ps.open.Set(true)
 			if cfg.selectAllOnClick && text.Peek() != "" {
@@ -314,12 +340,43 @@ func (ps *pickerSuggest[T]) Label(text string) ui.Element {
 	return lbl
 }
 
+func (ps *pickerSuggest[T]) focusEditor() bool {
+	if !ps.Input.Focused() {
+		ps.Input.Focus()
+	}
+	return ps.editable()
+}
+
+func (ps *pickerSuggest[T]) clearButton(label string, clearSelection func()) ui.Element {
+	btn := Button(label).Disabled(ps.cfg.disabled || ps.cfg.readOnly)
+	if ps.visible != nil {
+		btn.KeepFocus()
+	}
+	btn.OnClick(func() {
+		if ps.cfg.disabled || ps.cfg.readOnly || ps.visible != nil && !ps.focusEditor() {
+			return
+		}
+		if clearSelection != nil {
+			clearSelection()
+		}
+		ps.baseQuery.Set("")
+		ps.setTextQuiet("", 0, 0)
+		ps.closeInternal()
+		if ps.visible != nil {
+			ps.SetOpen(true)
+		}
+		ps.Input.SetChanged()
+		btn.SetChanged()
+	})
+	return btn
+}
+
 func (ps *pickerSuggest[T]) Trigger(label string) ui.Element {
 	btn := ui.ButtonBase().
 		Label(label).
 		KeepFocus().
 		Disabled(ps.cfg.disabled || ps.cfg.readOnly).
-		Expanded(func() bool { return ps.open.Get() || ps.inline.Get() })
+		Expanded(ps.expanded)
 	// ObserveInput runs before PopoverBase dismisses a press outside
 	// the input. By the time OnClick runs, open may already be false.
 	closeOnClick := false
@@ -337,9 +394,13 @@ func (ps *pickerSuggest[T]) Trigger(label string) ui.Element {
 		}
 	})
 	btn.OnClick(func() {
+		if ps.visible != nil && !ps.focusEditor() {
+			closeOnClick = false
+			return
+		}
 		if closeOnClick || ps.open.Peek() {
 			ps.closeInternal()
-			if ps.cfg.onLeave != nil {
+			if ps.visible == nil && ps.cfg.onLeave != nil {
 				ps.cfg.onLeave()
 			}
 		} else {
@@ -377,7 +438,9 @@ func (ps *pickerSuggest[T]) fillPanel(panel ui.Element, fn func(ui.Element)) {
 	fn(panel)
 	ui.OnCleanup(func() {
 		ps.pendingDir = 0
-		ps.order = nil
+		if ps.visible == nil {
+			ps.order = nil
+		}
 		ps.setHighlight(0, false)
 		ps.Input.Controls(ui.Element{})
 	})
@@ -439,19 +502,10 @@ type SuggestOption struct {
 
 // Disabled binds both the native row and picker to the same state.
 func (o SuggestOption) Disabled[V ui.BoolValue](value V) SuggestOption {
-	apply := func(disabled, _ bool) {
+	watchBool(value, func(disabled bool) {
 		o.Element.Disabled(disabled)
 		o.setDisabled(disabled)
-	}
-	switch v := any(value).(type) {
-	case func() bool:
-		ui.Watch(v, apply)
-	case ui.Reader[bool]:
-		ui.Watch(v.Get, apply)
-	default:
-		// BoolValue also permits named boolean types.
-		apply(reflect.ValueOf(value).Bool(), false)
-	}
+	})
 	return o
 }
 
@@ -570,6 +624,13 @@ func (ps *pickerSuggest[T]) Filtered(items []T, label func(T) string) []Filtered
 		ps.order = append(ps.order, out[i].Value)
 	}
 	return out
+}
+
+func (ps *pickerSuggest[T]) expanded() bool {
+	if ps.visible != nil {
+		return ps.visible.Get()
+	}
+	return ps.Open()
 }
 
 func (ps *pickerSuggest[T]) Open() bool { return ps.open.Get() || ps.inline.Get() }
@@ -726,6 +787,14 @@ func (ps *pickerSuggest[T]) highlightEdge(dir int, byKey bool) {
 		return
 	}
 	if dir >= 0 {
+		if ps.preferred != nil && !ps.filtering.Peek() {
+			for _, item := range list {
+				if ps.preferred(item.value) {
+					ps.setHighlight(item.id, byKey)
+					return
+				}
+			}
+		}
 		ps.setHighlight(list[0].id, byKey)
 		return
 	}
@@ -767,6 +836,9 @@ func (ps *pickerSuggest[T]) chooseItem(rec *suggestItem[T]) {
 	if ps.cfg.disabled || ps.cfg.readOnly || rec.isDisabled() || ps.itemsByID[rec.id] != rec {
 		return
 	}
+	if ps.visible != nil && !ps.editable() {
+		return
+	}
 	ps.preview = false
 	if ps.cfg.onChoose != nil {
 		ps.cfg.onChoose(rec.value, rec.label)
@@ -774,8 +846,12 @@ func (ps *pickerSuggest[T]) chooseItem(rec *suggestItem[T]) {
 	ps.Input.SetChanged()
 }
 
+func (ps *pickerSuggest[T]) editable() bool {
+	return ps.Input.Focused() && ui.Current().FocusTakesText()
+}
+
 func (ps *pickerSuggest[T]) handleTextKey(k ui.TextKey) bool {
-	if ps.cfg.disabled || ps.Input.Composing() {
+	if ps.cfg.disabled || ps.Input.Composing() || ps.visible != nil && !ps.editable() {
 		return false
 	}
 	open := ps.open.Peek() || ps.inline.Peek()
@@ -788,6 +864,9 @@ func (ps *pickerSuggest[T]) handleTextKey(k ui.TextKey) bool {
 		if k.Key == ui.KeyUp {
 			dir = -1
 		}
+		if ps.onSubmit != nil && len(ps.itemsList) == 0 {
+			return false
+		}
 		if !open {
 			// The popup mounts after this event. Its changes watcher
 			// applies the first arrow once the rows have registered.
@@ -798,16 +877,16 @@ func (ps *pickerSuggest[T]) handleTextKey(k ui.TextKey) bool {
 		}
 		return true
 	case ui.KeyEnter:
-		if k.Mods != 0 || !open || ps.cfg.readOnly {
+		if k.Mods != 0 || ps.cfg.readOnly {
 			return false
 		}
-		if id := ps.hiID.Peek(); id != 0 {
+		if id := ps.hiID.Peek(); open && id != 0 {
 			if rec, ok := ps.itemsByID[id]; ok {
 				ps.chooseItem(rec)
 				return true
 			}
 		}
-		return false
+		return ps.onSubmit != nil && ps.onSubmit(ps.text.Peek())
 	case ui.KeyEscape:
 		if k.Mods != 0 || !open {
 			return false
@@ -828,7 +907,7 @@ func (ps *pickerSuggest[T]) handleTextKey(k ui.TextKey) bool {
 	case ui.KeyTab:
 		if open && !ps.inline.Peek() {
 			ps.closeInternal()
-			if ps.cfg.onLeave != nil {
+			if ps.visible == nil && ps.cfg.onLeave != nil {
 				ps.cfg.onLeave()
 			}
 		}

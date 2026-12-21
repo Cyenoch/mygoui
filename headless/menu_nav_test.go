@@ -9,6 +9,106 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func TestNavigationMenuDisabledDuringHover(t *testing.T) {
+	active := ui.NewSignal("")
+	disabled := ui.NewSignal(false)
+	tt := ui.NewTester(func() {
+		nm := headless.NavigationMenu(active, "Main", headless.NavigationMenuOptions{Delay: 100 * time.Millisecond})
+		nm.List.Children(func() {
+			nm.Trigger("a", "Products").Disabled(disabled).Children(func() { ui.Text("Products") })
+			nm.Content("a", func(ui.Element) { ui.Text("Overview") })
+			nm.Trigger("b", "Docs").Children(func() { ui.Text("Docs") })
+			nm.Content("b", func(ui.Element) { ui.Text("Guides") })
+		})
+	}, 400, 300)
+	defer tt.Close()
+	if err := tt.Hover("Products"); err != nil {
+		t.Fatal(err)
+	}
+	disabled.Set(true)
+	tt.Frame()
+	tt.Advance(120 * time.Millisecond)
+	if active.Peek() != "" || tt.HasText("Overview") {
+		t.Fatal("pending hover opened a trigger disabled during the delay")
+	}
+	if err := tt.Hover("Docs"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(120 * time.Millisecond)
+	if err := tt.Hover("Products"); err != nil {
+		t.Fatal(err)
+	}
+	if active.Peek() != "b" {
+		t.Fatalf("disabled trigger interrupted Docs: %q", active.Peek())
+	}
+	tt.Advance(80 * time.Millisecond)
+	if active.Peek() != "" {
+		t.Fatal("disabled trigger prevented Docs from closing")
+	}
+	disabled.Set(false)
+	tt.MoveTo(ui.Point{X: 350, Y: 250})
+	if err := tt.Hover("Products"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(120 * time.Millisecond)
+	if active.Peek() != "a" || !tt.HasText("Overview") {
+		t.Fatal("hover failed after re-enabling Products")
+	}
+	disabled.Set(true)
+	tt.Frame()
+	if active.Peek() != "" || tt.HasText("Overview") {
+		t.Fatal("disabling an open trigger left its panel active")
+	}
+	menuAssertCleanReactive(t, tt)
+}
+
+func TestNavigationMenuCancelsStaleHover(t *testing.T) {
+	const delay = 300 * time.Millisecond
+	active := ui.NewSignal("")
+	show, disabled := ui.NewSignal(true), ui.NewSignal(false)
+	tt := ui.NewTester(func() {
+		nm := headless.NavigationMenu(active, "Main", headless.NavigationMenuOptions{Delay: delay})
+		nm.List.Children(func() {
+			ui.Show(show, func() {
+				nm.Trigger("a", "Products").Disabled(disabled).Children(func() { ui.Text("Products") })
+				nm.Content("a", func(ui.Element) { ui.Text("Overview") })
+			})
+		})
+	}, 400, 300)
+	defer tt.Close()
+	if err := tt.Hover("Products"); err != nil {
+		t.Fatal(err)
+	}
+	disabled.Set(true)
+	tt.Frame()
+	disabled.Set(false)
+	tt.Frame()
+	tt.Advance(delay)
+	if active.Peek() != "" {
+		t.Fatal("re-enabling revived a pending hover")
+	}
+	tt.MoveTo(ui.Point{X: 350, Y: 250})
+	if err := tt.Hover("Products"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(150 * time.Millisecond)
+	show.Set(false)
+	tt.Frame()
+	show.Set(true)
+	tt.Frame()
+	if err := tt.Hover("Products"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(160 * time.Millisecond)
+	if active.Peek() != "" {
+		t.Fatal("the old timer opened the replacement trigger")
+	}
+	tt.Advance(150 * time.Millisecond)
+	if active.Peek() != "a" {
+		t.Fatal("replacement trigger did not open after its own delay")
+	}
+}
+
 func TestNavigationMenuHoverDelaysAndKeyboard(t *testing.T) {
 	active := ui.NewSignal("")
 	var navigated string

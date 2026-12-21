@@ -116,23 +116,38 @@ The reference is the [Base UI React 1.10.0 release](https://base-ui.com/react/ov
 | [Meter](https://base-ui.com/react/components/meter) | `Meter` exposes a bounded measurement, formatted value and indicator fraction. |
 | [Navigation Menu](https://base-ui.com/react/components/navigation-menu) | `NavigationMenu` uses MyGoStack pace for delayed hover and accepts a link action. Reserve the key's zero value for closed. |
 | [Number Field](https://base-ui.com/react/components/number-field) | `NumberField` supports text edits, stepping, scrubbing and custom parsing and formatting. The model holds a float64. |
-| [OTP Field](https://base-ui.com/react/components/otp-field) | `OTPField` distributes typing and paste across slots, validates characters and reports completion. The app chooses when to submit. |
+| [OTP Field](https://base-ui.com/react/components/otp-field) | `OTPField` distributes typing and paste across slots, validates characters and reports completion. `NativeOTPField` shares code validation and completion with a single native editor. The app chooses when to submit. |
 | [Password Field](https://base-ui.com/react/components/password-field) (preview) | `PasswordField` links masking, reveal toggle and autofill. The app owns the reveal signal across form resets. |
 | [Popover](https://base-ui.com/react/components/popover) | `Popover` attaches a layer to an anchor with dismissal, optional hover and native placement. |
 | [Preview Card](https://base-ui.com/react/components/preview-card) | `PreviewCard` uses native hover intent and placement. Its change callback observes the updated state. |
 | [Progress](https://base-ui.com/react/components/progress) | `Progress` exposes determinate, complete and indeterminate states. Supply the animation for an unknown duration. |
 | [Radio Group](https://base-ui.com/react/components/radio-group) | `RadioGroup` gives typed radio choices a common value, one tab stop and arrow selection. |
 | [Scroll Area](https://base-ui.com/react/components/scroll-area) | `ScrollArea` exposes viewport, content, overflow distances, scrollbars, draggable thumbs and corner. Offset changes drive the scrolling state. |
-| [Select](https://base-ui.com/react/components/select) | `Select` and `SelectMultiple` support native dropdowns. MyGo owns multiple-selection popup visibility. Use Combobox for text filtering. |
+| [Select](https://base-ui.com/react/components/select) | `Select` and `SelectMultiple` support native dropdowns. Zero is a valid selection. A formatter returning an empty string requests the placeholder. `SetOpen` reports whether the requested state was reached. MyGo owns multiple-selection popup visibility. Use Combobox for text filtering. |
 | [Separator](https://base-ui.com/react/components/separator) | `Separator` supplies orientation and an accessibility role. Give it dimensions and a visual treatment. |
-| [Slider](https://base-ui.com/react/components/slider) | `Slider` uses one thumb, with orientation, steps, drag and commit. Multi-thumb collision and minimum-distance rules remain open. |
+| [Slider](https://base-ui.com/react/components/slider) | `Slider` uses one thumb, with orientation, steps, drag and commit. `RangeSlider` handles two horizontal thumbs, clamping each at the other and resolving overlaps by drag direction. |
 | [Switch](https://base-ui.com/react/components/switch) | `Switch` binds a binary setting to a switch role. The app draws both track and thumb. |
 | [Tabs](https://base-ui.com/react/components/tabs) | `Tabs` uses automatic activation. `Panel` keeps inactive children mounted and links the tab to a named panel. |
 | [Toast](https://base-ui.com/react/components/toast) | `ToastViewport` renders native notifications with optional swipe dismissal. MyGo manages timeouts and limits the visible stack to three. |
 | [Toggle](https://base-ui.com/react/components/toggle) | `Toggle` exposes persistent pressed state through a boolean signal and checked styles. |
-| [Toggle Group](https://base-ui.com/react/components/toggle-group) | `ToggleGroup` uses MyGoStack selection and roving focus. Arrow movement and activation are separate. |
+| [Toggle Group](https://base-ui.com/react/components/toggle-group) | `ToggleGroup` uses MyGoStack selection and roving focus. Use `ToggleSignals` for independent switches, and `ToggleGroupOptions.NoLoop` to stop at either end. |
 | [Toolbar](https://base-ui.com/react/components/toolbar) | `Toolbar` groups actions, links, toggles and text inputs with one tab stop. Pass actions to the constructors so disabled controls stay inert. |
 | [Tooltip](https://base-ui.com/react/components/tooltip) | `Tooltip` accepts custom contents and optional controlled visibility. Supply children to the tip to override MyGo's fallback presentation. |
+
+## UIArc integration
+
+Each Headless page links to its working UIArc counterpart under **Related**. UIArc supplies tokens, drawing, motion and convenience APIs. Applications can also compose the underlying parts directly.
+
+| UIArc entry points | Shared behavior |
+| --- | --- |
+| `CheckboxGroup`, `ToggleGroup`, `ChipGroup`, `Accordion` | Parent selection, roving focus and disclosure state. `ToggleSignals` reads and writes independent signals directly. |
+| `Combobox`, `Autocomplete`, `TagInput`, `Listbox` | The string adapters use `Combobox`, `Autocomplete` and `ComboboxMultiple` for editing, keyboard navigation and selection. The listbox uses the caller’s selection model. With MyGoStack v0.6.0, pass the same disabled predicate to `SyncDisabled` and `uiarc.ListboxOptions.ItemDisabled`, and set `Multiselectable` for multi-selection. |
+| `BoundForm`, `BoundField`, `Fieldset` | MyGoStack validation and submission, focus registration and error state. `FieldBehavior` also binds the native field container. |
+| `NumberInput`, `ScrubInput`, `Stepper`, `RangeSlider` | The numeric editor, stepping and scrub gestures use `NumberField`. Range drawing uses the two Headless thumb targets. |
+| `PasswordInput`, `OTPInput` | `PasswordField.InputWithAutofill` preserves caller overrides across reveal changes. `NativeOTPField` uses a single autofill and IME target. |
+| `Menu`, `DrawnContextMenu`, `Menubar`, `NavigationMenu`, `Toolbar` | Element-based menu parts handle focus and activation. The builder APIs using `*ui.Menu` retain platform menus. `OverflowToolbar` delegates overflow handling to MyGo. |
+| `AlertDialog`, `Drawer`, `Sheet`, `ToastStack` | Modal dismissal, action handling, directional drag thresholds and cancellation run in Headless. |
+| `Avatar`, `Progress`, `UsageMeter`, `ScrollArea`, `Separator` | Image fallback, value ranges, progress status, viewport overflow and accessibility roles. `ScrollViewport` supports the single-layer UIArc viewport. |
 
 ## Platform utilities and composition
 

@@ -15,8 +15,8 @@ import (
 
 func TestGalleryRegisteredPageCount(t *testing.T) {
 	pages := gallery.Pages()
-	if len(pages) != 113 {
-		t.Fatalf("expected 113 registered Gallery pages, got %d", len(pages))
+	if len(pages) != 121 {
+		t.Fatalf("expected 121 registered Gallery pages, got %d", len(pages))
 	}
 	required := []string{
 		"ChatThread", "CommentThread", "NotificationCenter", "Carousel",

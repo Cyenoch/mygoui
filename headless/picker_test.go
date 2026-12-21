@@ -1051,3 +1051,45 @@ func TestComboboxFirstArrowWithDisabledGroupMember(t *testing.T) {
 		})
 	}
 }
+
+func TestSelectZeroAndOpenResult(t *testing.T) {
+	var single, multiple *headless.SelectParts[int]
+	tt := ui.NewTester(func() {
+		ui.Column().Children(func() {
+			single = headless.Select(ui.NewSignal(0), nil)
+			single.Trigger.Children(func() { single.Value(strconv.Itoa, "Empty") })
+			single.Popup(func(ui.Element) { single.Item(0, "Zero").Children(func() { ui.Text("Zero") }) })
+			multiple = headless.SelectMultiple(ui.NewSignalFunc([]int{}, slices.Equal[[]int]))
+			multiple.Trigger.Label("Many").Children(func() { ui.Text("Many") })
+			multiple.Popup(func(ui.Element) { multiple.Item(1, "One").Children(func() { ui.Text("One") }) })
+		})
+	}, 320, 260)
+	defer tt.Close()
+	if !tt.HasExactText("0") || !ui.Untrack(func() bool { return single.IsSelected(0) }) {
+		t.Fatalf("zero label %v", tt.Texts())
+	}
+	if !single.SetOpen(true) {
+		t.Fatal("single open failed")
+	}
+	tt.Frame()
+	if !tt.HasExactText("Zero") {
+		t.Fatal("missing zero option")
+	}
+	single.Close()
+	tt.Frame()
+	if multiple.SetOpen(true) {
+		t.Fatal("reported a successful open for a closed multi-select")
+	}
+	tt.Frame()
+	if tt.HasExactText("One") {
+		t.Fatal("unexpected open")
+	}
+	if err := tt.Click("Many"); err != nil {
+		t.Fatal(err)
+	}
+	if !multiple.SetOpen(true) || !tt.HasExactText("One") || !multiple.SetOpen(false) {
+		t.Fatal("multi-select open state mismatch")
+	}
+	tt.Frame()
+	assertCleanReactivity(t, tt)
+}

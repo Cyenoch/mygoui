@@ -23,6 +23,64 @@ const (
 	OTPValidationNone
 )
 
+// otpCode owns the code shared by the single native editor and split slots.
+// The editor that performed an edit decides when it filled the last box.
+type otpCode struct {
+	root       ui.Element
+	value      *ui.Signal[string]
+	validation OTPValidation
+	onComplete func(string)
+}
+
+func newOTPCode(value *ui.Signal[string], validation OTPValidation, complete func(string)) otpCode {
+	if value == nil {
+		panic("headless.OTPField: nil value signal")
+	}
+	return otpCode{value: value, validation: validation, onComplete: complete}
+}
+
+// deliver runs after change handlers. They may clear the code or unmount
+// the editor, in which case the completed value is no longer current.
+func (c *otpCode) deliver(code string) {
+	if c.root.Valid() && c.value.Peek() == code {
+		c.onComplete(code)
+	}
+}
+
+// NativeOTPOptions configures a single editor with segmented native boxes.
+// Groups takes precedence over Length. An unspecified length defaults to six.
+type NativeOTPOptions struct {
+	Length     int
+	Groups     []int
+	Validation OTPValidation
+	Masked     bool
+	OnComplete func(string)
+	OnSubmit   func()
+}
+
+// NativeOTPField keeps one selection, IME session and autofill target across
+// the code. MyGo distributes edits and reports completion only for user input.
+// Use OTPField for independently focusable, individually composed slots.
+func NativeOTPField(value *ui.Signal[string], options NativeOTPOptions) *ui.OneTimeCodeElement {
+	code := newOTPCode(value, options.Validation, options.OnComplete)
+	editor := ui.OneTimeCodeInput(code.value)
+	code.root = editor.Element
+	if len(options.Groups) > 0 {
+		editor.Groups(options.Groups...)
+	} else if options.Length > 0 {
+		editor.Length(options.Length)
+	}
+	// Accept switches to the text keyboard. Keep the native digit filter
+	// and numeric keyboard for the default mode.
+	if code.validation != OTPValidationNumeric {
+		editor.Accept(code.accept)
+	}
+	if code.onComplete != nil {
+		editor.OnComplete(code.deliver)
+	}
+	return editor.Masked(options.Masked).OnSubmit(options.OnSubmit)
+}
+
 // OTPFieldOptions configures optional behavior for OTPField.
 type OTPFieldOptions struct {
 	// Validation selects allowed character classes. Defaults to numeric.
@@ -49,25 +107,19 @@ type OTPFieldParts struct {
 }
 
 type otpFieldState struct {
-	root       ui.Element
-	value      *ui.Signal[string]
-	length     int
-	validation OTPValidation
-	normalize  func(string) string
-	mask       *ui.Signal[bool]
-	readOnly   *ui.Signal[bool]
-	onComplete func(string)
-	onInvalid  func(string)
-	slotSigs   []*ui.Signal[string]
-	slotEls    []*ui.TextInputElement
+	otpCode
+	length    int
+	normalize func(string) string
+	mask      *ui.Signal[bool]
+	readOnly  *ui.Signal[bool]
+	onInvalid func(string)
+	slotSigs  []*ui.Signal[string]
+	slotEls   []*ui.TextInputElement
 }
 
 // OTPField returns unstyled parts for a multi-slot one-time passcode editing
 // value across length slots.
 func OTPField(value *ui.Signal[string], length int, opts ...OTPFieldOptions) OTPFieldParts {
-	if value == nil {
-		panic("headless.OTPField: nil value signal")
-	}
 	if len(opts) > 1 {
 		panic("headless.OTPField: expected at most one OTPFieldOptions")
 	}
@@ -78,21 +130,20 @@ func OTPField(value *ui.Signal[string], length int, opts ...OTPFieldOptions) OTP
 	if len(opts) == 1 {
 		o = opts[0]
 	}
+	code := newOTPCode(value, o.Validation, o.OnComplete)
 	slotSigs := make([]*ui.Signal[string], length)
 	for i := range slotSigs {
 		slotSigs[i] = ui.NewSignal("")
 	}
 	st := &otpFieldState{
-		value:      value,
-		length:     length,
-		validation: o.Validation,
-		normalize:  o.Normalize,
-		mask:       o.Mask,
-		readOnly:   o.ReadOnly,
-		onComplete: o.OnComplete,
-		onInvalid:  o.OnInvalid,
-		slotSigs:   slotSigs,
-		slotEls:    make([]*ui.TextInputElement, length),
+		otpCode:   code,
+		length:    length,
+		normalize: o.Normalize,
+		mask:      o.Mask,
+		readOnly:  o.ReadOnly,
+		onInvalid: o.OnInvalid,
+		slotSigs:  slotSigs,
+		slotEls:   make([]*ui.TextInputElement, length),
 	}
 	// Own the watch at the root so removing a slot cannot disconnect the others.
 	ui.Watch(value.Get, func(v, _ string) {
@@ -117,18 +168,21 @@ func OTPField(value *ui.Signal[string], length int, opts ...OTPFieldOptions) OTP
 	}
 }
 
-func (st *otpFieldState) allowsRune(r rune) bool {
-	switch st.validation {
+func (c *otpCode) accept(r rune) (rune, bool) {
+	if r >= 0xFF01 && r <= 0xFF5E {
+		r -= 0xFF01 - '!'
+	}
+	switch c.validation {
 	case OTPValidationNumeric:
-		return r >= '0' && r <= '9'
+		return r, r >= '0' && r <= '9'
 	case OTPValidationAlpha:
-		return (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z')
+		return r, (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z')
 	case OTPValidationAlphanumeric:
-		return (r >= '0' && r <= '9') || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z')
+		return r, (r >= '0' && r <= '9') || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z')
 	case OTPValidationNone:
-		return !unicode.IsSpace(r)
+		return r, !unicode.IsSpace(r)
 	default:
-		return false
+		return r, false
 	}
 }
 
@@ -138,11 +192,8 @@ func (st *otpFieldState) filterRunes(s string) (clean string, rejected bool) {
 		if unicode.IsSpace(r) {
 			continue
 		}
-		if r >= 0xFF01 && r <= 0xFF5E {
-			r -= 0xFF01 - '!'
-		}
-		if st.allowsRune(r) {
-			b.WriteRune(r)
+		if accepted, ok := st.accept(r); ok {
+			b.WriteRune(accepted)
 		} else {
 			rejected = true
 		}
@@ -252,13 +303,8 @@ func (st *otpFieldState) applyInput(index int, raw string, notifyPaste func()) {
 	becameComplete := prevLen < st.length && len(merged) == st.length
 	fullPaste := notifyPaste != nil && len(in) == st.length
 	if st.onComplete != nil && (becameComplete || fullPaste) {
-		// Deliver completion after the change handlers, provided they
-		// have not cleared the code or removed this editor.
-		ui.Current().Post(func() {
-			if st.root.Valid() && st.value.Peek() == next {
-				st.onComplete(next)
-			}
-		})
+		// Unlike native OnComplete, a slot edit is still inside OnChange.
+		ui.Current().Post(func() { st.deliver(next) })
 	}
 }
 

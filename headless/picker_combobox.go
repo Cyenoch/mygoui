@@ -103,7 +103,11 @@ func Combobox[T comparable](
 	last := selected.Peek()
 	ui.Effect(func() {
 		val := selected.Get()
-		cb.ps.changes.Get()
+		// Bound strings already carry their labels. Row registration must
+		// not overwrite a dismissed draft before the editor loses focus.
+		if cb.ps.visible == nil {
+			cb.ps.changes.Get()
+		}
 		var zero T
 		if cb.equal(val, zero) {
 			cb.selectedLabel.Set("")
@@ -259,27 +263,17 @@ func (cb *ComboboxParts[T]) Trigger(label string) ui.Element { return cb.ps.Trig
 
 // Clear returns an unstyled button that clears the selected value(s) and query.
 func (cb *ComboboxParts[T]) Clear(label string, zero ...T) ui.Element {
-	btn := ui.ButtonBase().Label(label).Disabled(cb.opts.Disabled || cb.opts.ReadOnly)
-	var z T
-	if len(zero) > 0 {
-		z = zero[0]
-	}
-	btn.OnClick(func() {
-		if cb.opts.Disabled || cb.opts.ReadOnly {
-			return
-		}
+	return cb.ps.clearButton(label, func() {
 		if cb.many != nil {
 			cb.many.Set(nil)
-		} else if cb.selected != nil {
-			cb.selected.Set(z)
+			return
 		}
-		cb.ps.baseQuery.Set("")
-		cb.ps.setTextQuiet("", 0, 0)
-		cb.ps.closeInternal()
-		cb.Input.SetChanged()
-		btn.SetChanged()
+		var z T
+		if len(zero) > 0 {
+			z = zero[0]
+		}
+		cb.selected.Set(z)
 	})
-	return btn
 }
 
 // Value renders the formatted selected value or placeholder text.

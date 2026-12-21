@@ -109,7 +109,6 @@ var (
 		style.RGB(0, 0, 0).Alpha(.56),
 	))
 	dialogBackdrop = style.Of(scrim, style.Padding(16), style.When(compactWindow, style.Padding(8)))
-	sheetBackdrop  = style.Of(scrim, style.Align(style.Center), style.Justify(style.End))
 
 	popupFace = style.Of(
 		popupMotion,
@@ -142,31 +141,31 @@ func overlaySurfaceColors(t Tokens) style.Attr {
 	)
 }
 
-func drawerFaces(side DrawerSide) (backdropFace, panelFace style.Attr) {
+func drawerFace(side DrawerSide) (headless.SwipeDirection, style.Alignment, style.Attr) {
 	switch side {
 	case DrawerLeft:
-		return style.Of(scrim, style.Align(style.Start), style.Justify(style.Center)),
+		return headless.SwipeLeft, style.Center,
 			style.Of(modalFace, style.Width(360), style.Height(style.Fill),
 				style.Radius(0, drawerCornerRadius, drawerCornerRadius, 0), style.BorderWidth(1, 1, 1, 0),
 				style.Padding(20), style.Gap(12),
 				style.Enter(style.TranslatePercent(-100, 0), style.Opacity(0)),
 				style.Exit(style.TranslatePercent(-100, 0), style.Opacity(0)))
 	case DrawerTop:
-		return style.Of(scrim, style.Align(style.Stretch), style.Justify(style.Start)),
+		return headless.SwipeUp, style.Stretch,
 			style.Of(modalFace, style.Width(style.Fill), style.MaxHeight(420),
 				style.Radius(0, 0, drawerCornerRadius, drawerCornerRadius), style.BorderWidth(0, 0, 1, 0),
 				style.Padding(20), style.Gap(12),
 				style.Enter(style.TranslatePercent(0, -100), style.Opacity(0)),
 				style.Exit(style.TranslatePercent(0, -100), style.Opacity(0)))
 	case DrawerBottom:
-		return style.Of(scrim, style.Align(style.Stretch), style.Justify(style.End)),
+		return headless.SwipeDown, style.Stretch,
 			style.Of(modalFace, style.Width(style.Fill), style.MaxHeight(420),
 				style.Radius(drawerCornerRadius, drawerCornerRadius, 0, 0), style.BorderWidth(1, 0, 0, 0),
 				style.Padding(20), style.Gap(12),
 				style.Enter(style.TranslatePercent(0, 100), style.Opacity(0)),
 				style.Exit(style.TranslatePercent(0, 100), style.Opacity(0)))
 	default:
-		return style.Of(scrim, style.Align(style.End), style.Justify(style.Center)),
+		return headless.SwipeRight, style.Center,
 			style.Of(modalFace, style.Width(360), style.Height(style.Fill),
 				style.Radius(drawerCornerRadius, 0, 0, drawerCornerRadius), style.BorderWidth(1, 0, 1, 1),
 				style.Padding(20), style.Gap(12),
@@ -175,7 +174,13 @@ func drawerFaces(side DrawerSide) (backdropFace, panelFace style.Attr) {
 	}
 }
 
-func renderModalCloseButton(dialog headless.DialogParts, options ModalOptions, pill bool, tokens func() Tokens) {
+type modalParts interface {
+	Portal(func(backdrop, panel ui.Element))
+	Close(string) ui.Element
+	Description(string) ui.Element
+}
+
+func renderModalCloseButton(dialog modalParts, options ModalOptions, pill bool, tokens func() Tokens) {
 	if options.HideClose {
 		return
 	}
@@ -221,7 +226,7 @@ func renderSheetGrabber(tokens func() Tokens) {
 	})
 }
 
-func renderStructuredModalBody(dialog headless.DialogParts, options ModalOptions, isSheet bool, tokens func() Tokens, content func()) {
+func renderStructuredModalBody(dialog modalParts, options ModalOptions, isSheet bool, tokens func() Tokens, content func()) {
 	structured := options.Title != "" || options.Description != "" || options.Footer != nil
 	if !structured {
 		if isSheet {
@@ -279,7 +284,7 @@ func renderStructuredModalBody(dialog headless.DialogParts, options ModalOptions
 	}
 }
 
-func modal(open *ui.Signal[bool], options ModalOptions, backdropFace, panelFace style.Attr, isSheet bool, setupPanel func(ui.Element), content func()) {
+func modal(dialog modalParts, options ModalOptions, backdropFace, panelFace style.Attr, isSheet bool, content func()) {
 	tokens := CurrentTokens()
 	structured := options.Title != "" || options.Description != "" || options.Footer != nil
 	if structured {
@@ -287,7 +292,6 @@ func modal(open *ui.Signal[bool], options ModalOptions, backdropFace, panelFace 
 	} else if isSheet {
 		panelFace = style.Of(panelFace, style.Padding(0, 20, 20, 20))
 	}
-	dialog := headless.Dialog(open)
 	dialog.Portal(func(backdrop, panel ui.Element) {
 		backdrop.Style(backdropFace).Style(options.BackdropStyle...)
 		panel.BaseStyle(panelFace).Style(style.Dynamic(func() style.Attr {
@@ -295,9 +299,6 @@ func modal(open *ui.Signal[bool], options ModalOptions, backdropFace, panelFace 
 		}))
 		if !structured {
 			panel.Style(style.When(compactWindow, style.Padding(12, 12, 16, 12)))
-		}
-		if setupPanel != nil {
-			setupPanel(panel)
 		}
 		a11yLabel := options.Label
 		if a11yLabel == "" {
@@ -309,43 +310,24 @@ func modal(open *ui.Signal[bool], options ModalOptions, backdropFace, panelFace 
 }
 
 func Dialog(open *ui.Signal[bool], options ModalOptions, content func()) {
-	modal(open, options, dialogBackdrop, dialogFace, false, nil, content)
+	modal(headless.Dialog(open), options, dialogBackdrop, dialogFace, false, content)
 }
 
 func Sheet(open *ui.Signal[bool], options ModalOptions, content func()) {
-	modal(open, options, sheetBackdrop, sheetFace, true, func(panel ui.Element) {
-		dragOffset := ui.NewSignal(ui.Point{})
-		dismissed := false
-		panel.Draggable(dragOffset, ui.DraggableOptions{
-			Axis:      style.Vertical,
-			Bounds:    &ui.Rect{H: 1000},
-			Animation: defaults.Spring.Snappy,
-			Snap: func(projected ui.Point) ui.Point {
-				h := panel.Bounds().H
-				if h <= 0 {
-					h = 320
-				}
-				if projected.Y >= max(float32(72), h*0.28) {
-					dismissed = true
-					return ui.Point{Y: h + 32}
-				}
-				dismissed = false
-				return ui.Point{}
-			},
-			OnSettle: func(ui.Point) {
-				if dismissed {
-					dismissed = false
-					open.Set(false)
-					dragOffset.Set(ui.Point{})
-				}
-			},
-		})
-	}, content)
+	sheet := headless.Drawer(open, headless.DrawerOptions{
+		SwipeDirection: headless.SwipeDown,
+		SwipeDismiss: &headless.SwipeDismissOptions{
+			Fraction: .28, MinDistance: 72, Overshoot: 32,
+			Bounds: &ui.Rect{H: 1000}, Animation: defaults.Spring.Snappy,
+		},
+	})
+	modal(sheet, options, style.Of(scrim, sheet.Dock(style.Center)), sheetFace, true, content)
 }
 
 func Drawer(open *ui.Signal[bool], options ModalOptions, content func()) {
-	backdropFace, panelFace := drawerFaces(options.Side)
-	modal(open, options, backdropFace, panelFace, false, nil, content)
+	direction, cross, panelFace := drawerFace(options.Side)
+	drawer := headless.Drawer(open, headless.DrawerOptions{SwipeDirection: direction, DisableSwipe: true})
+	modal(drawer, options, style.Of(scrim, drawer.Dock(cross)), panelFace, false, content)
 }
 
 func destructiveButtonFace(t Tokens) style.Attr {
@@ -384,12 +366,12 @@ func AlertDialog[Title, Message ui.StringValue](open *ui.Signal[bool], title Tit
 			def = i
 		}
 	}
-	// Dialog uses MyGo's refusable Escape dismissal and synchronized backdrop fade.
-	headless.Dialog(open).Portal(func(backdrop, panel ui.Element) {
-		backdrop.Style(dialogBackdrop).OnPointer(func(ui.PointerEvent) {})
+	alert := headless.AlertDialog(open)
+	alert.Portal(func(backdrop, panel ui.Element) {
+		backdrop.Style(dialogBackdrop)
 		panel.BaseStyle(alertPanelFace).Style(style.When(compactWindow, style.Padding(14))).
 			Style(style.Dynamic(func() style.Attr { return overlaySurfaceColors(tokens()) })).
-			Role(ui.RoleAlertDialog).Label(title).Description(message)
+			Label(title).Description(message)
 
 		if def < 0 && len(buttons) > 0 {
 			panel.TabStop(false).FocusRing(false)
@@ -431,12 +413,7 @@ func AlertDialog[Title, Message ui.StringValue](open *ui.Signal[bool], title Tit
 				default:
 					el = Button(b.Label, ButtonOptions{Variant: Secondary, Size: Small})
 				}
-				el.Style(style.MaxWidth(style.Fill)).OnClick(func() {
-					open.Set(false)
-					if b.OnClick != nil {
-						b.OnClick()
-					}
-				})
+				alert.Action(el, b.OnClick).Style(style.MaxWidth(style.Fill))
 				if i == def {
 					el.AutoFocus()
 				}

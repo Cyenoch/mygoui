@@ -7,8 +7,8 @@ import (
 
 func TestCatalogDocsIntegrityAcrossAllEntries(t *testing.T) {
 	cat := buildCatalog()
-	if len(cat.AllPages) != 113 {
-		t.Fatalf("expected 113 components, got %d", len(cat.AllPages))
+	if len(cat.AllPages) != 121 {
+		t.Fatalf("expected 121 components, got %d", len(cat.AllPages))
 	}
 	if len(cat.AllBlocks) != 22 {
 		t.Fatalf("expected 22 blocks, got %d", len(cat.AllBlocks))

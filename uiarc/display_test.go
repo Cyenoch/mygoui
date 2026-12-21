@@ -248,3 +248,14 @@ func BenchmarkRetainedBadge(bench *testing.B) {
 		tester.Frame()
 	}
 }
+
+func TestSeparatorFollowsRowDirection(t *testing.T) {
+	tt := ui.NewTester(func() {
+		ui.Row().Style(style.Height(40)).Children(func() { kit.Separator() })
+	}, 160, 80)
+	checkRetained(t, tt)
+	node, ok := tt.AccessByRole(ui.RoleSeparator, "")
+	if !ok || !node.Vertical || node.Horizontal {
+		t.Fatalf("vertical separator: %+v", node)
+	}
+}

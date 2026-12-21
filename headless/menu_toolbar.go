@@ -92,6 +92,22 @@ type ToolbarGroupParts struct {
 	disabled bool
 }
 
+// OverflowToolbar uses MyGo's horizontal toolbar layout. Its children must be
+// built in content so MyGo can transfer hidden actions to the More menu.
+// Use Toolbar for a custom layout, vertical navigation or wrapping focus.
+func OverflowToolbar(label string, content func()) ui.Element {
+	root := ui.Toolbar(func() {
+		if content != nil {
+			content()
+		}
+	})
+	return toolbarRoot(root, label, ui.Horizontal).BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center))
+}
+
+func toolbarRoot(root ui.Element, label string, axis ui.Orientation) ui.Element {
+	return root.Role(ui.RoleToolbar).Orientation(axis).Label(label).FocusGroup(axis)
+}
+
 // Toolbar returns an unstyled toolbar container using MyGo's FocusGroup.
 // Toolbar keeps Tab entry on the last focused control (or the first control),
 // never jumping directly to a pressed toggle.
@@ -113,9 +129,8 @@ func Toolbar(label string, opts ...ToolbarOptions) *ToolbarParts {
 	} else {
 		root = ui.Row()
 	}
-	root.Role(ui.RoleToolbar).Orientation(axis).Label(label).FocusGroup(axis)
 	tb := &ToolbarParts{
-		Root:     root,
+		Root:     toolbarRoot(root, label, axis),
 		axis:     axis,
 		disabled: o.Disabled,
 	}

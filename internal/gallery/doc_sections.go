@@ -159,7 +159,11 @@ func renderAPITableSection(page *docPage, tokens func() kit.Tokens) {
 								Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
 						} else {
 							ui.Show(narrow, func() {
-								ui.Text("Default: " + defVal).BaseStyle(s.FontSize(12)).Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
+								label := "Default: " + defVal
+								if defVal == "required" || defVal == "optional" {
+									label = defVal
+								}
+								ui.Text(label).BaseStyle(s.FontSize(12)).Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
 							}, func() { renderMonoPill(defVal, true, tokens) })
 						}
 					})
@@ -416,8 +420,8 @@ func renderRelatedSection(state *galleryState, relatedIDs []string, tokens func(
 			for _, item := range targets {
 				tSec, tPage := item.section, item.page
 				kindLabel := tPage.Kind
-				if kindLabel == "" {
-					kindLabel = "Component"
+				if tSec == "Components" && state.activeSection.Peek() == "Headless" {
+					kindLabel = "UIArc"
 				}
 				ui.ButtonBase().Role(ui.RoleButton).Label("Open "+tPage.Title+" "+kindLabel).
 					BaseStyle(

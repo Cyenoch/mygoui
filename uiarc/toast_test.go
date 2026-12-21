@@ -291,6 +291,44 @@ func TestToastSwipeToDismissAndTopPosition(test *testing.T) {
 	}
 }
 
+func TestToastSwipeUsesCardWidthAndWaitsForSettle(test *testing.T) {
+	var window *ui.Context
+	closed := 0
+	tester := ui.NewTesterWith(func() {
+		window = ui.Current()
+		kit.ToastStack(kit.ToastOptions{})
+	}, 640, 480, ui.TesterOptions{ReduceMotion: false})
+	checkRetained(test, tester)
+	window.AddToast(ui.Toast{Title: "Saved", Timeout: -1, OnClose: func() { closed++ }})
+	tester.Advance(time.Second)
+	status, ok := tester.AccessByRole(ui.RoleStatus, "Saved")
+	if !ok || status.Bounds.W != 380 {
+		test.Fatalf("expected a 380 DIP toast, got %v", status.Bounds)
+	}
+	start := status.Bounds.Center()
+	// 28% of the card width is 106.4 DIPs. Hold before release to remove velocity.
+	drag := func(dx float32) {
+		end := ui.Point{X: start.X + dx, Y: start.Y}
+		tester.Press(start, 0)
+		tester.MoveTo(end)
+		tester.Advance(200 * time.Millisecond)
+		tester.Release(end)
+	}
+	drag(106)
+	tester.Advance(time.Second)
+	if closed != 0 || !tester.HasExactText("Saved") {
+		test.Fatal("toast closed below threshold")
+	}
+	drag(-107)
+	if closed != 0 {
+		test.Fatal("toast closed before settling")
+	}
+	tester.Advance(time.Second)
+	if closed != 1 || tester.HasExactText("Saved") {
+		test.Fatalf("expected one dismissal after settling, got %d", closed)
+	}
+}
+
 func TestToastNarrowViewportSwipeLeft(test *testing.T) {
 	var window *ui.Context
 	closed := 0

@@ -56,16 +56,28 @@ func (p PasswordFieldParts) Group() ui.Element {
 // Input returns the unstyled password input, masked while revealed is false.
 // Autofill switches to AutofillNone while revealed.
 func (p PasswordFieldParts) Input() *ui.TextInputElement {
-	in := ui.TextInputBase(p.value).Password(func() bool { return !p.revealed.Get() })
+	in := p.InputWithAutofill(p.hiddenAutofill())
 	ui.Effect(func() {
-		if p.revealed.Get() {
+		if p.Revealed() {
 			in.Autofill(ui.AutofillNone)
-		} else if p.newPassword {
-			in.Autofill(ui.AutofillNewPassword)
 		} else {
-			in.Autofill(ui.AutofillPassword)
+			in.Autofill(p.hiddenAutofill())
 		}
 	})
+	return in
+}
+
+func (p PasswordFieldParts) hiddenAutofill() ui.AutofillKind {
+	if p.newPassword {
+		return ui.AutofillNewPassword
+	}
+	return ui.AutofillPassword
+}
+
+// InputWithAutofill sets the initial hint once. Visibility changes preserve
+// any later Autofill override on the returned editor.
+func (p PasswordFieldParts) InputWithAutofill(kind ui.AutofillKind) *ui.TextInputElement {
+	in := Input(p.value).Password(func() bool { return !p.Revealed() }).Autofill(kind)
 	p.st.input = in.Element
 	if p.st.toggle.Valid() {
 		p.st.toggle.Controls(in.Element)
@@ -76,7 +88,7 @@ func (p PasswordFieldParts) Input() *ui.TextInputElement {
 // Toggle returns an unstyled toggle button controlling password visibility,
 // linked to Input via Controls regardless of construction order.
 func (p PasswordFieldParts) Toggle(label string) ui.Element {
-	btn := ui.ToggleBase(p.revealed).Label(label)
+	btn := Toggle(p.revealed, label)
 	p.st.toggle = btn
 	if p.st.input.Valid() {
 		btn.Controls(p.st.input)

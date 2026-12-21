@@ -49,6 +49,7 @@ type NavigationMenuParts[K comparable] struct {
 
 type navMenuEntry struct {
 	trigger     ui.Element
+	disabled    bool
 	panel       ui.Element
 	links       []ui.Element
 	open        *ui.Signal[bool]
@@ -109,7 +110,8 @@ func NavigationMenu[K comparable](active *ui.Signal[K], label string, opts ...Na
 
 	if delay > 0 {
 		nm.openDebouncer = pace.UseDebouncer(func(val K) {
-			if nm.hasTrigHover && nm.hoveredTrigger == val {
+			e := nm.entries[val]
+			if e != nil && e.trigger.Valid() && !e.disabled && nm.hasTrigHover && nm.hoveredTrigger == val {
 				nm.active.Set(val)
 			}
 		}, pace.DebounceOptions{Wait: delay})
@@ -146,19 +148,15 @@ func (nm *NavigationMenuParts[K]) entryFor(value K) *navMenuEntry {
 	nm.entries[value] = e
 	ui.OnCleanup(func() {
 		delete(nm.entries, value)
-		if nm.hasTrigHover && nm.hoveredTrigger == value {
-			nm.hasTrigHover = false
-			if nm.openDebouncer != nil {
-				nm.openDebouncer.Cancel()
-			}
-		}
-		if nm.active.Peek() == value {
-			nm.Close()
-		}
+		nm.deactivateTrigger(value)
 	})
 
 	var zero K
 	ui.Watch(func() bool { return nm.active.Get() == value }, func(on, _ bool) {
+		if on && e.disabled {
+			nm.Close()
+			return
+		}
 		e.open.Set(on)
 	})
 	ui.Watch(e.open.Get, func(on, prev bool) {
@@ -167,6 +165,18 @@ func (nm *NavigationMenuParts[K]) entryFor(value K) *navMenuEntry {
 		}
 	})
 	return e
+}
+
+func (nm *NavigationMenuParts[K]) deactivateTrigger(value K) {
+	if nm.hasTrigHover && nm.hoveredTrigger == value {
+		nm.hasTrigHover = false
+		if nm.openDebouncer != nil {
+			nm.openDebouncer.Cancel()
+		}
+	}
+	if nm.active.Peek() == value {
+		nm.Close()
+	}
 }
 
 func (nm *NavigationMenuParts[K]) cancelTimers() {
@@ -231,7 +241,7 @@ func (nm *NavigationMenuParts[K]) Item(el ui.Element) ui.Element {
 // Click/Enter/Space toggles its content; hover opens after Delay and switches
 // immediately while another item is open. Down (horizontal) or Right (vertical)
 // moves focus into the open Content panel.
-func (nm *NavigationMenuParts[K]) Trigger(value K, label string) ui.Element {
+func (nm *NavigationMenuParts[K]) Trigger(value K, label string) MenuTrigger {
 	var zero K
 	e := nm.entryFor(value)
 	el := ui.ButtonBase().Label(label).HasPopup(ui.PopupMenu)
@@ -248,13 +258,14 @@ func (nm *NavigationMenuParts[K]) Trigger(value K, label string) ui.Element {
 	})
 	el.OnHover(func(in bool) {
 		if in {
+			if e.disabled {
+				return
+			}
 			nm.hasTrigHover = true
 			nm.hoveredTrigger = value
 			nm.scheduleOpen(value)
-		} else {
-			if nm.hasTrigHover && nm.hoveredTrigger == value {
-				nm.hasTrigHover = false
-			}
+		} else if nm.hasTrigHover && nm.hoveredTrigger == value {
+			nm.hasTrigHover = false
 			nm.scheduleClose(value)
 		}
 	})
@@ -286,7 +297,17 @@ func (nm *NavigationMenuParts[K]) Trigger(value K, label string) ui.Element {
 		}
 		return false
 	})
-	return el
+	return MenuTrigger{
+		Element: el,
+		setDisabled: func(disabled bool) {
+			e.disabled = disabled
+			el.Disabled(disabled)
+			if disabled {
+				e.focusOnOpen = false
+				nm.deactivateTrigger(value)
+			}
+		},
+	}
 }
 
 // Content renders the positioned popup panel for value while active holds value.

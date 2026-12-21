@@ -5,12 +5,55 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// FieldBehavior connects blur and validation to either a native field or
+// individually composed parts. Its zero value has no validation.
+type FieldBehavior struct {
+	Blur    func()
+	Error   func() string
+	binding form.FieldBinding
+}
+
+// ModelField connects validation and first-error focus to a MyGoStack field.
+func ModelField[T any](model *form.Field[T]) FieldBehavior {
+	if model == nil {
+		panic("headless.Field: nil *form.Field")
+	}
+	return FieldBehavior{Blur: model.Blur, Error: model.Error, binding: model}
+}
+
+// Invalid follows the currently visible validation message.
+func (b FieldBehavior) Invalid() bool { return b.Error != nil && b.Error() != "" }
+
+func (b FieldBehavior) bind(target ui.Element) {
+	if b.binding == nil {
+		return
+	}
+	if target.Valid() {
+		form.BindField(b.binding, target)
+	} else {
+		form.BindField(b.binding)
+	}
+}
+
+// Attach connects a native field after MyGo resolves the control built by
+// its children. FieldElement.Error already links the message and invalid state.
+func (b FieldBehavior) Attach(field *ui.FieldElement) {
+	if b.Blur != nil {
+		field.OnFocusLeave(b.Blur)
+	}
+	if b.Error != nil {
+		field.Error(b.Error)
+	}
+	b.bind(field.Control())
+}
+
 // FieldParts groups an unstyled field container with its label, control link,
 // description, and validation error message, backed by a *form.Field[T].
 type FieldParts[T any] struct {
-	Root  ui.Element
-	model *form.Field[T]
-	st    *fieldState
+	Root     ui.Element
+	model    *form.Field[T]
+	st       *fieldState
+	behavior FieldBehavior
 }
 
 type fieldState struct {
@@ -25,14 +68,13 @@ type fieldState struct {
 // control element to link label, descriptions, error message, invalid state,
 // and form.BindField regardless of part construction order.
 func Field[T any](model *form.Field[T]) FieldParts[T] {
-	if model == nil {
-		panic("headless.Field: nil *form.Field")
-	}
-	root := ui.Column().OnFocusLeave(model.Blur)
+	behavior := ModelField(model)
+	root := ui.Column().OnFocusLeave(behavior.Blur)
 	return FieldParts[T]{
-		Root:  root,
-		model: model,
-		st:    &fieldState{},
+		Root:     root,
+		behavior: behavior,
+		model:    model,
+		st:       &fieldState{},
 	}
 }
 
@@ -64,8 +106,7 @@ func (f FieldParts[T]) Control(el ui.Element, focus ...ui.Element) ui.Element {
 		target = focus[0]
 	}
 	st.control = target
-	m := f.model
-	target.Invalid(func() bool { return m.Error() != "" })
+	target.Invalid(f.Invalid)
 	if st.label.Valid() {
 		target.LabelledBy(st.label)
 	}
@@ -77,7 +118,7 @@ func (f FieldParts[T]) Control(el ui.Element, focus ...ui.Element) ui.Element {
 	if st.errEl.Valid() {
 		target.ErrorMessage(st.errEl)
 	}
-	form.BindField(m, target)
+	f.behavior.bind(target)
 	return el
 }
 
@@ -110,7 +151,7 @@ func (f FieldParts[T]) Error() ui.Element {
 func (f FieldParts[T]) Status() form.FieldStatus { return f.model.Status() }
 
 // Invalid reports whether the field currently has a non-empty error reactively.
-func (f FieldParts[T]) Invalid() bool { return f.model.Error() != "" }
+func (f FieldParts[T]) Invalid() bool { return f.behavior.Invalid() }
 
 // Valid reports whether the field has passed validation reactively.
 func (f FieldParts[T]) Valid() bool { return f.model.Phase() == form.FieldValid }

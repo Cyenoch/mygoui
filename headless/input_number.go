@@ -38,6 +38,12 @@ type NumberFieldOptions struct {
 	// OnCommit runs when a value is committed: on blur or Enter after typing, on button
 	// or keyboard or wheel stepping, or at the end of a scrub gesture.
 	OnCommit func(float64)
+	// NumberInputMode follows MyGo NumberInput: use step's decimal places,
+	// revert rejected drafts on blur, step only with plain Up/Down, and
+	// keep focus in the editor when pressing the step buttons. Mounting
+	// Input or replacing its text from the model also applies the displayed
+	// precision to the value, without issuing a user commit.
+	NumberInputMode bool
 }
 
 // NumberFieldParts groups unstyled parts for a numeric stepper input.
@@ -47,21 +53,24 @@ type NumberFieldParts struct {
 }
 
 type numberFieldState struct {
-	value     *ui.Signal[float64]
-	readOnly  *ui.Signal[bool]
-	scrubbing *ui.Signal[bool]
-	lo, hi    float64
-	step      float64
-	small     float64
-	large     float64
-	decimals  int
-	snap      bool
-	allowOOR  bool
-	wheel     bool
-	format    func(float64) string
-	parse     func(string) (float64, error)
-	onCommit  func(float64)
-	editor    *numberEditor
+	value       *ui.Signal[float64]
+	readOnly    *ui.Signal[bool]
+	scrubbing   *ui.Signal[bool]
+	lo, hi      float64
+	bottom, top float64
+	fixed       bool
+	scale       float64
+	step        float64
+	small       float64
+	large       float64
+	decimals    int
+	snap        bool
+	allowOOR    bool
+	wheel       bool
+	format      func(float64) string
+	parse       func(string) (float64, error)
+	onCommit    func(float64)
+	editor      *numberEditor
 }
 
 // The text draft belongs to the mounted input, which can disappear while
@@ -92,6 +101,22 @@ func NumberField(value *ui.Signal[float64], lo, hi, step float64, opts ...Number
 	}
 	decimals := stepDecimals(step)
 	p := math.Pow10(decimals)
+	bottom, top := lo, hi
+	if o.NumberInputMode {
+		bottom, top = math.Round(lo*p)/p, math.Round(hi*p)/p
+		if bottom < lo {
+			bottom = math.Ceil(lo*p) / p
+		}
+		if top > hi {
+			top = math.Floor(hi*p) / p
+		}
+		// No value fits at the step's precision. Keep the exact interval
+		// and use FormatFloat's shortest round-tripping representation.
+		if bottom > top {
+			bottom, top = lo, hi
+			decimals = -1
+		}
+	}
 	small := o.SmallStep
 	if small <= 0 {
 		small = step / 10
@@ -103,7 +128,7 @@ func NumberField(value *ui.Signal[float64], lo, hi, step float64, opts ...Number
 	format := o.Format
 	if format == nil {
 		format = func(v float64) string {
-			if math.Round(v*p)/p == v {
+			if o.NumberInputMode || math.Round(v*p)/p == v {
 				return strconv.FormatFloat(v, 'f', decimals, 64)
 			}
 			return strconv.FormatFloat(v, 'f', -1, 64)
@@ -125,6 +150,10 @@ func NumberField(value *ui.Signal[float64], lo, hi, step float64, opts ...Number
 		scrubbing: scrubbing,
 		lo:        lo,
 		hi:        hi,
+		bottom:    bottom,
+		top:       top,
+		scale:     p,
+		fixed:     o.NumberInputMode,
 		step:      step,
 		small:     small,
 		large:     large,
@@ -136,10 +165,15 @@ func NumberField(value *ui.Signal[float64], lo, hi, step float64, opts ...Number
 		parse:     parse,
 		onCommit:  o.OnCommit,
 	}
-	return NumberFieldParts{
-		Root: ui.Column(),
-		st:   st,
+	return NumberFieldParts{Root: ui.Column(), st: st}
+}
+
+func (st *numberFieldState) fit(v float64) float64 {
+	v = st.clamp(v)
+	if !st.fixed || st.decimals < 0 {
+		return v
 	}
+	return max(st.bottom, min(st.top, math.Round(v*st.scale)/st.scale))
 }
 
 func stepDecimals(step float64) int {
@@ -173,6 +207,9 @@ func (st *numberFieldState) stepped(delta, by float64) float64 {
 		}
 		v = base + math.Round((v-base)/by)*by
 		precision = stepDecimals(base)
+	}
+	if st.fixed {
+		return st.fit(v)
 	}
 	// Remove decimal addition noise before clamping. A boundary may have
 	// more fractional digits than any of the step sizes.
@@ -218,13 +255,48 @@ func (st *numberFieldState) jumpTo(next float64) {
 	}
 }
 
-func (st *numberFieldState) parseText(text string) (float64, bool) {
+func (st *numberFieldState) parseText(text string, settling bool) (float64, bool) {
 	raw := strings.TrimSpace(text)
 	if raw == "" {
 		return 0, false
 	}
 	v, err := st.parse(raw)
-	return v, err == nil && !math.IsNaN(v) && !math.IsInf(v, 0)
+	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
+		return 0, false
+	}
+	if st.allowOOR {
+		if st.fixed && st.decimals >= 0 {
+			v = math.Round(v*st.scale) / st.scale
+		}
+		return v, true
+	}
+	// Only the default mode clamps a rejected draft when editing ends.
+	if v != st.clamp(v) && (!settling || st.fixed) {
+		return 0, false
+	}
+	return st.fit(v), true
+}
+
+func (st *numberFieldState) stepKey(key ui.Key, by float64) bool {
+	switch key {
+	case ui.KeyUp, ui.KeyRight:
+		st.stepBy(by, by)
+	case ui.KeyDown, ui.KeyLeft:
+		st.stepBy(-by, by)
+	case ui.KeyHome:
+		if math.IsInf(st.lo, 0) {
+			return false
+		}
+		st.jumpTo(st.fit(st.lo))
+	case ui.KeyEnd:
+		if math.IsInf(st.hi, 0) {
+			return false
+		}
+		st.jumpTo(st.fit(st.hi))
+	default:
+		return false
+	}
+	return true
 }
 
 // Group returns an unstyled horizontal group container for Input and steppers.
@@ -255,11 +327,8 @@ func (n NumberFieldParts) Input() *ui.TextInputElement {
 			return
 		}
 		next := st.value.Peek()
-		if v, ok := st.parseText(ed.text.Peek()); ok {
+		if v, ok := st.parseText(ed.text.Peek(), true); ok {
 			next = v
-			if !st.allowOOR {
-				next = st.clamp(v)
-			}
 			st.value.Set(next)
 		}
 		st.display(next)
@@ -277,12 +346,16 @@ func (n NumberFieldParts) Input() *ui.TextInputElement {
 		if st.peekReadOnly() {
 			return false
 		}
-		switch k.Key {
-		case ui.KeyEnter:
+		if k.Key == ui.KeyEnter {
 			if k.Mods&^ui.Shift == 0 {
 				settle()
 			}
 			return false // Let the editor run the caller's OnSubmit.
+		}
+		if st.fixed && (k.Mods != 0 || (k.Key != ui.KeyUp && k.Key != ui.KeyDown)) {
+			return false
+		}
+		switch k.Key {
 		case ui.KeyUp, ui.KeyDown:
 			by := st.step
 			switch {
@@ -291,22 +364,9 @@ func (n NumberFieldParts) Input() *ui.TextInputElement {
 			case k.Mods&ui.Shift != 0:
 				by = st.large
 			}
-			delta := by
-			if k.Key == ui.KeyDown {
-				delta = -by
-			}
-			st.stepBy(delta, by)
-			return true
-		case ui.KeyHome:
-			if !math.IsInf(st.lo, 0) {
-				st.jumpTo(st.lo)
-				return true
-			}
-		case ui.KeyEnd:
-			if !math.IsInf(st.hi, 0) {
-				st.jumpTo(st.hi)
-				return true
-			}
+			return st.stepKey(k.Key, by)
+		case ui.KeyHome, ui.KeyEnd:
+			return st.stepKey(k.Key, st.step)
 		}
 		return false
 	})
@@ -323,15 +383,18 @@ func (n NumberFieldParts) Input() *ui.TextInputElement {
 			return true
 		})
 	}
+	applyDraft := func(raw string) {
+		if v, ok := st.parseText(raw, false); ok {
+			ed.shown = v
+			st.value.Set(v)
+		}
+	}
 	in.OnChange(func() {
 		if ed.notifying {
 			return
 		}
 		ed.dirty = true
-		if v, ok := st.parseText(ed.text.Peek()); ok && (st.allowOOR || v == st.clamp(v)) {
-			ed.shown = v
-			st.value.Set(v)
-		}
+		applyDraft(ed.text.Peek())
 	})
 	in.OnFocus(func(focused bool) {
 		if !focused {
@@ -342,17 +405,51 @@ func (n NumberFieldParts) Input() *ui.TextInputElement {
 		if v != ed.shown {
 			st.display(v)
 		}
+		// Different model values can produce identical text. Apply its
+		// precision on mount and replacement, even when text.Set is a no-op.
+		if st.fixed && !ed.dirty && !st.peekReadOnly() {
+			applyDraft(ed.text.Peek())
+		}
 	})
 	return in
+}
+
+// Draft reads the mounted input's live text, including incomplete edits.
+// Bind it after building Input, for example to measure the text.
+func (n NumberFieldParts) Draft() string {
+	if ed := n.st.editor; ed != nil {
+		return ed.text.Get()
+	}
+	return n.st.format(n.st.value.Get())
+}
+
+// Stepper makes Root a single focusable stepper for use without Input.
+func (n NumberFieldParts) Stepper() ui.Element {
+	st := n.st
+	el := n.Root.Focusable().Role(ui.RoleStepper).Range(st.lo, st.hi, st.value.Get).Step(st.step)
+	el.OnKey(func(k ui.KeyEvent) bool {
+		if k.Mods != 0 || st.peekReadOnly() {
+			return false
+		}
+		return st.stepKey(logicalKey(el, k.Key), st.step)
+	})
+	return el
+}
+
+func (n NumberFieldParts) button() ui.Element {
+	if n.st.fixed {
+		return ui.Box().KeepFocus().Role(ui.RoleButton)
+	}
+	return ui.ButtonBase()
 }
 
 // Decrement returns an unstyled stepper button that decreases value by step.
 func (n NumberFieldParts) Decrement() ui.Element {
 	st := n.st
-	return ui.ButtonBase().
+	return n.button().
 		Label("Decrease").
 		Disabled(func() bool {
-			return st.isReadOnly() || st.value.Get() <= st.lo
+			return st.isReadOnly() || st.value.Get() <= st.bottom
 		}).
 		OnClick(func() { st.stepBy(-st.step, st.step) })
 }
@@ -360,10 +457,10 @@ func (n NumberFieldParts) Decrement() ui.Element {
 // Increment returns an unstyled stepper button that increases value by step.
 func (n NumberFieldParts) Increment() ui.Element {
 	st := n.st
-	return ui.ButtonBase().
+	return n.button().
 		Label("Increase").
 		Disabled(func() bool {
-			return st.isReadOnly() || st.value.Get() >= st.hi
+			return st.isReadOnly() || st.value.Get() >= st.top
 		}).
 		OnClick(func() { st.stepBy(st.step, st.step) })
 }

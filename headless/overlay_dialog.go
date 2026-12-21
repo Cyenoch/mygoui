@@ -205,16 +205,32 @@ func (d DialogParts) Portal(fn func(backdrop, popup ui.Element)) {
 	st := d.state
 	// Default modal dialog with both dismissal paths reuses MyGo's ui.DialogBase.
 	if st.modal && !st.opts.DisablePointerDismissal && !st.opts.DisableEscapeDismissal {
-		target := st.open
-		if st.opts.OnOpenChange != nil {
-			target = refusableProxy(st.open, func(reason ChangeReason) bool {
-				return st.request(false, reason)
-			})
-		}
-		ui.DialogBase(target, st.content(fn))
+		st.modalPortal(fn)
 		return
 	}
 	renderOverlayDialog(st, fn)
+}
+
+// DialogBase keeps focus on a refused dismissal and derives the backdrop
+// transition from the final panel style, including Animate(nil).
+func (st *dialogState) modalPortal(fn func(backdrop, popup ui.Element)) {
+	target := st.open
+	if st.opts.OnOpenChange != nil {
+		target = refusableProxy(st.open, func(reason ChangeReason) bool {
+			if st.opts.DisablePointerDismissal {
+				reason = ReasonEscapeKey
+			}
+			return st.request(false, reason)
+		})
+	}
+	ui.DialogBase(target, st.content(func(backdrop, popup ui.Element) {
+		if st.opts.DisablePointerDismissal {
+			// A hit on the backdrop stays inside the layer in MyGo's pressOutside.
+			backdrop.OnPointer(func(ui.PointerEvent) {})
+		}
+		popup.Role(st.role)
+		fn(backdrop, popup)
+	}))
 }
 
 func renderOverlayDialog(st *dialogState, fn func(backdrop, popup ui.Element)) {
@@ -351,6 +367,16 @@ func (a AlertDialogParts) Trigger(label string) ui.Element { return a.state.trig
 // Close returns an unstyled button closing the alert dialog.
 func (a AlertDialogParts) Close(label string) ui.Element { return a.state.closeButton(label) }
 
+// Action binds a custom button to a close request. A canceled request
+// suppresses the action. The callback observes the closed signal.
+func (a AlertDialogParts) Action(button ui.Element, action func()) ui.Element {
+	return button.OnClick(func() {
+		if a.state.request(false, ReasonClosePress) && action != nil {
+			action()
+		}
+	})
+}
+
 // Title returns a heading element that labels the alert dialog popup.
 // Call it inside Portal's callback.
 func (a AlertDialogParts) Title(text string) ui.Element { return a.state.title(text) }
@@ -363,7 +389,11 @@ func (a AlertDialogParts) Description(text string) ui.Element { return a.state.d
 // layer while open is true. Clicking the backdrop blocks background input and
 // does not close the dialog.
 func (a AlertDialogParts) Portal(fn func(backdrop, popup ui.Element)) {
-	renderOverlayDialog(a.state, fn)
+	if a.state.opts.DisableEscapeDismissal {
+		renderOverlayDialog(a.state, fn)
+		return
+	}
+	a.state.modalPortal(fn)
 }
 
 // DrawerOptions configures a headless Drawer with swipe-to-dismiss gestures
@@ -390,6 +420,9 @@ type DrawerOptions struct {
 	DisableEscapeDismissal bool
 	// DisableSwipe disables drag/swipe-to-dismiss gestures on the popup.
 	DisableSwipe bool
+	// SwipeDismiss animates the popup to rest before requesting dismissal.
+	// DisableSwipe and SnapPoints take precedence.
+	SwipeDismiss *SwipeDismissOptions
 	// OnOpenChange observes and can cancel open/close requests.
 	OnOpenChange func(open bool, details *ChangeDetails)
 }
@@ -408,6 +441,7 @@ type drawerState struct {
 	seqSnap    bool
 	onSnap     func(index int, details *ChangeDetails)
 	noSwipe    bool
+	dismiss    *SwipeDismissOptions
 	drag       *swipeDrag
 }
 
@@ -444,6 +478,7 @@ func Drawer(open *ui.Signal[bool], options ...DrawerOptions) DrawerParts {
 		seqSnap:    opts.SnapToSequentialPoints,
 		onSnap:     opts.OnSnapPointChange,
 		noSwipe:    opts.DisableSwipe,
+		dismiss:    opts.SwipeDismiss,
 		drag:       newSwipeDrag(c, dir),
 	}
 	ui.Watch(open.Get, func(on, _ bool) {
@@ -512,6 +547,19 @@ func (d DrawerParts) SetOpen(open bool) bool { return d.state.request(open, Reas
 // SwipeDirection returns the configured dismissal swipe direction.
 func (d DrawerParts) SwipeDirection() SwipeDirection { return d.state.dir }
 
+// Dock positions the popup against the edge it swipes toward. Apply this
+// attribute to the backdrop. cross aligns the popup along that edge.
+func (d DrawerParts) Dock(cross s.Alignment) s.Attr {
+	edge := s.End
+	if d.state.dir.sign() < 0 {
+		edge = s.Start
+	}
+	if d.state.dir.axis() == s.Horizontal {
+		return s.Of(s.Align(edge), s.Justify(cross))
+	}
+	return s.Of(s.Align(cross), s.Justify(edge))
+}
+
 // SwipeOffset returns the live drag offset in DIPs along the swipe axis.
 func (d DrawerParts) SwipeOffset() *ui.Signal[float32] { return d.state.drag.offset }
 
@@ -568,25 +616,51 @@ func (d DrawerParts) SwipeArea(direction ...SwipeDirection) ui.Element {
 // No colors, scrims, shadows, or fixed dimensions are applied.
 func (d DrawerParts) Portal(fn func(backdrop, popup ui.Element)) {
 	st := d.state
-	st.portal(s.Of(), func(backdrop, popup ui.Element) {
-		popup.Style(s.Dynamic(func() s.Attr {
-			var base float32
-			if len(st.snapPoints) > 0 {
-				box := backdrop.Size().Get()
-				container := box.Height
-				if st.dir.axis() == s.Horizontal {
-					container = box.Width
-				}
-				base = st.restOffset(container, st.snapPoint.Get())
-			}
-			return st.dir.offsetAttr(base + st.drag.offset.Get())
-		}))
-		if !st.noSwipe {
-			st.configureDrag(backdrop, popup)
-			ui.OnCleanup(st.drag.stop)
-		}
+	render := func(backdrop, popup ui.Element) {
+		st.bindSwipe(backdrop, popup)
 		fn(backdrop, popup)
-	})
+	}
+	// DialogBase combines outside and Escape requests, so keep distinct
+	// dismissal reasons for observers using the overlay path.
+	if st.modal && !st.opts.DisableEscapeDismissal && st.opts.OnOpenChange == nil {
+		st.modalPortal(func(backdrop, popup ui.Element) {
+			// Restore the drawer's normal flow before applying user placement.
+			backdrop.Style(s.Align(s.Stretch), s.Justify(s.Start))
+			render(backdrop, popup)
+		})
+		return
+	}
+	st.portal(s.Of(), render)
+}
+
+func (st *drawerState) bindSwipe(backdrop, popup ui.Element) {
+	if len(st.snapPoints) == 0 {
+		if st.noSwipe {
+			return
+		}
+		if st.dismiss != nil {
+			st.drag.animateDismiss(popup, *st.dismiss, func() {
+				st.request(false, ReasonSwipe)
+			})
+			return
+		}
+	}
+	popup.Style(s.Dynamic(func() s.Attr {
+		var base float32
+		if len(st.snapPoints) > 0 {
+			box := backdrop.Size().Get()
+			container := box.Height
+			if st.dir.axis() == s.Horizontal {
+				container = box.Width
+			}
+			base = st.restOffset(container, st.snapPoint.Get())
+		}
+		return st.dir.offsetAttr(base + st.drag.offset.Get())
+	}))
+	if !st.noSwipe {
+		st.configureDrag(backdrop, popup)
+		ui.OnCleanup(st.drag.stop)
+	}
 }
 
 func (st *drawerState) configureDrag(backdrop, popup ui.Element) {

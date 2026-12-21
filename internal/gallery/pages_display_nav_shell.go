@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Cyenoch/mygoicons/lucide"
+	styled "github.com/Cyenoch/mygoui/internal/gallery/uiarcexamples"
 	kit "github.com/Cyenoch/mygoui/uiarc"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -382,6 +383,9 @@ ui.Current().AddToast(ui.Toast{Title: "Changes saved"})`,
 				})
 			},
 		},
+		styledPage("Separator", "Separator", styled.Separator,
+			"Divide related rows with a line that follows the local theme.",
+			[]apiRow{{"attrs", "...style.Attr", "optional", "Adjust the spacing or thickness of the divider."}}),
 		{
 			ID:       "ProgressAndMeter",
 			Title:    "Progress & Meter",
@@ -674,6 +678,12 @@ kit.Pagination(pages, kit.PaginationOptions{Label: "Results pages"})`,
 				})
 			},
 		},
+		styledPage("NavigationMenu", "Navigation menu", styled.NavigationMenu,
+			"Mix direct destinations with groups of links in one navigation bar.",
+			[]apiRow{
+				{"label", "string", "required", "Name the navigation region."},
+				{"build", "func(*NavigationItems)", "required", "Add links or menus with nested destinations."},
+			}, keyRow{"Escape", "Dismiss the open panel."}),
 		{
 			ID:       "Accordion",
 			Title:    "Accordion",

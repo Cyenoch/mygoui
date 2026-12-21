@@ -179,3 +179,28 @@ func TestDisclosureAndTabs(t *testing.T) {
 		t.Fatal("panel missing accessible name")
 	}
 }
+
+func TestToggleGroupSignalSelectionNoLoop(t *testing.T) {
+	items := []*ui.Signal[bool]{ui.NewSignal(false), ui.NewSignal(true)}
+	tt := ui.NewTester(func() {
+		group := ToggleGroup(ToggleSignals[int](func(i int) *ui.Signal[bool] { return items[i] }), "Style", ui.Horizontal, ToggleGroupOptions{NoLoop: true})
+		group.Root.Children(func() {
+			caption(group.Item(0, "Bold"), "Bold")
+			caption(group.Item(1, "Italic"), "Italic")
+		})
+	}, 240, 90)
+	defer tt.Close()
+	if err := tt.Focus("Bold"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(0, ui.KeyLeft)
+	if !tt.Focused("Bold") {
+		t.Fatal("wrapped before first item")
+	}
+	tt.Key(0, ui.KeyRight)
+	tt.Key(0, ui.KeyRight)
+	tt.Key(0, ui.KeySpace)
+	if !tt.Focused("Italic") || items[1].Peek() || items[0].Peek() {
+		t.Fatal("selection or end boundary lost")
+	}
+}

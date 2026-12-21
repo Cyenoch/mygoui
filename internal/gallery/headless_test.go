@@ -18,6 +18,14 @@ func TestHeadlessExamples(t *testing.T) {
 	}
 	for _, page := range catalog.AllHeadless {
 		t.Run(page.ID, func(t *testing.T) {
+			if len(page.Related) == 0 {
+				t.Fatal("missing UIArc example")
+			}
+			for _, id := range page.Related {
+				if target := catalog.ByID[id]; target == nil || target.Preview == nil {
+					t.Fatalf("missing UIArc preview %s", id)
+				}
+			}
 			name := strings.TrimPrefix(page.ID, "Headless")
 			if !strings.Contains(page.Code, "func "+name+"()") || !strings.Contains(page.Code, "headless."+name) {
 				t.Fatalf("%s does not show the implementation of %s", page.Filename, name)

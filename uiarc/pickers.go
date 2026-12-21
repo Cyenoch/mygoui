@@ -1,7 +1,7 @@
 package uiarc
 
 import (
-	"math"
+	"github.com/Cyenoch/mygostack/selection"
 	"slices"
 	"strconv"
 	"strings"
@@ -234,12 +234,6 @@ func MultiSelect[Values ui.ListValue[string]](selected *ui.Signal[[]string], val
 		}
 		return chosen
 	}, slices.Equal[[]string])
-	removeChoice := func(value string) {
-		cur := selected.Peek()
-		if idx := slices.Index(cur, value); idx >= 0 {
-			selected.Set(slices.Delete(slices.Clone(cur), idx, idx+1))
-		}
-	}
 	override := options.Trigger
 	if override.Content.Render == nil {
 		override.Content.Render = func() ui.Element {
@@ -259,7 +253,7 @@ func MultiSelect[Values ui.ListValue[string]](selected *ui.Signal[[]string], val
 							headless.Button("Remove "+options.name(value)).KeepFocus().
 								BaseStyle(shellIconButtonFace, s.Size(16), s.HitSlop(4), s.Radius(Radii.Pill), s.Pressed(s.Scale(.92))).
 								Style(s.Dynamic(func() s.Attr { return shellIconColors(tokens()) })).
-								OnClick(func() { removeChoice(value) }).
+								OnClick(func() { parts.Remove(value) }).
 								Children(func() { ui.Icon(lucide.X()).BaseStyle(s.Size(11)) })
 						})
 				})
@@ -324,25 +318,46 @@ func renderSelectOption(item ui.Element, value, display string, isSelected func(
 	labelContent(item, display, override, nil)
 }
 
-func matchSuggestions(all []string, query string, excludeExact bool) []string {
-	q := strings.ToLower(strings.TrimSpace(query))
-	if q == "" {
-		return all
+// ListboxOptions supplies metadata that MyGoStack v0.6.0 does not expose
+// on its selection model. Use the same predicate as Model.SyncDisabled.
+type ListboxOptions struct {
+	Multiselectable bool
+	ItemDisabled    func(index int, value string) bool
+}
+
+// Listbox displays unique values. The caller synchronizes the model with Sync or SyncDisabled.
+func Listbox(model *selection.Model[string], values []string, label string, opts ...ListboxOptions) ui.Element {
+	if len(opts) > 1 {
+		panic("uiarc.Listbox: expected at most one ListboxOptions")
 	}
-	var starts, contains []string
-	for _, option := range all {
-		if excludeExact && strings.EqualFold(option, q) {
-			continue
-		}
-		lower := strings.ToLower(option)
-		switch {
-		case strings.HasPrefix(lower, q):
-			starts = append(starts, option)
-		case strings.Contains(lower, q):
-			contains = append(contains, option)
-		}
+	var options ListboxOptions
+	if len(opts) > 0 {
+		options = opts[0]
 	}
-	return append(starts, contains...)
+	parts := headless.Listbox(model, headless.ListboxOptions{Multiselectable: options.Multiselectable})
+	tokens := CurrentTokens()
+	parts.List.Label(label).BaseStyle(s.Padding(6), s.Gap(2), s.Radius(pickerPanelRadius), s.BorderWidth(1), s.Overflow(s.Scroll)).
+		Style(s.Dynamic(func() s.Attr {
+			t := tokens()
+			return s.Of(s.Background(t.Surface), s.BorderColor(t.Border))
+		})).
+		Children(func() {
+			colors := ui.NewMemo(func() s.Attr { return pickerOptionColors(tokens()) })
+			for i, v := range values {
+				item := parts.Item(v, v)
+				if options.ItemDisabled != nil {
+					item.Disabled(func() bool { return options.ItemDisabled(i, v) })
+				}
+				renderSelectOption(item, v, v, func() bool { return parts.IsSelected(v) }, nil, tokens, s.Dynamic(colors))
+				item.Style(s.Dynamic(func() s.Attr {
+					if parts.IsHighlighted(v) && parts.List.Focused() {
+						return s.Background(tokens().SurfaceMuted)
+					}
+					return s.Background(s.Transparent)
+				}))
+			}
+		})
+	return parts.List
 }
 
 func matchHighlightColor(t Tokens) s.Color {
@@ -366,325 +381,69 @@ func newMatchHighlight(terms func() []string, tokens func() Tokens) *ui.TextHigh
 	return hl
 }
 
-func stepOptionIndex(items []string, current string, up bool) string {
-	idx := slices.Index(items, current)
-	if idx < 0 {
-		if up {
-			return items[len(items)-1]
-		}
-		return items[0]
-	}
-	if up {
-		return items[max(idx-1, 0)]
-	}
-	return items[min(idx+1, len(items)-1)]
-}
-
-func suggestionPopover(
-	shell ui.Element,
-	editor *ui.TextInputElement,
-	popupOpen *ui.Signal[bool],
-	shown *ui.Memo[[]string],
-	hiOpt *ui.Signal[string],
-	hiSel *ui.Selector[string],
-	hl *ui.TextHighlight,
-	tokens func() Tokens,
-	onPick func(string),
-	isSelected func(string) bool,
-) {
-	headless.Popover(popupOpen, headless.PopoverOptions{Placement: ui.Placement{Offset: 6, MatchWidth: true}}).Attach(shell, func(panel ui.Element) {
-		panel.KeepFocus().Role(ui.RoleListBox).
-			BaseStyle(pickerPanelFace).
-			Style(s.Dynamic(func() s.Attr { return pickerPanelColors(tokens()) }))
-		editor.Controls(panel)
-		colors := ui.NewMemo(func() s.Attr {
-			t := tokens()
-			return s.Of(pickerOptionColors(t), s.Checked(s.Background(t.SurfaceMuted)))
-		})
-		ui.For(shown, func(v string) string { return v }, func(opt string) {
-			row := ui.Row().KeepFocus().FocusRing(false).Role(ui.RoleOption).Label(opt).
-				BaseStyle(pickerOptionFace).
-				Checked(func() bool { return hiSel.Is(opt) }).
-				Style(s.Dynamic(colors))
-			if isSelected != nil {
-				row.AccessSelected(func() bool { return isSelected(opt) })
-			}
-			row.OnHover(func(in bool) {
-				if in {
-					hiOpt.Set(opt)
-				}
-			})
-			row.OnClick(func() { onPick(opt) })
-			ui.Effect(func() {
-				if hiSel.Is(opt) {
-					row.Reveal(ui.Rect{W: 1, H: 36})
-				}
-			})
-			row.Children(func() {
-				ui.Text(opt).BaseStyle(s.SingleLine(true), s.Grow(1), s.MinWidth(0)).HighlightText(hl)
-				if isSelected != nil {
-					ui.Show(func() bool { return isSelected(opt) }, func() { checkGlyph(tokens) })
-				}
-			})
-		})
+func suggestionPopover(shell ui.Element, list *headless.StringSuggestions, tokens func() Tokens, selected *ui.Signal[string]) {
+	hl := newMatchHighlight(list.Terms, tokens)
+	colors := ui.NewMemo(func() s.Attr {
+		t := tokens()
+		return s.Of(pickerOptionColors(t), s.Checked(s.Background(t.SurfaceMuted)))
 	})
-}
-
-func syncPopupSignal(open *ui.Signal[bool], shown *ui.Memo[[]string], onClose func()) *ui.Signal[bool] {
-	popupOpen := ui.NewSignal(false)
-	ui.Watch(func() bool { return open.Get() && len(shown.Get()) > 0 }, func(on, _ bool) { popupOpen.Set(on) })
-	ui.Watch(popupOpen.Get, func(on, _ bool) {
-		if !on && open.Peek() && len(shown.Peek()) > 0 {
-			open.Set(false)
-			if onClose != nil {
-				onClose()
+	list.Popup(shell, func(panel ui.Element) {
+		panel.BaseStyle(pickerPanelFace).Style(s.Dynamic(func() s.Attr { return pickerPanelColors(tokens()) }))
+	}, func(row ui.Element, opt string) {
+		row.FocusRing(false).BaseStyle(pickerOptionFace).Style(s.Dynamic(colors)).Children(func() {
+			ui.Text(opt).BaseStyle(s.SingleLine(true), s.Grow(1), s.MinWidth(0)).HighlightText(hl)
+			if selected != nil {
+				ui.Show(func() bool { return selected.Get() == opt }, func() { checkGlyph(tokens) })
 			}
-		}
-	})
-	return popupOpen
+		})
+	}, ui.Placement{Offset: 6, MatchWidth: true})
 }
 
-func buildCombo[Values ui.ListValue[string]](
-	committed *ui.Signal[string],
-	values Values,
-	options InputOptions,
-	freeText bool,
-) *ui.TextInputElement {
+func buildCombo[Values ui.ListValue[string]](committed *ui.Signal[string], values Values, options InputOptions, freeText bool) *ui.TextInputElement {
 	tokens := CurrentTokens()
 	fieldInvalid := peekFieldInvalid()
 	draft := committed
 	if !freeText {
-		draft = ui.NewSignal(committed.Peek())
+		draft = ui.NewSignal(committed.Peek()).OwnedWrite()
 	}
-	open := ui.NewSignal(false)
-	filtering := ui.NewSignal(false)
-	hiOpt := ui.NewSignal("")
-	hiSel := ui.NewSelector(hiOpt)
-	var focused bool
-	var quietText *string
-
-	var editor *ui.TextInputElement
-	setDraftQuiet := func(next string) {
-		if draft.Peek() == next {
-			return
-		}
-		q := next
-		quietText = &q
-		editor.ReplaceText(0, math.MaxInt, next)
-	}
-
-	shown := ui.NewMemoFunc(func() []string {
-		if !open.Get() {
-			return nil
-		}
-		all := readListValue[string](values)()
-		if !filtering.Get() {
-			return all
-		}
-		q := strings.TrimSpace(draft.Get())
-		if q == "" {
-			return all
-		}
-		return matchSuggestions(all, q, freeText)
-	}, slices.Equal[[]string])
-
-	popupOpen := syncPopupSignal(open, shown, func() { filtering.Set(false) })
-
-	ui.WatchFunc(shown.Get, func(items, _ []string) {
-		if len(items) == 0 {
-			hiOpt.Set("")
-			return
-		}
-		cur := hiOpt.Peek()
-		if cur != "" && slices.Contains(items, cur) {
-			return
-		}
-		if !filtering.Peek() {
-			if sel := committed.Peek(); sel != "" && slices.Contains(items, sel) {
-				hiOpt.Set(sel)
-				return
-			}
-		}
-		hiOpt.Set(items[0])
-	}, slices.Equal[[]string])
-
-	ui.Watch(draft.Get, func(v, _ string) {
-		if quietText != nil {
-			expected := *quietText
-			quietText = nil
-			if expected == v {
-				return
-			}
-		}
-		if !focused || !ui.Current().FocusTakesText() {
-			return
-		}
-		filtering.Set(true)
-		if !open.Peek() {
-			open.Set(true)
-		}
-		if items := shown.Peek(); len(items) > 0 {
-			hiOpt.Set(items[0])
-		}
-	})
-
-	if !freeText {
-		ui.Watch(committed.Get, func(next, _ string) {
-			if filtering.Peek() && focused {
-				return
-			}
-			setDraftQuiet(next)
-		})
-	}
-
-	choose := func(value string) {
-		open.Set(false)
-		filtering.Set(false)
-		if !freeText {
-			committed.Set(value)
-		}
-		setDraftQuiet(value)
-	}
-
-	hl := newMatchHighlight(func() []string {
-		if !filtering.Get() {
-			return nil
-		}
-		if q := strings.TrimSpace(draft.Get()); q != "" {
-			return []string{q}
-		}
-		return nil
-	}, tokens)
-
-	shell := ui.Row().Group().BaseStyle(shellBoxFace, s.Padding(0, 10, 0, 12), s.Gap(8)).
-		Style(s.Dynamic(func() s.Attr {
-			t := tokens()
-			invalid := fieldInvalid != nil && fieldInvalid()
-			base := inputBorderedStyle(t, t.Border, true, invalid)
-			if open.Get() && !invalid {
-				base = s.Of(base, s.BorderColor(t.BorderStrong), s.Background(t.SurfaceMuted))
-			}
-			return base
-		})).
-		Style(options.Style...)
+	var list *headless.StringSuggestions
+	shell := ui.Row().Group().BaseStyle(shellBoxFace, s.Padding(0, 10, 0, 12), s.Gap(8))
 
 	shell.Children(func() {
 		searchLeadingIcon(draft, tokens)
 
-		editor = configureShellEditor(headless.Input(draft), options, tokens)
-		editor.AutoComplete(ui.AutoCompleteList)
-		editor.Role(ui.RoleComboBox).Expanded(popupOpen)
-
+		source := readListValue[string](values)
+		if freeText {
+			list = headless.StringAutocomplete(draft, source)
+		} else {
+			list = headless.StringCombobox(committed, draft, source)
+		}
+		configureShellEditor(list.Input, options, tokens)
 		ui.Show(func() bool { return draft.Get() != "" }, func() {
-			headless.Button("Clear").KeepFocus().
-				BaseStyle(shellIconButtonFace, s.Size(22), s.Radius(Radii.Pill)).
+			list.Clear("Clear").BaseStyle(shellIconButtonFace, s.Size(22), s.Radius(Radii.Pill)).
 				Style(s.Dynamic(func() s.Attr { return shellIconColors(tokens()) })).
-				OnClick(func() {
-					if !textEditorEditable(editor, &focused) {
-						return
-					}
-					if !freeText {
-						committed.Set("")
-					}
-					setDraftQuiet("")
-					filtering.Set(false)
-					open.Set(true)
-				}).
 				Children(func() { ui.Icon(lucide.X()).BaseStyle(s.Size(13)) })
 		})
-
-		headless.Button("Toggle options").KeepFocus().
-			BaseStyle(shellIconButtonFace, s.Size(24), s.Radius(Radii.Pill)).
+		list.Trigger("Toggle options").BaseStyle(shellIconButtonFace, s.Size(24), s.Radius(Radii.Pill)).
 			Style(s.Dynamic(func() s.Attr { return shellIconColors(tokens()) })).
-			OnClick(func() {
-				if !textEditorEditable(editor, &focused) {
-					return
-				}
-				if open.Peek() {
-					open.Set(false)
-					filtering.Set(false)
-					return
-				}
-				filtering.Set(false)
-				open.Set(true)
-			}).
-			Children(func() { rotatingChevron(popupOpen.Get, tokens) })
+			Children(func() { rotatingChevron(list.Expanded, tokens) })
 	})
-
-	shell.OnClick(func() { editor.Focus() })
-
-	editor.OnClick(func() {
-		if !ui.Current().FocusTakesText() {
-			return
+	shell.Style(s.Dynamic(func() s.Attr {
+		t := tokens()
+		invalid := fieldInvalid != nil && fieldInvalid()
+		base := inputBorderedStyle(t, t.Border, true, invalid)
+		if list.Open() && !invalid {
+			base = s.Of(base, s.BorderColor(t.BorderStrong), s.Background(t.SurfaceMuted))
 		}
-		filtering.Set(false)
-		open.Set(true)
-		if !freeText {
-			editor.SetTextSelection(0, math.MaxInt)
-		}
-	})
-
-	editor.OnFocus(func(in bool) {
-		focused = in
-		if !in {
-			open.Set(false)
-			filtering.Set(false)
-			if !freeText {
-				setDraftQuiet(committed.Peek())
-			}
-		}
-	})
-
-	editor.OnTextKey(func(k ui.TextKey) bool {
-		if k.Mods != 0 || !ui.Current().FocusTakesText() {
-			return false
-		}
-		items := shown.Peek()
-		switch k.Key {
-		case ui.KeyDown, ui.KeyUp:
-			up := k.Key == ui.KeyUp
-			if !open.Peek() {
-				filtering.Set(false)
-				open.Set(true)
-				items = shown.Peek()
-				if len(items) > 0 {
-					if cur := committed.Peek(); cur != "" && !up && slices.Contains(items, cur) {
-						hiOpt.Set(cur)
-					} else {
-						hiOpt.Set(stepOptionIndex(items, "", up))
-					}
-				}
-				return true
-			}
-			if len(items) == 0 {
-				return true
-			}
-			hiOpt.Set(stepOptionIndex(items, hiOpt.Peek(), up))
-			return true
-		case ui.KeyEnter:
-			if open.Peek() && len(items) > 0 {
-				if target := hiOpt.Peek(); target != "" && slices.Contains(items, target) {
-					choose(target)
-					return true
-				}
-			}
-		case ui.KeyEscape:
-			if open.Peek() {
-				open.Set(false)
-				filtering.Set(false)
-				return true
-			}
-		}
-		return false
-	})
-
-	var isSelected func(string) bool
+		return base
+	})).
+		Style(options.Style...)
+	var selected *ui.Signal[string]
 	if !freeText {
-		isSelected = func(opt string) bool { return committed.Get() == opt }
+		selected = committed
 	}
-	suggestionPopover(shell, editor, popupOpen, shown, hiOpt, hiSel, hl, tokens, choose, isSelected)
-
-	return editor
+	suggestionPopover(shell, list, tokens, selected)
+	return list.Input
 }
 
 func Combobox[Values ui.ListValue[string]](selected *ui.Signal[string], values Values, options InputOptions) *ui.TextInputElement {
@@ -695,14 +454,11 @@ func Autocomplete[Values ui.ListValue[string]](value *ui.Signal[string], suggest
 	return buildCombo(value, suggestions, options, true)
 }
 
-// TagInputElement wraps the rebuilt TagInput control and retains full API compatibility.
+// TagInputElement exposes the field shell and forwards editor operations.
 type TagInputElement struct {
 	ui.Element
-	shell     ui.Element
-	editor    *ui.TextInputElement
-	draft     *ui.Signal[string]
-	given     *ui.Signal[bool]
-	popupOpen *ui.Signal[bool]
+	editor *ui.TextInputElement
+	parts  *headless.TagInputParts
 }
 
 func (t *TagInputElement) Label(s string) *TagInputElement {
@@ -711,7 +467,7 @@ func (t *TagInputElement) Label(s string) *TagInputElement {
 }
 
 func (t *TagInputElement) Tooltip[V ui.StringValue](v V) *TagInputElement {
-	t.shell.Tooltip(v)
+	t.Element.Tooltip(v)
 	t.editor.Description(v)
 	return t
 }
@@ -729,104 +485,14 @@ func (t *TagInputElement) AutoFocus(options ...ui.FocusOptions) *TagInputElement
 }
 
 func (t *TagInputElement) Query(q *ui.Signal[string]) *TagInputElement {
-	if v := q.Peek(); v != t.draft.Peek() {
-		t.editor.ReplaceText(0, math.MaxInt, v)
-	}
-	ui.Watch(t.draft.Get, func(v, _ string) { q.Set(v) })
-	ui.Watch(q.Get, func(v, _ string) {
-		if v != t.draft.Peek() {
-			t.editor.ReplaceText(0, math.MaxInt, v)
-		}
-	})
-	t.editor.AutoComplete(ui.AutoCompleteList)
-	t.editor.Role(ui.RoleComboBox).Expanded(t.popupOpen)
-	t.given.Set(true)
+	t.parts.Query(q)
 	return t
 }
 
 func TagInput[Values ui.ListValue[string]](tags *ui.Signal[[]string], suggestions Values, options InputOptions) *TagInputElement {
 	tokens := CurrentTokens()
 	fieldInvalid := peekFieldInvalid()
-	draft := ui.NewSignal("").OwnedWrite()
-	given := ui.NewSignal(false).OwnedWrite()
-	open := ui.NewSignal(false)
-	hiOpt := ui.NewSignal("")
-	hiSel := ui.NewSelector(hiOpt)
-	var focused bool
-
-	add := func(raw string) {
-		val := strings.TrimSpace(raw)
-		if val == "" || slices.Contains(tags.Peek(), val) {
-			return
-		}
-		tags.Set(append(slices.Clip(tags.Peek()), val))
-	}
-	remove := func(tok string) {
-		cur := tags.Peek()
-		if idx := slices.Index(cur, tok); idx >= 0 {
-			tags.Set(slices.Delete(slices.Clone(cur), idx, idx+1))
-		}
-	}
-
-	var editor *ui.TextInputElement
-	shown := ui.NewMemoFunc(func() []string {
-		q := strings.TrimSpace(draft.Get())
-		if !open.Get() || q == "" {
-			return nil
-		}
-		all := readListValue[string](suggestions)()
-		if !given.Get() {
-			all = matchSuggestions(all, q, false)
-		}
-		have := tags.Get()
-		members := make(map[string]bool, len(have))
-		for _, tag := range have {
-			members[tag] = true
-		}
-		var out []string
-		for _, item := range all {
-			if !members[item] {
-				out = append(out, item)
-			}
-		}
-		return out
-	}, slices.Equal[[]string])
-
-	popupOpen := syncPopupSignal(open, shown, nil)
-
-	ui.WatchFunc(shown.Get, func(items, _ []string) {
-		if len(items) == 0 {
-			hiOpt.Set("")
-			return
-		}
-		if cur := hiOpt.Peek(); cur == "" || !slices.Contains(items, cur) {
-			hiOpt.Set(items[0])
-		}
-	}, slices.Equal[[]string])
-
-	ui.Watch(draft.Get, func(v, _ string) {
-		if strings.Contains(v, ",") {
-			parts := strings.Split(v, ",")
-			for _, part := range parts[:len(parts)-1] {
-				add(part)
-			}
-			editor.ReplaceText(0, math.MaxInt, parts[len(parts)-1])
-			return
-		}
-		if focused && strings.TrimSpace(v) != "" {
-			open.Set(true)
-		} else if strings.TrimSpace(v) == "" {
-			open.Set(false)
-		}
-	})
-
-	hl := newMatchHighlight(func() []string {
-		if q := strings.TrimSpace(draft.Get()); q != "" {
-			return []string{q}
-		}
-		return nil
-	}, tokens)
-
+	var parts *headless.TagInputParts
 	shell := ui.Row().Role(ui.RoleNone).BaseStyle(tagShellFace).
 		Style(s.Dynamic(func() s.Attr {
 			t := tokens()
@@ -851,14 +517,18 @@ func TagInput[Values ui.ListValue[string]](tags *ui.Signal[[]string], suggestion
 				Style(s.Dynamic(chipColors)).
 				Children(func() {
 					ui.Text(tok).BaseStyle(s.FontSize(TypeScale.SM), s.FontWeight(TypeScale.BodyWeight), s.NoWrap(true))
-					ui.Box().KeepFocus().Role(ui.RoleButton).Label("Remove "+tok).
+					headless.TagRemove(tags, tok, "Remove "+tok).
 						BaseStyle(shellIconButtonFace, s.Size(18), s.HitSlop(3), s.Radius(Radii.Pill), s.Pressed(s.Scale(.92))).
 						Style(s.Dynamic(removeColors)).
-						OnClick(func() { remove(tok) }).
 						Children(func() { ui.Icon(lucide.X()).BaseStyle(s.Size(12)) })
 				})
 		})
-		editor = headless.Input(draft)
+		source := readListValue[string](suggestions)
+		if items, static := any(suggestions).([]string); static && len(items) == 0 {
+			source = nil
+		}
+		parts = headless.TagInput(tags, source)
+		editor := parts.Input
 		editor.BaseStyle(tagEditorFace).
 			Style(s.Dynamic(func() s.Attr {
 				t := tokens()
@@ -870,69 +540,7 @@ func TagInput[Values ui.ListValue[string]](tags *ui.Signal[[]string], suggestion
 		if options.Placeholder != "" {
 			editor.Placeholder(options.Placeholder)
 		}
-		if list, ok := any(suggestions).([]string); !ok || len(list) > 0 {
-			editor.AutoComplete(ui.AutoCompleteList)
-			editor.Role(ui.RoleComboBox).Expanded(popupOpen)
-		}
 	})
-
-	shell.OnClick(func() { editor.Focus() })
-
-	editor.OnFocus(func(in bool) {
-		focused = in
-		if !in {
-			open.Set(false)
-		}
-	})
-
-	editor.OnTextKey(func(k ui.TextKey) bool {
-		if k.Mods != 0 || !ui.Current().FocusTakesText() {
-			return false
-		}
-		items := shown.Peek()
-		switch k.Key {
-		case ui.KeyDown, ui.KeyUp:
-			if !open.Peek() || len(items) == 0 {
-				return false
-			}
-			hiOpt.Set(stepOptionIndex(items, hiOpt.Peek(), k.Key == ui.KeyUp))
-			return true
-		case ui.KeyEnter:
-			if open.Peek() && len(items) > 0 {
-				if target := hiOpt.Peek(); target != "" && slices.Contains(items, target) {
-					add(target)
-					editor.ReplaceText(0, math.MaxInt, "")
-					open.Set(false)
-					return true
-				}
-			}
-			if strings.TrimSpace(draft.Peek()) != "" {
-				add(draft.Peek())
-				editor.ReplaceText(0, math.MaxInt, "")
-				open.Set(false)
-				return true
-			}
-		case ui.KeyBackspace:
-			if draft.Peek() == "" {
-				if cur := tags.Peek(); len(cur) > 0 {
-					remove(cur[len(cur)-1])
-				}
-				return true
-			}
-		case ui.KeyEscape:
-			if open.Peek() {
-				open.Set(false)
-				return true
-			}
-		}
-		return false
-	})
-
-	suggestionPopover(shell, editor, popupOpen, shown, hiOpt, hiSel, hl, tokens, func(opt string) {
-		add(opt)
-		editor.ReplaceText(0, math.MaxInt, "")
-		open.Set(false)
-	}, nil)
-
-	return &TagInputElement{Element: shell, shell: shell, editor: editor, draft: draft, given: given, popupOpen: popupOpen}
+	suggestionPopover(shell, parts.StringSuggestions, tokens, nil)
+	return &TagInputElement{Element: shell, editor: parts.Input, parts: parts}
 }

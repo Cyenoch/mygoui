@@ -3,6 +3,7 @@ package uiarc
 import (
 	"math"
 
+	"github.com/Cyenoch/mygoui/headless"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/shader"
@@ -46,18 +47,14 @@ type ScrollAreaOptions struct {
 
 const defaultScrollFadeSize float32 = 28
 
-var scrollAreaFace = s.Of(
-	s.MinWidth(0), s.MinHeight(0),
-)
-
-func scrollOverflowFor(orientation ScrollOrientation) (overflow s.OverflowMode, vertical, horizontal bool) {
-	switch orientation {
+func (o ScrollOrientation) axes() ui.Orientation {
+	switch o {
 	case ScrollHorizontal:
-		return s.ScrollX, false, true
+		return ui.Horizontal
 	case ScrollBoth:
-		return s.ScrollBoth, true, true
+		return ui.Horizontal | ui.Vertical
 	default:
-		return s.Scroll, true, false
+		return ui.Vertical
 	}
 }
 
@@ -158,19 +155,24 @@ func ScrollArea(options ScrollAreaOptions, content func()) ui.Element {
 func scrollArea(options ScrollAreaOptions, background func() s.Color, content func()) ui.Element {
 	window := ui.Current()
 	tokens := CurrentTokens()
-	overflow, vertical, horizontal := scrollOverflowFor(options.Orientation)
-
-	el := ui.ScrollView().BaseStyle(scrollAreaFace, s.Overflow(overflow)).Style(options.Style...)
-	if options.Label != "" {
-		el.Label(options.Label)
+	axes := options.Orientation.axes()
+	vertical, horizontal := axes&ui.Vertical != 0, axes&ui.Horizontal != 0
+	fadeDepth := options.FadeSize
+	if fadeDepth <= 0 && options.FadeEdges {
+		fadeDepth = defaultScrollFadeSize
 	}
+
+	state := options.State
+	if state == nil && (fadeDepth > 0 || options.OnEdgeChange != nil) {
+		state = ui.NewScrollState()
+	}
+	el := headless.ScrollViewport(state, headless.ScrollAreaOptions{
+		Label: options.Label, Orientation: axes, NativeScrollbars: !options.HideScrollbars,
+	}).Style(options.Style...)
 	if options.FollowEnd {
 		el.FollowEnd()
 	}
-	if options.HideScrollbars {
-		el.Scrollbars(false)
-	} else {
-		el.ScrollbarAxes(horizontal, vertical)
+	if !options.HideScrollbars {
 		ui.Effect(func() {
 			window.Theme()
 			t := tokens()
@@ -186,25 +188,12 @@ func scrollArea(options ScrollAreaOptions, background func() s.Color, content fu
 		})
 	}
 
-	fadeDepth := options.FadeSize
-	if fadeDepth <= 0 && options.FadeEdges {
-		fadeDepth = defaultScrollFadeSize
-	}
-
-	state := options.State
-	if state == nil && (fadeDepth > 0 || options.OnEdgeChange != nil) {
-		state = ui.NewScrollState()
-	}
-	if state != nil {
-		el.TrackScroll(state)
-	}
-
 	if options.OnEdgeChange != nil {
 		ui.Watch(func() ScrollAreaEdges {
-			x, y := state.X(), state.Y()
+			overflow := headless.ScrollOverflow(state, headless.ScrollEdges{})
 			return ScrollAreaEdges{
-				Top: vertical && y > 0.5, Bottom: vertical && state.MaxY()-y > 0.5,
-				Left: horizontal && x > 0.5, Right: horizontal && state.MaxX()-x > 0.5,
+				Top: vertical && overflow.OverflowYStart, Bottom: vertical && overflow.OverflowYEnd,
+				Left: horizontal && overflow.OverflowXStart, Right: horizontal && overflow.OverflowXEnd,
 			}
 		}, func(edges, _ ScrollAreaEdges) { options.OnEdgeChange(edges) })
 	}
@@ -242,14 +231,13 @@ func scrollFadeDepths(el ui.Element, state *ui.ScrollState, fadeDepth float32, v
 	}
 	return func() [4]float32 {
 		b := size.Get()
+		dist := headless.ScrollDistances(state)
 		var d [4]float32
 		if vertical {
-			y := state.Y()
-			d[0], d[1] = depth(y, b.Height), depth(state.MaxY()-y, b.Height)
+			d[0], d[1] = depth(dist.YStart, b.Height), depth(dist.YEnd, b.Height)
 		}
 		if horizontal {
-			x := state.X()
-			d[2], d[3] = depth(x, b.Width), depth(state.MaxX()-x, b.Width)
+			d[2], d[3] = depth(dist.XStart, b.Width), depth(dist.XEnd, b.Width)
 		}
 		return d
 	}

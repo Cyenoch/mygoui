@@ -304,3 +304,48 @@ func TestSearchInputClearHitSlop(t *testing.T) {
 		t.Fatalf("expected HitSlop above Clear button to clear query, got %q", q.Peek())
 	}
 }
+
+func TestOTPInputNativeMaskedEditingAndSubmit(t *testing.T) {
+	value := ui.NewSignal("")
+	var completed []string
+	submitted := ""
+	tt := ui.NewTester(func() {
+		kit.OTPInput(value, kit.OTPInputOptions{
+			Label: "Code", Length: 6, Groups: []int{2, 2}, Alphanumeric: true, Masked: true,
+			OnComplete: func(code string) { completed = append(completed, code) },
+			OnSubmit:   func() { submitted = value.Peek() },
+		})
+	}, 320, 120)
+	defer tt.Close()
+	checkRetained(t, tt)
+	if err := tt.Focus("Code"); err != nil {
+		t.Fatal(err)
+	}
+	if traits := tt.TextInputState().Traits; traits.Autofill != ui.AutofillOneTimeCode || traits.Keyboard != ui.KeyboardDefault {
+		t.Fatalf("native traits: %+v", traits)
+	}
+	for _, raw := range []string{"Ａ１-ｂ2", "xY-34"} {
+		tt.SetClipboard(raw)
+		tt.Key(ui.Cmd, ui.KeyV)
+	}
+	if len(completed) != 2 || completed[0] != "A1b2" || completed[1] != "xY34" {
+		t.Fatalf("unexpected completion sequence %v", completed)
+	}
+	tt.Key(0, ui.KeyLeft)
+	tt.Type("Z")
+	tt.Key(0, ui.KeyEnter)
+	if submitted != "xYZ4" {
+		t.Fatalf("submitted %q after caret edit", submitted)
+	}
+	tt.SetClipboard("unchanged")
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Key(ui.Cmd, ui.KeyC)
+	if tt.Clipboard() != "unchanged" {
+		t.Fatal("copied masked code")
+	}
+	value.Set("0000")
+	tt.Frame()
+	if len(completed) != 2 {
+		t.Fatalf("unexpected completions %v", completed)
+	}
+}

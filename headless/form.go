@@ -18,6 +18,12 @@ type FormParts struct {
 	pending   *ui.Signal[bool]
 }
 
+// FormRoot creates a vertical form landmark without MyGo's side-by-side
+// label layout. Use it directly for forms with application-managed submission.
+func FormRoot(label string) ui.Element {
+	return ui.Column().Role(ui.RoleForm).Label(label)
+}
+
 // Form returns unstyled parts for a form named label and backed by model.
 // prepare runs on the UI thread after validation. Capture field values there
 // and return a background callback that only uses the captured data.
@@ -27,7 +33,7 @@ func Form(model *form.Form, label string, prepare func() func(context.Context) e
 	ctx, cancel := context.WithCancel(context.Background())
 	ui.OnCleanup(cancel)
 	return FormParts{
-		Root:      ui.Column().Role(ui.RoleForm).Label(label),
+		Root:      FormRoot(label),
 		model:     model,
 		pending:   ui.NewSignal(false),
 		submit:    submit,
@@ -62,11 +68,16 @@ func (f FormParts) Error() ui.Element {
 		Hidden(func() bool { return m.FormError() == "" })
 }
 
+// Pending covers the initial dispatch, validation and background submission.
+func (f FormParts) Pending() bool {
+	return f.pending.Get() || f.model.IsSubmitting()
+}
+
 // Submit returns an unstyled button that submits the form and disables itself
 // while validation or submission is in progress.
 func (f FormParts) Submit(label string) ui.Element {
 	return ui.ButtonBase().
 		Label(label).
-		Disabled(func() bool { return f.pending.Get() || f.model.IsSubmitting() }).
+		Disabled(f.Pending).
 		OnClick(f.SubmitForm)
 }

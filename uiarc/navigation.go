@@ -72,7 +72,7 @@ func (section Disclosure) build(parts *ui.CollapsibleParts, triggerFace, panelFa
 			rotatingChevron(section.Open.Get, tokens)
 		}
 	}
-	labeled(trigger, section.Title, override, nil)
+	labelContent(trigger, section.Title, override, nil)
 	parts.Panel(func(panel ui.Element) {
 		panel.BaseStyle(panelFace).
 			Style(style.TextColor(func() style.Color { return tokens().TextSecondary })).
@@ -94,16 +94,17 @@ func Collapsible(section Disclosure, attrs ...style.Attr) ui.Element {
 // Accordion renders uiarc-style frameless disclosure items separated by 1px Border hairlines.
 func Accordion(sections []Disclosure, attrs ...style.Attr) ui.Element {
 	tokens := CurrentTokens()
-	parts := ui.AccordionBase()
+	open := headless.ToggleSignals[int](func(i int) *ui.Signal[bool] { return sections[i].Open })
+	parts := headless.Accordion(open, "")
 	return parts.Root.BaseStyle(style.BorderWidth(1, 0, 0, 0), style.NoShrink(true)).
 		Style(style.BorderColor(func() style.Color { return tokens().Border })).
 		Style(attrs...).
 		Children(func() {
-			for _, section := range sections {
+			for i, section := range sections {
 				ui.Column().BaseStyle(style.BorderWidth(0, 0, 1, 0), style.NoShrink(true)).
 					Style(style.BorderColor(func() style.Color { return tokens().Border })).
 					Children(func() {
-						section.build(parts.Item(section.Open), accordionTriggerFace, accordionPanelFace, false, tokens)
+						section.build(parts.Item(i, section.Title), accordionTriggerFace, accordionPanelFace, false, tokens)
 					})
 			}
 		})

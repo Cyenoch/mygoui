@@ -99,6 +99,82 @@ func boolDefault(p *bool, def bool) bool {
 	return *p
 }
 
+// SwipeDismissOptions configures a projected drag that closes after settling.
+// Distances and bounds are in DIPs along the gesture axis.
+type SwipeDismissOptions struct {
+	// Fraction of the element extent required to close. Defaults to half.
+	Fraction    float32
+	MinDistance float32
+	// Overshoot moves the element this far beyond its extent on dismissal.
+	Overshoot float32
+	// BothDirections also accepts a swipe opposite the configured direction.
+	BothDirections bool
+	Bounds         *ui.Rect
+	Animation      ui.Animation
+}
+
+func (d *swipeDrag) animateDismiss(el ui.Element, opts SwipeDismissOptions, dismiss func()) {
+	if opts.Fraction <= 0 {
+		opts.Fraction = .5
+	}
+	shown := ui.NewSignal(ui.Point{})
+	offset := ui.NewSignal(ui.Point{})
+	d.scale = func() float32 { return d.dir.extent(el.Bounds()) }
+	ui.Watch(shown.Get, func(p, _ ui.Point) {
+		distance := d.along(p)
+		d.offset.Set(distance)
+
+		if opts.BothDirections {
+			distance = abs32(distance) * d.dir.sign()
+		}
+		d.updateProgress(distance)
+	})
+	// A canceled press caught mid-animation settles at its starting
+	// offset, which can be nonzero without being a dismissal.
+	var dismissOnSettle bool
+	ui.OnCleanup(func() {
+		// An exiting layer may keep animating after its owner is gone.
+		dismissOnSettle = false
+		d.stop()
+	})
+	el.OnPointer(func(ev ui.PointerEvent) {
+		if ev.Kind == ui.PointerCancel {
+			dismissOnSettle = false
+		}
+	})
+	el.Draggable(offset, ui.DraggableOptions{
+		Axis: d.dir.axis(), Bounds: opts.Bounds, Animation: opts.Animation,
+		Dragging: d.swiping, Shown: shown,
+		Snap: func(projected ui.Point) ui.Point {
+			size := d.scale()
+			distance := d.along(projected)
+			sign := d.dir.sign()
+			if opts.BothDirections && distance*sign < 0 {
+				sign = -sign
+			}
+			dismissOnSettle = size > 0 && distance*sign >= max(opts.MinDistance, size*opts.Fraction)
+			if !dismissOnSettle {
+				return ui.Point{}
+			}
+			end := sign * (size + opts.Overshoot)
+			if d.dir.axis() == s.Horizontal {
+				return ui.Point{X: end}
+			}
+			return ui.Point{Y: end}
+		},
+		OnSettle: func(at ui.Point) {
+			if dismissOnSettle {
+				dismissOnSettle = false
+				dismiss()
+			}
+			// Return a refused dismissal or interrupted gesture to rest.
+			if at != (ui.Point{}) {
+				offset.Set(ui.Point{})
+			}
+		},
+	})
+}
+
 // swipeDrag tracks a single-axis pointer or touch drag gesture with velocity
 // sampling and rubber-band damping past bounds, matching MyGo's mobile drag math.
 type swipeDrag struct {

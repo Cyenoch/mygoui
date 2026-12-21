@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"math"
 	"time"
-	"unicode"
 
 	"github.com/Cyenoch/mygoicons/lucide"
 	"github.com/Cyenoch/mygoui/headless"
@@ -454,30 +453,6 @@ func avatarMetrics(size AvatarSize) (dim, fontSize, dotSize, dotInset float32) {
 	}
 }
 
-func avatarInitials(name string) string {
-	var first, last rune
-	inWord := false
-	for _, r := range name {
-		letter := unicode.IsLetter(r) || unicode.IsDigit(r)
-		if letter && !inWord {
-			if first == 0 {
-				first = unicode.ToUpper(r)
-			} else {
-				last = unicode.ToUpper(r)
-			}
-		}
-		inWord = letter
-	}
-	switch {
-	case first == 0:
-		return ""
-	case last == 0:
-		return string(first)
-	default:
-		return string([]rune{first, last})
-	}
-}
-
 // Avatar renders a neutral, 1px-bordered circular avatar with initials or an image.
 func Avatar(name string, image *ui.Bitmap, attrs ...style.Attr) ui.Element {
 	return AvatarWith(name, AvatarOptions{Image: image, Style: attrs})
@@ -499,7 +474,12 @@ func avatarCore(name string, options AvatarOptions, bordered bool) ui.Element {
 	if bordered {
 		borderW = 1
 	}
-	root := ui.Box().Role(ui.RoleImage).Label(name).
+	status := headless.ImageIdle
+	if options.Image != nil {
+		status = headless.ImageLoaded
+	}
+	avatar := headless.Avatar(ui.NewSignal(status), name)
+	root := avatar.Root.
 		BaseStyle(style.Size(dim), style.Radius(Radii.Pill), style.NoShrink(true)).
 		Style(options.Style...)
 	return root.Children(func() {
@@ -516,9 +496,9 @@ func avatarCore(name string, options AvatarOptions, bordered bool) ui.Element {
 		}))
 		inner.Children(func() {
 			if options.Image != nil {
-				ui.Image(options.Image).Fit(ui.Cover).BaseStyle(style.Width(style.Fill), style.Height(style.Fill))
+				avatar.Image(func() ui.ImageSource { return options.Image }).Fit(ui.Cover).BaseStyle(style.Width(style.Fill), style.Height(style.Fill))
 			} else {
-				ui.Text(avatarInitials(name)).BaseStyle(
+				avatar.Initials().BaseStyle(
 					style.FontSize(fontSize), style.FontWeight(TypeScale.LabelWeight), style.NoWrap(true),
 				)
 			}
@@ -595,7 +575,9 @@ func AvatarGroup(items []AvatarItem, options AvatarGroupOptions) ui.Element {
 // Separator renders a crisp 1px BorderSubtle divider.
 func Separator(attrs ...style.Attr) ui.Element {
 	tokens := CurrentTokens()
-	return ui.Divider().Style(style.Background(func() style.Color { return tokens().BorderSubtle })).Style(attrs...)
+	// Let MyGo infer the axis after layout, including vertical dividers in rows.
+	return headless.Separator().Orientation(0).BaseStyle(style.MinHeight(1), style.MinWidth(1), style.AlignSelf(style.Stretch)).
+		Style(style.Background(func() style.Color { return tokens().BorderSubtle })).Style(attrs...)
 }
 
 // BadgeAnchor overlays a count pill or notification dot at one corner of content without shifting layout.

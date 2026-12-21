@@ -279,6 +279,113 @@ func TestAlertDialogNeverDismissesOutside(t *testing.T) {
 	}
 }
 
+func TestAlertActionAndEscapeRefusal(t *testing.T) {
+	open := ui.NewSignal(true)
+	refuse := true
+	var reasons []ChangeReason
+	actions := 0
+	tt := ui.NewTester(func() {
+		alert := AlertDialog(open, AlertDialogOptions{OnOpenChange: func(_ bool, details *ChangeDetails) {
+			reasons = append(reasons, details.Reason)
+			if refuse {
+				details.Cancel()
+			}
+		}})
+		alert.Portal(func(_, panel ui.Element) {
+			panel.Style(s.Width(200), s.Height(120))
+			button := ui.ButtonBase().Label("Proceed").Style(s.Width(100), s.Height(32))
+			alert.Action(button, func() {
+				if open.Peek() {
+					t.Error("action ran before closing")
+				}
+				actions++
+			})
+		})
+	}, 400, 300)
+	defer tt.Close()
+	tt.Frame()
+	tt.ClickAt(ui.Point{X: 4, Y: 4})
+	if err := tt.Click("Proceed"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(0, ui.KeyEscape)
+	if !open.Peek() || actions != 0 || !slices.Equal(reasons, []ChangeReason{ReasonClosePress, ReasonEscapeKey}) {
+		t.Fatalf("refused alert: open=%v actions=%d reasons=%v", open.Peek(), actions, reasons)
+	}
+	refuse = false
+	if err := tt.Click("Proceed"); err != nil {
+		t.Fatal(err)
+	}
+	if open.Peek() || actions != 1 {
+		t.Fatalf("accepted action: open=%v actions=%d", open.Peek(), actions)
+	}
+}
+
+func TestDrawerAnimatedDismissThresholdAndRefusal(t *testing.T) {
+	open := ui.NewSignal(true)
+	var drawer DrawerParts
+	requests := 0
+	tt := ui.NewTesterWith(func() {
+		drawer = Drawer(open, DrawerOptions{
+			SwipeDismiss: &SwipeDismissOptions{
+				MinDistance: 72, Fraction: .28, Overshoot: 32,
+				Animation: ui.Animation{Duration: 200 * time.Millisecond},
+			},
+			OnOpenChange: func(_ bool, details *ChangeDetails) {
+				requests++
+				if details.Reason != ReasonSwipe {
+					t.Errorf("unexpected reason %v", details.Reason)
+				}
+				if requests == 1 {
+					details.Cancel()
+				}
+			},
+		})
+		drawer.Portal(func(backdrop, panel ui.Element) {
+			backdrop.Style(s.Justify(s.End))
+			panel.Style(s.Height(200), s.Width(400))
+		})
+	}, 400, 400, ui.TesterOptions{ReduceMotion: false})
+	defer tt.Close()
+	tt.Frame()
+	start := ui.Point{X: 200, Y: 220}
+	drag := func(distance float32) {
+		end := ui.Point{X: start.X, Y: start.Y + distance}
+		tt.Press(start, 0)
+		tt.MoveTo(end)
+		tt.Advance(200 * time.Millisecond)
+		tt.Release(end)
+	}
+	drag(71)
+	tt.Advance(time.Second)
+	if requests != 0 || drawer.SwipeOffset().Peek() != 0 {
+		t.Fatalf("short drag: requests=%d offset=%v", requests, drawer.SwipeOffset().Peek())
+	}
+	// Catch the outgoing panel, then cancel the second press.
+	drag(72)
+	tt.Advance(32 * time.Millisecond)
+	caught := ui.Point{X: 200, Y: start.Y + drawer.SwipeOffset().Peek()}
+	tt.Press(caught, 0)
+	tt.CancelPress()
+	tt.Advance(time.Second)
+	if requests != 0 || drawer.SwipeOffset().Peek() != 0 {
+		t.Fatalf("interrupted dismissal: requests=%d offset=%v", requests, drawer.SwipeOffset().Peek())
+	}
+	drag(72)
+	if requests != 0 {
+		t.Fatal("dismissal requested before settling")
+	}
+	tt.Advance(2 * time.Second)
+	if requests != 1 || !open.Peek() || drawer.SwipeOffset().Peek() != 0 {
+		t.Fatalf("refusal: requests=%d open=%v offset=%v", requests, open.Peek(), drawer.SwipeOffset().Peek())
+	}
+	drag(72)
+	tt.Advance(time.Second)
+	if requests != 2 || open.Peek() {
+		t.Fatalf("second swipe: requests=%d open=%v", requests, open.Peek())
+	}
+}
+
 func TestDrawerSwipeDirectionsAndVelocity(t *testing.T) {
 	open := ui.NewSignal(false)
 	var reasons []ChangeReason

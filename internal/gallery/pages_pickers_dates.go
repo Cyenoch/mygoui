@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	styled "github.com/Cyenoch/mygoui/internal/gallery/uiarcexamples"
 	kit "github.com/Cyenoch/mygoui/uiarc"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -122,6 +123,14 @@ kit.MultiSelect(owners, []string{"Nathan", "Daniel", "Olivia", "Marcus", "Chloe"
 				})
 			},
 		},
+		styledPage("Listbox", "Listbox", styled.Listbox,
+			"Choose an export format from a list that stays visible.",
+			[]apiRow{
+				{"model", "*selection.Model[string]", "required", "Sync the selection model with the displayed values."},
+				{"values", "[]string", "required", "Unique option names in display order."},
+				{"label", "string", "required", "Accessible name of the list."},
+				{"opts", "...ListboxOptions", "optional", "Mirror multiple selection and the model’s disabled predicate for accessibility."},
+			}, keyRow{"↑ / ↓", "Move the highlight."}, keyRow{"Enter", "Select the highlighted option."}),
 		{
 			ID:       "Combobox",
 			Title:    "Combobox",

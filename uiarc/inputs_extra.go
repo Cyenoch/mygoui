@@ -304,7 +304,7 @@ type OTPInputOptions struct {
 	Style        []s.Attr
 }
 
-// OTPInput renders a segmented verification code input backed by beta.13 ui.OneTimeCodeInput
+// OTPInput renders a segmented verification code input backed by a single native editor
 // with tabular-nums alignment, neutral Foreground focus borders, paste distribution, and error/disabled states.
 func OTPInput(value *ui.Signal[string], options OTPInputOptions) ui.Element {
 	tokens := CurrentTokens()
@@ -340,27 +340,20 @@ func OTPInput(value *ui.Signal[string], options OTPInputOptions) ui.Element {
 	root := ui.Column().BaseStyle(s.Gap(6), s.MinWidth(0)).Style(options.Style...)
 	return root.Children(func() {
 		ui.Themed(neutralTheme.Get).Style(s.Background(s.Transparent)).Children(func() {
-			otp := ui.OneTimeCodeInput(value)
-			if options.Length > 0 {
-				otp.Length(options.Length)
-			}
-			if len(options.Groups) > 0 {
-				otp.Groups(options.Groups...)
-			}
+			validation := headless.OTPValidationNumeric
 			if options.Alphanumeric {
-				otp.Alphanumeric()
+				validation = headless.OTPValidationAlphanumeric
 			}
-			if options.Masked {
-				otp.Masked(true)
-			}
+			otp := headless.NativeOTPField(value, headless.NativeOTPOptions{
+				Length:     options.Length,
+				Groups:     options.Groups,
+				Validation: validation,
+				Masked:     options.Masked,
+				OnComplete: options.OnComplete,
+				OnSubmit:   options.OnSubmit,
+			})
 			if options.Label != "" {
 				otp.Label(options.Label)
-			}
-			if options.OnComplete != nil {
-				otp.OnComplete(options.OnComplete)
-			}
-			if options.OnSubmit != nil {
-				otp.OnSubmit(options.OnSubmit)
 			}
 			otp.Invalid(isInvalid).Disabled(isDisabled).
 				BaseStyle(

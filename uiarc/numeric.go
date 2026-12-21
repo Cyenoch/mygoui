@@ -105,44 +105,15 @@ var (
 	)
 )
 
-type numberFit struct {
-	lo, hi, p   float64
-	bottom, top float64
-	decimals    int
-}
-
-func makeNumberFit(lo, hi, step float64) numberFit {
+func numberField(value *ui.Signal[float64], options NumberOptions, scrubbing *ui.Signal[bool]) headless.NumberFieldParts {
+	step := options.Step
 	if step <= 0 {
 		step = 1
 	}
-	decimals := 0
-	if str := strconv.FormatFloat(step, 'f', -1, 64); strings.Contains(str, ".") {
-		decimals = len(str) - strings.IndexByte(str, '.') - 1
-	}
-	p := math.Pow(10, float64(decimals))
-	bottom, top := math.Round(lo*p)/p, math.Round(hi*p)/p
-	if bottom < lo {
-		bottom = math.Ceil(lo*p) / p
-	}
-	if top > hi {
-		top = math.Floor(hi*p) / p
-	}
-	return numberFit{lo, hi, p, bottom, top, decimals}
-}
-
-func (f numberFit) fit(v float64) float64 {
-	v = math.Round(math.Max(f.lo, math.Min(f.hi, v))*f.p) / f.p
-	if v > f.hi {
-		return f.top
-	}
-	if v < f.lo {
-		return f.bottom
-	}
-	return v
-}
-
-func (f numberFit) format(v float64) string {
-	return strconv.FormatFloat(v, 'f', f.decimals, 64)
+	return headless.NumberField(value, options.Min, options.Max, step, headless.NumberFieldOptions{
+		NumberInputMode: true,
+		Scrubbing:       scrubbing,
+	})
 }
 
 func stepButtonColors(t Tokens) s.Attr {
@@ -154,45 +125,28 @@ func stepButtonColors(t Tokens) s.Attr {
 	)
 }
 
-func buildNumberShell(
-	label, prefix, suffix string,
-	styleAttrs []s.Attr,
-	text *ui.Signal[string],
-	stepFloat float64,
-	atMin, atMax func() bool,
-	stepDir func(int),
-	invalidFn func() bool,
-) (ui.Element, *ui.TextInputElement) {
+type numberShellParts struct {
+	root                 ui.Element
+	input                func() *ui.TextInputElement
+	draft                func() string
+	decrement, increment func() ui.Element
+	invalid              func() bool
+}
+
+func buildNumberShell(label, prefix, suffix string, styleAttrs []s.Attr, parts numberShellParts) (ui.Element, *ui.TextInputElement) {
 	tokens := CurrentTokens()
 	fieldInvalid := peekFieldInvalid()
 	var editor *ui.TextInputElement
-	shell := ui.Row().Group().Role(ui.RoleGroup).BaseStyle(numberShellFace).
+	shell := parts.root.Group().Role(ui.RoleGroup).BaseStyle(numberShellFace).
 		Style(s.Dynamic(func() s.Attr {
 			t := tokens()
-			invalid := (invalidFn != nil && invalidFn()) || (fieldInvalid != nil && fieldInvalid())
+			invalid := (parts.invalid != nil && parts.invalid()) || (fieldInvalid != nil && fieldInvalid())
 			return inputBorderedStyle(t, t.BorderStrong, true, invalid)
 		})).
 		Style(styleAttrs...)
-	shell.OnKey(func(k ui.KeyEvent) bool {
-		if k.Mods != 0 {
-			return false
-		}
-		switch k.Key {
-		case ui.KeyUp:
-			stepDir(1)
-		case ui.KeyDown:
-			stepDir(-1)
-		default:
-			return false
-		}
-		return true
-	})
 	shell.Children(func() {
-		ui.Box().KeepFocus().Role(ui.RoleButton).Label("Decrease").
-			BaseStyle(numberStepBtnFace).
+		parts.decrement().BaseStyle(numberStepBtnFace).
 			Style(s.Dynamic(func() s.Attr { return stepButtonColors(tokens()) })).
-			Disabled(atMin).
-			OnClick(func() { stepDir(-1) }).
 			Children(func() { ui.Icon(lucide.Minus()).BaseStyle(s.Size(14)) })
 
 		hasAffix := prefix != "" || suffix != ""
@@ -206,7 +160,13 @@ func buildNumberShell(
 					Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
 			}
 
-			edFace := numberEditorFace
+			mount := func(attrs ...s.Attr) {
+				editor = parts.input()
+				editor.BaseStyle(numberEditorFace).BaseStyle(attrs...).Style(s.Dynamic(func() s.Attr { return s.TextColor(tokens().Foreground) }))
+				if label != "" {
+					editor.Label(label)
+				}
+			}
 			if hasAffix {
 				// Size single-line TextInputBase to the measured value width so prefix/value/suffix stay compactly centered.
 				edBox := ui.Box().BaseStyle(
@@ -214,30 +174,15 @@ func buildNumberShell(
 					s.Height(s.Fill), s.MinHeight(28), s.MinWidth(20), s.Shrink(1),
 				)
 				edBox.Children(func() {
-					ui.Text(text).BaseStyle(
+					mount(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0), s.Bottom(0), s.Padding(0, 3))
+					ui.Text(parts.draft).BaseStyle(
 						s.Padding(0, 3), s.FontSize(TypeScale.SM), s.FontWeight(TypeScale.LabelWeight),
 						s.FontFeatures("tnum"), s.NoWrap(true), s.Opacity(0),
 					).AccessHidden(true)
-					editor = headless.Input(text)
-					editor.BaseStyle(edFace).
-						BaseStyle(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0), s.Bottom(0), s.Padding(0, 3)).
-						Style(s.Dynamic(func() s.Attr { return s.TextColor(tokens().Foreground) })).
-						Step(stepFloat)
-					if label != "" {
-						editor.Label(label)
-					}
 				})
 			} else {
-				editor = headless.Input(text)
-				editor.BaseStyle(edFace).
-					BaseStyle(s.Grow(1), s.Padding(0, 4)).
-					Style(s.Dynamic(func() s.Attr { return s.TextColor(tokens().Foreground) })).
-					Step(stepFloat)
-				if label != "" {
-					editor.Label(label)
-				}
+				mount(s.Grow(1), s.Padding(0, 4))
 			}
-
 			if suffix != "" {
 				ui.Text(suffix).BaseStyle(s.FontSize(TypeScale.SM), s.NoShrink(true), s.NoWrap(true)).
 					Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
@@ -247,65 +192,18 @@ func buildNumberShell(
 			mid.OnClick(func() { editor.Focus() })
 		}
 
-		ui.Box().KeepFocus().Role(ui.RoleButton).Label("Increase").
-			BaseStyle(numberStepBtnFace).
+		parts.increment().BaseStyle(numberStepBtnFace).
 			Style(s.Dynamic(func() s.Attr { return stepButtonColors(tokens()) })).
-			Disabled(atMax).
-			OnClick(func() { stepDir(1) }).
 			Children(func() { ui.Icon(lucide.Plus()).BaseStyle(s.Size(14)) })
 	})
 	return shell, editor
 }
 
-func bindNumberEditor(editor *ui.TextInputElement, value *ui.Signal[float64], text *ui.Signal[string], minVal, maxVal float64, f numberFit, shown *float64) {
-	editor.OnFocus(func(in bool) {
-		if !in {
-			text.Set(f.format(value.Peek()))
-		}
-	})
-	ui.Watch(text.Get, func(raw, _ string) {
-		raw = strings.TrimSpace(raw)
-		if v, err := strconv.ParseFloat(raw, 64); err == nil && v >= minVal && v <= maxVal {
-			if fitted := f.fit(v); fitted != value.Peek() {
-				*shown = fitted
-				value.Set(fitted)
-			}
-		}
-	})
-	ui.Watch(value.Get, func(v, _ float64) {
-		editor.Range(minVal, maxVal, v)
-		if v != *shown {
-			*shown = v
-			text.Set(f.format(v))
-		}
-	})
-}
-
 func NumberInput(value *ui.Signal[float64], options NumberOptions) ui.Element {
-	step := options.Step
-	if step <= 0 {
-		step = 1
-	}
-	f := makeNumberFit(options.Min, options.Max, step)
-	text := ui.NewSignal(f.format(value.Peek()))
-	shown := value.Peek()
-
-	stepDir := func(dir int) {
-		next := f.fit(value.Peek() + float64(dir)*step)
-		shown = next
-		value.Set(next)
-		text.Set(f.format(next))
-	}
-
-	shell, editor := buildNumberShell(
-		options.Label, options.Prefix, options.Suffix, options.Style,
-		text, step,
-		func() bool { return value.Get() <= f.bottom },
-		func() bool { return value.Get() >= f.top },
-		stepDir, nil,
-	)
-
-	bindNumberEditor(editor, value, text, options.Min, options.Max, f, &shown)
+	field := numberField(value, options, nil)
+	shell, _ := buildNumberShell(options.Label, options.Prefix, options.Suffix, options.Style, numberShellParts{
+		root: field.Root, input: field.Input, draft: field.Draft, decrement: field.Decrement, increment: field.Increment,
+	})
 	return shell
 }
 
@@ -476,14 +374,35 @@ func DecimalInput(value *ui.Signal[string], options DecimalOptions) ui.Element {
 		return sign < 0 && d.min != nil && v.Cmp(d.min) <= 0 || sign > 0 && d.max != nil && v.Cmp(d.max) >= 0
 	}
 
-	shell, editor := buildNumberShell(
-		options.Label, options.Prefix, options.Suffix, options.Style,
-		text, decimalFloat(d.unit, d.scale),
-		func() bool { return at(-1) },
-		func() bool { return at(1) },
-		stepDir,
-		func() bool { return fault.Get() != decimalFine },
-	)
+	root := ui.Row()
+	root.OnKey(func(k ui.KeyEvent) bool {
+		if k.Mods != 0 {
+			return false
+		}
+		switch k.Key {
+		case ui.KeyUp:
+			stepDir(1)
+		case ui.KeyDown:
+			stepDir(-1)
+		default:
+			return false
+		}
+		return true
+	})
+	button := func(label string, dir int) ui.Element {
+		return ui.Box().KeepFocus().Role(ui.RoleButton).Label(label).Disabled(func() bool { return at(dir) }).OnClick(func() { stepDir(dir) })
+	}
+	shell, editor := buildNumberShell(options.Label, options.Prefix, options.Suffix, options.Style, numberShellParts{
+		root: root, draft: text.Get,
+		input: func() *ui.TextInputElement {
+			editor := headless.Input(text)
+			editor.Step(decimalFloat(d.unit, d.scale))
+			return editor
+		},
+		decrement: func() ui.Element { return button("Decrease", -1) },
+		increment: func() ui.Element { return button("Increase", 1) },
+		invalid:   func() bool { return fault.Get() != decimalFine },
+	})
 
 	editor.Error(func() string { return d.message(fault.Get()) })
 	editor.OnFocus(func(in bool) {
@@ -528,34 +447,6 @@ func sliderFraction(v, lo, hi float64) float32 {
 	return float32(max(0, min(1, (v-lo)/(hi-lo))))
 }
 
-func sliderDecimals(v float64) int {
-	str := strconv.FormatFloat(math.Abs(v), 'e', -1, 64)
-	mant, exp, _ := strings.Cut(str, "e")
-	e, _ := strconv.Atoi(exp)
-	digits := 0
-	if _, frac, ok := strings.Cut(mant, "."); ok {
-		digits = len(frac)
-	}
-	return max(digits-e, 0)
-}
-
-func snapSlider(v, lo, hi, step float64) float64 {
-	if step <= 0 {
-		return max(lo, min(v, hi))
-	}
-	v = lo + math.Round((v-lo)/step)*step
-	if v > hi+step*1e-9 {
-		v -= step
-	}
-	d := max(sliderDecimals(step), sliderDecimals(lo))
-	if d < 15 {
-		if r, err := strconv.ParseFloat(strconv.FormatFloat(v, 'f', d, 64), 64); err == nil {
-			v = r
-		}
-	}
-	return max(lo, min(v, hi))
-}
-
 func lineKey(k ui.Key, rtl bool) ui.Key {
 	if rtl {
 		if k == ui.KeyLeft {
@@ -572,22 +463,8 @@ func ScrubInput(value *ui.Signal[float64], options ScrubInputOptions) ui.Element
 	tokens := CurrentTokens()
 	fieldInvalid := peekFieldInvalid()
 	ctx := ui.Current()
-	step := options.Step
-	if step <= 0 {
-		step = 1
-	}
-	f := makeNumberFit(options.Min, options.Max, step)
-	text := ui.NewSignal(f.format(value.Peek()))
-	shown := value.Peek()
-
-	dragOpts := options.Drag
-	if dragOpts.Scrubbing == nil {
-		dragOpts.Scrubbing = ui.NewSignal(false)
-	}
-	scrubbing := dragOpts.Scrubbing
-
-	var editor *ui.TextInputElement
-	shell := ui.Row().Group().Role(ui.RoleGroup).BaseStyle(scrubShellFace, s.Disabled(s.Opacity(.5), s.Cursor(s.CursorDefault))).
+	field := numberField(value, options.NumberOptions, options.Drag.Scrubbing)
+	shell := field.Root.Group().Role(ui.RoleGroup).BaseStyle(scrubShellFace, s.Disabled(s.Opacity(.5), s.Cursor(s.CursorDefault))).
 		Style(s.Dynamic(func() s.Attr {
 			t := tokens()
 			invalid := fieldInvalid != nil && fieldInvalid()
@@ -596,7 +473,7 @@ func ScrubInput(value *ui.Signal[float64], options ScrubInputOptions) ui.Element
 				s.Hover(s.BorderColor(t.Border)),
 				s.FocusWithin(s.Background(t.Surface), s.BorderColor(t.BorderStrong)),
 			)
-			if scrubbing.Get() {
+			if field.Scrubbing() {
 				base = s.Of(base, s.BorderColor(t.BorderStrong))
 			}
 			if invalid {
@@ -614,7 +491,7 @@ func ScrubInput(value *ui.Signal[float64], options ScrubInputOptions) ui.Element
 		}
 		t := TokensOf(p.Theme())
 		alpha := float32(.06)
-		if ui.Untrack(scrubbing.Get) {
+		if ui.Untrack(field.Scrubbing) {
 			alpha = .10
 		}
 		inner := ui.Rect{X: r.X + 1, Y: r.Y + 1, W: max(r.W-2, 0), H: max(r.H-2, 0)}
@@ -628,46 +505,24 @@ func ScrubInput(value *ui.Signal[float64], options ScrubInputOptions) ui.Element
 		})
 	})
 
-	shell.OnKey(func(k ui.KeyEvent) bool {
-		if k.Mods != 0 {
-			return false
-		}
-		var delta float64
-		switch k.Key {
-		case ui.KeyUp:
-			delta = step
-		case ui.KeyDown:
-			delta = -step
-		default:
-			return false
-		}
-		next := f.fit(value.Peek() + delta)
-		shown = next
-		value.Set(next)
-		text.Set(f.format(next))
-		return true
-	})
-
 	shell.Children(func() {
-		handle := ui.Row().BaseStyle(scrubHandleFace).
+		handle := field.ScrubArea(options.Drag).Element.BaseStyle(scrubHandleFace).
 			Style(s.Dynamic(func() s.Attr {
 				t := tokens()
-				if scrubbing.Get() {
+				if field.Scrubbing() {
 					return s.TextColor(t.Foreground)
 				}
 				return s.Of(s.TextColor(t.TextMuted), s.Hover(s.TextColor(t.Foreground)))
-			})).
-			Scrub(value, options.Min, options.Max, step, dragOpts)
+			}))
 		handle.Children(func() {
 			options.Handle.build(func() ui.Element {
 				return ui.Icon(lucide.MoveHorizontal()).BaseStyle(s.Size(14))
 			})
 		})
 
-		editor = headless.Input(text)
+		editor := field.Input()
 		editor.BaseStyle(scrubEditorFace).
-			Style(s.Dynamic(func() s.Attr { return s.TextColor(tokens().Foreground) })).
-			Step(step)
+			Style(s.Dynamic(func() s.Attr { return s.TextColor(tokens().Foreground) }))
 		if options.Label != "" {
 			editor.Label(options.Label)
 		}
@@ -678,10 +533,9 @@ func ScrubInput(value *ui.Signal[float64], options ScrubInputOptions) ui.Element
 		}
 	})
 
-	bindNumberEditor(editor, value, text, options.Min, options.Max, f, &shown)
 	ui.Effect(func() {
 		value.Get()
-		scrubbing.Get()
+		field.Scrubbing()
 		tokens()
 		ctx.Direction()
 		shell.Repaint()
@@ -691,23 +545,8 @@ func ScrubInput(value *ui.Signal[float64], options ScrubInputOptions) ui.Element
 
 func Stepper(value *ui.Signal[float64], options NumberOptions) ui.Element {
 	tokens := CurrentTokens()
-	ctx := ui.Current()
-	step := options.Step
-	if step <= 0 {
-		step = 1
-	}
-	f := makeNumberFit(options.Min, options.Max, step)
-
-	set := func(v float64) {
-		value.Set(f.fit(v))
-	}
-	atMin := func() bool { return value.Get() <= f.bottom }
-	atMax := func() bool { return value.Get() >= f.top }
-
-	el := ui.Row().BaseStyle(stepperShellFace).
-		Focusable().Role(ui.RoleStepper).
-		Range(options.Min, options.Max, value.Get).
-		Step(step).
+	field := numberField(value, options, nil)
+	el := field.Stepper().BaseStyle(stepperShellFace).
 		Style(s.Dynamic(func() s.Attr {
 			t := tokens()
 			return s.Of(
@@ -719,42 +558,16 @@ func Stepper(value *ui.Signal[float64], options NumberOptions) ui.Element {
 		}))
 	namedControl(el, options.Label, options.Style)
 
-	el.OnKey(func(k ui.KeyEvent) bool {
-		if k.Mods != 0 {
-			return false
-		}
-		key := lineKey(k.Key, ctx.Direction() == ui.RightToLeft)
-		switch key {
-		case ui.KeyUp, ui.KeyRight:
-			set(value.Peek() + step)
-		case ui.KeyDown, ui.KeyLeft:
-			set(value.Peek() - step)
-		case ui.KeyHome:
-			set(options.Min)
-		case ui.KeyEnd:
-			set(options.Max)
-		default:
-			return false
-		}
-		return true
-	})
-
 	el.Children(func() {
-		ui.Box().KeepFocus().Role(ui.RoleButton).Label("Decrease").
-			BaseStyle(stepperCellFace).
+		field.Decrement().BaseStyle(stepperCellFace).
 			Style(s.Dynamic(func() s.Attr { return stepButtonColors(tokens()) })).
-			Disabled(atMin).
-			OnClick(func() { set(value.Peek() - step) }).
 			Children(func() { ui.Icon(lucide.Minus()).BaseStyle(s.Size(14)) })
 
 		ui.Box().BaseStyle(s.Width(1), s.Height(s.Fill), s.NoShrink(true)).
 			Style(s.Dynamic(func() s.Attr { return s.Background(tokens().BorderSubtle) }))
 
-		ui.Box().KeepFocus().Role(ui.RoleButton).Label("Increase").
-			BaseStyle(stepperCellFace).
+		field.Increment().BaseStyle(stepperCellFace).
 			Style(s.Dynamic(func() s.Attr { return stepButtonColors(tokens()) })).
-			Disabled(atMax).
-			OnClick(func() { set(value.Peek() + step) }).
 			Children(func() { ui.Icon(lucide.Plus()).BaseStyle(s.Size(14)) })
 	})
 	return el
@@ -883,133 +696,28 @@ func RangeSlider(low, high *ui.Signal[float64], options NumberOptions) ui.Elemen
 	tokens := CurrentTokens()
 	ctx := ui.Current()
 	lo, hi, step := options.Min, options.Max, options.Step
-	keyStep := step
-	if keyStep <= 0 {
-		keyStep = (hi - lo) / 100
-	}
-
-	el := ui.Box().BaseStyle(s.Height(sliderTouchH), s.MinWidth(100), s.NoShrink(true), s.Disabled(s.Opacity(.5))).Role(ui.RoleGroup)
-	namedControl(el, options.Label, options.Style)
-
-	vals := [2]*ui.Signal[float64]{low, high}
-	bounds := func(k int) (float64, float64) {
-		if k == 0 {
-			return lo, high.Peek()
-		}
-		return low.Peek(), hi
-	}
-	set := func(k int, v float64) {
-		from, to := bounds(k)
-		snapped := snapSlider(max(lo, min(v, hi)), lo, hi, step)
-		vals[k].Set(max(from, min(snapped, to)))
-	}
-
-	var thumbs [2]ui.Element
+	slider := headless.RangeSlider(low, high, options.Label, lo, hi, step, sliderThumbSize)
+	el := slider.Root.BaseStyle(s.Height(sliderTouchH), s.MinWidth(100), s.NoShrink(true), s.Disabled(s.Opacity(.5))).Style(options.Style...)
 	thumbMotions := [2]*thumbMotion{newThumbMotion(), newThumbMotion()}
-	dragging := -1
-	var pressX float32
-
-	valueAt := func(wx float32, box ui.Rect) float64 {
-		x := wx - box.X
-		if ui.Untrack(ctx.Direction) == ui.RightToLeft {
-			x = box.W - x
-		}
-		f := float64(max(0, min((x-sliderThumbHalf)/max(box.W-sliderThumbSize, 1), 1)))
-		return lo + f*(hi-lo)
-	}
-
-	drag := func(kind ui.PointerEventKind, k int, wx float32) {
-		switch kind {
-		case ui.PointerRelease, ui.PointerCancel:
-			dragging = -1
-			return
-		case ui.PointerPress:
-			dragging, pressX = k, wx
-		}
-		if kind != ui.PointerPress && kind != ui.PointerMove {
-			return
-		}
-		box := el.Bounds()
-		v := valueAt(wx, box)
-		switch dragging {
-		case -2:
-			if wx == pressX {
-				thumbs[1].Focus()
-				return
-			}
-			rtl := ui.Untrack(ctx.Direction) == ui.RightToLeft
-			if (wx > pressX) != rtl {
-				dragging = 1
-			} else {
-				dragging = 0
-			}
-		case -1:
-			l, h := low.Peek(), high.Peek()
-			dragging = 0
-			if math.Abs(v-h) < math.Abs(v-l) || v > h {
-				dragging = 1
-			}
-		}
-		set(dragging, v)
-		thumbs[dragging].Focus()
-	}
-
-	el.OnPointer(func(ev ui.PointerEvent) {
-		if ev.Button != 0 && (ev.Kind == ui.PointerPress || ev.Kind == ui.PointerMove) {
-			return
-		}
-		drag(ev.Kind, -1, ev.Window.X)
-	})
-
-	el.Children(func() {
-		rail := ui.Box().BaseStyle(s.Position(s.Absolute), s.InsetStart(0), s.Top(0), s.InsetEnd(sliderThumbSize), s.Height(sliderTouchH))
-		rail.Children(func() {
-			for k, suffix := range [2]string{"minimum", "maximum"} {
-				sig := vals[k]
-				thumbName := suffix
-				if options.Label != "" {
-					thumbName = options.Label + " " + suffix
-				}
-				thumb := ui.Box().BaseStyle(s.Position(s.Absolute), s.Top((sliderTouchH-sliderThumbSize)/2), s.Size(sliderThumbSize), s.HitSlop(4), s.Radius(Radii.Pill), s.Cursor(s.CursorPointer)).
-					Focusable().Role(ui.RoleSlider).Label(thumbName).
-					Range(lo, hi, sig.Get).Step(keyStep).
-					Style(s.Dynamic(func() s.Attr {
-						return s.InsetStart(s.Percent(sliderFraction(sig.Get(), lo, hi) * 100))
-					}))
-				thumb.OnPointer(func(ev ui.PointerEvent) {
-					if ev.Button != 0 && (ev.Kind == ui.PointerPress || ev.Kind == ui.PointerMove) {
-						return
-					}
-					which := k
-					if low.Peek() == high.Peek() {
-						which = -2
-					}
-					drag(ev.Kind, which, ev.Window.X)
-				})
-				thumbMotions[k].attach(thumb)
-				thumb.OnKey(func(ke ui.KeyEvent) bool {
-					if ke.Mods != 0 {
-						return false
-					}
-					key := lineKey(ke.Key, ui.Untrack(ctx.Direction) == ui.RightToLeft)
-					from, to := bounds(k)
-					switch key {
-					case ui.KeyLeft, ui.KeyDown:
-						set(k, sig.Peek()-keyStep)
-					case ui.KeyRight, ui.KeyUp:
-						set(k, sig.Peek()+keyStep)
-					case ui.KeyHome:
-						set(k, from)
-					case ui.KeyEnd:
-						set(k, to)
-					default:
-						return false
-					}
-					return true
-				})
-				thumbs[k] = thumb
+	for k, thumb := range slider.Thumbs {
+		thumb.Style(s.Top((sliderTouchH-sliderThumbSize)/2), s.Height(sliderThumbSize), s.HitSlop(4), s.Radius(Radii.Pill), s.Cursor(s.CursorPointer))
+		motion := thumbMotions[k]
+		thumb.OnHover(func(in bool) {
+			motion.hovering = in
+			if ui.Untrack(slider.ActiveThumb) < 0 {
+				motion.update()
 			}
 		})
+	}
+	ui.Watch(slider.ActiveThumb, func(active, _ int) {
+		for i, motion := range thumbMotions {
+			motion.pressing = active == i
+			if active >= 0 && !motion.pressing {
+				motion.lift.Set(0)
+			} else {
+				motion.update()
+			}
+		}
 	})
 
 	el.Draw(func(p *ui.Painter, r ui.Rect) {

@@ -4,6 +4,7 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/Cyenoch/mygoui/headless"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -123,14 +124,15 @@ func peekFieldInvalid() func() bool {
 }
 
 func Form(content func(), attrs ...s.Attr) ui.Element {
-	return ui.Column().BaseStyle(formFace).Style(attrs...).Children(content)
+	return headless.FormRoot("").BaseStyle(formFace).Style(attrs...).Children(content)
 }
 
 func Fieldset(legend string, content func(), attrs ...s.Attr) ui.Element {
 	tokens := CurrentTokens()
-	return ui.Column().Role(ui.RoleGroup).Label(legend).BaseStyle(fieldsetFace).Style(attrs...).Children(func() {
+	parts := headless.Fieldset(legend)
+	return parts.Root.BaseStyle(fieldsetFace).Style(attrs...).Children(func() {
 		if legend != "" {
-			ui.Text(legend).BaseStyle(s.FontSize(TypeScale.SM), s.FontWeight(TypeScale.LabelWeight)).
+			parts.Legend().BaseStyle(s.FontSize(TypeScale.SM), s.FontWeight(TypeScale.LabelWeight)).
 				Style(s.TextColor(func() s.Color { return tokens().Foreground }))
 		}
 		content()
@@ -138,22 +140,23 @@ func Fieldset(legend string, content func(), attrs ...s.Attr) ui.Element {
 }
 
 func Field(label string, options FieldOptions, control func()) *ui.FieldElement {
-	var invalidFn func() bool
-	if options.State != nil {
-		invalidFn = func() bool { return options.State.Error() != "" }
+	var behavior headless.FieldBehavior
+	if state := options.State; state != nil {
+		behavior = headless.FieldBehavior{Blur: state.Touch, Error: state.Error}
 	}
+	return renderField(label, options.Description, behavior, control, options.Style)
+}
+
+func renderField(label, description string, behavior headless.FieldBehavior, control func(), attrs []s.Attr) *ui.FieldElement {
 	field := ui.Field(label, func() {
-		defer pushFieldInvalid(invalidFn)()
+		defer pushFieldInvalid(behavior.Invalid)()
 		control()
 	})
 	field.Element.BaseStyle(fieldFace)
-	field.Style(options.Style...)
-	if options.Description != "" {
-		field.Description(options.Description)
+	field.Style(attrs...)
+	if description != "" {
+		field.Description(description)
 	}
-	if state := options.State; state != nil {
-		field.OnFocusLeave(state.Touch)
-		field.Error(state.Error)
-	}
+	behavior.Attach(field)
 	return field
 }

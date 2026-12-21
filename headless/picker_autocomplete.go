@@ -45,8 +45,7 @@ type AutocompleteOptions[T comparable] struct {
 type AutocompleteParts[T comparable] struct {
 	Input *ui.TextInputElement
 
-	ps   *pickerSuggest[T]
-	opts AutocompleteOptions[T]
+	ps *pickerSuggest[T]
 }
 
 // Autocomplete builds an unstyled free-form text input with suggestions backed
@@ -85,7 +84,7 @@ func Autocomplete[T comparable](
 		acKind = ui.AutoCompleteList
 	}
 
-	ac := &AutocompleteParts[T]{opts: cfg}
+	ac := &AutocompleteParts[T]{}
 	sc := suggestConfig[T]{
 		autoHighlight:         cfg.AutoHighlight,
 		loopFocus:             cfg.LoopFocus,
@@ -121,18 +120,7 @@ func (ac *AutocompleteParts[T]) Trigger(label string) ui.Element { return ac.ps.
 
 // Clear returns an unstyled button that clears the input value and closes the popup.
 func (ac *AutocompleteParts[T]) Clear(label string) ui.Element {
-	btn := ui.ButtonBase().Label(label).Disabled(ac.opts.Disabled || ac.opts.ReadOnly)
-	btn.OnClick(func() {
-		if ac.opts.Disabled || ac.opts.ReadOnly {
-			return
-		}
-		ac.ps.baseQuery.Set("")
-		ac.ps.setTextQuiet("", 0, 0)
-		ac.ps.closeInternal()
-		ac.Input.SetChanged()
-		btn.SetChanged()
-	})
-	return btn
+	return ac.ps.clearButton(label, nil)
 }
 
 // Popup builds the floating suggestion listbox anchored to Input while open.

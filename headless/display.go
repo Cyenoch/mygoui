@@ -5,6 +5,7 @@ import (
 	"math"
 	"strconv"
 	"time"
+	"unicode"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -26,12 +27,13 @@ const (
 type AvatarParts struct {
 	Root   ui.Element
 	status *ui.Signal[ImageStatus]
+	label  string
 }
 
 // Avatar returns an unstyled avatar whose image and fallback follow status.
 func Avatar(status *ui.Signal[ImageStatus], label string) AvatarParts {
 	root := ui.Box().Role(ui.RoleImage).Label(label)
-	return AvatarParts{Root: root, status: status}
+	return AvatarParts{Root: root, status: status, label: label}
 }
 
 // Status reactively returns the current image loading status.
@@ -48,7 +50,7 @@ func (a AvatarParts) Image(src func() ui.ImageSource, keepMounted ...bool) *ui.I
 		src = func() ui.ImageSource { return nil }
 	}
 	img := ui.Image(src)
-	notLoaded := func() bool { return a.status.Get() != ImageLoaded }
+	notLoaded := func() bool { return !a.loaded() }
 	if len(keepMounted) > 0 && keepMounted[0] {
 		img.AccessHidden(notLoaded)
 	} else {
@@ -57,12 +59,44 @@ func (a AvatarParts) Image(src func() ui.ImageSource, keepMounted ...bool) *ui.I
 	return img
 }
 
+// Initials returns a text fallback using the first and last words of the label.
+// Like Fallback(0), it is hidden once the image loads.
+func (a AvatarParts) Initials() ui.Element {
+	return ui.Text(avatarInitials(a.label)).Hidden(a.loaded)
+}
+
+func (a AvatarParts) loaded() bool { return a.Status() == ImageLoaded }
+
+func avatarInitials(name string) string {
+	var first, last rune
+	inWord := false
+	for _, r := range name {
+		letter := unicode.IsLetter(r) || unicode.IsDigit(r)
+		if letter && !inWord {
+			if first == 0 {
+				first = unicode.ToUpper(r)
+			} else {
+				last = unicode.ToUpper(r)
+			}
+		}
+		inWord = letter
+	}
+	switch {
+	case first == 0:
+		return ""
+	case last == 0:
+		return string(first)
+	default:
+		return string([]rune{first, last})
+	}
+}
+
 // Fallback returns a container shown while status is not ImageLoaded.
 // When delay > 0, it waits delay before appearing after mount or after leaving
 // ImageLoaded, cancelling the timer on load or unmount.
 func (a AvatarParts) Fallback(delay time.Duration) ui.Element {
 	if delay <= 0 {
-		return ui.Box().Hidden(func() bool { return a.status.Get() == ImageLoaded })
+		return ui.Box().Hidden(a.loaded)
 	}
 	ready := ui.NewSignal(false)
 	c := ui.Current()
@@ -95,7 +129,7 @@ func (a AvatarParts) Fallback(delay time.Duration) ui.Element {
 	})
 	ui.OnCleanup(stop)
 	return ui.Box().Hidden(func() bool {
-		return a.status.Get() == ImageLoaded || !ready.Get()
+		return a.loaded() || !ready.Get()
 	})
 }
 
@@ -439,13 +473,18 @@ func (sa *ScrollAreaParts) ScrollState() *ui.ScrollState {
 
 // State reactively returns the current scroll and overflow flags.
 func (sa *ScrollAreaParts) State() ScrollAreaState {
-	x, y, maxX, maxY := sa.state.X(), sa.state.Y(), sa.state.MaxX(), sa.state.MaxY()
+	flags := ScrollOverflow(sa.state, sa.opts.Threshold)
+	flags.Hovering = sa.hovering.Get()
+	flags.Scrolling = sa.state.Scrolling() || sa.moving.Get() || sa.dragCount.Get() > 0
+	return flags
+}
+
+// ScrollOverflow reads only the overflow flags for a tracked viewport.
+func ScrollOverflow(state *ui.ScrollState, th ScrollEdges) ScrollAreaState {
+	x, y, maxX, maxY := state.X(), state.Y(), state.MaxX(), state.MaxY()
 	hasX := maxX > 0.5
 	hasY := maxY > 0.5
-	th := sa.opts.Threshold
 	return ScrollAreaState{
-		Hovering:       sa.hovering.Get(),
-		Scrolling:      sa.state.Scrolling() || sa.moving.Get() || sa.dragCount.Get() > 0,
 		HasOverflowX:   hasX,
 		HasOverflowY:   hasY,
 		OverflowXStart: hasX && x > th.XStart+0.5,
@@ -459,22 +498,41 @@ func (sa *ScrollAreaParts) State() ScrollAreaState {
 // OverflowDistances reactively returns the distances in DIPs from the start and
 // end edges along both axes, useful for scroll-fade effects.
 func (sa *ScrollAreaParts) OverflowDistances() (xStart, xEnd, yStart, yEnd float32) {
-	x, y, maxX, maxY := sa.state.X(), sa.state.Y(), sa.state.MaxX(), sa.state.MaxY()
-	return max(x, 0), max(maxX-x, 0), max(y, 0), max(maxY-y, 0)
+	d := ScrollDistances(sa.state)
+	return d.XStart, d.XEnd, d.YStart, d.YEnd
+}
+
+// ScrollDistances reads the nonnegative distances to the four scroll limits.
+func ScrollDistances(state *ui.ScrollState) ScrollEdges {
+	x, y := state.X(), state.Y()
+	return ScrollEdges{
+		XStart: max(x, 0), XEnd: max(state.MaxX()-x, 0),
+		YStart: max(y, 0), YEnd: max(state.MaxY()-y, 0),
+	}
+}
+
+// ScrollViewport builds a standalone viewport or the viewport of a ScrollArea.
+// A nil state leaves scroll tracking to MyGo.
+func ScrollViewport(state *ui.ScrollState, opts ScrollAreaOptions) ui.Element {
+	mode := displayScrollOverflow(opts.Orientation)
+	vp := ui.Box().BaseStyle(s.Overflow(mode), s.MinWidth(0), s.MinHeight(0)).Role(ui.RoleScroll)
+	if state != nil {
+		vp.TrackScroll(state)
+	}
+	if opts.Label != "" {
+		vp.Label(opts.Label)
+	}
+	if opts.NativeScrollbars {
+		vp.ScrollbarAxes(mode != s.Scroll, mode != s.ScrollX)
+	} else {
+		vp.Scrollbars(false)
+	}
+	return vp
 }
 
 // Viewport returns the scrollable container bound to the external ScrollState.
 func (sa *ScrollAreaParts) Viewport() ui.Element {
-	mode := displayScrollOverflow(sa.opts.Orientation)
-	vp := ui.Box().BaseStyle(s.Overflow(mode), s.MinWidth(0), s.MinHeight(0)).
-		Role(ui.RoleScroll).
-		TrackScroll(sa.state)
-	if sa.opts.Label != "" {
-		vp.Label(sa.opts.Label)
-	}
-	if !sa.opts.NativeScrollbars {
-		vp.Scrollbars(false)
-	}
+	vp := ScrollViewport(sa.state, sa.opts)
 	c := ui.Current()
 	var cancel func()
 	stop := func() {

@@ -1,6 +1,7 @@
 package uiarc_test
 
 import (
+	"math"
 	"slices"
 	"testing"
 	"time"
@@ -273,6 +274,48 @@ func TestProgressUpdatesWithoutReflow(test *testing.T) {
 	}
 	if after.Made != before.Made || after.Arranged != before.Arranged {
 		test.Fatal("progress update recreated or reflowed the view")
+	}
+}
+
+func TestProgressAndUsageMeterRangeTransitions(t *testing.T) {
+	type ratio float32
+	value := ui.NewSignal(-1.0)
+	tester := ui.NewTesterWith(func() {
+		ui.Column().Children(func() {
+			kit.ProgressWith(value, kit.ProgressOptions{Label: "Upload", ShowValue: true})
+			kit.Progress(ratio(.25), "Quarter")
+			kit.UsageMeter(value, kit.UsageMeterOptions{Label: "Quota", Max: 2})
+		})
+	}, 280, 180, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+	if bar, ok := tester.AccessByRole(ui.RoleProgress, "Quarter"); !ok || bar.Now != .25 {
+		t.Fatalf("named float32 lost its value: %+v", bar)
+	}
+	for _, tc := range []struct {
+		value, progress, meter float64
+		header, reading        string
+	}{
+		{-1, -1, 0, "…", "0%"},
+		{.5, .5, .5, "50%", "25%"},
+		{3, 1, 2, "100%", "150%"},
+		{math.NaN(), 0, 0, "…", "0%"},
+	} {
+		value.Set(tc.value)
+		tester.Frame()
+		bar, found := tester.AccessByRole(ui.RoleProgress, "Upload")
+		if !found || bar.Min != 0 || bar.Max != 1 {
+			t.Fatalf("progress range at %v: %+v", tc.value, bar)
+		}
+		if tc.progress < 0 && !(bar.Now < bar.Min) || tc.progress >= 0 && bar.Now != tc.progress {
+			t.Fatalf("progress at %v: %+v", tc.value, bar)
+		}
+		meter, found := tester.AccessByRole(ui.RoleMeter, "Quota")
+		if !found || meter.Min != 0 || meter.Max != 2 || meter.Now != tc.meter {
+			t.Fatalf("meter at %v: %+v", tc.value, meter)
+		}
+		if !tester.HasExactText(tc.header) || !tester.HasExactText(tc.reading) {
+			t.Fatalf("readings at %v: %v", tc.value, tester.Texts())
+		}
 	}
 }
 

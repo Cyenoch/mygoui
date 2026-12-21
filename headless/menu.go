@@ -2,8 +2,10 @@ package headless
 
 import (
 	"cmp"
+	"reflect"
 	"slices"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -246,6 +248,44 @@ func (m *MenuParts) Submenu(label string, opts ...MenuOptions) *MenuParts {
 	return newMenuParts(sub, m, o)
 }
 
+// MenuTrigger binds a menubar or navigation button to its menu's input policy.
+// Bind Disabled on the trigger before extracting its native Element.
+type MenuTrigger struct {
+	ui.Element
+	setDisabled func(bool)
+}
+
+// Disabled updates native input, keyboard switching and hover together.
+func (t MenuTrigger) Disabled[V ui.BoolValue](value V) MenuTrigger {
+	watchBool(value, t.setDisabled)
+	return t
+}
+
+func watchBool[V ui.BoolValue](value V, set func(bool)) {
+	apply := func(next, _ bool) { set(next) }
+	switch v := any(value).(type) {
+	case func() bool:
+		ui.Watch(v, apply)
+	case ui.Reader[bool]:
+		ui.Watch(v.Get, apply)
+	default:
+		// BoolValue also permits named boolean types.
+		set(reflect.ValueOf(value).Bool())
+	}
+}
+
+// Style retains the trigger's Disabled binding API.
+func (t MenuTrigger) Style(attrs ...style.Attr) MenuTrigger {
+	t.Element.Style(attrs...)
+	return t
+}
+
+// Children retains the trigger's Disabled binding API.
+func (t MenuTrigger) Children(fn func()) MenuTrigger {
+	t.Element.Children(fn)
+	return t
+}
+
 // menuNextEnabled returns the index of the next enabled entry starting from
 // from by dir (+1 or -1). When loop is false, returns -1 at the boundary.
 func menuNextEnabled(n, from, dir int, loop bool, disabled func(i int) bool) int {
@@ -352,4 +392,46 @@ func boundedMenuKeys(axis ui.Orientation, items *[]ui.Element) func(ui.KeyEvent)
 		}
 		return false
 	}
+}
+
+// MenuOpen shares the caller's open signal or supplies local state for a menu.
+func MenuOpen(open *ui.Signal[bool]) *ui.Signal[bool] {
+	if open == nil {
+		return ui.NewSignal(false)
+	}
+	return open
+}
+
+// BindMenuCheckbox snapshots the mark when MyGo builds the menu and toggles
+// the live value when the user chooses the item.
+func BindMenuCheckbox(item *ui.MenuItem, checked *ui.Signal[bool]) *ui.MenuItem {
+	return item.Checked(checked.Get()).OnClick(func() { checked.Set(!checked.Peek()) })
+}
+
+// BindMenuRadio selects value when the user chooses this MyGo menu item.
+func BindMenuRadio[T comparable](item *ui.MenuItem, selected *ui.Signal[T], value T) *ui.MenuItem {
+	return item.Radio(selected.Get() == value).OnClick(func() { selected.Set(value) })
+}
+
+// BindSplitButton coordinates focus between the two segments and opens the
+// arrow's menu with Alt+Down from the primary action.
+func BindSplitButton(parts ui.SplitButtonParts, menuOpen *ui.Signal[bool]) {
+	parts.Button.OnKey(func(k ui.KeyEvent) bool {
+		if k.Key == ui.KeyDown && k.Mods == ui.Alt {
+			menuOpen.Set(true)
+			return true
+		}
+		if k.Key == ui.KeyRight && k.Mods == 0 {
+			parts.Arrow.Focus()
+			return true
+		}
+		return false
+	})
+	parts.Arrow.OnKey(func(k ui.KeyEvent) bool {
+		if k.Key == ui.KeyLeft && k.Mods == 0 {
+			parts.Button.Focus()
+			return true
+		}
+		return false
+	})
 }

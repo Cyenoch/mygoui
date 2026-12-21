@@ -1,6 +1,7 @@
 package uiarc_test
 
 import (
+	"bytes"
 	"math"
 	"strconv"
 	"testing"
@@ -357,5 +358,94 @@ func TestNumberInputSymmetricButtonsAndCenteredAffix(test *testing.T) {
 					midCenter, shell.Center().X, spanLeft, spanRight)
 			}
 		})
+	}
+}
+
+func TestRangeSliderThumbHitAndOverlap(t *testing.T) {
+	for _, direction := range []ui.Direction{ui.LeftToRight, ui.RightToLeft} {
+		low, high := ui.NewSignal(2.5), ui.NewSignal(7.5)
+		tt := ui.NewTester(func() {
+			kit.RangeSlider(low, high, kit.NumberOptions{Label: "Price", Max: 10, Step: .1, Style: []style.Attr{style.Width(222)}})
+		}, 222, 80)
+		defer tt.Close()
+		tt.SetDirection(direction)
+		tt.Frame()
+		sign := float32(1)
+		if direction == ui.RightToLeft {
+			sign = -1
+		}
+		track, ok := tt.Find("Price")
+		if !ok {
+			t.Fatal("missing track")
+		}
+		thumb, ok := tt.Find("Price minimum")
+		if !ok || thumb.W != 22 || thumb.Center().X != track.Center().X-50*sign {
+			t.Fatalf("thumb %v, track %v", thumb, track)
+		}
+		grab := thumb.Center()
+		grab.X += 6 * sign
+		tt.ClickAt(grab)
+		if low.Peek() != 2.5 || high.Peek() != 7.5 {
+			t.Fatalf("thumb jumped on press: %v..%v", low.Peek(), high.Peek())
+		}
+		tt.Drag(grab, ui.Point{X: grab.X + 20*sign, Y: grab.Y})
+		if low.Peek() != 3.5 || high.Peek() != 7.5 {
+			t.Fatalf("thumb drag lost grab offset: %v..%v", low.Peek(), high.Peek())
+		}
+		tt.Key(0, ui.KeyEnd)
+		if low.Peek() != 7.5 {
+			t.Fatalf("minimum lost focus: %v", low.Peek())
+		}
+		start := ui.Point{X: track.Center().X + 50*sign, Y: thumb.Center().Y}
+		tt.Drag(start, ui.Point{X: start.X - 40*sign, Y: start.Y})
+		if low.Peek() != 5.5 || high.Peek() != 7.5 {
+			t.Fatalf("overlap drag: %v..%v", low.Peek(), high.Peek())
+		}
+		tt.Key(0, ui.KeyRight)
+		if low.Peek() != 5.5+float64(sign)*.1 {
+			t.Fatalf("logical arrow: %v", low.Peek())
+		}
+		low.Set(5)
+		high.Set(5.4)
+		tt.Frame()
+		start = track.Center()
+		tt.Drag(start, ui.Point{X: start.X - 40*sign, Y: start.Y})
+		if low.Peek() != 3 || high.Peek() != 5.4 || !tt.Focused("Price minimum") {
+			t.Fatalf("partial overlap (%v): %v..%v", direction, low.Peek(), high.Peek())
+		}
+	}
+}
+
+// Both drags end at the same values with the lower thumb held. Its pressed
+// appearance must not depend on which thumb's hit box received the press.
+func TestRangeSliderPressedThumb(t *testing.T) {
+	for _, dir := range []ui.Direction{ui.LeftToRight, ui.RightToLeft} {
+		drag := func(initial float64) []byte {
+			tt := ui.NewTesterWith(func() {
+				kit.RangeSlider(ui.NewSignal(initial), ui.NewSignal(5.4), kit.NumberOptions{
+					Label: "Price", Max: 10, Step: .1, Style: []style.Attr{style.Width(222)},
+				})
+			}, 222, 80, ui.TesterOptions{ReduceMotion: false})
+			defer tt.Close()
+			tt.SetDirection(dir)
+			tt.Frame()
+			thumb, ok := tt.Find("Price minimum")
+			if !ok {
+				t.Fatal("missing lower thumb")
+			}
+			end := thumb.Center()
+			distance := float32(initial-3) * 20
+			if dir == ui.RightToLeft {
+				distance = -distance
+			}
+			end.X -= distance
+			tt.Press(thumb.Center(), 0)
+			tt.MoveTo(end)
+			tt.Advance(time.Second)
+			return bytes.Clone(tt.Image().Pix)
+		}
+		if !bytes.Equal(drag(4), drag(5)) {
+			t.Fatalf("press feedback changed when thumbs overlapped in direction %v", dir)
+		}
 	}
 }

@@ -64,7 +64,7 @@ func Menubar(label string, opts ...MenubarOptions) *MenubarParts {
 }
 
 func (mb *MenubarParts) entryDisabled(i int) bool {
-	return mb.disabled || mb.entries[i].disabled
+	return mb.entries[i].disabled
 }
 
 func (mb *MenubarParts) indexOf(e *menubarEntry) int {
@@ -127,9 +127,15 @@ type MenubarMenuOptions struct {
 	Disabled bool
 }
 
+// MenubarMenuParts adds a trigger that participates in sibling navigation.
+type MenubarMenuParts struct {
+	*MenuParts
+	Trigger MenuTrigger
+}
+
 // Menu creates a menu trigger inside Root and coordinates it with sibling menus.
 // Call this inside mb.Root.Children.
-func (mb *MenubarParts) Menu(label string, open *ui.Signal[bool], opts ...MenubarMenuOptions) *MenuParts {
+func (mb *MenubarParts) Menu(label string, open *ui.Signal[bool], opts ...MenubarMenuOptions) *MenubarMenuParts {
 	if len(opts) > 1 {
 		panic("headless: Menubar.Menu takes at most one MenubarMenuOptions")
 	}
@@ -143,9 +149,9 @@ func (mb *MenubarParts) Menu(label string, open *ui.Signal[bool], opts ...Menuba
 	entry := &menubarEntry{
 		menu:     menu,
 		open:     open,
-		disabled: o.Disabled,
+		disabled: mb.disabled || o.Disabled,
 	}
-	if mb.disabled || o.Disabled {
+	if entry.disabled {
 		trigger.Disabled(true)
 	}
 	mb.entries = append(mb.entries, entry)
@@ -158,7 +164,7 @@ func (mb *MenubarParts) Menu(label string, open *ui.Signal[bool], opts ...Menuba
 		if !on {
 			return
 		}
-		if mb.disabled || entry.disabled {
+		if entry.disabled {
 			open.Set(false)
 			return
 		}
@@ -167,7 +173,7 @@ func (mb *MenubarParts) Menu(label string, open *ui.Signal[bool], opts ...Menuba
 
 	// Switch open menus on hover once any menu in the bar is open.
 	trigger.OnHover(func(in bool) {
-		if !in || mb.disabled || entry.disabled || entry.open.Peek() || !mb.anyOpen() {
+		if !in || entry.disabled || entry.open.Peek() || !mb.anyOpen() {
 			return
 		}
 		mb.closeOthers(entry)
@@ -241,5 +247,15 @@ func (mb *MenubarParts) Menu(label string, open *ui.Signal[bool], opts ...Menuba
 		}
 	}
 
-	return menu
+	return &MenubarMenuParts{MenuParts: menu, Trigger: MenuTrigger{
+		Element: trigger,
+		setDisabled: func(disabled bool) {
+			entry.disabled = mb.disabled || o.Disabled || disabled
+			trigger.Disabled(entry.disabled)
+			if entry.disabled && open.Peek() {
+				menu.focusFirstOnOpen = false
+				open.Set(false)
+			}
+		},
+	}}
 }

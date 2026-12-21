@@ -61,19 +61,17 @@ func (sp *SelectParts[T]) Label(text string) ui.Element {
 }
 
 // Value renders the formatted selected value for a single-select control, or
-// placeholder when the selected value equals the zero value of T.
+// placeholder when format is nil or returns "". Zero is a valid option.
 func (sp *SelectParts[T]) Value(format func(T) string, placeholder string) ui.Element {
-	var zero T
 	return ui.Text(func() string {
 		if sp.selected == nil {
 			return placeholder
 		}
 		v := sp.selected.Get()
-		if v == zero {
-			return placeholder
-		}
 		if format != nil {
-			return format(v)
+			if label := format(v); label != "" {
+				return label
+			}
 		}
 		return placeholder
 	})
@@ -121,6 +119,23 @@ func (sp *SelectParts[T]) Clear(label string, zero ...T) ui.Element {
 		}
 	})
 	return btn
+}
+
+func removeChoice[T comparable](selected *ui.Signal[[]T], value T) bool {
+	cur := selected.Peek()
+	idx := slices.Index(cur, value)
+	if idx < 0 {
+		return false
+	}
+	selected.Set(slices.Delete(slices.Clone(cur), idx, idx+1))
+	return true
+}
+
+// Remove deselects a multi-select chip without activating the trigger.
+func (sp *SelectParts[T]) Remove(value T) {
+	if sp.many != nil && removeChoice(sp.many, value) {
+		sp.Trigger.SetChanged()
+	}
 }
 
 // Popup builds the option panel while open, delegating directly to MyGo's
@@ -176,16 +191,14 @@ func (sp *SelectParts[T]) Open() bool { return sp.base.Open() }
 // Close closes the popup.
 func (sp *SelectParts[T]) Close() { sp.base.Close() }
 
-// SetOpen opens or closes the popup when backed by an external open signal
-// ([Select]). For [SelectMultiple], SetOpen(false) closes the popup and
-// SetOpen(true) is a no-op because pinned ui.SelectBaseMultiple owns its open
-// signal internally.
-func (sp *SelectParts[T]) SetOpen(on bool) {
+// SetOpen reports whether the requested state was reached. MyGo beta.14
+// owns the multi-select open signal. When closed, SetOpen(true) returns
+// false for SelectMultiple. Activate Trigger to open it interactively.
+func (sp *SelectParts[T]) SetOpen(on bool) bool {
 	if sp.open != nil {
 		sp.open.Set(on)
-		return
+	} else if !on {
+		sp.Close()
 	}
-	if !on {
-		sp.base.Close()
-	}
+	return ui.Untrack(sp.Open) == on
 }

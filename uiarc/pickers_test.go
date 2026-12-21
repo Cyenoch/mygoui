@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Cyenoch/mygostack/selection"
 	kit "github.com/Cyenoch/mygoui/uiarc"
 	style "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -108,6 +109,39 @@ func TestAutocompleteAcceptsFreeText(test *testing.T) {
 	tester.Key(0, ui.KeyEscape)
 	if value.Peek() != "Tai" {
 		test.Fatal("dismissal lost free text")
+	}
+}
+
+func TestTagInputRetainsMatchingSuggestionOnEdit(t *testing.T) {
+	for _, tc := range []struct {
+		name, suffix, want string
+		external           bool
+	}{
+		{"builtin", "o", "Golang", false},
+		{"external", "o", "Golang", true},
+		{"filtered out", "op", "Gopher", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tags := ui.NewSignalFunc([]string{}, slices.Equal[[]string])
+			query := ui.NewSignal("")
+			tt := ui.NewTesterWith(func() {
+				input := kit.TagInput(tags, []string{"Gopher", "Golang"}, kit.InputOptions{Label: "Topics"})
+				if tc.external {
+					input.Query(query)
+				}
+			}, 320, 240, ui.TesterOptions{ReduceMotion: true})
+			checkRetained(t, tt)
+			if err := tt.Focus("Topics"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Type("g")
+			tt.Key(0, ui.KeyDown)
+			tt.Type(tc.suffix)
+			tt.Key(0, ui.KeyEnter)
+			if !slices.Equal(tags.Peek(), []string{tc.want}) {
+				t.Fatalf("committed %v, want %s", tags.Peek(), tc.want)
+			}
+		})
 	}
 }
 
@@ -372,6 +406,34 @@ func TestComboboxStaysClosedAfterSelectionClearAndExternalCommit(test *testing.T
 	}
 }
 
+func TestComboboxReadOnlyWhileOpen(t *testing.T) {
+	fruit := ui.NewSignal("Apple")
+	readOnly := ui.NewSignal(false)
+	tt := ui.NewTesterWith(func() {
+		kit.Combobox(fruit, []string{"Apple", "Banana"}, kit.InputOptions{Label: "Fruit"}).ReadOnly(readOnly)
+	}, 320, 240, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tt)
+	if err := tt.Click("Fruit"); err != nil {
+		t.Fatal(err)
+	}
+	readOnly.Set(true)
+	tt.Frame()
+	if err := tt.Click("Banana"); err != nil {
+		t.Fatal(err)
+	}
+	if fruit.Peek() != "Apple" {
+		t.Fatalf("read-only selection changed to %q", fruit.Peek())
+	}
+	readOnly.Set(false)
+	tt.Frame()
+	if err := tt.Click("Banana"); err != nil {
+		t.Fatal(err)
+	}
+	if fruit.Peek() != "Banana" {
+		t.Fatalf("editable selection %q", fruit.Peek())
+	}
+}
+
 func TestComboboxReadOnlyAndDisabledGuards(test *testing.T) {
 	roFruit := ui.NewSignal("Apple")
 	disFruit := ui.NewSignal("Banana")
@@ -472,6 +534,9 @@ func TestTagInputInFieldBindingAndAsyncQueryReopen(test *testing.T) {
 	tester.Advance(time.Second)
 	if query.Peek() != "g" {
 		test.Fatalf("Query signal=%q, want g", query.Peek())
+	}
+	if ed, ok := tester.AccessByRole(ui.RoleComboBox, "Tags"); !ok || ed.Expanded {
+		test.Fatal("empty suggestions reported as expanded")
 	}
 	if _, open := tester.AccessByRole(ui.RoleList, ""); open {
 		test.Fatal("empty async suggestions should not show popup yet")
@@ -637,5 +702,158 @@ func TestChipRemoveHitSlop(test *testing.T) {
 	tester.Frame()
 	if !slices.Equal(tags.Peek(), []string{"beta"}) {
 		test.Fatalf("expected HitSlop on TagInput remove to remove alpha, got %v", tags.Peek())
+	}
+}
+
+func TestListboxRevealsKeyboardFocus(t *testing.T) {
+	values := []string{"Apple", "Banana", "Cherry", "Date", "Fig", "Grape", "Kiwi", "Pear"}
+	model := selection.New[string](selection.Options{Mode: selection.Single})
+	tt := ui.NewTesterWith(func() {
+		kit.Listbox(model, values, "Fruit").Style(style.Height(130))
+		ui.Current().After(0, func() { model.Sync(values) })
+	}, 320, 360, ui.TesterOptions{})
+	checkRetained(t, tt)
+	tt.Frame()
+	if err := tt.Click("Apple"); err != nil {
+		t.Fatal(err)
+	}
+	first, ok := tt.AccessByRole(ui.RoleListItem, "Apple")
+	if !ok || first.Bounds.H <= 0 {
+		t.Fatalf("first option bounds %v", first.Bounds)
+	}
+	tt.Key(0, ui.KeyEnd)
+	tt.Advance(time.Second)
+	list, ok := tt.AccessByRole(ui.RoleList, "Fruit")
+	if !ok || list.Bounds.H != 130 {
+		t.Fatalf("list bounds %v", list.Bounds)
+	}
+	last, ok := tt.AccessByRole(ui.RoleListItem, "Pear")
+	if !ok || last.Bounds.H != first.Bounds.H || last.Bounds.Y < list.Bounds.Y || last.Bounds.Y+last.Bounds.H > list.Bounds.Y+list.Bounds.H {
+		t.Fatalf("last option %v outside list %v", last.Bounds, list.Bounds)
+	}
+	tt.Key(0, ui.KeyEnter)
+	if !slices.Equal(model.SelectedInOrder(), []string{"Pear"}) {
+		t.Fatalf("selection %v", model.SelectedInOrder())
+	}
+}
+
+func TestListboxUsesCallerSelection(t *testing.T) {
+	model := selection.New[string](selection.Options{Mode: selection.Single})
+	values := []string{"Apple", "Banana", "Cherry"}
+	syncItems := func() { model.SyncDisabled(values, func(_ int, v string) bool { return v == "Banana" }) }
+	tt := ui.NewTesterWith(func() {
+		kit.Listbox(model, values, "Fruit")
+		ui.Current().After(0, syncItems)
+	}, 320, 240, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tt)
+	tt.Frame()
+	if err := tt.Click("Apple"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(model.SelectedInOrder(), []string{"Apple"}) {
+		t.Fatal("click did not select Apple")
+	}
+	tt.Key(0, ui.KeyDown)
+	tt.Key(0, ui.KeyEnter)
+	if !slices.Equal(model.SelectedInOrder(), []string{"Cherry"}) {
+		t.Fatalf("selection %v", model.SelectedInOrder())
+	}
+	if err := tt.Click("Banana"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(model.SelectedInOrder(), []string{"Cherry"}) {
+		t.Fatal("disabled item changed selection")
+	}
+}
+
+func TestAutocompleteRanksPrefixAndSkipsExactMatch(t *testing.T) {
+	value := ui.NewSignal("")
+	tt := ui.NewTesterWith(func() {
+		kit.Autocomplete(value, []string{"Potato", "Ta", "Taipei", "Tainan"}, kit.InputOptions{Label: "City"})
+	}, 320, 260, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tt)
+	if err := tt.Focus("City"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("ta")
+	tt.Key(0, ui.KeyDown)
+	tt.Key(0, ui.KeyEnter)
+	if value.Peek() != "Tainan" || !tt.Focused("City") {
+		t.Fatalf("committed %q", value.Peek())
+	}
+}
+
+func TestComboboxOpensAtSelectionAndRestoresOnBlur(t *testing.T) {
+	value := ui.NewSignal("Tainan")
+	tt := ui.NewTesterWith(func() {
+		ui.Column().Children(func() {
+			kit.Combobox(value, []string{"Taipei", "Tainan", "Tokyo"}, kit.InputOptions{Label: "City"})
+			kit.Button("Next", kit.ButtonOptions{})
+		})
+	}, 340, 320, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tt)
+	if err := tt.Focus("City"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(0, ui.KeyDown)
+	tt.Key(0, ui.KeyDown)
+	tt.Key(0, ui.KeyEnter)
+	if value.Peek() != "Tokyo" {
+		t.Fatalf("selection %q", value.Peek())
+	}
+	if err := tt.Click("City"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("Tai")
+	tt.Key(0, ui.KeyEscape)
+	if info, _ := tt.AccessByRole(ui.RoleComboBox, "City"); info.Value != "Tai" || info.Expanded {
+		t.Fatalf("dismissed draft %q expanded %v", info.Value, info.Expanded)
+	}
+	if err := tt.Focus("Next"); err != nil {
+		t.Fatal(err)
+	}
+	if info, _ := tt.AccessByRole(ui.RoleComboBox, "City"); info.Value != "Tokyo" || info.Expanded {
+		t.Fatalf("blurred value %q expanded %v", info.Value, info.Expanded)
+	}
+}
+
+func TestComboboxClearAndToggleKeepEditorFocus(t *testing.T) {
+	value := ui.NewSignal("Taipei")
+	tt := ui.NewTesterWith(func() {
+		kit.Combobox(value, []string{"Taipei", "Tainan"}, kit.InputOptions{Label: "City"})
+	}, 320, 260, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tt)
+	for _, action := range []string{"Clear", "Toggle options", "Toggle options"} {
+		wasOpen := tt.HasExactText("Tainan")
+		if err := tt.Click(action); err != nil {
+			t.Fatal(err)
+		}
+		if value.Peek() != "" || !tt.Focused("City") || tt.HasExactText("Tainan") == wasOpen {
+			t.Fatalf("%s value %q focus %v texts %v", action, value.Peek(), tt.Focused("City"), tt.Texts())
+		}
+	}
+}
+
+func TestListboxSelectionSemantics(t *testing.T) {
+	items := []string{"Apple", "Banana", "Cherry"}
+	disabled := func(_ int, v string) bool { return v == "Banana" }
+	model := selection.New[string](selection.Options{Mode: selection.Multiple})
+	model.SyncDisabled(items, disabled)
+	tt := ui.NewTester(func() {
+		kit.Listbox(model, items, "Fruit", kit.ListboxOptions{Multiselectable: true, ItemDisabled: disabled})
+	}, 300, 220)
+	checkRetained(t, tt)
+	if list, ok := tt.AccessByRole(ui.RoleList, "Fruit"); !ok || !list.Multiselectable {
+		t.Fatal("list lacks multi-selection semantics")
+	}
+	if item, ok := tt.AccessByRole(ui.RoleListItem, "Banana"); !ok || !item.Disabled {
+		t.Fatal("disabled option announced as enabled")
+	}
+	if err := tt.Click("Apple"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(ui.Cmd, ui.KeyA)
+	if model.Set().PeekLen() != 2 || model.Set().PeekHas("Banana") {
+		t.Fatal("select-all included a disabled option")
 	}
 }

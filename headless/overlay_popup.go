@@ -531,8 +531,21 @@ type ToastParts struct {
 	swipe *swipeDrag
 }
 
+// SwipeDismiss attaches an animated swipe to a custom toast surface instead
+// of ToastOptions.SwipeDirection on Root. beforeClose runs at rest, before
+// Dismiss, so a stack can update focus and order while the row is mounted.
+func (t *ToastParts) SwipeDismiss(surface ui.Element, direction SwipeDirection, opts SwipeDismissOptions, beforeClose func()) {
+	t.swipe = newSwipeDrag(ui.Current(), direction)
+	t.swipe.animateDismiss(surface, opts, func() {
+		if beforeClose != nil {
+			beforeClose()
+		}
+		t.Dismiss()
+	})
+}
+
 // Swiping reports whether this toast is currently being dragged.
-// Returns nil when ToastOptions.SwipeDirection is zero.
+// Returns nil until a swipe gesture is configured.
 func (t ToastParts) Swiping() *ui.Signal[bool] {
 	if t.swipe == nil {
 		return nil
@@ -541,7 +554,7 @@ func (t ToastParts) Swiping() *ui.Signal[bool] {
 }
 
 // SwipeOffset returns the live drag offset in DIPs along SwipeDirection.
-// Returns nil when ToastOptions.SwipeDirection is zero.
+// Returns nil until a swipe gesture is configured.
 func (t ToastParts) SwipeOffset() *ui.Signal[float32] {
 	if t.swipe == nil {
 		return nil
@@ -550,7 +563,7 @@ func (t ToastParts) SwipeOffset() *ui.Signal[float32] {
 }
 
 // SwipeProgress returns normalized 0..1 dismissal progress during a swipe.
-// Returns nil when ToastOptions.SwipeDirection is zero.
+// Returns nil until a swipe gesture is configured.
 func (t ToastParts) SwipeProgress() *ui.Signal[float32] {
 	if t.swipe == nil {
 		return nil

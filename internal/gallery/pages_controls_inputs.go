@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Cyenoch/mygoicons/lucide"
+	styled "github.com/Cyenoch/mygoui/internal/gallery/uiarcexamples"
 	kit "github.com/Cyenoch/mygoui/uiarc"
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
@@ -177,6 +178,14 @@ kit.Checkbox(agree, "Enable automatic backups", kit.CheckOptions{
 				})
 			},
 		},
+		styledPage("CheckboxGroup", "Checkbox group", styled.CheckboxGroup,
+			"Select individual folders or change every enabled folder with one checkbox.",
+			[]apiRow{
+				{"model", "*selection.Model[K]", "required", "Sync visible keys in display order with multiple selection enabled."},
+				{"label, parent", "string", "required", "Name the group and optionally its select-all checkbox."},
+				{"items", "[]CheckboxOption[K]", "required", "Pair each key with a label, optional disabled state and indicator."},
+				{"attrs", "...style.Attr", "optional", "Customize the group layout."},
+			}, keyRow{"Space", "Toggle the focused checkbox."}),
 		{
 			ID:       "Switch",
 			Title:    "Switch",
@@ -351,6 +360,12 @@ kit.SegmentedControl(view, kit.Choices{
 				})
 			},
 		},
+		styledPage("Toggle", "Toggle", styled.Toggle,
+			"Keep an action pressed until it is activated again.",
+			[]apiRow{
+				{"on", "*ui.Signal[bool]", "required", "Tracks the pressed state."},
+				{"choice", "Choice", "required", "Set the label, icon and disabled state."},
+			}, keyRow{"Enter / Space", "Change the pressed state."}),
 		{
 			ID:       "ToggleGroup",
 			Title:    "Toggle group",
@@ -1036,6 +1051,15 @@ kit.Form(func() {
 				})
 			},
 		},
+		styledPage("BoundForm", "Bound form", styled.BoundForm,
+			"Validate a MyGoStack form from a button or the editor’s Return key.",
+			[]apiRow{
+				{"label", "string", "required", "Accessible form name."},
+				{"model", "*form.Form", "required", "Owns validation and submission state."},
+				{"prepare", "func() func(context.Context) error", "nil", "Capture field values before starting background work. Pass nil for validation alone."},
+				{"content", "func(func(), func() bool)", "required", "Receives the submit action and a pending-state reader."},
+				{"attrs", "...style.Attr", "optional", "Customize the form layout."},
+			}, keyRow{"Enter", "Validate the email address."}),
 		{
 			ID:       "FileDropzone",
 			Title:    "File dropzone",

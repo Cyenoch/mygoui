@@ -83,6 +83,23 @@ func TestDisplayAvatarStatusAndFallbackDelay(t *testing.T) {
 	displayNoReactivityWarnings(t, tt)
 }
 
+func TestDisplayAvatarInitials(t *testing.T) {
+	status := ui.NewSignal(ImageIdle)
+	tt := ui.NewTester(func() {
+		avatar := Avatar(status, "  émilie du Châtelet ")
+		avatar.Root.Children(func() { avatar.Initials() })
+	}, 100, 60)
+	defer tt.Close()
+	for _, next := range []ImageStatus{ImageIdle, ImageLoaded, ImageError} {
+		status.Set(next)
+		tt.Frame()
+		if _, visible := tt.Find("ÉC"); visible != (next != ImageLoaded) {
+			t.Fatalf("initials visible=%t for status %v", visible, next)
+		}
+	}
+	displayNoReactivityWarnings(t, tt)
+}
+
 func TestDisplayMeterAndProgress(t *testing.T) {
 	disk := ui.NewSignal(25.0)
 	job := ui.NewSignal(math.NaN())

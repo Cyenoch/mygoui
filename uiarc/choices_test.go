@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Cyenoch/mygostack/selection"
 	kit "github.com/Cyenoch/mygoui/uiarc"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -550,5 +551,60 @@ func TestRadioCardsAndChipGroupZeroLayoutShift(t *testing.T) {
 	if starterAfter.H != starterBefore.H || proAfter.Y != proBefore.Y || proAfter.H != proBefore.H {
 		t.Fatalf("RadioCards geometry shifted on selection: starter %v->%v pro %v->%v",
 			starterBefore, starterAfter, proBefore, proAfter)
+	}
+}
+
+func TestCheckboxGroupBulkAndIndividualChanges(t *testing.T) {
+	model := selection.New[string]()
+	model.SyncDisabled([]string{"a", "b", "c"}, func(_ int, k string) bool { return k == "c" })
+	model.Select("a")
+	tt := ui.NewTesterWith(func() {
+		kit.CheckboxGroup(model, "Backup", "All", []kit.CheckboxOption[string]{
+			{Key: "a", Label: "Photos"},
+			{Key: "b", Label: "Videos"},
+			{Key: "c", Label: "Documents", Disabled: func() bool { return true }},
+		})
+	}, 260, 200, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tt)
+	if node, ok := tt.AccessByRole(ui.RoleCheckBox, "All"); !ok || !node.Mixed {
+		t.Fatal("missing partial selection")
+	}
+	if err := tt.Click("All"); err != nil {
+		t.Fatal(err)
+	}
+	if model.Set().PeekLen() != 2 || model.Set().PeekHas("c") {
+		t.Fatal("expected enabled items only")
+	}
+	if err := tt.Focus("Photos"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(0, ui.KeySpace)
+	if model.Set().PeekHas("a") || !model.Set().PeekHas("b") {
+		t.Fatal("Space did not toggle just Photos")
+	}
+	model.Reset([]string{"a", "b"})
+	tt.Frame()
+	if node, ok := tt.AccessByRole(ui.RoleCheckBox, "All"); !ok || node.Mixed || node.Checked {
+		t.Fatal("external reset not reflected in parent")
+	}
+}
+
+func TestToggleGroupVerticalKeys(t *testing.T) {
+	bold, italic := ui.NewSignal(false), ui.NewSignal(false)
+	tt := ui.NewTester(func() {
+		kit.ToggleGroup("Formatting", []kit.ToggleItem{
+			{Choice: kit.Choice{Label: "Bold"}, On: bold},
+			{Choice: kit.Choice{Label: "Italic"}, On: italic},
+		})
+	}, 260, 90)
+	checkRetained(t, tt)
+	if err := tt.Focus("Bold"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(0, ui.KeyDown)
+	tt.Key(0, ui.KeySpace)
+	tt.Key(0, ui.KeyUp)
+	if !tt.Focused("Bold") || bold.Peek() || !italic.Peek() {
+		t.Fatal("Up and Down must move focus without selecting")
 	}
 }

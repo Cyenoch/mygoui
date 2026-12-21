@@ -10,6 +10,7 @@ import (
 
 	"github.com/Cyenoch/mygoicons/lucide"
 	"github.com/Cyenoch/mygostack/action"
+	styled "github.com/Cyenoch/mygoui/internal/gallery/uiarcexamples"
 	kit "github.com/Cyenoch/mygoui/uiarc"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -839,6 +840,18 @@ kit.Tooltip(btn, "Synchronize remote branches", kit.Override{})`,
 				})
 			},
 		},
+		styledPage("Menu", "Menu", styled.Menu,
+			"Choose a command from a UIArc popup with optional check items and submenus.",
+			[]apiRow{
+				{"label", "string", "required", "Trigger text."},
+				{"build", "func(*MenuItems)", "required", "Build commands, check items, separators and submenus when the menu opens."},
+			}, keyRow{"↑ / ↓", "Navigate commands."}, keyRow{"Escape", "Dismiss the menu."}),
+		styledPage("Menubar", "Menubar", styled.Menubar,
+			"Organize document actions into menus along a shared keyboard navigation row.",
+			[]apiRow{
+				{"label", "string", "required", "Accessible name of the menu bar."},
+				{"build", "func(*MenubarItems)", "required", "Add named menus with their own command lists."},
+			}, keyRow{"← / →", "Move between menus."}),
 		{
 			ID:       "DropdownMenu",
 			Title:    "Dropdown menu",
@@ -879,6 +892,7 @@ kit.Tooltip(btn, "Synchronize remote branches", kit.Override{})`,
 		},
 		{
 			ID:       "ContextMenu",
+			Examples: []exampleSpec{compiledExample("uiarcexamples", "DrawnContextMenu", "Right-click the file for a UIArc menu", styled.DrawnContextMenu)},
 			Title:    "Context menu",
 			Summary:  "Right-click / Shift+F10 context menu with clean SurfaceRaised styling and zero purple selection bars.",
 			Keywords: "context menu right click popup",

@@ -90,6 +90,14 @@ func TestSplitButtonSeparateActions(test *testing.T) {
 	if err := tester.Focus("Save"); err != nil {
 		test.Fatal(err)
 	}
+	tester.Key(0, ui.KeyRight)
+	if !tester.Focused("Other formats") {
+		test.Fatal("Right did not focus the split menu trigger")
+	}
+	tester.Key(0, ui.KeyLeft)
+	if !tester.Focused("Save") {
+		test.Fatal("Left did not return to the primary action")
+	}
 	tester.Key(0, ui.KeyEnter)
 	tester.Key(ui.Alt, ui.KeyDown)
 	if !tester.HasExactText("Save copy") || saves != 1 {
@@ -399,5 +407,168 @@ func TestContextMenuDisabledFocusContrastAcrossPalettes(test *testing.T) {
 					tc.name, enabledRatio, mutedRatio)
 			}
 		})
+	}
+}
+
+func TestDrawnMenuAndContext(t *testing.T) {
+	checked := ui.NewSignal(false)
+	calls := 0
+	tt := ui.NewTesterWith(func() {
+		build := func(m *kit.MenuItems) {
+			m.CheckItem("Pin", checked).KeepOpen()
+			m.Separator()
+			m.Item("Remove", func() { t.Fatal("disabled action ran") }).Disabled(true)
+			m.Submenu("Export", func(sub *kit.MenuItems) {
+				sub.Item("PDF", func() { calls++ })
+			})
+		}
+		kit.Menu("Actions", build)
+		kit.DrawnContextMenu(ui.Button("Document"), build)
+	}, 420, 280, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tt)
+	tt.SetSystemMenus(true)
+	if err := tt.Focus("Actions"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(0, ui.KeyDown)
+	tt.Key(0, ui.KeySpace)
+	if !checked.Peek() || !tt.Focused("Pin") {
+		t.Fatal("check item lost focus or failed to toggle")
+	}
+	tt.Key(0, ui.KeyDown)
+	tt.Key(0, ui.KeyRight)
+	tt.Key(0, ui.KeyEnter)
+	if calls != 1 || !tt.Focused("Actions") || tt.HasText("Pin") {
+		t.Fatal("submenu did not select and restore focus")
+	}
+	if err := tt.RightClick("Document"); err != nil {
+		t.Fatal(err)
+	}
+	if !tt.Checked("Pin") || len(tt.Menu()) != 0 {
+		t.Fatal("expected drawn context menu with current check state")
+	}
+	if err := tt.Click("Pin"); err != nil || checked.Peek() {
+		t.Fatalf("context toggle failed: %v", err)
+	}
+	tt.Key(0, ui.KeyEscape)
+	if tt.HasText("Pin") {
+		t.Fatal("context menu stayed open")
+	}
+}
+
+func TestDrawnMenubarSkipsDisabledTrigger(t *testing.T) {
+	var picked string
+	locked := ui.NewSignal(true)
+	tt := ui.NewTesterWith(func() {
+		kit.Menubar("Application", func(bar *kit.MenubarItems) {
+			bar.Menu("File", func(m *kit.MenuItems) { m.Item("New", func() { picked = "New" }) })
+			bar.Menu("Edit", func(m *kit.MenuItems) { m.Item("Copy", func() { picked = "Copy" }) }).Disabled(locked.Get)
+			bar.Menu("Help", func(m *kit.MenuItems) { m.Item("About", func() { picked = "About" }) })
+		})
+	}, 320, 260, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tt)
+	if err := tt.Focus("File"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(0, ui.KeyDown)
+	tt.Key(0, ui.KeyRight)
+	tt.Key(0, ui.KeyEnter)
+	if picked != "About" || !tt.Focused("Help") {
+		t.Fatalf("Right then Enter picked %q, want About and focus on Help", picked)
+	}
+	tt.Key(0, ui.KeyDown)
+	if err := tt.Hover("Edit"); err != nil {
+		t.Fatal(err)
+	}
+	if tt.HasText("Copy") || !tt.HasText("About") {
+		t.Fatal("hover switched to disabled menu")
+	}
+	locked.Set(false)
+	tt.Frame()
+	tt.Key(0, ui.KeyLeft)
+	if !tt.Focused("Copy") {
+		t.Fatal("Left skipped re-enabled Edit")
+	}
+	locked.Set(true)
+	tt.Frame()
+	if tt.HasText("Copy") {
+		t.Fatal("disabling Edit left Copy open")
+	}
+}
+
+func TestDrawnNavigationDisabledHover(t *testing.T) {
+	tt := ui.NewTesterWith(func() {
+		kit.NavigationMenu("Main", func(nav *kit.NavigationItems) {
+			nav.Menu("Products", func(links *kit.NavigationLinks) {
+				links.Link("Overview", func() { t.Fatal("disabled navigation link executed") })
+			}).Disabled(true)
+		})
+	}, 320, 260, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tt)
+	if err := tt.Hover("Products"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(80 * time.Millisecond)
+	if tt.HasText("Overview") {
+		t.Fatal("hover opened disabled navigation")
+	}
+}
+
+func TestDrawnMenubarAndNavigation(t *testing.T) {
+	var picked string
+	tt := ui.NewTesterWith(func() {
+		ui.Column().Style(style.Padding(12), style.Gap(8)).Children(func() {
+			kit.Menubar("Application", func(bar *kit.MenubarItems) {
+				bar.Menu("File", func(m *kit.MenuItems) { m.Item("New", func() { picked = "New" }) })
+				bar.Menu("Edit", func(m *kit.MenuItems) { m.Item("Copy", func() { picked = "Copy" }) })
+			})
+			kit.NavigationMenu("Main", func(nav *kit.NavigationItems) {
+				nav.Menu("Products", func(links *kit.NavigationLinks) {
+					links.Link("Overview", func() { picked = "Overview" })
+				})
+				nav.Link("Docs", func() { picked = "Docs" })
+			})
+		})
+	}, 320, 260, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tt)
+	for _, pair := range [][2]string{{"File", "Edit"}, {"Products", "Docs"}} {
+		left, foundLeft := tt.Find(pair[0])
+		right, foundRight := tt.Find(pair[1])
+		if !foundLeft || !foundRight || left.Y != right.Y || left.X+left.W > right.X || right.X+right.W > 320 {
+			t.Fatalf("expected adjacent triggers within viewport: %v %v", left, right)
+		}
+	}
+	if err := tt.Focus("File"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(0, ui.KeyDown)
+	tt.Key(0, ui.KeyRight)
+	if !tt.Focused("Copy") || tt.HasText("New") {
+		t.Fatal("Right failed to switch open menus")
+	}
+	tt.Key(0, ui.KeyEnter)
+	if picked != "Copy" || !tt.Focused("Edit") {
+		t.Fatal("wrong menubar action or focus")
+	}
+	if err := tt.Hover("Products"); err != nil {
+		t.Fatal(err)
+	}
+	if tt.HasText("Overview") {
+		t.Fatal("navigation opened without delay")
+	}
+	tt.Advance(80 * time.Millisecond)
+	if _, ok := tt.AccessByRole(ui.RoleLink, "Overview"); !ok {
+		t.Fatal("missing navigation link")
+	}
+	if err := tt.Focus("Products"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(0, ui.KeyDown)
+	tt.Key(0, ui.KeyEnter)
+	if picked != "Overview" || tt.HasText("Overview") {
+		t.Fatal("navigation failed to activate and dismiss")
+	}
+	if err := tt.Click("Docs"); err != nil || picked != "Docs" {
+		t.Fatalf("direct link failed: %v", err)
 	}
 }

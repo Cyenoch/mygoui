@@ -1,8 +1,11 @@
 package uiarc_test
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"github.com/Cyenoch/mygostack/form"
 	kit "github.com/Cyenoch/mygoui/uiarc"
@@ -193,4 +196,73 @@ func TestBoundFieldPasswordMatchCheckboxSwitchAndFocusFirstError(t *testing.T) {
 	if submitted != 1 || f.PeekPhase() != form.FormSubmitted {
 		t.Fatalf("expected successful submission, submitted=%d phase=%v", submitted, f.PeekPhase())
 	}
+}
+
+func TestBoundFormEnterValidationPendingAndRetry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		model := form.New()
+		name := form.NewField(model, "").WithValidate(form.Required("Name required"))
+		result := make(chan error)
+		var snapshots []string
+		prepare := func() func(context.Context) error {
+			snapshots = append(snapshots, name.Peek())
+			return func(ctx context.Context) error {
+				select {
+				case err := <-result:
+					return err
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			}
+		}
+		tt := ui.NewTester(func() {
+			kit.BoundForm("Profile", model, prepare, func(submit func(), pending func() bool) {
+				kit.BoundField("Name", name, "", func(value *ui.Signal[string]) {
+					kit.TextInput(value, kit.InputOptions{}).OnSubmit(submit)
+				})
+				kit.Button("Save", kit.ButtonOptions{}).OnClick(submit).Disabled(pending)
+			})
+		}, 400, 300)
+		defer tt.Close()
+		checkRetained(t, tt)
+		flush := func() {
+			for range 3 {
+				settleForm(tt)
+			}
+		}
+		if _, ok := tt.AccessByRole(ui.RoleForm, "Profile"); !ok {
+			t.Fatal("missing named form")
+		}
+		if err := tt.Click("Save"); err != nil {
+			t.Fatal(err)
+		}
+		flush()
+		if info, ok := tt.AccessByRole(ui.RoleTextField, "Name"); !ok || !info.Invalid || !info.Focused || len(snapshots) != 0 {
+			t.Fatalf("invalid submission: field=%+v snapshots=%v", info, snapshots)
+		}
+		tt.Type("Ada")
+		tt.Key(0, ui.KeyEnter)
+		tt.Key(0, ui.KeyEnter)
+		flush()
+		if info, ok := tt.AccessByRole(ui.RoleButton, "Save"); !ok || !info.Disabled || len(snapshots) != 1 || snapshots[0] != "Ada" {
+			t.Fatalf("pending submission: button=%+v snapshots=%v", info, snapshots)
+		}
+		result <- errors.New("Offline")
+		flush()
+		if _, ok := tt.AccessByRole(ui.RoleAlert, "Offline"); !ok {
+			t.Fatal("missing submission error")
+		}
+		if err := tt.Click("Save"); err != nil {
+			t.Fatal(err)
+		}
+		flush()
+		if len(snapshots) != 2 {
+			t.Fatalf("retry: snapshots=%v", snapshots)
+		}
+		result <- nil
+		flush()
+		if model.PeekPhase() != form.FormSubmitted || tt.HasExactText("Offline") {
+			t.Fatal("retry did not clear failure")
+		}
+	})
 }

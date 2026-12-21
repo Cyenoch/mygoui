@@ -235,6 +235,11 @@ func (lb *ListboxParts[K]) syncActiveDescendant() {
 	}
 	if entry, found := lb.byKey[k]; found && entry.el.Valid() {
 		lb.List.ActiveDescendant(entry.el)
+		if lb.listFocus {
+			bounds := entry.el.Bounds()
+			// Reveal uses the outer scroll box. Leave a DIP for its border.
+			entry.el.Reveal(ui.Rect{X: -1, Y: -1, W: bounds.W + 2, H: bounds.H + 2})
+		}
 	} else {
 		lb.List.ActiveDescendant(ui.Element{})
 	}

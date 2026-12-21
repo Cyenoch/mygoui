@@ -80,15 +80,42 @@ func (g CheckboxGroupParts[K]) Item(key K, label string) ui.Element {
 	return bindToggle(el, g.model, key)
 }
 
+// ToggleSelection is the part of a selection.Model used by toggles and
+// disclosures. IsSelected must read the current state reactively.
+type ToggleSelection[K comparable] interface {
+	IsSelected(K) bool
+	Toggle(K)
+}
+
+// ToggleSignals binds independently controlled items without mirroring their
+// values into another selection model. Each key must resolve to a stable signal.
+type ToggleSignals[K comparable] func(K) *ui.Signal[bool]
+
+func (signals ToggleSignals[K]) IsSelected(key K) bool { return signals(key).Get() }
+
+func (signals ToggleSignals[K]) Toggle(key K) {
+	on := signals(key)
+	on.Set(!on.Peek())
+}
+
 // ToggleGroupParts holds a single or multiple selection with roving focus.
 type ToggleGroupParts[K comparable] struct {
-	Root  ui.Element
-	model *selection.Model[K]
+	Root         ui.Element
+	model        ToggleSelection[K]
+	boundedItems *[]ui.Element
+}
+
+// ToggleGroupOptions controls focus navigation within a toggle group.
+type ToggleGroupOptions struct {
+	NoLoop bool
 }
 
 // ToggleGroup uses the selection model's mode and empty-selection policy.
 // Sync the model with the displayed keys and mirror disabled states on Items.
-func ToggleGroup[K comparable](model *selection.Model[K], label string, axis ui.Orientation) ToggleGroupParts[K] {
+func ToggleGroup[K comparable](model ToggleSelection[K], label string, axis ui.Orientation, opts ...ToggleGroupOptions) ToggleGroupParts[K] {
+	if len(opts) > 1 {
+		panic("headless: ToggleGroup takes at most one ToggleGroupOptions")
+	}
 	if axis == 0 {
 		axis = ui.Horizontal
 	}
@@ -96,20 +123,29 @@ func ToggleGroup[K comparable](model *selection.Model[K], label string, axis ui.
 	if axis == ui.Vertical {
 		root.BaseStyle(s.Direction(s.Vertical))
 	}
-	return ToggleGroupParts[K]{root, model}
+	group := ToggleGroupParts[K]{Root: root, model: model}
+	if len(opts) == 1 && opts[0].NoLoop {
+		group.boundedItems = new([]ui.Element)
+		root.OnKey(boundedMenuKeys(axis, group.boundedItems))
+	}
+	return group
 }
 
 // Item makes a toggle in Root. Arrow keys move focus without changing selection.
 func (g ToggleGroupParts[K]) Item(key K, label string) ui.Element {
 	el := Button(label).Role(ui.RoleToggleButton).Checked(func() bool { return g.model.IsSelected(key) })
+	if g.boundedItems != nil {
+		menuRegisterFocusable(g.boundedItems, el)
+	}
 	return bindToggle(el, g.model, key)
 }
 
-func bindToggle[K comparable](el ui.Element, model *selection.Model[K], key K) ui.Element {
+func bindToggle[K comparable](el ui.Element, model ToggleSelection[K], key K) ui.Element {
 	return el.OnClick(func() {
-		before := model.Set().PeekHas(key)
+		selected := func() bool { return model.IsSelected(key) }
+		before := ui.Untrack(selected)
 		model.Toggle(key)
-		if before != model.Set().PeekHas(key) {
+		if before != ui.Untrack(selected) {
 			el.SetChanged()
 		}
 	})

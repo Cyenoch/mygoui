@@ -9,8 +9,8 @@
 | 操作 | 实测结果 | 原因与影响 |
 | --- | --- | --- |
 | 对 [Checkbox、Switch、RadioGroup 的单选项](../headless/controls.go) 分别设置 `Element.ReadOnly(true)`，初值为 false，点击后读取 `AccessNamed` | 三者的值都变为 true，`ReadOnly` 都为 false | MyGo 的 `ui/access_props.go` 只设置无障碍元数据，`ui/access.go` 的 `toldReadOnly` 让内置控件自行决定只读状态。该设置不拦截激活。单选探针设置在选项上，未测组根。 |
-| [Select](../headless/picker_select.go) 的整数值为 0，选项含 0，给 `Value` 传入数字格式化函数和占位文案 `Empty` | `IsSelected(0)` 为 true，触发器却显示 `Empty` | 选中判定直接比较值，显示逻辑先把类型零值当空值，跳过格式化。若 0 有业务含义，可用触发器内的响应式 `ui.Text` 自行显示。需要区分空值时另设未选键。 |
-| 已构建弹层的 [SelectMultiple](../headless/picker_select.go) 初始关闭，调用 `SetOpen(true)` 后推进一帧 | `Open()` 为 false，弹层内的选项文本未出现 | MyGo `ui/bases_popup.go` 的 `SelectBaseMultiple` 内建开关信号，封装只转发关闭请求。通过触发器打开，用 `Open()` 观察，`Close()` 或 `SetOpen(false)` 关闭。 |
+| [Select](../headless/picker_select.go) 的整数值为 0，选项含 0，给 `Value` 传入数字格式化函数和占位文案 `Empty` | **已修复**。`IsSelected(0)` 为 true，触发器显示 `0` | `Value` 会格式化类型零值。格式化函数为空或返回空字符串时才显示占位文案。需要区分未选与 0 时可用独立的未选键。 |
+| 已构建弹层的 [SelectMultiple](../headless/picker_select.go) 初始关闭，调用 `SetOpen(true)` | 方法返回 false，弹层保持关闭 | MyGo beta.14 的 `SelectBaseMultiple` 持有内部开关信号。通过触发器打开，用 `Open()` 观察，`Close()` 或 `SetOpen(false)` 关闭。需要直接设置打开状态时使用 `ComboboxMultiple`。 |
 | [Slider](../headless/display.go) 默认连续模式，范围 0–100，初值 50，水平轨道宽 100 DIP，滑块宽 16 DIP，在中心右侧 3 DIP 按下 | **已修复**。原先按下即跳到约 53，同一探针复测保持 50 | 原先仅中心命中滑块，偏心按下会触发轨道定位。现在整个滑块都能接收按下事件，移动时按相对位移更新。[方向回归测试](../headless/display_test.go) 覆盖水平、局部 RTL 和垂直 RTL，偏心点击均未触发变更或提交。 |
 
 ## 选择、按钮与折叠
@@ -25,7 +25,7 @@
 | Radio Group | 共享可比较值，整组一个 Tab 停靠点，方向键改选 | 给单选项加只读元数据仍会改值。需要禁止选择时禁用组，需要仅展示结果时可直接显示当前选项名称。 |
 | Switch | 布尔信号、开关角色及选中样式 | `SwitchBase` 的切换动作不受元素只读标记约束。禁用可阻止交互，保留焦点的只读模式仍有缺口。 |
 | Toggle | 布尔信号保持按下状态，支持选中样式 | 单个按钮只保存开关值，没有组内值标识。需要按键值管理时使用 `ToggleGroup.Item`。 |
-| Toggle Group | 单选、多选、禁止清空、横纵焦点导航，移动焦点与激活分开 | 根节点直接使用 `FocusGroup`，未暴露 `loopFocus` 开关。要求焦点停在边界的工具栏可用 `Toolbar` 的 `NoLoop`，选择约束仍由模型维护。 |
+| Toggle Group | 单选、多选、禁止清空、横纵焦点导航，`NoLoop` 可禁用循环 | 使用 MyGoStack 模型协调选择约束，或用 `ToggleSignals` 绑定各项独立开关。独立信号之间需要互斥时应使用单选模型。 |
 
 ## 输入、表单与选项列表
 
@@ -41,7 +41,7 @@
 | Number Field | 文本草稿、步进、拖动、可选滚轮、范围及提交回调 | 值信号是 `float64`，不能直接表达空值。编辑期保留文本草稿，需持久区分空值时用字符串字段。地区格式通过 `Format`、`Parse` 成对提供。 |
 | OTP Field | 分格输入、粘贴分发、掩码、字符校验、归一化和完成通知 | 完成回调没有表单提交目标，缺少 `autoSubmit`。需要自动提交时在 `OnComplete` 调用表单提交入口。 |
 | Password Field（预览） | 显隐切换与输入框互相关联，支持当前或新密码自动填充，显示明文时关闭填充 | 显隐由独立信号管理，表单重置不会自动收起明文。传入外部 `revealed`，重置时一并设为 false。 |
-| Select | 单选可外控开关，多选保留弹层，支持分组、清空及选中标记 | 单选零值占位冲突、多选无法通过 `SetOpen(true)` 打开，见上方实测。需要筛选或外控多选开关时可用 `ComboboxMultiple`。 |
+| Select | 单选可外控开关，多选保留弹层，支持分组、清空及选中标记 | 多选的程序化打开受 MyGo 内置开关限制，见上方实测。 |
 
 ## 菜单与导航
 
@@ -75,7 +75,7 @@
 | Progress | 进行中、完成、不确定三态，支持独立读屏文本 | 无原生 `locale` 配置，用 `Format` 和 `ValueText`。未知总量传 nil 读取器或 NaN，指示器动效由样式层提供。 |
 | Scroll Area | 视口、内容、双轴溢出距离和阈值、可拖动滚动条及交角 | 原生树没有 CSS 边缘距离变量。用响应式溢出读数决定渐隐方向，按实际视口约束效果宽度。 |
 | Separator | 横纵方向及分隔符角色 | 方向只描述语义，无样式节点没有可见线条尺寸。按容器布局设置长轴伸展和短轴厚度。 |
-| Slider | 单滑块、横纵方向、步进、键盘、拖动及提交。连续和步进模式都从实际按下位置开始拖动 | 一个数值信号只表示一个位置，缺少多滑块碰撞和最小间距策略。双端范围可用 MyGo 自带样式的 `ui.RangeSlider`。 |
+| Slider | 单滑块支持横纵方向、步进、键盘、拖动及提交。水平双滑块 [RangeSlider](../headless/range_slider.go) 支持防交叉、重合时按拖动方向分离、RTL 和键盘 | 双滑块绑定两个数值信号，允许两端相等，未提供最小间距、自定义碰撞策略或任意数量的滑块。 |
 
 ## 四个工具
 

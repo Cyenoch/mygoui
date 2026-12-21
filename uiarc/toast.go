@@ -394,11 +394,6 @@ func ToastStack(options ToastOptions) {
 			return false
 		})
 
-		dragOffset := ui.NewSignal(ui.Point{})
-		dragShown := ui.NewSignal(ui.Point{})
-		dragging := ui.NewSignal(false)
-		swipeDismissed := false
-
 		enterOffsetY := float32(16)
 		if isTop {
 			enterOffsetY = -16
@@ -408,7 +403,6 @@ func ToastStack(options ToastOptions) {
 		entry = deck.register(parts.Toast.ID, ui.Element{}, func() bool {
 			return parts.Root.Valid() && parts.Root.FocusWithin()
 		})
-		ui.Watch(dragging.Get, func(on, _ bool) { deck.setDragging(entry, on) })
 		parts.Root.OnHover(func(in bool) { deck.setHovered(entry, in) })
 		ui.OnCleanup(func() {
 			deck.remove(entry)
@@ -424,39 +418,16 @@ func ToastStack(options ToastOptions) {
 		parts.Root.Children(func() {
 			cardEl = ui.Row().BaseStyle(toastCardShell, toastCardMotion).
 				Style(sDynamicToastCard(entry, deck, expanded, isTop, tokens)).
-				Style(options.RowStyle...).
-				Style(ui.LiveOpacity(func() float32 {
-					dist := float32(math.Abs(float64(dragShown.Get().X)))
-					if dist <= 0 {
-						return 1
-					}
-					return max(0.25, 1-min(dist/toastSwipeFadeDist, 1)*0.75)
-				}))
-
-			cardEl.Draggable(dragOffset, ui.DraggableOptions{
-				Axis:      style.Horizontal,
-				Animation: defaults.Spring.Snappy,
-				Dragging:  dragging,
-				Shown:     dragShown,
-				Snap: func(projected ui.Point) ui.Point {
-					w := cardEl.Bounds().W
-					if w <= 0 {
-						w = toastDefaultWidth
-					}
-					if math.Abs(float64(projected.X)) >= float64(max(float32(56), w*0.28)) {
-						swipeDismissed = true
-						return ui.Point{X: float32(math.Copysign(float64(w+40), float64(projected.X)))}
-					}
-					swipeDismissed = false
-					return ui.Point{}
-				},
-				OnSettle: func(ui.Point) {
-					if swipeDismissed {
-						depart(true)
-						parts.Dismiss()
-					}
-				},
-			})
+				Style(options.RowStyle...)
+			parts.SwipeDismiss(cardEl, headless.SwipeRight, headless.SwipeDismissOptions{
+				Fraction: .28, MinDistance: 56, Overshoot: 40,
+				BothDirections: true, Animation: defaults.Spring.Snappy,
+			}, func() { depart(true) })
+			ui.Watch(parts.Swiping().Get, func(on, _ bool) { deck.setDragging(entry, on) })
+			cardEl.Style(ui.LiveOpacity(func() float32 {
+				dist := float32(math.Abs(float64(parts.SwipeOffset().Get())))
+				return 1 - min(dist/toastSwipeFadeDist, 1)*0.75
+			}))
 
 			cardEl.Children(func() {
 				content := ui.Row().BaseStyle(

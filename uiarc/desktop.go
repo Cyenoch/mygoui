@@ -814,11 +814,7 @@ func SidebarItem(id, label string, options SidebarItemOptions) ui.Element {
 func Toolbar(label string, content func(), attrs ...style.Attr) ui.Element {
 	tokens := CurrentTokens()
 	vibrant := ui.Current().Vibrancy()
-	el := ui.Toolbar(func() {
-		if content != nil {
-			content()
-		}
-	}).BaseStyle(toolbarFace).
+	el := headless.OverflowToolbar(label, content).BaseStyle(toolbarFace).
 		Style(style.Dynamic(func() style.Attr {
 			t := tokens()
 			bg := t.Background
@@ -827,7 +823,7 @@ func Toolbar(label string, content func(), attrs ...style.Attr) ui.Element {
 			}
 			return style.Of(style.Background(bg), style.BorderColor(t.Border), style.TextColor(t.Foreground))
 		}))
-	return namedControl(el, label, attrs)
+	return el.Style(attrs...)
 }
 
 // StatusBar builds a bottom status strip consuming surface, border, and muted text tokens.

@@ -1,6 +1,7 @@
 package uiarc
 
 import (
+	"github.com/Cyenoch/mygoicons/lucide"
 	"github.com/Cyenoch/mygoui/headless"
 	style "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -93,9 +94,7 @@ func menuButton(trigger ui.Element, build func(*ui.Menu), options ui.PopoverMenu
 // DropdownMenu opens an in-window menu. Override.Trailing replaces the chevron.
 func DropdownMenu[Label ui.StringValue](label Label, build func(*ui.Menu), options DropdownOptions) ui.Element {
 	tokens := CurrentTokens()
-	if options.Menu.Open == nil {
-		options.Menu.Open = ui.NewSignal(false)
-	}
+	options.Menu.Open = headless.MenuOpen(options.Menu.Open)
 	options.Trigger.Override = withChevron(options.Trigger.Override, options.Menu.Open.Get, tokens)
 	menuTheme := menuThemeMemo(tokens)
 	wrapper := ui.Themed(menuTheme.Get).BaseStyle(style.Background(style.Transparent), style.Padding(0), style.Width(style.Fit))
@@ -163,9 +162,7 @@ func splitSecondarySegmentColors(t Tokens, active, arrow bool) style.Attr {
 // Disable Group for both segments or Button for the main action alone.
 func SplitButton(label string, action func(), build func(*ui.Menu), options SplitButtonOptions) ui.SplitButtonParts {
 	tokens := CurrentTokens()
-	if options.Menu.Open == nil {
-		options.Menu.Open = ui.NewSignal(false)
-	}
+	options.Menu.Open = headless.MenuOpen(options.Menu.Open)
 	menuOpen := options.Menu.Open
 	height := ControlHeights.Medium
 	padX := float32(16)
@@ -256,34 +253,170 @@ func SplitButton(label string, action func(), build func(*ui.Menu), options Spli
 		menuButton(arrow.Style(options.ArrowStyle...), build, options.Menu)
 	})
 
-	btn.OnKey(func(k ui.KeyEvent) bool {
-		if k.Key == ui.KeyDown && k.Mods == ui.Alt {
-			menuOpen.Set(true)
-			return true
-		}
-		if k.Key == ui.KeyRight && k.Mods == 0 {
-			arrow.Focus()
-			return true
-		}
-		return false
-	})
-	arrow.OnKey(func(k ui.KeyEvent) bool {
-		if k.Key == ui.KeyLeft && k.Mods == 0 {
-			btn.Focus()
-			return true
-		}
-		return false
-	})
-
-	return ui.SplitButtonParts{Group: group, Button: btn, Arrow: arrow}
+	parts := ui.SplitButtonParts{Group: group, Button: btn, Arrow: arrow}
+	headless.BindSplitButton(parts, menuOpen)
+	return parts
 }
 
 // MenuCheckbox toggles checked on selection. OnClick replaces that binding.
 func MenuCheckbox(menu *ui.Menu, label string, checked *ui.Signal[bool]) *ui.MenuItem {
-	return menu.Item(label).Checked(checked.Get()).OnClick(func() { checked.Set(!checked.Peek()) })
+	return headless.BindMenuCheckbox(menu.Item(label), checked)
 }
 
 // MenuRadio writes value to selected when chosen. OnClick replaces that binding.
 func MenuRadio[Value comparable](menu *ui.Menu, label string, selected *ui.Signal[Value], value Value) *ui.MenuItem {
-	return menu.Item(label).Radio(selected.Get() == value).OnClick(func() { selected.Set(value) })
+	return headless.BindMenuRadio(menu.Item(label), selected, value)
+}
+
+// MenuItems builds the visible rows of an open menu or submenu.
+type MenuItems struct {
+	parts  *headless.MenuParts
+	colors style.Attr
+}
+
+func drawnMenuPanel(panel ui.Element) style.Attr {
+	panel.BaseStyle(menuPanelFace, style.MinWidth(160))
+	tokens := CurrentTokens()
+	colors := ui.NewMemo(func() style.Attr { return pickerOptionColors(tokens()) })
+	return style.Dynamic(colors)
+}
+
+func menuPopup(parts *headless.MenuParts, build func(*MenuItems)) ui.Element {
+	parts.Popup(func(panel ui.Element) {
+		build(&MenuItems{parts: parts, colors: drawnMenuPanel(panel)})
+	})
+	return parts.Trigger
+}
+
+// Menu opens a UIArc menu from a button.
+func Menu(label string, build func(*MenuItems)) ui.Element {
+	open := headless.MenuOpen(nil)
+	trigger := buildButton(label, ButtonOptions{Variant: Secondary,
+		Override: withChevron(Override{}, open.Get, CurrentTokens())}, false)
+	return menuPopup(headless.MenuOn(trigger, open), build)
+}
+
+// DrawnContextMenu opens UIArc rows at the pointer or by keyboard even
+// when the window uses system menus.
+func DrawnContextMenu(target ui.Element, build func(*MenuItems)) ui.Element {
+	return menuPopup(headless.ContextMenu(target, headless.MenuOpen(nil)), build)
+}
+
+func drawnMenuRow(row ui.Element, label string, colors style.Attr, trailing func()) ui.Element {
+	row.FocusRing(false).BaseStyle(pickerOptionFace, menuRowFace).Style(colors)
+	return labelContent(row, label, Override{Trailing: trailing}, nil)
+}
+
+// Item runs action after selection closes the menu tree.
+func (m *MenuItems) Item(label string, action func()) ui.Element {
+	return drawnMenuRow(m.parts.Item(label).OnClick(action), label, m.colors, nil)
+}
+
+// CheckItem toggles checked. Chain KeepOpen to adjust several items at once.
+func (m *MenuItems) CheckItem(label string, checked *ui.Signal[bool]) ui.Element {
+	tokens := CurrentTokens()
+	return drawnMenuRow(m.parts.CheckItem(checked, label), label, m.colors, func() {
+		ui.Box().BaseStyle(style.Size(14)).Children(func() {
+			ui.Show(checked.Get, func() { checkGlyph(tokens) })
+		})
+	})
+}
+
+// Separator divides adjacent groups of actions.
+func (m *MenuItems) Separator() ui.Element {
+	return m.parts.Separator().BaseStyle(menuSeparatorFace)
+}
+
+// Submenu opens another panel from this row.
+func (m *MenuItems) Submenu(label string, build func(*MenuItems)) ui.Element {
+	sub := m.parts.Submenu(label)
+	drawnMenuRow(sub.Trigger, label, m.colors, func() {
+		window := ui.Current()
+		ui.Icon(func() *ui.SVG {
+			if window.Direction() == ui.RightToLeft {
+				return lucide.ChevronLeft()
+			}
+			return lucide.ChevronRight()
+		}).BaseStyle(style.Size(14), style.NoShrink(true)).AccessHidden(true)
+	})
+	return menuPopup(sub, build)
+}
+
+// MenubarItems adds sibling menus to the same keyboard focus group.
+type MenubarItems struct {
+	bar *headless.MenubarParts
+}
+
+// Menubar builds a horizontal application menu.
+func Menubar(label string, build func(*MenubarItems)) ui.Element {
+	bar := headless.Menubar(label)
+	return bar.Root.Style(style.Gap(2)).Children(func() {
+		build(&MenubarItems{bar: bar})
+	})
+}
+
+func menuBarButton(el ui.Element, label string, open func() bool, trailing func()) ui.Element {
+	tokens := CurrentTokens()
+	el.BaseStyle(buttonStyle, buttonSizes[Small], style.Width(style.Fit)).Style(style.Dynamic(func() style.Attr {
+		t := tokens()
+		face := buttonFaceFor(Ghost, t)
+		if open != nil && open() {
+			return style.Of(face, style.Background(t.SurfaceMuted), style.TextColor(t.Foreground))
+		}
+		return face
+	}))
+	return labelContent(el, label, Override{Trailing: trailing}, nil)
+}
+
+// Menu adds a trigger and its popup to the bar.
+func (b *MenubarItems) Menu(label string, build func(*MenuItems)) headless.MenuTrigger {
+	open := headless.MenuOpen(nil)
+	menu := b.bar.Menu(label, open)
+	menuBarButton(menu.Trigger.Element, label, open.Get, nil)
+	menuPopup(menu.MenuParts, build)
+	return menu.Trigger
+}
+
+// NavigationItems builds a row of disclosure buttons and direct links.
+type NavigationItems struct {
+	nav    *headless.NavigationMenuParts[*headless.MenuTrigger]
+	active *ui.Signal[*headless.MenuTrigger]
+}
+
+// NavigationLinks builds links inside one navigation panel.
+type NavigationLinks struct {
+	nav    *headless.NavigationMenuParts[*headless.MenuTrigger]
+	colors style.Attr
+}
+
+// NavigationMenu builds a navigation landmark with hover and keyboard access.
+func NavigationMenu(label string, build func(*NavigationItems)) ui.Element {
+	active := ui.NewSignal[*headless.MenuTrigger](nil)
+	nav := headless.NavigationMenu(active, label)
+	nav.List.Style(style.Gap(2)).Children(func() {
+		build(&NavigationItems{nav: nav, active: active})
+	})
+	return nav.Root
+}
+
+// Menu adds a disclosure with its own identity even when labels repeat.
+func (n *NavigationItems) Menu(label string, build func(*NavigationLinks)) headless.MenuTrigger {
+	var trigger headless.MenuTrigger
+	trigger = n.nav.Trigger(&trigger, label)
+	open := func() bool { return n.active.Get() == &trigger }
+	menuBarButton(trigger.Element, label, open, func() { rotatingChevron(open, CurrentTokens()) })
+	n.nav.Content(&trigger, func(panel ui.Element) {
+		build(&NavigationLinks{nav: n.nav, colors: drawnMenuPanel(panel)})
+	}, ui.Placement{Offset: 4})
+	return trigger
+}
+
+// Link adds a direct destination to the top level.
+func (n *NavigationItems) Link(label string, action func()) ui.Element {
+	return menuBarButton(n.nav.Link(label, true, action), label, nil, nil)
+}
+
+// Link activates a destination and closes its panel.
+func (l *NavigationLinks) Link(label string, action func()) ui.Element {
+	return drawnMenuRow(l.nav.Link(label, true, action), label, l.colors, nil)
 }

@@ -599,6 +599,16 @@ func TestSheetGesturesDrawerEdgesAndPopconfirmLoading(test *testing.T) {
 		test.Fatal("sub-threshold drag closed Sheet instead of snapping back")
 	}
 	tester.Drag(dragStart, ui.Point{X: dragStart.X, Y: dragStart.Y + 220})
+	tester.Key(0, ui.KeyEscape)
+	if sheetOpen.Peek() {
+		test.Fatal("Escape did not close outgoing Sheet")
+	}
+	sheetOpen.Set(true)
+	tester.Advance(time.Second)
+	if !sheetOpen.Peek() {
+		test.Fatal("old swipe closed the reopened Sheet")
+	}
+	tester.Drag(dragStart, ui.Point{X: dragStart.X, Y: dragStart.Y + 220})
 	tester.Advance(600 * time.Millisecond)
 	if sheetOpen.Peek() || tester.HasExactText("Sheet content") {
 		test.Fatal("downward drag past threshold did not dismiss Sheet")

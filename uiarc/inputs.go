@@ -187,6 +187,7 @@ func SearchInput(query *ui.Signal[string], options InputOptions) *ui.TextInputEl
 
 func PasswordInput(value *ui.Signal[string], options PasswordOptions) *ui.TextInputElement {
 	visible := ui.NewSignal(false)
+	parts := headless.PasswordField(value, visible)
 	revealLabel := options.RevealLabel
 	if revealLabel == "" {
 		revealLabel = "Show password"
@@ -194,11 +195,10 @@ func PasswordInput(value *ui.Signal[string], options PasswordOptions) *ui.TextIn
 	toggleIcon(&options.Reveal, visible, lucide.EyeOff, lucide.Eye)
 	return inputShell(options.InputOptions, s.Padding(0, 6, 0, 12), 6, func(_ ui.Element, tokens func() Tokens) *ui.TextInputElement {
 		editor := configureShellEditor(
-			headless.Input(value).Password(func() bool { return !visible.Get() }).
-				Autocorrect(false).Autofill(ui.AutofillPassword),
+			parts.InputWithAutofill(ui.AutofillPassword).Autocorrect(false),
 			options.InputOptions, tokens,
 		)
-		toggle := headless.Toggle(visible, revealLabel).Controls(editor.Element).KeepFocus().
+		toggle := parts.Toggle(revealLabel).KeepFocus().
 			BaseStyle(shellIconButtonFace, s.Size(30), s.Radius(Radii.Inner(Radii.Control, 6)), s.Pressed(s.Scale(.94))).
 			Style(s.Dynamic(func() s.Attr {
 				t := tokens()

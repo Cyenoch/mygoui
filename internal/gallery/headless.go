@@ -7,19 +7,60 @@ import (
 	examples "github.com/Cyenoch/mygoui/internal/gallery/headlessexamples"
 )
 
-//go:embed headlessexamples/*.go
+//go:embed headlessexamples/*.go uiarcexamples/*.go
 var exampleSources embed.FS
 
-func headlessPage(name, title string, view func(), summary string, parameters []apiRow, a11y string, keys ...keyRow) *docPage {
+// compiledExample keeps the visible source and the interactive preview together.
+func compiledExample(directory, name, title string, view func()) exampleSpec {
 	filename := strings.ToLower(name) + ".go"
-	source, err := exampleSources.ReadFile("headlessexamples/" + filename)
+	source, err := exampleSources.ReadFile(directory + "/" + filename)
 	if err != nil {
 		panic(err)
 	}
+	return exampleSpec{Title: title, Filename: filename, Code: string(source), Preview: func(int) { view() }}
+}
+
+func headlessPage(name, title string, view func(), summary string, parameters []apiRow, a11y string, keys ...keyRow) *docPage {
+	ex := compiledExample("headlessexamples", name, title, view)
 	return &docPage{
-		ID: "Headless" + name, Title: title, Summary: summary, Filename: filename,
-		Preview: func(int) { view() }, Code: string(source),
-		API: parameters, Accessibility: []string{a11y}, Keyboard: keys,
+		ID: "Headless" + name, Title: title, Summary: summary, Filename: ex.Filename,
+		Preview: ex.Preview, Code: ex.Code,
+		API: parameters, Accessibility: []string{a11y}, Keyboard: keys, Related: styledExamples(name),
+	}
+}
+
+// Most primitives share a name with their styled example. Some map to
+// several controls or share a single page with related parts.
+func styledExamples(name string) []string {
+	switch name {
+	case "Input":
+		return []string{"TextInput", "SearchInput"}
+	case "Field", "Form":
+		return []string{"BoundForm", "FormAndField"}
+	case "Fieldset":
+		return []string{"FormAndField"}
+	case "NumberField":
+		return []string{"NumberInput", "ScrubInput"}
+	case "OTPField":
+		return []string{"OTPInput"}
+	case "PasswordField":
+		return []string{"PasswordInput"}
+	case "PreviewCard":
+		return []string{"HoverCard"}
+	case "Meter", "Progress":
+		return []string{"ProgressAndMeter"}
+	case "Toast":
+		return []string{"ToastStack"}
+	case "Toolbar":
+		return []string{"ToolbarAndStatusBar"}
+	case "Select":
+		return []string{"Select", "MultiSelect"}
+	case "ToggleGroup":
+		return []string{"ToggleGroup", "ChipGroup"}
+	case "Drawer":
+		return []string{"Drawer", "Sheet"}
+	default:
+		return []string{name}
 	}
 }
 
@@ -64,7 +105,8 @@ func headlessCategories() []*categorySpec {
 				"Combine related toggles with one keyboard entry point.",
 				[]apiRow{
 					{"axis", "ui.Orientation", "—", "Sets the navigation direction."},
-					{"model", "*selection.Model[K]", "—", "Defines single or multiple selection."},
+					{"model", "ToggleSelection[K]", "—", "Use a selection model or independent ToggleSignals."},
+					{"opts", "...ToggleGroupOptions", "optional", "Set NoLoop to stop at the first and last items."},
 					{"label", "string", "—", "Provides the accessible name."},
 				},
 				"Give the group a name describing the choice.", keyRow{"Arrow keys", "Move focus between toggles."}),
@@ -182,7 +224,7 @@ func headlessCategories() []*categorySpec {
 			headlessPage("Accordion", "Accordion", examples.Accordion,
 				"Expand related sections using a shared selection model.",
 				[]apiRow{
-					{"open", "*selection.Model[K]", "—", "Controls which panels are expanded."},
+					{"open", "ToggleSelection[K]", "—", "A selection model or independent ToggleSignals controls expansion."},
 					{"label", "string", "—", "Provides the accessible name."},
 				},
 				"Use a descriptive trigger for every section.", keyRow{"Home / End", "Focus the first or last trigger."}),

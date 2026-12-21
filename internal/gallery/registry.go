@@ -104,6 +104,14 @@ type galleryCatalog struct {
 	searcher           *docSearcher
 }
 
+func styledPage(name, title string, view func(), summary string, params []apiRow, keys ...keyRow) *docPage {
+	ex := compiledExample("uiarcexamples", name, title, view)
+	return &docPage{
+		ID: name, Title: title, Summary: summary, Filename: ex.Filename,
+		Preview: ex.Preview, Code: ex.Code, API: params, Keyboard: keys,
+	}
+}
+
 func indexCategories(cats []*categorySpec, kind string) (map[string]*docPage, []*docPage) {
 	byID := make(map[string]*docPage, 96)
 	var all []*docPage

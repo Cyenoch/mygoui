@@ -1,9 +1,6 @@
 package headless
 
-import (
-	"github.com/Cyenoch/mygostack/selection"
-	"github.com/egoist/mygo/ui"
-)
+import "github.com/egoist/mygo/ui"
 
 // Collapsible returns a disclosure trigger and a lazily mounted panel.
 func Collapsible(open *ui.Signal[bool], label string) *ui.CollapsibleParts {
@@ -16,13 +13,13 @@ func Collapsible(open *ui.Signal[bool], label string) *ui.CollapsibleParts {
 type AccordionParts[K comparable] struct {
 	Root  ui.Element
 	base  *ui.AccordionParts
-	model *selection.Model[K]
+	model ToggleSelection[K]
 }
 
 // Accordion takes a selection of open keys. Sync the model before use.
 // Use selection.Single for exclusive panels, or Multiple for independent
 // panels. Set DisallowEmpty to require an open panel.
-func Accordion[K comparable](open *selection.Model[K], label string) AccordionParts[K] {
+func Accordion[K comparable](open ToggleSelection[K], label string) AccordionParts[K] {
 	base := ui.AccordionBase()
 	return AccordionParts[K]{base.Root.Label(label), base, open}
 }
@@ -31,8 +28,14 @@ func Accordion[K comparable](open *selection.Model[K], label string) AccordionPa
 // The model owns expansion. MyGo needs a per-trigger signal for its
 // disclosure role and panel lifetime, including external selection changes.
 func (a AccordionParts[K]) Item(key K, label string) *ui.CollapsibleParts {
-	open := ui.NewSignal(a.model.Set().PeekHas(key))
-	ui.Watch(func() bool { return a.model.IsSelected(key) }, func(next, _ bool) {
+	if signals, ok := a.model.(ToggleSignals[K]); ok {
+		parts := a.base.Item(signals(key))
+		parts.Trigger.Label(label)
+		return parts
+	}
+	selected := func() bool { return a.model.IsSelected(key) }
+	open := ui.NewSignal(ui.Untrack(selected))
+	ui.Watch(selected, func(next, _ bool) {
 		open.Set(next)
 	})
 	parts := a.base.Item(open)

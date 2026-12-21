@@ -3,6 +3,7 @@ package uiarc
 import (
 	"fmt"
 	"math"
+	"reflect"
 	"strconv"
 
 	"github.com/Cyenoch/mygoicons/lucide"
@@ -328,14 +329,10 @@ func readFloatValue[Value ui.FloatValue](value Value) func() float64 {
 		return src.Get
 	case *ui.Async[float64]:
 		return src.Get
-	case *ui.Signal[float32]:
-		return func() float64 { return float64(src.Get()) }
-	case *ui.Memo[float32]:
-		return func() float64 { return float64(src.Get()) }
-	case *ui.Animated:
-		return func() float64 { return float64(src.Get()) }
 	default:
-		return func() float64 { return 0 }
+		// FloatValue also accepts named int, float32 and float64 types.
+		n := reflect.ValueOf(value).Convert(reflect.TypeFor[float64]()).Float()
+		return func() float64 { return n }
 	}
 }
 
@@ -379,35 +376,34 @@ func Progress[Value ui.FloatValue](value Value, label string, attrs ...style.Att
 	tokens := CurrentTokens()
 	read := readFloatValue(value)
 	window := ui.Current()
-	el := ui.Box().BaseStyle(progressFace).Role(ui.RoleProgress)
-	if label != "" {
-		el.Label(label)
-	}
-	var current float64
-	el.Range(0, 1, func() float64 {
+	// UIArc uses negative values for indeterminate progress and NaN for an empty track.
+	progress := headless.Progress(ui.NewMemo(func() float64 {
 		v := read()
 		if math.IsNaN(v) {
-			v = 0
+			return 0
 		}
 		if v < 0 {
-			return -1
+			return math.NaN()
 		}
-		return max(0, min(v, 1))
-	})
+		return v
+	}), label, headless.ProgressOptions{Max: 1})
+	el := progress.Root.BaseStyle(progressFace)
+	var current float64
+	var status headless.ProgressStatus
 	el.Draw(func(p *ui.Painter, r ui.Rect) {
 		t := TokensOf(p.Theme())
 		fill := t.Control.Fill
-		if current >= 1 {
+		if status == headless.ProgressComplete {
 			fill = t.Success
 		}
 		paintProgressTrack(p, r, t, fill, current, window.Direction() == ui.RightToLeft)
 	})
 	ui.Effect(func() {
-		v := read()
-		if math.IsNaN(v) {
-			v = 0
+		status = progress.Status()
+		current = float64(progress.Fraction())
+		if status == headless.ProgressIndeterminate {
+			current = -1
 		}
-		current = v
 		tokens()
 		el.Repaint()
 	})
@@ -453,7 +449,7 @@ func ProgressWith[Value ui.FloatValue](value Value, options ProgressOptions) ui.
 // UsageMeter renders a bounded resource meter with tabular-nums reading, semantic threshold dot, and hover tooltip.
 func UsageMeter[Value ui.FloatValue](value Value, options UsageMeterOptions) ui.Element {
 	tokens := CurrentTokens()
-	read := readFloatValue(value)
+	reading := ui.NewMemo(readFloatValue(value))
 	window := ui.Current()
 	maxVal := options.Max
 	if maxVal <= 0 {
@@ -468,7 +464,7 @@ func UsageMeter[Value ui.FloatValue](value Value, options UsageMeterOptions) ui.
 		dangerAt = .95
 	}
 	fraction := func() float64 {
-		v := read()
+		v := reading.Get()
 		if math.IsNaN(v) {
 			return 0
 		}
@@ -492,7 +488,6 @@ func UsageMeter[Value ui.FloatValue](value Value, options UsageMeterOptions) ui.
 		}
 		return ""
 	}
-	animated := ui.AnimateTo(func() float32 { return float32(min(fraction(), 1)) }, defaults.Spring.Smooth)
 
 	meter := ui.Column().BaseStyle(style.Gap(8), style.MinWidth(0)).Style(options.Style...).Children(func() {
 		ui.Row().BaseStyle(choiceRow, style.Justify(style.SpaceBetween), style.Gap(12), style.Width(style.Fill)).Children(func() {
@@ -520,7 +515,7 @@ func UsageMeter[Value ui.FloatValue](value Value, options UsageMeterOptions) ui.
 					if options.ValueLabel != "" {
 						return options.ValueLabel
 					}
-					v := read()
+					v := reading.Get()
 					if math.IsNaN(v) {
 						v = 0
 					}
@@ -542,10 +537,9 @@ func UsageMeter[Value ui.FloatValue](value Value, options UsageMeterOptions) ui.
 					}))
 			})
 		})
-		bar := ui.Box().BaseStyle(style.MinWidth(60), style.Height(10), style.Radius(Radii.Pill), style.NoShrink(true)).
-			Role(ui.RoleMeter).Label(options.Label).Range(0, maxVal, func() float64 {
-			return max(0, min(read(), maxVal))
-		})
+		level := headless.Meter(reading, options.Label, headless.MeterOptions{Max: maxVal})
+		animated := ui.AnimateTo(level.Fraction, defaults.Spring.Smooth)
+		bar := level.Root.BaseStyle(style.MinWidth(60), style.Height(10), style.Radius(Radii.Pill), style.NoShrink(true))
 		var currentFrac float64
 		bar.Draw(func(p *ui.Painter, r ui.Rect) {
 			t := TokensOf(p.Theme())
@@ -591,25 +585,15 @@ func ProgressCircle[Value ui.FloatValue](value Value, label string, options Prog
 	if stroke <= 0 {
 		stroke = 4
 	}
-	animated := ui.AnimateTo(func() float32 {
+	progress := headless.Progress(ui.NewMemo(func() float64 {
 		v := read()
 		if math.IsNaN(v) {
 			return 0
 		}
-		return float32(max(0, min(v, 1)))
-	}, defaults.Spring.Smooth)
-
-	root := ui.Box().BaseStyle(style.Size(size), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).
-		Role(ui.RoleProgress).Range(0, 1, func() float64 {
-		v := read()
-		if math.IsNaN(v) {
-			return 0
-		}
-		return max(0, min(v, 1))
-	})
-	if label != "" {
-		root.Label(label)
-	}
+		return v
+	}), label, headless.ProgressOptions{Max: 1})
+	animated := ui.AnimateTo(progress.Fraction, defaults.Spring.Smooth)
+	root := progress.Root.BaseStyle(style.Size(size), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center))
 	root.Draw(func(p *ui.Painter, r ui.Rect) {
 		t := TokensOf(p.Theme())
 		rad := min(r.W, r.H)/2 - stroke/2 - 0.5

@@ -3,6 +3,7 @@ package uiarc
 import (
 	"time"
 
+	"github.com/Cyenoch/mygostack/selection"
 	"github.com/Cyenoch/mygoui/headless"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -135,5 +136,40 @@ func Switch(on *ui.Signal[bool], label string, options CheckOptions) ui.Element 
 					)
 				})).Checked(on)
 		})
+	})
+}
+
+// CheckboxOption maps one visible key to a labeled row. When using
+// SyncDisabled, pass the same disabled predicate to the corresponding row.
+type CheckboxOption[K comparable] struct {
+	Key      K
+	Label    string
+	Disabled func() bool
+	Options  CheckOptions
+}
+
+// CheckboxGroup displays the visible keys of a multiple selection. Sync the
+// model with the items in display order. An empty parent omits the bulk action.
+func CheckboxGroup[K comparable](model *selection.Model[K], label, parent string, items []CheckboxOption[K], attrs ...s.Attr) ui.Element {
+	group := headless.CheckboxGroup(model, label)
+	return group.Root.BaseStyle(s.Gap(4), s.MinWidth(0)).Style(attrs...).Children(func() {
+		if parent != "" {
+			CheckOptions{}.build(group.Parent(parent), parent, checkRow, func() ui.Element {
+				return checkMark(func() bool { return model.CheckState() != selection.Unchecked },
+					func() bool { return model.CheckState() == selection.Indeterminate }, false)
+			})
+		}
+		for _, item := range items {
+			row := group.Item(item.Key, item.Label)
+			if parent != "" {
+				row.Style(s.MarginStart(27))
+			}
+			if item.Disabled != nil {
+				row.Disabled(item.Disabled)
+			}
+			item.Options.build(row, item.Label, checkRow, func() ui.Element {
+				return checkMark(func() bool { return model.IsSelected(item.Key) }, nil, item.Options.Description != "")
+			})
+		}
 	})
 }
