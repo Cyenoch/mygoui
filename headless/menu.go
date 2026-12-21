@@ -286,49 +286,22 @@ func (t MenuTrigger) Children(fn func()) MenuTrigger {
 	return t
 }
 
-// menuNextEnabled returns the index of the next enabled entry starting from
-// from by dir (+1 or -1). When loop is false, returns -1 at the boundary.
-func menuNextEnabled(n, from, dir int, loop bool, disabled func(i int) bool) int {
-	if n == 0 {
-		return -1
+// Retained For rows can move without re-registering. Use the layout before
+// transforms so an animation cannot change the keyboard order.
+func menuPosition(el ui.Element, axis ui.Orientation) float32 {
+	center := el.LayoutBounds().Center()
+	if axis == ui.Vertical {
+		return center.Y
 	}
-	for step := 1; step <= n; step++ {
-		idx := from + dir*step
-		if loop {
-			idx = ((idx % n) + n) % n
-		} else if idx < 0 || idx >= n {
-			return -1
-		}
-		if !disabled(idx) {
-			return idx
-		}
-	}
-	return -1
-}
-
-// menuFirstEnabled returns the first enabled index, or -1 if none exist.
-func menuFirstEnabled(n int, disabled func(i int) bool) int {
-	for i := range n {
-		if !disabled(i) {
-			return i
-		}
-	}
-	return -1
-}
-
-// menuLastEnabled returns the last enabled index, or -1 if none exist.
-func menuLastEnabled(n int, disabled func(i int) bool) int {
-	for i := n - 1; i >= 0; i-- {
-		if !disabled(i) {
-			return i
-		}
-	}
-	return -1
+	return center.X
 }
 
 // menuRegisterFocusable keeps a dynamic list of registered focusables aligned
 // with owner cleanup so boundary checks never retain unmounted elements.
 func menuRegisterFocusable(list *[]ui.Element, el ui.Element) {
+	if list == nil {
+		return
+	}
 	*list = append(*list, el)
 	ui.OnCleanup(func() {
 		*list = slices.DeleteFunc(*list, func(x ui.Element) bool { return x == el })
@@ -372,15 +345,8 @@ func boundedMenuKeys(axis ui.Orientation, items *[]ui.Element) func(ui.KeyEvent)
 		if !horizontal && k.Key != ui.KeyUp && k.Key != ui.KeyDown {
 			return false
 		}
-		pos := func(el ui.Element) float32 {
-			center := el.Bounds().Center()
-			if horizontal {
-				return center.X
-			}
-			return center.Y
-		}
 		ordered := slices.Clone(*items)
-		slices.SortStableFunc(ordered, func(a, b ui.Element) int { return cmp.Compare(pos(a), pos(b)) })
+		slices.SortStableFunc(ordered, func(a, b ui.Element) int { return cmp.Compare(menuPosition(a, axis), menuPosition(b, axis)) })
 		if k.Key == ui.KeyLeft || k.Key == ui.KeyUp {
 			slices.Reverse(ordered)
 		}

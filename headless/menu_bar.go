@@ -1,6 +1,7 @@
 package headless
 
 import (
+	"cmp"
 	"slices"
 
 	"github.com/egoist/mygo/ui"
@@ -63,14 +64,6 @@ func Menubar(label string, opts ...MenubarOptions) *MenubarParts {
 	}
 }
 
-func (mb *MenubarParts) entryDisabled(i int) bool {
-	return mb.entries[i].disabled
-}
-
-func (mb *MenubarParts) indexOf(e *menubarEntry) int {
-	return slices.Index(mb.entries, e)
-}
-
 func (mb *MenubarParts) anyOpen() bool {
 	for _, e := range mb.entries {
 		if e.open.Peek() {
@@ -88,34 +81,45 @@ func (mb *MenubarParts) closeOthers(except *menubarEntry) {
 	}
 }
 
-func (mb *MenubarParts) switchTo(from *menubarEntry, dir int) bool {
-	idx := mb.indexOf(from)
-	if idx < 0 {
-		return false
+// focusNext walks the current layout, letting MyGo skip hidden and inert targets.
+func (mb *MenubarParts) focusNext(from *menubarEntry, dir int) *menubarEntry {
+	rtl := mb.axis == ui.Horizontal && rightToLeft(mb.Root)
+	slices.SortStableFunc(mb.entries, func(a, b *menubarEntry) int {
+		if rtl {
+			a, b = b, a
+		}
+		return cmp.Compare(menuPosition(a.menu.Trigger, mb.axis), menuPosition(b.menu.Trigger, mb.axis))
+	})
+	i := slices.Index(mb.entries, from)
+	if i < 0 {
+		return nil
 	}
-	next := menuNextEnabled(len(mb.entries), idx, dir, mb.loop, mb.entryDisabled)
-	if next < 0 || next == idx {
-		return false
+	for n := len(mb.entries); n > 1; n-- {
+		i += dir
+		if i < 0 || i >= len(mb.entries) {
+			if !mb.loop {
+				return nil
+			}
+			i = (i + len(mb.entries)) % len(mb.entries)
+		}
+		if target := mb.entries[i]; !target.disabled {
+			target.menu.Trigger.Focus()
+			if ui.Untrack(target.menu.Trigger.Focused) {
+				return target
+			}
+		}
 	}
-	target := mb.entries[next]
-	from.open.Set(false)
-	target.menu.Trigger.Focus()
-	target.menu.focusFirstOnOpen = true
-	target.open.Set(true)
-	return true
+	return nil
 }
 
-func (mb *MenubarParts) focusStep(from *menubarEntry, dir int) bool {
-	idx := mb.indexOf(from)
-	if idx < 0 {
-		return false
-	}
-	next := menuNextEnabled(len(mb.entries), idx, dir, mb.loop, mb.entryDisabled)
-	if next < 0 {
-		// Prevent FocusGroup from wrapping when NoLoop is set.
+func (mb *MenubarParts) switchTo(from *menubarEntry, dir int) bool {
+	target := mb.focusNext(from, dir)
+	if target == nil {
 		return !mb.loop
 	}
-	mb.entries[next].menu.Trigger.Focus()
+	from.open.Set(false)
+	target.menu.focusFirstOnOpen = true
+	target.open.Set(true)
 	return true
 }
 
@@ -185,45 +189,27 @@ func (mb *MenubarParts) Menu(label string, open *ui.Signal[bool], opts ...Menuba
 		if k.Mods != 0 || open.Peek() {
 			return false
 		}
-		if mb.axis == ui.Vertical {
-			switch logicalKey(mb.Root, k.Key) {
-			case ui.KeyDown:
-				return mb.focusStep(entry, 1)
-			case ui.KeyUp:
-				return mb.focusStep(entry, -1)
-			case ui.KeyRight:
-				menu.focusFirstOnOpen = true
-				open.Set(true)
-				return true
-			case ui.KeyHome:
-				if idx := menuFirstEnabled(len(mb.entries), mb.entryDisabled); idx >= 0 {
-					mb.entries[idx].menu.Trigger.Focus()
-					return true
-				}
-			case ui.KeyEnd:
-				if idx := menuLastEnabled(len(mb.entries), mb.entryDisabled); idx >= 0 {
-					mb.entries[idx].menu.Trigger.Focus()
-					return true
-				}
-			}
+		// MenuBase takes Up/Down to open. Intercept them on vertical
+		// bars and leave Home/End and horizontal looping to FocusGroup.
+		if mb.axis == ui.Horizontal && mb.loop {
 			return false
 		}
-		// Horizontal menubar: block wrap-around at ends when NoLoop is set.
-		if !mb.loop {
-			switch logicalKey(mb.Root, k.Key) {
-			case ui.KeyRight:
-				idx := mb.indexOf(entry)
-				if menuNextEnabled(len(mb.entries), idx, 1, false, mb.entryDisabled) < 0 {
-					return true
-				}
-			case ui.KeyLeft:
-				idx := mb.indexOf(entry)
-				if menuNextEnabled(len(mb.entries), idx, -1, false, mb.entryDisabled) < 0 {
-					return true
-				}
-			}
+		key := logicalKey(mb.Root, k.Key)
+		var dir int
+		switch {
+		case mb.axis == ui.Vertical && key == ui.KeyRight:
+			menu.focusFirstOnOpen = true
+			open.Set(true)
+			return true
+		case mb.axis == ui.Vertical && key == ui.KeyDown, mb.axis == ui.Horizontal && key == ui.KeyRight:
+			dir = 1
+		case mb.axis == ui.Vertical && key == ui.KeyUp, mb.axis == ui.Horizontal && key == ui.KeyLeft:
+			dir = -1
+		default:
+			return false
 		}
-		return false
+		mb.focusNext(entry, dir)
+		return true
 	})
 
 	// Horizontal menubar: Left/Right inside an open root menu switches menus.

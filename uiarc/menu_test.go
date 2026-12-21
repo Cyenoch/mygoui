@@ -572,3 +572,31 @@ func TestDrawnMenubarAndNavigation(t *testing.T) {
 		t.Fatalf("direct link failed: %v", err)
 	}
 }
+
+func TestDrawnNavigationLateLinks(t *testing.T) {
+	ready := ui.NewSignal(false)
+	tt := ui.NewTesterWith(func() {
+		kit.NavigationMenu("Main", func(nav *kit.NavigationItems) {
+			ui.Show(ready, func() { nav.Link("Home", nil) })
+			nav.Menu("Docs", func(links *kit.NavigationLinks) {
+				ui.Show(ready, func() { links.Link("Guide", nil) })
+			})
+		})
+	}, 320, 260, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tt)
+	if err := tt.Focus("Docs"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(0, ui.KeyEnter)
+	ready.Set(true)
+	tt.Frame()
+	tt.Key(0, ui.KeyDown)
+	if !tt.Focused("Guide") {
+		t.Fatal("Down did not enter the newly mounted panel link")
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Key(0, ui.KeyLeft)
+	if !tt.Focused("Home") {
+		t.Fatal("late top-level link did not participate in the list")
+	}
+}

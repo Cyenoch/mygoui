@@ -40,7 +40,9 @@ The Gallery opens on **Headless → Button**. Each of the 39 pages displays the 
 
 **UIArc** is the first styled library built on Headless. It owns the theme, layout, motion and drawing. It also provides native menus, composite editors, tables, charts and application shells. Choose UIArc in the Gallery to browse the styled components. Existing `#/components/…` links still work.
 
-To migrate a 0.5 application, change the styled import to `kit "github.com/Cyenoch/mygoui/uiarc"`. Keep your existing `kit.` calls. If you previously used the default package name, use the alias `mygoui` or rename the qualifier to `uiarc`.
+To migrate a 0.5 application, change the styled import to `kit "github.com/Cyenoch/mygoui/uiarc"`. If you previously used the default package name, use the alias `mygoui` or rename the qualifier to `uiarc`.
+
+For `TreeTable`, add a leading `context.Context` parameter to `LoadChildren` and pass it to your I/O calls. Each table runs up to four loads concurrently and cancels work when branches disappear or the table unmounts. Read `TreeTableCell.Expanded`, `HasChildren`, `Loading` and `LoadError` inside reactive bindings, e.g. `ui.Show(cell.Loading, renderSpinner)`.
 
 ## Trying 0.6 locally
 

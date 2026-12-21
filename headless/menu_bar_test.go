@@ -1,6 +1,7 @@
 package headless_test
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/Cyenoch/mygoui/headless"
@@ -229,4 +230,90 @@ func TestMenubarLocalDirection(t *testing.T) {
 	menuAssertFocus(t, tt, "Export")
 	tt.Key(0, ui.KeyRight)
 	menuAssertFocus(t, tt, "Cut")
+}
+
+func TestMenubarSkipsIgnoredTriggers(t *testing.T) {
+	tt := ui.NewTester(func() {
+		bar := headless.Menubar("App", headless.MenubarOptions{NoLoop: true})
+		bar.Root.Children(func() {
+			for _, name := range []string{"A", "B", "C"} {
+				menu := bar.Menu(name, ui.NewSignal(false))
+				menu.Trigger.IgnoreInput(name == "B").Children(func() { ui.Text(name) })
+				menu.Popup(func(ui.Element) {
+					menu.Item("Item " + name).Children(func() { ui.Text("Item " + name) })
+				})
+			}
+		})
+	}, 400, 300)
+	defer tt.Close()
+	if err := tt.Focus("A"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(0, ui.KeyRight)
+	menuAssertFocus(t, tt, "C")
+	tt.Key(0, ui.KeyDown)
+	tt.Key(0, ui.KeyLeft)
+	menuAssertFocus(t, tt, "Item A")
+}
+
+func TestMenubarReordered(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		axis   ui.Orientation
+		noLoop bool
+	}{
+		{"vertical", ui.Vertical, true},
+		{"rtl", ui.Horizontal, true},
+		{"switch", ui.Horizontal, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			order := ui.NewSignalFunc([]string{"B", "A", "C"}, slices.Equal[[]string])
+			tt := ui.NewTester(func() {
+				bar := headless.Menubar("App", headless.MenubarOptions{Orientation: tc.axis, NoLoop: tc.noLoop})
+				bar.Root.Direction(ui.RightToLeft).Children(func() {
+					ui.For(order, func(v string) string { return v }, func(v string) {
+						menu := bar.Menu(v, ui.NewSignal(false))
+						menu.Trigger.Children(func() { ui.Text(v) })
+						menu.Popup(func(ui.Element) { menu.Item("Item " + v).Children(func() { ui.Text("Item " + v) }) })
+					})
+				})
+			}, 400, 300)
+			defer tt.Close()
+			order.Set([]string{"C", "A", "B"})
+			tt.Frame()
+			if err := tt.Focus("A"); err != nil {
+				t.Fatal(err)
+			}
+			if tc.axis == ui.Vertical {
+				tt.Key(0, ui.KeyUp)
+				menuAssertFocus(t, tt, "C")
+				tt.Key(0, ui.KeyUp)
+				menuAssertFocus(t, tt, "C")
+				tt.Key(0, ui.KeyEnd)
+				menuAssertFocus(t, tt, "B")
+				tt.Key(0, ui.KeyHome)
+				menuAssertFocus(t, tt, "C")
+			} else {
+				if tc.noLoop {
+					tt.Key(0, ui.KeyRight)
+					menuAssertFocus(t, tt, "C")
+					tt.Key(0, ui.KeyRight)
+					menuAssertFocus(t, tt, "C")
+					tt.Key(0, ui.KeyLeft)
+					menuAssertFocus(t, tt, "A")
+				}
+				tt.Key(0, ui.KeyDown)
+				menuAssertFocus(t, tt, "Item A")
+				tt.Key(0, ui.KeyRight)
+				menuAssertFocus(t, tt, "Item C")
+				tt.Key(0, ui.KeyRight)
+				if tc.noLoop {
+					menuAssertFocus(t, tt, "Item C")
+				} else {
+					menuAssertFocus(t, tt, "Item B")
+				}
+			}
+			menuAssertCleanReactive(t, tt)
+		})
+	}
 }

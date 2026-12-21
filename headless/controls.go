@@ -134,9 +134,7 @@ func ToggleGroup[K comparable](model ToggleSelection[K], label string, axis ui.O
 // Item makes a toggle in Root. Arrow keys move focus without changing selection.
 func (g ToggleGroupParts[K]) Item(key K, label string) ui.Element {
 	el := Button(label).Role(ui.RoleToggleButton).Checked(func() bool { return g.model.IsSelected(key) })
-	if g.boundedItems != nil {
-		menuRegisterFocusable(g.boundedItems, el)
-	}
+	menuRegisterFocusable(g.boundedItems, el)
 	return bindToggle(el, g.model, key)
 }
 

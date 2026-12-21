@@ -847,6 +847,11 @@ func TestListboxShiftAndReorder(t *testing.T) {
 	check(0, ui.KeyHome, "c", 3)
 	check(0, ui.KeyA, "b", 3)
 	check(0, ui.KeyEnd, "a", 3)
+	rows.Set([]string{"d", "b"})
+	model.Sync(rows.Peek())
+	tt.Frame()
+	check(0, ui.KeyHome, "d", 3)
+	check(0, ui.KeyA, "b", 3)
 	assertCleanReactivity(t, tt)
 }
 
@@ -1091,5 +1096,209 @@ func TestSelectZeroAndOpenResult(t *testing.T) {
 		t.Fatal("multi-select open state mismatch")
 	}
 	tt.Frame()
+	assertCleanReactivity(t, tt)
+}
+
+func TestComboboxZeroAndInlineBlur(t *testing.T) {
+	selected, query := ui.NewSignal(0), ui.NewSignal("")
+	var cb *headless.ComboboxParts[int]
+	tt := ui.NewTester(func() {
+		ui.Column().Children(func() {
+			cb = headless.Combobox(selected, query, nil, headless.ComboboxOptions[int]{FormatLabel: strconv.Itoa})
+			cb.Input.Label("Number").Style(s.Width(160), s.Height(28))
+			cb.Value(strconv.Itoa, "Empty")
+			cb.Clear("Reset").Style(s.Size(60, 28))
+			cb.Inline(func(panel ui.Element) {
+				panel.Children(func() {
+					cb.Item(0, "Zero").Style(s.Height(24))
+					cb.Item(1, "One").Style(s.Height(24))
+				})
+			})
+			ui.Button("Next")
+		})
+	}, 320, 240)
+	defer tt.Close()
+	if !tt.HasExactText("0") || query.Peek() != "Zero" || !ui.Untrack(func() bool { return cb.IsSelected(0) }) {
+		t.Errorf("initial zero: %q, %v", query.Peek(), tt.Texts())
+	}
+	if err := tt.Focus("Number"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("x")
+	selected.Set(1)
+	tt.Frame()
+	if !ui.Untrack(cb.Filtering) || !strings.Contains(query.Peek(), "x") {
+		t.Fatalf("draft lost: %q", query.Peek())
+	}
+	if err := tt.Focus("Next"); err != nil {
+		t.Fatal(err)
+	}
+	if ui.Untrack(cb.Filtering) || ui.Untrack(cb.FilterQuery) != "" || !ui.Untrack(cb.Open) || query.Peek() != "One" {
+		t.Errorf("after blur: filtering=%v query=%q", ui.Untrack(cb.Filtering), query.Peek())
+	}
+	selected.Set(0)
+	tt.Frame()
+	if query.Peek() != "Zero" {
+		t.Errorf("controlled update: %q", query.Peek())
+	}
+	if err := tt.Click("Reset"); err != nil {
+		t.Fatal(err)
+	}
+	if query.Peek() != "Zero" {
+		t.Errorf("reset to current zero lost its label: %q", query.Peek())
+	}
+	assertCleanReactivity(t, tt)
+}
+
+func TestInlineComboboxHoverAndEquivalentReset(t *testing.T) {
+	selected := ui.NewSignalFunc("GO", strings.EqualFold)
+	query := ui.NewSignal("")
+	var cb *headless.ComboboxParts[string]
+	tt := ui.NewTester(func() {
+		ui.Column().Children(func() {
+			cb = headless.Combobox(selected, query, nil)
+			cb.Input.Label("Language").Style(s.Size(160, 28))
+			cb.Clear("Reset", "go").Style(s.Size(60, 28))
+			cb.Inline(func(panel ui.Element) {
+				panel.Children(func() {
+					cb.Item("GO", "Go").Style(s.Size(160, 24))
+				})
+			})
+		})
+	}, 320, 240)
+	defer tt.Close()
+	if err := tt.Hover("Go"); err != nil {
+		t.Fatal(err)
+	}
+	if key, ok := highlightedOf(cb); !ok || key != "GO" || cb.Input.Focused() {
+		t.Error("hover should highlight the row without focusing the editor")
+	}
+	if err := tt.Focus("Language"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("rust")
+	if err := tt.Click("Reset"); err != nil {
+		t.Fatal(err)
+	}
+	if selected.Peek() != "GO" || query.Peek() != "Go" || ui.Untrack(cb.Filtering) {
+		t.Fatalf("reset: selection=%q query=%q", selected.Peek(), query.Peek())
+	}
+}
+
+func TestComboboxDynamicReadOnly(t *testing.T) {
+	for _, action := range []string{"Enter", "Backspace", "Two", "Remove", "Clear", "Toggle"} {
+		t.Run(action, func(t *testing.T) {
+			selected := ui.NewSignalFunc([]int{1}, slices.Equal[[]int])
+			locked := ui.NewSignal(false)
+			open := ui.NewSignal(false)
+			tt := ui.NewTester(func() {
+				ui.Column().Children(func() {
+					cb := headless.ComboboxMultiple(selected, nil, open)
+					cb.Input.ReadOnly(locked).Label("Number").Style(s.Width(160), s.Height(28))
+					cb.ChipRemove(1, "Remove").Style(s.Size(60, 28))
+					cb.Clear("Clear").Style(s.Size(60, 28))
+					cb.Trigger("Toggle").Style(s.Size(60, 28))
+					cb.Popup(func(panel ui.Element) {
+						panel.Style(s.Width(160)).Children(func() {
+							cb.Item(2, "Two").Style(s.Height(24))
+						})
+					})
+				})
+			}, 320, 300)
+			defer tt.Close()
+			if action == "Enter" || action == "Two" || action == "Backspace" {
+				if err := tt.Focus("Number"); err != nil {
+					t.Fatal(err)
+				}
+				tt.Key(0, ui.KeyDown)
+			}
+			locked.Set(true)
+			tt.Frame()
+			switch action {
+			case "Enter":
+				tt.Key(0, ui.KeyEnter)
+			case "Backspace":
+				tt.Key(0, ui.KeyBackspace)
+			default:
+				if err := tt.Click(action); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if !slices.Equal(selected.Peek(), []int{1}) || action == "Toggle" && open.Peek() {
+				t.Fatalf("locked: selected=%v open=%v", selected.Peek(), open.Peek())
+			}
+			locked.Set(false)
+			tt.Frame()
+			tt.Key(0, ui.KeyEscape)
+			if err := tt.Click("Remove"); err != nil {
+				t.Fatal(err)
+			}
+			if len(selected.Peek()) != 0 {
+				t.Fatalf("unlocked: %v", selected.Peek())
+			}
+			assertCleanReactivity(t, tt)
+		})
+	}
+}
+
+func TestComboboxKeepQueryAfterUnmount(t *testing.T) {
+	rows := ui.NewSignalFunc([]string{"Bat", "Cat", "Rat", "Sat"}, slices.Equal[[]string])
+	query := ui.NewSignal("")
+	selected := ui.NewSignalFunc([]string(nil), slices.Equal[[]string])
+	var cb *headless.ComboboxParts[string]
+	tt := ui.NewTester(func() {
+		cb = headless.ComboboxMultiple(selected, query, nil, headless.ComboboxOptions[string]{KeepQueryOnSelect: true})
+		cb.Input.Label("Word").Style(s.Width(160), s.Height(28))
+		cb.Inline(func(panel ui.Element) {
+			panel.Children(func() {
+				ui.For(rows, func(v string) string { return v }, func(v string) {
+					cb.Item(v, v).Style(s.Height(24))
+				})
+			})
+		})
+	}, 320, 240)
+	defer tt.Close()
+	if err := tt.Focus("Word"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("at")
+	rows.Set([]string{"Cat", "Rat", "Sat"})
+	tt.Frame()
+	tt.Key(0, ui.KeyDown)
+	tt.Key(0, ui.KeyEnter)
+	if !slices.Equal(selected.Peek(), []string{"Cat"}) || ui.Untrack(cb.FilterQuery) != "at" {
+		t.Fatalf("selected=%v filter=%q", selected.Peek(), ui.Untrack(cb.FilterQuery))
+	}
+	assertCleanReactivity(t, tt)
+}
+
+func TestAutocompleteInlineBlurRestoresFreeText(t *testing.T) {
+	value := ui.NewSignal("")
+	var ac *headless.AutocompleteParts[string]
+	tt := ui.NewTester(func() {
+		ui.Column().Children(func() {
+			ac = headless.Autocomplete(value, nil, headless.AutocompleteOptions[string]{Mode: headless.AutocompleteBoth})
+			ac.Input.Label("City").Style(s.Width(160), s.Height(28))
+			ac.Inline(func(panel ui.Element) {
+				panel.Children(func() { ac.Item("Taipei", "Taipei").Style(s.Height(24)) })
+			})
+			ui.Button("Next")
+		})
+	}, 320, 240)
+	defer tt.Close()
+	if err := tt.Focus("City"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("Ta")
+	tt.Key(0, ui.KeyDown)
+	if value.Peek() != "Taipei" || ui.Untrack(ac.FilterQuery) != "Ta" {
+		t.Fatalf("preview=%q filter=%q", value.Peek(), ui.Untrack(ac.FilterQuery))
+	}
+	if err := tt.Focus("Next"); err != nil {
+		t.Fatal(err)
+	}
+	if value.Peek() != "Ta" || ui.Untrack(ac.Filtering) || !ui.Untrack(ac.Open) {
+		t.Fatalf("after blur: %q filtering=%v", value.Peek(), ui.Untrack(ac.Filtering))
+	}
 	assertCleanReactivity(t, tt)
 }

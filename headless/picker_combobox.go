@@ -88,8 +88,7 @@ func Combobox[T comparable](
 		onChoose: func(val T, label string) {
 			selected.Set(val)
 			cb.selectedLabel.Set(label)
-			cb.ps.baseQuery.Set(label)
-			cb.ps.setTextQuiet(label, len([]rune(label)), len([]rune(label)))
+			cb.ps.commitText(label)
 			cb.ps.closeInternal()
 		},
 		onLeave:  cb.restoreSelection,
@@ -108,10 +107,7 @@ func Combobox[T comparable](
 		if cb.ps.visible == nil {
 			cb.ps.changes.Get()
 		}
-		var zero T
-		if cb.equal(val, zero) {
-			cb.selectedLabel.Set("")
-		} else if label, found := cb.mountedLabel(val); found {
+		if label, found := cb.mountedLabel(val); found {
 			cb.selectedLabel.Set(label)
 		} else {
 			var fallback string
@@ -123,7 +119,7 @@ func Combobox[T comparable](
 			}
 		}
 		last = val
-		if !cb.ps.filtering.Peek() {
+		if !cb.ps.edit.Peek().filtering() {
 			cb.restoreSelection()
 		}
 	})
@@ -173,15 +169,10 @@ func ComboboxMultiple[T comparable](
 		onChoose: func(val T, label string) {
 			cb.toggleValue(val)
 			if !cfg.KeepQueryOnSelect {
-				cb.ps.baseQuery.Set("")
-				cb.ps.setTextQuiet("", 0, 0)
+				cb.ps.commitText("")
 			}
-			cb.ps.Input.Focus()
 		},
 		onEmptyBackspace: func() bool {
-			if cfg.Disabled || cfg.ReadOnly {
-				return false
-			}
 			cur := selected.Peek()
 			if len(cur) == 0 {
 				return false
@@ -239,7 +230,8 @@ func (cb *ComboboxParts[T]) toggleValue(val T) {
 }
 
 func (cb *ComboboxParts[T]) mountedLabel(val T) (string, bool) {
-	for _, item := range cb.ps.itemsList {
+	for row := cb.ps.itemsList.Front(); row != nil; row = row.Next() {
+		item := row.Value.(*suggestItem[T])
 		if cb.equal(item.value, val) {
 			return item.label, true
 		}
@@ -261,36 +253,44 @@ func (cb *ComboboxParts[T]) Label(text string) ui.Element { return cb.ps.Label(t
 // Trigger returns an unstyled toggle button that opens/closes the popup.
 func (cb *ComboboxParts[T]) Trigger(label string) ui.Element { return cb.ps.Trigger(label) }
 
-// Clear returns an unstyled button that clears the selected value(s) and query.
+// Clear resets a single selection to the supplied value (defaulting to T's
+// zero value) and displays its label. For multiple selection it clears all values.
 func (cb *ComboboxParts[T]) Clear(label string, zero ...T) ui.Element {
 	return cb.ps.clearButton(label, func() {
 		if cb.many != nil {
 			cb.many.Set(nil)
+			cb.ps.commitText("")
 			return
 		}
 		var z T
 		if len(zero) > 0 {
 			z = zero[0]
 		}
+		// A caller-defined signal equality may suppress the update.
+		before := cb.selected.Peek()
 		cb.selected.Set(z)
+		if cb.selected.Peek() == before {
+			cb.restoreSelection()
+		}
 	})
 }
 
 // Value renders the formatted selected value or placeholder text.
 func (cb *ComboboxParts[T]) Value(format func(T) string, placeholder string) ui.Element {
-	var zero T
 	return ui.Text(func() string {
 		if cb.selected == nil {
 			return placeholder
 		}
-		v := cb.selected.Get()
-		if cb.equal(v, zero) {
+		var label string
+		if format != nil {
+			label = format(cb.selected.Get())
+		} else {
+			label = cb.selectedLabel.Get()
+		}
+		if label == "" {
 			return placeholder
 		}
-		if format != nil {
-			return format(v)
-		}
-		return cb.selectedLabel.Get()
+		return label
 	})
 }
 
@@ -313,7 +313,7 @@ func (cb *ComboboxParts[T]) Chip(_ T, label string) ui.Element {
 func (cb *ComboboxParts[T]) ChipRemove(value T, label string) ui.Element {
 	btn := ui.ButtonBase().Label(label).KeepFocus().Disabled(cb.opts.Disabled || cb.opts.ReadOnly)
 	btn.OnClick(func() {
-		if cb.many == nil || cb.opts.Disabled || cb.opts.ReadOnly {
+		if cb.many == nil || !cb.ps.focusEditor() {
 			return
 		}
 		cur := cb.many.Peek()
@@ -322,7 +322,6 @@ func (cb *ComboboxParts[T]) ChipRemove(value T, label string) ui.Element {
 				cb.many.Set(slices.Delete(slices.Clone(cur), i, i+1))
 				cb.Input.SetChanged()
 				btn.SetChanged()
-				cb.Input.Focus()
 				return
 			}
 		}

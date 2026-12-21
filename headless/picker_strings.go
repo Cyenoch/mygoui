@@ -64,7 +64,7 @@ func bindStrings(ps *pickerSuggest[string], values func() []string, filter func(
 			return nil
 		}
 		all := values()
-		if !ps.filtering.Get() {
+		if !ps.Filtering() {
 			return all
 		}
 		return filter(all, ps.baseQuery.Get())
@@ -100,6 +100,7 @@ func (l *StringSuggestions) Clear(label string) ui.Element {
 		if l.selected != nil {
 			l.selected.Set("")
 		}
+		l.ps.commitText("")
 	})
 }
 
@@ -159,7 +160,7 @@ func TagInput(tags *ui.Signal[[]string], values func() []string) *TagInputParts 
 			return false
 		}
 		add(v)
-		ps.setTextQuiet("", 0, 0)
+		ps.commitText("")
 		ps.closeInternal()
 		return true
 	}

@@ -17,11 +17,11 @@ func NavigationMenu() {
 			nav.List.Style(s.Background(s.Palette.Surface), s.Padding(4), s.Radius(11)).Children(func() {
 				section := func(name string, pages ...string) {
 					nav.Trigger(name, name).Style(item).Children(func() { ui.Text(name) })
-					nav.Content(name, func(panel ui.Element) {
+					nav.Content(name, func(panel *headless.NavigationMenuPanel) {
 						panel.Style(s.Padding(5), s.Background(s.Palette.Surface), s.Radius(12),
 							s.Shadow(s.BoxShadow{Y: 4, Blur: 18, Color: s.RGBA(0, 0, 0, .2)}))
 						for _, title := range pages {
-							nav.Link(title, true, func() { page.Set(title) }).Style(item).Children(func() { ui.Text(title) })
+							panel.Link(title, true, func() { page.Set(title) }).Style(item).Children(func() { ui.Text(title) })
 						}
 					}, ui.Placement{Offset: 8})
 				}

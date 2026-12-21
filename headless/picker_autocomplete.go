@@ -101,9 +101,7 @@ func Autocomplete[T comparable](
 		inlinePreview:         inlinePreview,
 		disableFiltering:      disableFiltering,
 		onChoose: func(_ T, label string) {
-			ac.ps.baseQuery.Set(label)
-			n := len([]rune(label))
-			ac.ps.setTextQuiet(label, n, n)
+			ac.ps.commitText(label)
 			ac.ps.closeInternal()
 		},
 	}
@@ -120,7 +118,7 @@ func (ac *AutocompleteParts[T]) Trigger(label string) ui.Element { return ac.ps.
 
 // Clear returns an unstyled button that clears the input value and closes the popup.
 func (ac *AutocompleteParts[T]) Clear(label string) ui.Element {
-	return ac.ps.clearButton(label, nil)
+	return ac.ps.clearButton(label, func() { ac.ps.commitText("") })
 }
 
 // Popup builds the floating suggestion listbox anchored to Input while open.

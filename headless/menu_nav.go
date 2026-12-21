@@ -1,6 +1,8 @@
 package headless
 
 import (
+	"cmp"
+	"slices"
 	"time"
 
 	"github.com/Cyenoch/mygostack/pace"
@@ -41,17 +43,14 @@ type NavigationMenuParts[K comparable] struct {
 	hasTrigHover   bool
 	hasContHover   bool
 
-	listItems         []ui.Element
-	entries           map[K]*navMenuEntry
-	currentPanelEntry *navMenuEntry
-	currentPanelValue K
+	listItems *[]ui.Element
+	entries   map[K]*navMenuEntry
 }
 
 type navMenuEntry struct {
 	trigger     ui.Element
 	disabled    bool
-	panel       ui.Element
-	links       []ui.Element
+	panel       *NavigationMenuPanel
 	open        *ui.Signal[bool]
 	focusOnOpen bool
 }
@@ -128,7 +127,8 @@ func NavigationMenu[K comparable](active *ui.Signal[K], label string, opts ...Na
 	}
 
 	if o.NoLoop {
-		list.OnKey(boundedMenuKeys(axis, &nm.listItems))
+		nm.listItems = new([]ui.Element)
+		list.OnKey(boundedMenuKeys(axis, nm.listItems))
 	}
 	ui.Watch(active.Get, func(next, prev K) {
 		if next != prev {
@@ -233,7 +233,7 @@ func (nm *NavigationMenuParts[K]) Close() {
 
 // Item registers a custom focus target in List for NoLoop navigation.
 func (nm *NavigationMenuParts[K]) Item(el ui.Element) ui.Element {
-	menuRegisterFocusable(&nm.listItems, el)
+	menuRegisterFocusable(nm.listItems, el)
 	return el
 }
 
@@ -246,7 +246,7 @@ func (nm *NavigationMenuParts[K]) Trigger(value K, label string) MenuTrigger {
 	e := nm.entryFor(value)
 	el := ui.ButtonBase().Label(label).HasPopup(ui.PopupMenu)
 	e.trigger = el
-	menuRegisterFocusable(&nm.listItems, el)
+	menuRegisterFocusable(nm.listItems, el)
 
 	el.OnClick(func() {
 		nm.cancelTimers()
@@ -280,8 +280,8 @@ func (nm *NavigationMenuParts[K]) Trigger(value K, label string) MenuTrigger {
 		switch logicalKey(nm.List, k.Key) {
 		case enterKey:
 			if nm.active.Peek() == value {
-				if !focusMenuItem(e.links) && e.panel.Valid() {
-					e.panel.Focus()
+				if e.panel != nil {
+					e.panel.focusFirst()
 				}
 				return true
 			}
@@ -310,17 +310,45 @@ func (nm *NavigationMenuParts[K]) Trigger(value K, label string) MenuTrigger {
 	}
 }
 
+// NavigationMenuPanel owns the links of one mounted navigation panel.
+// Use its Link method inside Show and For as well as during initial construction.
+type NavigationMenuPanel struct {
+	ui.Element
+	links []ui.Element
+	close func()
+}
+
+func (panel *NavigationMenuPanel) focusFirst() {
+	rtl := rightToLeft(panel.Element)
+	slices.SortStableFunc(panel.links, func(a, b ui.Element) int {
+		x, y := a.LayoutBounds(), b.LayoutBounds()
+		if rtl {
+			return cmp.Or(cmp.Compare(x.Y, y.Y), cmp.Compare(y.X, x.X))
+		}
+		return cmp.Or(cmp.Compare(x.Y, y.Y), cmp.Compare(x.X, y.X))
+	})
+	if !focusMenuItem(panel.links) {
+		panel.Focus()
+	}
+}
+
 // Content renders the positioned popup panel for value while active holds value.
 // Call this after Trigger so it anchors to that trigger element.
-func (nm *NavigationMenuParts[K]) Content(value K, fn func(panel ui.Element), place ...ui.Placement) {
+func (nm *NavigationMenuParts[K]) Content(value K, fn func(panel *NavigationMenuPanel), place ...ui.Placement) {
 	e := nm.entryFor(value)
 	if !e.trigger.Valid() {
 		return
 	}
-	ui.PopoverBase(e.trigger, e.open, func(panel ui.Element) {
+	ui.PopoverBase(e.trigger, e.open, func(el ui.Element) {
+		panel := &NavigationMenuPanel{
+			Element: el.TabStop(false),
+			close: func() {
+				if nm.active.Peek() == value {
+					nm.Close()
+				}
+			},
+		}
 		e.panel = panel
-		e.links = nil
-		panel.TabStop(false)
 		panel.OnHover(func(in bool) {
 			if in {
 				nm.hasContHover = true
@@ -337,47 +365,42 @@ func (nm *NavigationMenuParts[K]) Content(value K, fn func(panel ui.Element), pl
 		})
 		ui.OnCleanup(func() {
 			if e.panel == panel {
-				e.panel = ui.Element{}
-				e.links = nil
+				e.panel = nil
 				if nm.hoveredContent == value {
 					nm.hasContHover = false
 				}
 			}
 		})
-		prevPanel := nm.currentPanelEntry
-		prevVal := nm.currentPanelValue
-		nm.currentPanelEntry = e
-		nm.currentPanelValue = value
 		fn(panel)
-		nm.currentPanelEntry = prevPanel
-		nm.currentPanelValue = prevVal
 
 		if e.focusOnOpen {
 			e.focusOnOpen = false
-			focusMenuOnMount(panel.AutoFocus(), e.links)
+			focusMenuOnMount(panel.AutoFocus(), panel.links)
 		}
 	}, place...)
 }
 
-// Link creates a focusable navigation link. When closeOnClick is true,
-// activating the link closes the navigation menu after activate runs.
-// Use Current(ui.CurrentPage) on the returned element to mark the active page.
+// Link creates a top-level link in List. Use Current(ui.CurrentPage) to
+// mark the active page.
 func (nm *NavigationMenuParts[K]) Link(label string, closeOnClick bool, activate func()) ui.Element {
-	el := ui.ButtonBase().Role(ui.RoleLink).Label(label)
-	inPanel := nm.currentPanelEntry != nil
-	panelVal := nm.currentPanelValue
-	if inPanel {
-		e := nm.currentPanelEntry
-		menuRegisterFocusable(&e.links, el)
-	} else {
-		menuRegisterFocusable(&nm.listItems, el)
-	}
-	return el.OnClick(func() {
+	return nm.Item(navigationLink(label, closeOnClick, activate, nm.Close))
+}
+
+// Link adds a focus target to this panel. Closing after activation leaves
+// another panel opened by the action alone.
+func (panel *NavigationMenuPanel) Link(label string, closeOnClick bool, activate func()) ui.Element {
+	el := navigationLink(label, closeOnClick, activate, panel.close)
+	menuRegisterFocusable(&panel.links, el)
+	return el
+}
+
+func navigationLink(label string, closeOnClick bool, activate, closeMenu func()) ui.Element {
+	return ui.ButtonBase().Role(ui.RoleLink).Label(label).OnClick(func() {
 		if activate != nil {
 			activate()
 		}
-		if closeOnClick && (!inPanel || nm.active.Peek() == panelVal) {
-			nm.Close()
+		if closeOnClick {
+			closeMenu()
 		}
 	})
 }

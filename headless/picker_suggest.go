@@ -1,8 +1,8 @@
 package headless
 
 import (
+	"container/list"
 	"math"
-	"slices"
 	"strings"
 	"sync"
 
@@ -26,8 +26,7 @@ type FilterFunc[T any] func(item T, query string, label func(T) string) bool
 // FuzzyOptions configures default mygostack/fuzzy filtering.
 type FuzzyOptions struct {
 	CaseSensitive bool
-	MultiTerm     bool // zero value enables multi-term unless DisableMultiTerm is true
-	// DisableMultiTerm treats the query as a single contiguous pattern instead
+	// DisableMultiTerm treats the query as a single fuzzy pattern instead
 	// of whitespace-separated AND terms.
 	DisableMultiTerm bool
 	Limit            int
@@ -151,8 +150,25 @@ type suggestConfig[T comparable] struct {
 	onEscape              func()
 	onEmptyBackspace      func() bool
 	isSelected            func(value T) bool
-	onHighlightChange     func(value T, label string, ok bool, byKey bool)
-	onFilterQueryChange   func(query string)
+}
+
+// A keyboard preview may start before typing or within a filtered list.
+// Only the latter keeps the typed query active while showing the completion.
+type pickerEdit uint8
+
+const (
+	pickerIdle pickerEdit = iota
+	pickerFiltering
+	pickerPreview
+	pickerFilteredPreview
+)
+
+func (e pickerEdit) filtering() bool {
+	return e == pickerFiltering || e == pickerFilteredPreview
+}
+
+func (e pickerEdit) previewing() bool {
+	return e == pickerPreview || e == pickerFilteredPreview
 }
 
 // pickerSuggest is the shared headless engine powering Combobox and
@@ -164,7 +180,7 @@ type pickerSuggest[T comparable] struct {
 	open *ui.Signal[bool]
 	cfg  suggestConfig[T]
 
-	filtering *ui.Signal[bool]
+	edit      *ui.Signal[pickerEdit]
 	baseQuery *ui.Signal[string]
 	inline    *ui.Signal[bool]
 	itemCount *ui.Signal[int]
@@ -174,9 +190,8 @@ type pickerSuggest[T comparable] struct {
 
 	nextSeq    uint64
 	seenText   string
-	preview    bool
 	itemsByID  map[uint64]*suggestItem[T]
-	itemsList  []*suggestItem[T]
+	itemsList  list.List // registration order, with constant-time removal
 	order      []T
 	pendingDir int
 	// A bound list follows the focused editor and mounts only for nonempty results.
@@ -203,7 +218,7 @@ func newPickerSuggest[T comparable](
 		text:      text,
 		open:      open,
 		cfg:       cfg,
-		filtering: ui.NewSignal(false).OwnedWrite(),
+		edit:      ui.NewSignal(pickerIdle).OwnedWrite(),
 		baseQuery: ui.NewSignal(text.Peek()).OwnedWrite(),
 		inline:    ui.NewSignal(false).OwnedWrite(),
 		itemCount: ui.NewSignal(0).OwnedWrite(),
@@ -227,7 +242,9 @@ func newPickerSuggest[T comparable](
 		}
 		ps.seenText = v
 		ps.pendingDir = 0
-		if cfg.disabled || cfg.readOnly {
+		if !ps.editable() {
+			ps.edit.Set(pickerIdle)
+			ps.baseQuery.Set(v)
 			return
 		}
 		if ps.onEdit != nil {
@@ -240,15 +257,8 @@ func newPickerSuggest[T comparable](
 				return
 			}
 		}
-		if ps.visible != nil && !ps.editable() {
-			return
-		}
-		ps.preview = false
 		ps.baseQuery.Set(v)
-		if cfg.onFilterQueryChange != nil {
-			cfg.onFilterQueryChange(v)
-		}
-		ps.filtering.Set(true)
+		ps.edit.Set(pickerFiltering)
 		if !ps.open.Peek() && !ps.inline.Peek() {
 			ps.open.Set(true)
 		}
@@ -270,6 +280,10 @@ func newPickerSuggest[T comparable](
 			return
 		}
 		if ps.pendingDir != 0 {
+			if !ps.editable() {
+				ps.pendingDir = 0
+				return
+			}
 			ps.highlightEdge(ps.pendingDir, true)
 			if ps.hiID.Peek() != 0 {
 				ps.pendingDir = 0
@@ -279,7 +293,7 @@ func newPickerSuggest[T comparable](
 		if item := ps.itemsByID[ps.hiID.Peek()]; item != nil && !item.isDisabled() {
 			return
 		}
-		if ps.cfg.autoHighlight && (ps.visible != nil || ps.filtering.Peek() || ps.inline.Peek()) {
+		if ps.cfg.autoHighlight && (ps.visible != nil || ps.edit.Peek().filtering() || ps.inline.Peek()) {
 			ps.highlightEdge(1, false)
 		} else {
 			ps.setHighlight(0, false)
@@ -304,11 +318,11 @@ func newPickerSuggest[T comparable](
 	})
 
 	in.OnClick(func() {
-		if cfg.disabled || cfg.readOnly || ps.visible != nil && !ps.editable() {
+		if !ps.editable() {
 			return
 		}
 		if cfg.openOnClick && (ps.visible != nil || !ps.open.Peek()) && !ps.inline.Peek() {
-			ps.filtering.Set(false)
+			ps.edit.Set(pickerIdle)
 			ps.open.Set(true)
 			if cfg.selectAllOnClick && text.Peek() != "" {
 				in.SetTextSelection(0, len([]rune(text.Peek())))
@@ -317,9 +331,7 @@ func newPickerSuggest[T comparable](
 	})
 
 	in.OnFocusLeave(func() {
-		if !ps.inline.Peek() {
-			ps.closeInternal()
-		}
+		ps.closeInternal()
 		if ps.cfg.onLeave != nil {
 			ps.cfg.onLeave()
 		}
@@ -347,20 +359,13 @@ func (ps *pickerSuggest[T]) focusEditor() bool {
 	return ps.editable()
 }
 
-func (ps *pickerSuggest[T]) clearButton(label string, clearSelection func()) ui.Element {
-	btn := Button(label).Disabled(ps.cfg.disabled || ps.cfg.readOnly)
-	if ps.visible != nil {
-		btn.KeepFocus()
-	}
+func (ps *pickerSuggest[T]) clearButton(label string, clear func()) ui.Element {
+	btn := Button(label).KeepFocus().Disabled(ps.cfg.disabled || ps.cfg.readOnly)
 	btn.OnClick(func() {
-		if ps.cfg.disabled || ps.cfg.readOnly || ps.visible != nil && !ps.focusEditor() {
+		if !ps.focusEditor() {
 			return
 		}
-		if clearSelection != nil {
-			clearSelection()
-		}
-		ps.baseQuery.Set("")
-		ps.setTextQuiet("", 0, 0)
+		clear()
 		ps.closeInternal()
 		if ps.visible != nil {
 			ps.SetOpen(true)
@@ -394,7 +399,7 @@ func (ps *pickerSuggest[T]) Trigger(label string) ui.Element {
 		}
 	})
 	btn.OnClick(func() {
-		if ps.visible != nil && !ps.focusEditor() {
+		if !ps.focusEditor() {
 			closeOnClick = false
 			return
 		}
@@ -407,7 +412,6 @@ func (ps *pickerSuggest[T]) Trigger(label string) ui.Element {
 			ps.SetOpen(true)
 		}
 		closeOnClick = false
-		ps.Input.Focus()
 	})
 	return btn
 }
@@ -538,18 +542,13 @@ func (ps *pickerSuggest[T]) item(value T, label string, group *ui.Signal[bool]) 
 
 	rec := &suggestItem[T]{id: id, value: value, label: label, el: el, group: group}
 	ps.itemsByID[id] = rec
-	ps.itemsList = append(ps.itemsList, rec)
+	row := ps.itemsList.PushBack(rec)
 	ps.itemCount.Set(len(ps.itemsByID))
 	ps.changes.Set(ps.changes.Peek() + 1)
 
 	ui.OnCleanup(func() {
 		delete(ps.itemsByID, id)
-		for i, cur := range ps.itemsList {
-			if cur == rec {
-				ps.itemsList = slices.Delete(ps.itemsList, i, i+1)
-				break
-			}
-		}
+		ps.itemsList.Remove(row)
 		ps.itemCount.Set(len(ps.itemsByID))
 		ps.changes.Set(ps.changes.Peek() + 1)
 	})
@@ -563,7 +562,7 @@ func (ps *pickerSuggest[T]) item(value T, label string, group *ui.Signal[bool]) 
 
 	if !ps.cfg.disableHoverHighlight {
 		el.OnHover(func(in bool) {
-			if ps.cfg.disabled {
+			if ps.cfg.disabled || ps.cfg.readOnly || ps.Input.Focused() && !ui.Current().FocusTakesText() {
 				return
 			}
 			if in {
@@ -643,7 +642,7 @@ func (ps *pickerSuggest[T]) SetOpen(on bool) {
 		ps.closeInternal()
 		return
 	}
-	ps.filtering.Set(false)
+	ps.edit.Set(pickerIdle)
 	ps.open.Set(true)
 }
 
@@ -652,7 +651,7 @@ func (ps *pickerSuggest[T]) Close() { ps.closeInternal() }
 func (ps *pickerSuggest[T]) closeInternal() {
 	ps.pendingDir = 0
 	ps.restoreBaseQuery()
-	ps.filtering.Set(false)
+	ps.edit.Set(pickerIdle)
 	ps.seenText = ps.text.Peek()
 	ps.setHighlight(0, false)
 	if !ps.inline.Peek() {
@@ -660,10 +659,10 @@ func (ps *pickerSuggest[T]) closeInternal() {
 	}
 }
 
-func (ps *pickerSuggest[T]) Filtering() bool { return ps.filtering.Get() }
+func (ps *pickerSuggest[T]) Filtering() bool { return ps.edit.Get().filtering() }
 
 func (ps *pickerSuggest[T]) FilterQuery() string {
-	if !ps.filtering.Get() {
+	if !ps.Filtering() {
 		return ""
 	}
 	return ps.baseQuery.Get()
@@ -699,12 +698,23 @@ func (ps *pickerSuggest[T]) setTextQuiet(v string, selectFrom, selectTo int) {
 	}
 }
 
+func (ps *pickerSuggest[T]) commitText(label string) {
+	ps.edit.Set(pickerIdle)
+	ps.baseQuery.Set(label)
+	n := len([]rune(label))
+	ps.setTextQuiet(label, n, n)
+}
+
 func (ps *pickerSuggest[T]) applyPreview(label string) {
 	if !ps.cfg.inlinePreview {
 		return
 	}
 	base := ps.baseQuery.Peek()
-	ps.preview = true
+	if ps.edit.Peek().filtering() {
+		ps.edit.Set(pickerFilteredPreview)
+	} else {
+		ps.edit.Set(pickerPreview)
+	}
 	baseRunes := len([]rune(base))
 	labelRunes := len([]rune(label))
 	if base != "" && strings.HasPrefix(strings.ToLower(label), strings.ToLower(base)) && labelRunes >= baseRunes {
@@ -715,18 +725,23 @@ func (ps *pickerSuggest[T]) applyPreview(label string) {
 }
 
 func (ps *pickerSuggest[T]) restoreBaseQuery() {
-	if !ps.preview {
+	switch ps.edit.Peek() {
+	case pickerFilteredPreview:
+		ps.edit.Set(pickerFiltering)
+	case pickerPreview:
+		ps.edit.Set(pickerIdle)
+	default:
 		return
 	}
-	ps.preview = false
 	base := ps.baseQuery.Peek()
 	n := len([]rune(base))
 	ps.setTextQuiet(base, n, n)
 }
 
 func (ps *pickerSuggest[T]) orderedItems() []*suggestItem[T] {
-	enabled := make([]*suggestItem[T], 0, len(ps.itemsList))
-	for _, it := range ps.itemsList {
+	enabled := make([]*suggestItem[T], 0, len(ps.itemsByID))
+	for row := ps.itemsList.Front(); row != nil; row = row.Next() {
+		it := row.Value.(*suggestItem[T])
 		if !it.isDisabled() {
 			enabled = append(enabled, it)
 		}
@@ -762,22 +777,11 @@ func (ps *pickerSuggest[T]) setHighlight(id uint64, byKey bool) {
 		return
 	}
 	ps.hiID.Set(id)
-	if it, ok := ps.itemsByID[id]; ok {
-		if byKey {
-			ps.applyPreview(it.label)
-		} else {
-			ps.restoreBaseQuery()
-		}
-		if ps.cfg.onHighlightChange != nil {
-			ps.cfg.onHighlightChange(it.value, it.label, true, byKey)
-		}
+	if it := ps.itemsByID[id]; byKey && it != nil {
+		ps.applyPreview(it.label)
 		return
 	}
 	ps.restoreBaseQuery()
-	if ps.cfg.onHighlightChange != nil {
-		var zero T
-		ps.cfg.onHighlightChange(zero, "", false, byKey)
-	}
 }
 
 func (ps *pickerSuggest[T]) highlightEdge(dir int, byKey bool) {
@@ -787,7 +791,7 @@ func (ps *pickerSuggest[T]) highlightEdge(dir int, byKey bool) {
 		return
 	}
 	if dir >= 0 {
-		if ps.preferred != nil && !ps.filtering.Peek() {
+		if ps.preferred != nil && !ps.edit.Peek().filtering() {
 			for _, item := range list {
 				if ps.preferred(item.value) {
 					ps.setHighlight(item.id, byKey)
@@ -833,38 +837,37 @@ func (ps *pickerSuggest[T]) moveHighlight(dir int) {
 }
 
 func (ps *pickerSuggest[T]) chooseItem(rec *suggestItem[T]) {
-	if ps.cfg.disabled || ps.cfg.readOnly || rec.isDisabled() || ps.itemsByID[rec.id] != rec {
+	if rec.isDisabled() || ps.itemsByID[rec.id] != rec {
 		return
 	}
-	if ps.visible != nil && !ps.editable() {
+	if !ps.focusEditor() {
 		return
 	}
-	ps.preview = false
-	if ps.cfg.onChoose != nil {
-		ps.cfg.onChoose(rec.value, rec.label)
-	}
+	ps.cfg.onChoose(rec.value, rec.label)
 	ps.Input.SetChanged()
 }
 
+// FocusTakesText checks the live native ReadOnly and ancestor Disabled
+// bindings. It only describes this editor while the editor has focus.
 func (ps *pickerSuggest[T]) editable() bool {
-	return ps.Input.Focused() && ui.Current().FocusTakesText()
+	return !ps.cfg.disabled && !ps.cfg.readOnly && ps.Input.Focused() && ui.Current().FocusTakesText()
 }
 
 func (ps *pickerSuggest[T]) handleTextKey(k ui.TextKey) bool {
-	if ps.cfg.disabled || ps.Input.Composing() || ps.visible != nil && !ps.editable() {
+	if !ps.editable() || ps.Input.Composing() {
 		return false
 	}
 	open := ps.open.Peek() || ps.inline.Peek()
 	switch k.Key {
 	case ui.KeyDown, ui.KeyUp:
-		if k.Mods != 0 || ps.cfg.readOnly {
+		if k.Mods != 0 {
 			return false
 		}
 		dir := 1
 		if k.Key == ui.KeyUp {
 			dir = -1
 		}
-		if ps.onSubmit != nil && len(ps.itemsList) == 0 {
+		if ps.onSubmit != nil && len(ps.itemsByID) == 0 {
 			return false
 		}
 		if !open {
@@ -877,7 +880,7 @@ func (ps *pickerSuggest[T]) handleTextKey(k ui.TextKey) bool {
 		}
 		return true
 	case ui.KeyEnter:
-		if k.Mods != 0 || ps.cfg.readOnly {
+		if k.Mods != 0 {
 			return false
 		}
 		if id := ps.hiID.Peek(); open && id != 0 {
@@ -892,7 +895,7 @@ func (ps *pickerSuggest[T]) handleTextKey(k ui.TextKey) bool {
 			return false
 		}
 		if ps.inline.Peek() {
-			if ps.preview {
+			if ps.edit.Peek().previewing() {
 				ps.restoreBaseQuery()
 				ps.setHighlight(0, false)
 				return true

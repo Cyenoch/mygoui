@@ -82,7 +82,7 @@ type ToolbarParts struct {
 
 	axis     ui.Orientation
 	disabled bool
-	items    []ui.Element
+	items    *[]ui.Element
 }
 
 // ToolbarGroupParts represents a logical group of controls inside a Toolbar.
@@ -135,7 +135,8 @@ func Toolbar(label string, opts ...ToolbarOptions) *ToolbarParts {
 		disabled: o.Disabled,
 	}
 	if o.NoLoop {
-		root.OnKey(boundedMenuKeys(axis, &tb.items))
+		tb.items = new([]ui.Element)
+		root.OnKey(boundedMenuKeys(axis, tb.items))
 	}
 	return tb
 }
@@ -146,7 +147,7 @@ func (tb *ToolbarParts) Item(el ui.Element) ui.Element {
 	if tb.disabled {
 		return el.Disabled(true)
 	}
-	menuRegisterFocusable(&tb.items, el)
+	menuRegisterFocusable(tb.items, el)
 	return el
 }
 
@@ -162,16 +163,15 @@ func toolbarItemOpts(opts []ToolbarItemOptions) ToolbarItemOptions {
 
 func (tb *ToolbarParts) applyDisabled(el ui.Element, parentDisabled bool, o ToolbarItemOptions) bool {
 	disabled := tb.disabled || parentDisabled || o.Disabled
-	if !disabled {
-		menuRegisterFocusable(&tb.items, el)
-		return false
-	}
-	if o.NotFocusableWhenDisabled {
+	if disabled && o.NotFocusableWhenDisabled {
 		el.Disabled(true)
 		return true
 	}
+	menuRegisterFocusable(tb.items, el)
+	if !disabled {
+		return false
+	}
 	el.AccessDisabled(true)
-	menuRegisterFocusable(&tb.items, el)
 	el.OnKey(func(k ui.KeyEvent) bool {
 		return k.Mods == 0 && (k.Key == ui.KeyEnter || k.Key == ui.KeySpace)
 	})
@@ -229,16 +229,14 @@ func (tb *ToolbarParts) input(parentDisabled bool, value *ui.Signal[string], lab
 	el := ui.TextInputBase(value)
 	el.Label(label)
 	disabled := tb.disabled || parentDisabled || o.Disabled
-	if disabled {
-		if o.NotFocusableWhenDisabled {
-			el.Disabled(true)
-		} else {
-			el.ReadOnly(true).AccessDisabled(true)
-			menuRegisterFocusable(&tb.items, el.Element)
-		}
-	} else {
-		menuRegisterFocusable(&tb.items, el.Element)
+	if disabled && o.NotFocusableWhenDisabled {
+		el.Disabled(true)
+		return el
 	}
+	if disabled {
+		el.ReadOnly(true).AccessDisabled(true)
+	}
+	menuRegisterFocusable(tb.items, el.Element)
 	return el
 }
 

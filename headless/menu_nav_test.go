@@ -1,6 +1,7 @@
 package headless_test
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -16,9 +17,9 @@ func TestNavigationMenuDisabledDuringHover(t *testing.T) {
 		nm := headless.NavigationMenu(active, "Main", headless.NavigationMenuOptions{Delay: 100 * time.Millisecond})
 		nm.List.Children(func() {
 			nm.Trigger("a", "Products").Disabled(disabled).Children(func() { ui.Text("Products") })
-			nm.Content("a", func(ui.Element) { ui.Text("Overview") })
+			nm.Content("a", func(*headless.NavigationMenuPanel) { ui.Text("Overview") })
 			nm.Trigger("b", "Docs").Children(func() { ui.Text("Docs") })
-			nm.Content("b", func(ui.Element) { ui.Text("Guides") })
+			nm.Content("b", func(*headless.NavigationMenuPanel) { ui.Text("Guides") })
 		})
 	}, 400, 300)
 	defer tt.Close()
@@ -71,7 +72,7 @@ func TestNavigationMenuCancelsStaleHover(t *testing.T) {
 		nm.List.Children(func() {
 			ui.Show(show, func() {
 				nm.Trigger("a", "Products").Disabled(disabled).Children(func() { ui.Text("Products") })
-				nm.Content("a", func(ui.Element) { ui.Text("Overview") })
+				nm.Content("a", func(*headless.NavigationMenuPanel) { ui.Text("Overview") })
 			})
 		})
 	}, 400, 300)
@@ -122,16 +123,16 @@ func TestNavigationMenuHoverDelaysAndKeyboard(t *testing.T) {
 			nm.Root.Children(func() {
 				nm.List.Style(s.Gap(12)).Children(func() {
 					nm.Trigger("products", "Products").Children(func() { ui.Text("Products") })
-					nm.Content("products", func(panel ui.Element) {
+					nm.Content("products", func(panel *headless.NavigationMenuPanel) {
 						panel.Style(s.Padding(8))
-						nm.Link("Overview", true, func() { navigated = "Overview" }).Children(func() { ui.Text("Overview") })
-						nm.Link("Pricing", false, func() { navigated = "Pricing" }).Children(func() { ui.Text("Pricing") })
+						panel.Link("Overview", true, func() { navigated = "Overview" }).Children(func() { ui.Text("Overview") })
+						panel.Link("Pricing", false, func() { navigated = "Pricing" }).Children(func() { ui.Text("Pricing") })
 					})
 
 					nm.Trigger("docs", "Docs").Children(func() { ui.Text("Docs") })
-					nm.Content("docs", func(panel ui.Element) {
+					nm.Content("docs", func(panel *headless.NavigationMenuPanel) {
 						panel.Style(s.Padding(8))
-						nm.Link("Guides", true, func() { navigated = "Guides" }).Children(func() { ui.Text("Guides") })
+						panel.Link("Guides", true, func() { navigated = "Guides" }).Children(func() { ui.Text("Guides") })
 					})
 
 					nm.Link("Blog", false, nil).Current(ui.CurrentPage).Children(func() { ui.Text("Blog") })
@@ -273,12 +274,12 @@ func TestNavigationMenuUnmountAndControlledChanges(t *testing.T) {
 		nm := headless.NavigationMenu(active, "Site", headless.NavigationMenuOptions{Delay: 200 * time.Millisecond})
 		nm.List.Children(func() {
 			nm.Trigger("b", "Docs").Children(func() { ui.Text("Docs") })
-			nm.Content("b", func(panel ui.Element) { ui.Text("Guides") })
+			nm.Content("b", func(panel *headless.NavigationMenuPanel) { ui.Text("Guides") })
 			ui.Show(show, func() {
 				nm.Trigger("a", "Products").Children(func() { ui.Text("Products") })
-				nm.Content("a", func(panel ui.Element) {
-					nm.Link("Disabled", false, nil).Disabled(true).Children(func() { ui.Text("Disabled") })
-					nm.Link("Overview", true, nil).Children(func() { ui.Text("Overview") })
+				nm.Content("a", func(panel *headless.NavigationMenuPanel) {
+					panel.Link("Disabled", false, nil).Disabled(true).Children(func() { ui.Text("Disabled") })
+					panel.Link("Overview", true, nil).Children(func() { ui.Text("Overview") })
 				})
 			})
 		})
@@ -328,4 +329,48 @@ func TestNavigationMenuUnmountAndControlledChanges(t *testing.T) {
 	if active.Peek() != "" {
 		t.Fatal("stale panel hover blocked closing")
 	}
+}
+
+func TestNavigationMenuLateLink(t *testing.T) {
+	active := ui.NewSignal("")
+	ready := ui.NewSignal(false)
+	links := ui.NewSignalFunc([]string{"Help", "Guide"}, slices.Equal[[]string])
+	tt := ui.NewTester(func() {
+		nav := headless.NavigationMenu(active, "Main", headless.NavigationMenuOptions{NoLoop: true})
+		nav.List.Children(func() {
+			ui.Show(ready, func() { nav.Link("Home", false, nil).Children(func() { ui.Text("Home") }) })
+			nav.Trigger("docs", "Docs").Children(func() { ui.Text("Docs") })
+			nav.Content("docs", func(panel *headless.NavigationMenuPanel) {
+				panel.Style(s.Padding(8))
+				ui.Show(ready, func() {
+					ui.For(links, func(name string) string { return name }, func(name string) {
+						panel.Link(name, true, nil).Children(func() { ui.Text(name) })
+					})
+				})
+			})
+		})
+	}, 400, 300)
+	defer tt.Close()
+	if err := tt.Focus("Docs"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(0, ui.KeyEnter)
+	if active.Peek() != "docs" {
+		t.Fatal("Enter did not open Docs")
+	}
+	ready.Set(true)
+	tt.Frame()
+	links.Set([]string{"Guide", "Help"})
+	tt.Frame()
+	tt.Key(0, ui.KeyDown)
+	menuAssertFocus(t, tt, "Guide")
+	tt.Key(0, ui.KeyEnter)
+	if active.Peek() != "" {
+		t.Fatal("link left panel open")
+	}
+	tt.Key(0, ui.KeyLeft)
+	menuAssertFocus(t, tt, "Home")
+	tt.Key(0, ui.KeyLeft)
+	menuAssertFocus(t, tt, "Home")
+	menuAssertCleanReactive(t, tt)
 }

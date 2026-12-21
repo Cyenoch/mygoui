@@ -385,7 +385,7 @@ type NavigationItems struct {
 
 // NavigationLinks builds links inside one navigation panel.
 type NavigationLinks struct {
-	nav    *headless.NavigationMenuParts[*headless.MenuTrigger]
+	panel  *headless.NavigationMenuPanel
 	colors style.Attr
 }
 
@@ -405,8 +405,8 @@ func (n *NavigationItems) Menu(label string, build func(*NavigationLinks)) headl
 	trigger = n.nav.Trigger(&trigger, label)
 	open := func() bool { return n.active.Get() == &trigger }
 	menuBarButton(trigger.Element, label, open, func() { rotatingChevron(open, CurrentTokens()) })
-	n.nav.Content(&trigger, func(panel ui.Element) {
-		build(&NavigationLinks{nav: n.nav, colors: drawnMenuPanel(panel)})
+	n.nav.Content(&trigger, func(panel *headless.NavigationMenuPanel) {
+		build(&NavigationLinks{panel: panel, colors: drawnMenuPanel(panel.Element)})
 	}, ui.Placement{Offset: 4})
 	return trigger
 }
@@ -418,5 +418,5 @@ func (n *NavigationItems) Link(label string, action func()) ui.Element {
 
 // Link activates a destination and closes its panel.
 func (l *NavigationLinks) Link(label string, action func()) ui.Element {
-	return drawnMenuRow(l.nav.Link(label, true, action), label, l.colors, nil)
+	return drawnMenuRow(l.panel.Link(label, true, action), label, l.colors, nil)
 }

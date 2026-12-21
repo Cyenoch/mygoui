@@ -44,6 +44,8 @@ type ListboxOptions struct {
 }
 
 type listboxItemEntry[K comparable] struct {
+	index int
+	seq   uint64
 	key   K
 	label string
 	el    ui.Element
@@ -56,6 +58,7 @@ type ListboxParts[K comparable] struct {
 	model     *selection.Model[K]
 	opts      ListboxOptions
 	items     []*listboxItemEntry[K]
+	nextSeq   uint64
 	byKey     map[K]*listboxItemEntry[K]
 	typed     string
 	typedAt   time.Time
@@ -159,20 +162,21 @@ func (lb *ListboxParts[K]) Item(key K, label string) ui.Element {
 		Checked(func() bool { return lb.model.IsSelected(key) }).
 		AccessSelected(func() bool { return lb.model.IsSelected(key) })
 
-	entry := &listboxItemEntry[K]{key: key, label: label, el: el}
+	lb.nextSeq++
+	entry := &listboxItemEntry[K]{index: len(lb.items), seq: lb.nextSeq, key: key, label: label, el: el}
 	lb.items = append(lb.items, entry)
 	lb.byKey[key] = entry
 	if fk, ok := peekFocused(lb.model); ok && fk == key {
 		lb.List.ActiveDescendant(el)
 	}
 	ui.OnCleanup(func() {
-		for i, cur := range lb.items {
-			if cur == entry {
-				lb.items = slices.Delete(lb.items, i, i+1)
-				break
-			}
-		}
-		if cur, ok := lb.byKey[key]; ok && cur == entry {
+		// Navigation sorts by layout, so the last row can fill this slot.
+		last := len(lb.items) - 1
+		lb.items[entry.index] = lb.items[last]
+		lb.items[entry.index].index = entry.index
+		lb.items[last] = nil
+		lb.items = lb.items[:last]
+		if lb.byKey[key] == entry {
 			delete(lb.byKey, key)
 		}
 	})
@@ -365,18 +369,22 @@ func (lb *ListboxParts[K]) activateFocused() {
 
 // ui.For moves retained rows without calling Item again. Read layout at
 // navigation time so typeahead follows the visible axis after a reorder.
+// Registration order breaks ties when layout positions coincide.
 func (lb *ListboxParts[K]) sortByLayout() {
 	rtl := lb.opts.Orientation == ui.Horizontal && rightToLeft(lb.List)
-	slices.SortStableFunc(lb.items, func(a, b *listboxItemEntry[K]) int {
+	slices.SortFunc(lb.items, func(a, b *listboxItemEntry[K]) int {
 		x, y := a.el.LayoutBounds(), b.el.LayoutBounds()
 		if lb.opts.Orientation == ui.Horizontal {
 			if rtl {
-				return cmp.Or(cmp.Compare(y.X, x.X), cmp.Compare(x.Y, y.Y))
+				return cmp.Or(cmp.Compare(y.X, x.X), cmp.Compare(x.Y, y.Y), cmp.Compare(a.seq, b.seq))
 			}
-			return cmp.Or(cmp.Compare(x.X, y.X), cmp.Compare(x.Y, y.Y))
+			return cmp.Or(cmp.Compare(x.X, y.X), cmp.Compare(x.Y, y.Y), cmp.Compare(a.seq, b.seq))
 		}
-		return cmp.Or(cmp.Compare(x.Y, y.Y), cmp.Compare(x.X, y.X))
+		return cmp.Or(cmp.Compare(x.Y, y.Y), cmp.Compare(x.X, y.X), cmp.Compare(a.seq, b.seq))
 	})
+	for i, item := range lb.items {
+		item.index = i
+	}
 }
 
 func (lb *ListboxParts[K]) jumpEdge(first bool) bool {
@@ -416,13 +424,8 @@ func (lb *ListboxParts[K]) runTypeahead(r rune) bool {
 	ch := string(r)
 	curKey, hasCur := lb.model.Focused()
 	from := 0
-	if hasCur {
-		for i := range lb.items {
-			if lb.items[i].key == curKey {
-				from = i
-				break
-			}
-		}
+	if current := lb.byKey[curKey]; hasCur && current != nil {
+		from = current.index
 	}
 
 	var prefix string

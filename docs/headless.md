@@ -86,6 +86,8 @@ For a toolbar or navigation menu with `NoLoop`, register each custom native focu
 
 In Combobox and Autocomplete, construct grouped suggestions with `group := picker.Group("Recent")`. Call `group.Item` inside `group.Children` for every member, including items created later by `ui.For`. Set `Disabled` on the group or suggestion to update keyboard navigation and the accessibility tree together.
 
+Single-selection Combobox accepts zero as a value. Supply `FormatLabel` for selections whose rows may be unmounted. To represent an empty selection, reserve a distinct key, return an empty label for it and pass that key to `Clear`. Fuzzy searches split terms by default. Set `DisableMultiTerm` to match the entire query as one pattern.
+
 MyGo has one hover handler per element. When a controlled Tooltip shares an anchor with another hover interaction, pass the existing hover signal's `Get` as `TooltipOptions.Hovered`. For a hover-triggered Popover, pass `popover.TriggerHovered`. Use `OnAnchorMove` to share pointer movement with a tooltip that follows the pointer.
 
 ## Native fit by component
@@ -114,7 +116,7 @@ The reference is the [Base UI React 1.10.0 release](https://base-ui.com/react/ov
 | [Menu](https://base-ui.com/react/components/menu) | `Menu` and `MenuOn` cover actions, groups, radio and check items, submenus and keyboard navigation. Use `KeepOpen` for persistent items. Searchable dropdowns use Combobox. |
 | [Menubar](https://base-ui.com/react/components/menubar) | `Menubar` coordinates sibling popups, hover switching and arrow navigation within an application window. |
 | [Meter](https://base-ui.com/react/components/meter) | `Meter` exposes a bounded measurement, formatted value and indicator fraction. |
-| [Navigation Menu](https://base-ui.com/react/components/navigation-menu) | `NavigationMenu` uses MyGoStack pace for delayed hover and accepts a link action. Reserve the key's zero value for closed. |
+| [Navigation Menu](https://base-ui.com/react/components/navigation-menu) | `NavigationMenu` uses MyGoStack pace for delayed hover. Reserve the key's zero value for closed. Use `nav.Link` for top-level destinations and `panel.Link` inside the `Content` callback receiving `*headless.NavigationMenuPanel`, including links added later by `ui.For`. |
 | [Number Field](https://base-ui.com/react/components/number-field) | `NumberField` supports text edits, stepping, scrubbing and custom parsing and formatting. The model holds a float64. |
 | [OTP Field](https://base-ui.com/react/components/otp-field) | `OTPField` distributes typing and paste across slots, validates characters and reports completion. `NativeOTPField` shares code validation and completion with a single native editor. The app chooses when to submit. |
 | [Password Field](https://base-ui.com/react/components/password-field) (preview) | `PasswordField` links masking, reveal toggle and autofill. The app owns the reveal signal across form resets. |
