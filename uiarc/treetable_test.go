@@ -2,11 +2,13 @@ package uiarc_test
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"math"
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -235,7 +237,7 @@ func TestTreeTableLazyLoadAndRetry(t *testing.T) {
 					Selected:    selected,
 					Expanded:    expanded,
 					HasChildren: func(n *ttNode) bool { return n.lazy },
-					LoadChildren: func(n *ttNode) ([]*ttNode, error) {
+					LoadChildren: func(_ context.Context, n *ttNode) ([]*ttNode, error) {
 						if failFirst {
 							failFirst = false
 							return nil, errors.New("network")
@@ -416,7 +418,7 @@ func TestTreeTableInitialExpandedLazyAndStaleSelection(t *testing.T) {
 						Selected:    selected,
 						Expanded:    expanded,
 						HasChildren: func(n *ttNode) bool { return n.lazy },
-						LoadChildren: func(n *ttNode) ([]*ttNode, error) {
+						LoadChildren: func(_ context.Context, n *ttNode) ([]*ttNode, error) {
 							return []*ttNode{{id: "pod-1", name: "pod-1"}}, nil
 						},
 					},
@@ -453,5 +455,224 @@ func TestTreeTableInitialExpandedLazyAndStaleSelection(t *testing.T) {
 			t.Fatalf("header did not distinguish mixed, on, off: %v %v %v", mixed, on, off)
 		}
 		checkColor(t, tester, x, y, darkTokens.Surface)
+	})
+}
+
+type ttKey int
+
+func (ttKey) String() string { return "same" }
+
+func TestTreeTableDistinctStringerKeys(t *testing.T) {
+	tester := ui.NewTesterWith(func() {
+		kit.TreeTable([]int{1, 2}, func(i int) ttKey { return ttKey(i) }, nil,
+			[]kit.TreeTableColumn[int]{{Title: "Node"}}, func(i, _ int, _ kit.TreeTableCell) {
+				ui.Text(strconv.Itoa(i))
+			}, kit.TreeTableOptions[int, ttKey]{Style: []s.Attr{s.Height(210)}})
+	}, 320, 240, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+	if !tester.HasExactText("1") || !tester.HasExactText("2") {
+		t.Fatalf("lost row: %v", tester.Texts())
+	}
+}
+
+func TestTreeTableRetainedCellState(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		expanded := ui.NewSet[int]()
+		result := make(chan error)
+		var attempts atomic.Int32
+		order := ui.NewSignal(ui.SortOrder{})
+		builds := 0
+		tester := ui.NewTesterWith(func() {
+			kit.TreeTable([]int{1}, func(i int) int { return i }, nil,
+				[]kit.TreeTableColumn[int]{{Title: "Node"}, {Title: "State"}}, func(i, col int, c kit.TreeTableCell) {
+					if i != 1 {
+						ui.Text("child")
+						return
+					}
+					builds++
+					ui.Text(func() string {
+						state := "closed"
+						switch {
+						case c.Loading():
+							state = "busy"
+						case c.LoadError():
+							state = "failed"
+						case c.Expanded():
+							state = "open"
+						}
+						return strconv.Itoa(col) + state
+					})
+				}, kit.TreeTableOptions[int, int]{
+					Style: []s.Attr{s.Height(240)}, Expanded: expanded, Sort: order,
+					HasChildren: func(i int) bool { return i == 1 },
+					LoadChildren: func(ctx context.Context, i int) ([]int, error) {
+						attempts.Add(1)
+						select {
+						case err := <-result:
+							return []int{2}, err
+						case <-ctx.Done():
+							return nil, ctx.Err()
+						}
+					},
+				})
+		}, 420, 280, ui.TesterOptions{ReduceMotion: true})
+		checkRetained(t, tester)
+		check := func(state string) {
+			t.Helper()
+			synctest.Wait()
+			tester.Frame()
+			if builds != 2 || !tester.HasExactText("0"+state) || !tester.HasExactText("1"+state) {
+				t.Errorf("want %s in retained columns, got %v builds=%d", state, tester.Texts(), builds)
+			}
+		}
+		check("closed")
+		expanded.Set(1, true)
+		check("busy")
+		result <- errors.New("offline")
+		check("failed")
+		if err := tester.Click("Retry"); err != nil {
+			t.Fatal(err)
+		}
+		check("busy")
+		// Recompute the visible rows while the retry is still in flight.
+		order.Set(ui.SortOrder{Column: "Node"})
+		check("busy")
+		result <- nil
+		check("open")
+		if got := attempts.Load(); got != 2 {
+			t.Fatalf("expected one load and one retry, got %d calls", got)
+		}
+		expanded.Clear()
+		check("closed")
+	})
+}
+
+func TestTreeTableExternalChildren(t *testing.T) {
+	expanded := ui.NewSet[string]()
+	children := ui.NewSignalFunc([]string(nil), slices.Equal[[]string])
+	tt := ui.NewTester(func() {
+		kit.TreeTable([]string{"root"}, func(name string) string { return name }, func(name string) []string {
+			if name == "root" {
+				return children.Get()
+			}
+			return nil
+		}, []kit.TreeTableColumn[string]{{Title: "Name"}}, func(name string, _ int, _ kit.TreeTableCell) {
+			ui.Text(name)
+		}, kit.TreeTableOptions[string, string]{
+			Expanded:    expanded,
+			HasChildren: func(name string) bool { return name == "root" },
+			Style:       []s.Attr{s.Height(220)},
+		})
+	}, 320, 260)
+	checkRetained(t, tt)
+	if err := tt.Click("Toggle expand"); err != nil || !expanded.PeekHas("root") {
+		t.Fatalf("cannot request children through Expanded: %v", err)
+	}
+	children.Set([]string{"child"})
+	tt.Frame()
+	if !tt.HasExactText("child") {
+		t.Fatalf("missing externally loaded child: %v", tt.Texts())
+	}
+}
+
+func TestTreeTableBoundedExpansion(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		keys := []int{1, 2, 3, 4, 5, 6, 7, 8}
+		started := make(chan int, len(keys))
+		cancelled := make(chan int, len(keys))
+		mounted := ui.NewSignal(true)
+		expanded := ui.NewSet[int]()
+		tester := ui.NewTesterWith(func() {
+			ui.Show(mounted.Get, func() {
+				kit.TreeTable(keys, func(i int) int { return i }, nil, []kit.TreeTableColumn[int]{{Title: "Node"}},
+					func(i, _ int, _ kit.TreeTableCell) { ui.Text(strconv.Itoa(i)) },
+					kit.TreeTableOptions[int, int]{
+						Expanded: expanded, Style: []s.Attr{s.Height(220)}, HasChildren: func(int) bool { return true },
+						LoadChildren: func(ctx context.Context, i int) ([]int, error) {
+							started <- i
+							<-ctx.Done()
+							cancelled <- i
+							return nil, ctx.Err()
+						},
+					})
+			})
+		}, 320, 260, ui.TesterOptions{ReduceMotion: true})
+		checkRetained(t, tester)
+		if err := tester.Click("Expand or collapse all"); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		if got := len(started); got != 4 {
+			t.Errorf("started %d loads, want 4", got)
+		}
+		expanded.Set(1, false)
+		tester.Frame()
+		synctest.Wait()
+		tester.Frame()
+		synctest.Wait()
+		if len(cancelled) != 1 || <-cancelled != 1 || len(started) != 5 {
+			t.Fatalf("collapse failed to free a slot: started=%d cancelled=%d", len(started), len(cancelled))
+		}
+		mounted.Set(false)
+		tester.Frame()
+		synctest.Wait()
+		tester.Frame()
+		if len(cancelled) != 4 || len(started) != 5 {
+			t.Fatalf("after unmount started=%d cancelled=%d", len(started), len(cancelled))
+		}
+	})
+}
+
+func TestTreeTableReopenIgnoresPostedResult(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Keep a second key expanded so this is a single-branch cancellation.
+		expanded := ui.NewSet(1, 99)
+		started := make(chan int, 3)
+		finish := make(chan []int)
+		defer close(finish)
+		var window *ui.Context
+		builds := 0
+		tester := ui.NewTesterWith(func() {
+			window = ui.Current()
+			kit.TreeTable([]int{1}, func(i int) int { return i }, nil, []kit.TreeTableColumn[int]{{Title: "Node"}},
+				func(i, _ int, c kit.TreeTableCell) {
+					builds++
+					ui.Text(func() string {
+						if !c.HasChildren() {
+							return "leaf"
+						}
+						if c.Loading() {
+							return "busy"
+						}
+						return "branch"
+					})
+				}, kit.TreeTableOptions[int, int]{
+					Expanded: expanded, Style: []s.Attr{s.Height(220)}, HasChildren: func(i int) bool { return i == 1 },
+					LoadChildren: func(_ context.Context, key int) ([]int, error) {
+						started <- key
+						return <-finish, nil
+					},
+				})
+		}, 320, 260, ui.TesterOptions{ReduceMotion: true})
+		checkRetained(t, tester)
+		synctest.Wait()
+		<-started
+		// Queue both events before the old result, then let the loader finish
+		// before the UI consumes any of them.
+		window.Post(func() { expanded.Delete(1) })
+		window.Post(func() { expanded.Add(1) })
+		finish <- []int{2}
+		synctest.Wait()
+		tester.Frame()
+		synctest.Wait()
+		if len(started) != 1 || !tester.HasExactText("busy") {
+			t.Fatalf("reopen: starts=%d texts=%v", len(started), tester.Texts())
+		}
+		finish <- nil
+		synctest.Wait()
+		tester.Frame()
+		if builds != 1 || !tester.HasExactText("leaf") || tester.HasExactText("Toggle expand") {
+			t.Fatalf("empty result: builds=%d texts=%v", builds, tester.Texts())
+		}
 	})
 }

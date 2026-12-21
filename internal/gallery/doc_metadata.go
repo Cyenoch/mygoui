@@ -604,11 +604,15 @@ kit.TabsUnderline(tab, kit.Choices{
 	},
 	"TreeTable": {
 		API: []apiRow{
+			{"roots", "ui.ListValue[Item]", "—", "Top-level slice or reactive source of root items."},
+			{"children", "func(Item) []Item", "nil", "Return nil for pending children or an empty slice for a leaf."},
+			{"HasChildren", "func(Item) bool", "nil", "Allow expansion before children arrive from a loader or an external source."},
+			{"TreeTableCell", "Expanded, HasChildren, Loading, LoadError", "—", "Read these functions in bindings so retained cells update, e.g. ui.Show(cell.Loading, renderSpinner)."},
 			{"Selectable", "bool", "false", "Enables row selection checkboxes and select-all header toggle."},
 			{"Selected", "*ui.Set[Key]", "nil", "Caller-owned selection set."},
 			{"Expanded", "*ui.Set[Key]", "nil", "Caller-owned expanded node key set."},
 			{"Sort", "*ui.Signal[ui.SortOrder]", "nil", "Reactive active sort column and direction."},
-			{"LoadChildren", "func(Item) ([]Item, error)", "nil", "Optional async lazy loader invoked when expanding nodes."},
+			{"LoadChildren", "func(context.Context, Item) ([]Item, error)", "nil", "Up to four loads per table. Honor context cancellation when a branch closes."},
 			{"ShowFooter", "bool", "false", "Displays selection summary and optional Reset button."},
 			{"RowHeight", "float32", "44", "Fixed row height in DIPs for virtual list rendering."},
 		},

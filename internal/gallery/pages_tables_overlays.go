@@ -2,6 +2,7 @@ package gallery
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"path"
 	"slices"
@@ -115,14 +116,6 @@ kit.TreeTable(roots, func(n spendNode) string { return n.ID }, func(n spendNode)
 			WhenNotToUse: []string{
 				"Use TreeView when rows only contain a label and optional icon without multi-column metrics.",
 				"Use DataTable for flat datasets of thousands of rows with inline cell editing.",
-			},
-			API: []apiRow{
-				{"roots", "ui.ListValue[Item]", "", "Top-level slice or reactive signal of root items"},
-				{"children", "func(Item) []Item", "", "Returns immediate child slice for an item"},
-				{"Selectable", "bool", "", "Enables cascading tri-state selection checkboxes"},
-				{"Expanded / Selected", "*ui.Set[Key]", "", "Caller-owned sets for expansion and selection state"},
-				{"LoadChildren", "func(Item) ([]Item, error)", "", "Optional async lazy-loading hook with error retry"},
-				{"ShowFooter / Summary", "bool / func([]Key) string", "", "Bottom selection summary bar with Clear and Reset"},
 			},
 			Keyboard: []keyRow{
 				{"↑ / ↓", "Move focus across visible tree rows"},
@@ -255,7 +248,7 @@ kit.TreeTable(roots, func(n spendNode) string { return n.ID }, func(n spendNode)
 						Label:       "Lazy clusters",
 						Style:       []s.Attr{s.Height(210)},
 						HasChildren: func(f lazyFolder) bool { return f.HasKids },
-						LoadChildren: func(f lazyFolder) ([]lazyFolder, error) {
+						LoadChildren: func(_ context.Context, f lazyFolder) ([]lazyFolder, error) {
 							if f.ID == "cluster-b" && clusterBAttempts.Add(1) == 1 {
 								return nil, fmt.Errorf("timeout")
 							}
