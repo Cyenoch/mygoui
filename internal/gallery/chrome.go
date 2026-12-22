@@ -540,7 +540,7 @@ func renderCatalogSidebar(
 		Borderless: borderless,
 		FadeEdges:  true,
 		Style:      []s.Attr{s.Width(s.Fill), s.Grow(1), s.MinHeight(0)},
-		Header: func() {
+		Header: func(*kit.SidebarItems) {
 			ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Width(s.Fill), s.Padding(12, 12, 8, 12), s.Gap(8)).Children(func() {
 				kit.SearchInput(query, kit.InputOptions{
 					Label:       placeholder,
@@ -558,7 +558,7 @@ func renderCatalogSidebar(
 					Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
 			})
 		},
-		Footer: func() {
+		Footer: func(*kit.SidebarItems) {
 			ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Padding(10, 14), s.Gap(8)).Children(func() {
 				ui.Text("v0.6 dev · MyGo beta.14").BaseStyle(s.FontSize(11), s.SingleLine(true), s.MinWidth(0)).
 					Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
@@ -577,10 +577,10 @@ func renderCatalogSidebar(
 				})
 			})
 		},
-	}, func() {
+	}, func(sidebar *kit.SidebarItems) {
 		if hasOverview {
-			// Overview shortcut row at top of Blocks/Screens directory (10px inset via SidebarItem).
-			kit.SidebarItem("", "Overview", kit.SidebarItemOptions{}).Hidden(func() bool {
+			// Overview shortcut row at top of Blocks/Screens directory (10px inset via SidebarItems.Item).
+			sidebar.Item("", "Overview", kit.SidebarItemOptions{}).Hidden(func() bool {
 				return strings.TrimSpace(query.Get()) != ""
 			})
 		}
@@ -599,7 +599,7 @@ func renderCatalogSidebar(
 			}, func() {
 				for _, page := range c.Pages {
 					p := page
-					kit.SidebarItem(p.ID, p.Title, kit.SidebarItemOptions{}).Hidden(func() bool {
+					sidebar.Item(p.ID, p.Title, kit.SidebarItemOptions{}).Hidden(func() bool {
 						return !p.matches(query.Get())
 					})
 				}

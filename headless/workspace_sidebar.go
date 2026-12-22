@@ -1,6 +1,7 @@
 package headless
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 	"time"
@@ -8,7 +9,22 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// SidebarRegion orders fixed rows independently of the body's scroll offset.
+type SidebarRegion int
+
+const (
+	SidebarHeader SidebarRegion = -1
+	SidebarBody   SidebarRegion = 0
+	SidebarFooter SidebarRegion = 1
+)
+
+type SidebarItemOptions struct {
+	Region   SidebarRegion
+	Disabled func() bool
+}
+
 type sidebarItemEntry struct {
+	region   SidebarRegion
 	id       string
 	label    string
 	el       ui.Element
@@ -49,15 +65,10 @@ func (s *SidebarParts) enabledItems() []*sidebarItemEntry {
 		out = append(out, item)
 	}
 	slices.SortStableFunc(out, func(a, b *sidebarItemEntry) int {
-		_, ay := a.el.LocalToWindow(0, 0)
-		_, by := b.el.LocalToWindow(0, 0)
-		if ay < by-0.5 {
-			return -1
+		if a.region != b.region {
+			return cmp.Compare(a.region, b.region)
 		}
-		if ay > by+0.5 {
-			return 1
-		}
-		return 0
+		return cmp.Compare(a.el.LayoutBounds().Y, b.el.LayoutBounds().Y)
 	})
 	return out
 }
@@ -153,9 +164,10 @@ func (s *SidebarParts) RightToLeft() bool { return workspaceRTL(s.Root) }
 func (s *SidebarParts) Selected(id string) bool { return s.sel.Is(id) }
 
 // Item registers a tree row for the lifetime of its view.
-func (s *SidebarParts) Item(id, label string, disabled func() bool) ui.Element {
+func (s *SidebarParts) Item(id, label string, options SidebarItemOptions) ui.Element {
+	disabled := options.Disabled
 	el := ui.Row().Role(ui.RoleTreeItem).Checked(func() bool { return s.Selected(id) })
-	ui.OnCleanup(s.registerItem(&sidebarItemEntry{id: id, label: label, el: el, disabled: disabled}))
+	ui.OnCleanup(s.registerItem(&sidebarItemEntry{region: options.Region, id: id, label: label, el: el, disabled: disabled}))
 	if disabled != nil {
 		el.Disabled(disabled)
 	}

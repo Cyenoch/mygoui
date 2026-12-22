@@ -655,7 +655,7 @@ shell.Style(s.FocusWithin(s.BorderColor(t.Foreground), s.BorderWidth(1)))`
 			},
 		},
 		Sidebar: func() {
-			screenEmbeddedSidebar(activeThreadID, "AI sessions", func() {
+			screenEmbeddedSidebar(activeThreadID, "AI sessions", func(*kit.SidebarItems) {
 				ui.Box().BaseStyle(s.Width(s.Fill), s.Padding(8, 10, 4, 10)).Children(func() {
 					kit.SearchInput(sessionQuery, kit.InputOptions{
 						Label:       "Search sessions",
@@ -663,14 +663,14 @@ shell.Style(s.FocusWithin(s.BorderColor(t.Foreground), s.BorderWidth(1)))`
 						Style:       []s.Attr{s.Width(s.Fill), s.MinHeight(30), s.Height(30)},
 					})
 				})
-			}, func() {
+			}, func(*kit.SidebarItems) {
 				ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Padding(10, 12)).Children(func() {
 					ui.Text(func() string { return fmt.Sprintf("%d sessions", len(threads.Get())) }).
 						BaseStyle(s.FontSize(11), s.FontFeatures("tnum")).
 						Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
 					kit.BadgeWith("Local", kit.BadgeOptions{Tone: kit.BadgeSuccess, Size: kit.Small, Pill: true})
 				})
-			}, func() {
+			}, func(sidebar *kit.SidebarItems) {
 				screenSidebarHeading("Sessions")
 				ui.Show(func() bool { return len(filteredThreads.Get()) == 0 }, func() {
 					ui.Text("No matching sessions").BaseStyle(s.FontSize(12), s.Padding(8, 10)).
@@ -693,7 +693,7 @@ shell.Style(s.FocusWithin(s.BorderColor(t.Foreground), s.BorderWidth(1)))`
 								break
 							}
 						}
-						kit.SidebarItem(t.ID, t.Title, kit.SidebarItemOptions{
+						sidebar.Item(t.ID, t.Title, kit.SidebarItemOptions{
 							Icon: lucide.MessageSquare(),
 							Trailing: func() {
 								ui.Text(func() string {
@@ -1337,12 +1337,12 @@ func renderDesktopSettingsScreen() {
 					return s.Background(s.Transparent)
 				})).
 				Children(func() {
-					screenEmbeddedSidebar(category, "Preferences categories", nil, nil, func() {
-						kit.SidebarItem("General", "General", kit.SidebarItemOptions{Icon: lucide.SlidersHorizontal()})
-						kit.SidebarItem("Appearance", "Appearance", kit.SidebarItemOptions{Icon: lucide.Palette()})
-						kit.SidebarItem("Shortcuts", "Shortcuts", kit.SidebarItemOptions{Icon: lucide.Keyboard()})
-						kit.SidebarItem("Notifications", "Notifications", kit.SidebarItemOptions{Icon: lucide.Bell()})
-						kit.SidebarItem("Privacy", "Privacy", kit.SidebarItemOptions{Icon: lucide.ShieldCheck()})
+					screenEmbeddedSidebar(category, "Preferences categories", nil, nil, func(sidebar *kit.SidebarItems) {
+						sidebar.Item("General", "General", kit.SidebarItemOptions{Icon: lucide.SlidersHorizontal()})
+						sidebar.Item("Appearance", "Appearance", kit.SidebarItemOptions{Icon: lucide.Palette()})
+						sidebar.Item("Shortcuts", "Shortcuts", kit.SidebarItemOptions{Icon: lucide.Keyboard()})
+						sidebar.Item("Notifications", "Notifications", kit.SidebarItemOptions{Icon: lucide.Bell()})
+						sidebar.Item("Privacy", "Privacy", kit.SidebarItemOptions{Icon: lucide.ShieldCheck()})
 					})
 				})
 		},

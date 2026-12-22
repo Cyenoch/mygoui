@@ -2,6 +2,7 @@ package uiarc_test
 
 import (
 	"math"
+	"strconv"
 	"testing"
 	"time"
 
@@ -57,15 +58,15 @@ func TestSidebarSectionSelection(test *testing.T) {
 	rest := style.Hex("#fadedd")
 	tester := ui.NewTesterWith(func() {
 		kit.ThemeScope(theme, func() {
-			kit.Sidebar(selected, "Mail", func() {
+			kit.Sidebar(selected, "Mail", func(sidebar *kit.SidebarItems) {
 				kit.SidebarSection("Folders", open, &ui.SidebarAction{
 					Label: "Add folder", Icon: lucide.Plus(), OnClick: func() { added++ },
 				}, func() {
-					kit.SidebarItem("inbox", "Inbox", kit.SidebarItemOptions{
+					sidebar.Item("inbox", "Inbox", kit.SidebarItemOptions{
 						Style: []style.Attr{style.Background(rest)}, Trailing: func() { ui.Badge("3") },
 					})
 				})
-				kit.SidebarItem("sent", "Sent", kit.SidebarItemOptions{})
+				sidebar.Item("sent", "Sent", kit.SidebarItemOptions{})
 			}, style.Width(200))
 		})
 	}, 320, 300, ui.TesterOptions{ReduceMotion: true})
@@ -95,6 +96,108 @@ func TestSidebarSectionSelection(test *testing.T) {
 	if open.Peek() || tester.HasExactText("Inbox") {
 		test.Fatal("collapsed section still shows its children")
 	}
+}
+
+func TestSidebarDynamicItemsStayInTheirOwnTree(t *testing.T) {
+	left, right := ui.NewSignal("home"), ui.NewSignal("home")
+	visible := ui.NewSignal(false)
+	tokens := kit.Palette(false, kit.Neutral)
+	build := func(name string, selected *ui.Signal[string]) {
+		kit.SidebarWith(selected, name, kit.SidebarOptions{
+			Header: func(sidebar *kit.SidebarItems) {
+				sidebar.Item("home", name+" home", kit.SidebarItemOptions{})
+			},
+			Footer: func(sidebar *kit.SidebarItems) {
+				sidebar.Item("end", name+" end", kit.SidebarItemOptions{})
+			},
+		}, func(sidebar *kit.SidebarItems) {
+			ui.Show(visible, func() {
+				sidebar.Item("mail", "Mail "+name, kit.SidebarItemOptions{Icon: lucide.Inbox()})
+			})
+		})
+	}
+	tester := ui.NewTesterWith(func() {
+		kit.ThemeScope(tokens.Theme(), func() {
+			ui.Row().Style(style.Height(style.Fill)).Children(func() {
+				build("Left", left)
+				build("Right", right)
+			})
+		})
+	}, 448, 260, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+	check := func(wantLeft, wantRight string) {
+		t.Helper()
+		if left.Peek() != wantLeft || right.Peek() != wantRight {
+			t.Fatalf("selection = (%q, %q), want (%q, %q)", left.Peek(), right.Peek(), wantLeft, wantRight)
+		}
+	}
+	visible.Set(true)
+	tester.Frame()
+	if err := tester.Click("Mail Left"); err != nil {
+		t.Fatal(err)
+	}
+	check("mail", "home")
+	tester.Advance(time.Second)
+	for name, color := range map[string]style.Color{"Mail Left": tokens.SurfaceMuted, "Mail Right": tokens.Background} {
+		row, ok := tester.AccessByRole(ui.RoleTreeItem, name)
+		if !ok {
+			t.Fatalf("missing tree item %q", name)
+		}
+		point := row.Bounds.Center()
+		checkColor(t, tester, int(point.X), int(point.Y), color)
+	}
+	tester.Key(0, ui.KeyDown)
+	check("end", "home")
+	if err := tester.Focus("Right"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Key(0, ui.KeyM)
+	check("end", "mail")
+	tester.Key(0, ui.KeyHome)
+	visible.Set(false)
+	tester.Frame()
+	tester.Key(0, ui.KeyDown)
+	check("end", "end")
+	visible.Set(true)
+	tester.Frame()
+	tester.Key(0, ui.KeyUp)
+	check("end", "mail")
+}
+
+func TestSidebarNavigationAcrossFixedAndScrollingRows(t *testing.T) {
+	selected := ui.NewSignal("home")
+	tt := ui.NewTesterWith(func() {
+		kit.SidebarWith(selected, "Folders", kit.SidebarOptions{
+			Header: func(items *kit.SidebarItems) { items.Item("home", "Home", kit.SidebarItemOptions{}) },
+			Footer: func(items *kit.SidebarItems) { items.Item("end", "Settings", kit.SidebarItemOptions{}) },
+			Style:  []style.Attr{style.Height(240)},
+		}, func(items *kit.SidebarItems) {
+			for i := range 30 {
+				id := strconv.Itoa(i)
+				items.Item(id, "Folder "+id, kit.SidebarItemOptions{})
+			}
+		})
+	}, 240, 240, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tt)
+	if err := tt.Focus("Folders"); err != nil {
+		t.Fatal(err)
+	}
+	key := func(k ui.Key, want string) {
+		t.Helper()
+		tt.Key(0, k)
+		tt.Frame()
+		if selected.Peek() != want {
+			t.Fatalf("selected %q, want %q", selected.Peek(), want)
+		}
+	}
+	key(ui.KeyEnd, "end")
+	key(ui.KeyUp, "29")
+	if row, ok := tt.AccessByRole(ui.RoleTreeItem, "Folder 29"); !ok || row.Offscreen {
+		t.Fatal("last folder did not scroll into view")
+	}
+	key(ui.KeyHome, "home")
+	key(ui.KeyDown, "0")
+	key(ui.KeyUp, "home")
 }
 
 func TestDesktopBars(test *testing.T) {
@@ -328,15 +431,15 @@ func TestSidebarZeroPurpleAndCountSections(test *testing.T) {
 		tester := ui.NewTesterWith(func() {
 			kit.KitProvider(appearance, func() {
 				kit.SidebarWith(selected, "Components", kit.SidebarOptions{
-					Header: func() { ui.Text("Filter").Style(style.Padding(10)) },
-					Footer: func() { ui.Text("4 new").Style(style.Padding(10)) },
-				}, func() {
+					Header: func(*kit.SidebarItems) { ui.Text("Filter").Style(style.Padding(10)) },
+					Footer: func(*kit.SidebarItems) { ui.Text("4 new").Style(style.Padding(10)) },
+				}, func(sidebar *kit.SidebarItems) {
 					kit.SidebarSectionWith("Tables", kit.SidebarSectionOptions{
 						Open:  openTables,
 						Count: "7",
 					}, func() {
-						kit.SidebarItem("tree-table", "Tree table", kit.SidebarItemOptions{Icon: lucide.TableProperties()})
-						kit.SidebarItem("code-block", "Code block", kit.SidebarItemOptions{Icon: lucide.FileCode2(), Badge: "New"})
+						sidebar.Item("tree-table", "Tree table", kit.SidebarItemOptions{Icon: lucide.TableProperties()})
+						sidebar.Item("code-block", "Code block", kit.SidebarItemOptions{Icon: lucide.FileCode2(), Badge: "New"})
 					})
 				})
 			})
@@ -476,13 +579,13 @@ func TestSidebarSectionKeyboardCollapseOrderAndHiddenSkip(test *testing.T) {
 
 	tester := ui.NewTesterWith(func() {
 		kit.KitProvider(kit.NewAppearance(false, kit.Neutral), func() {
-			kit.Sidebar(selected, "Nav", func() {
+			kit.Sidebar(selected, "Nav", func(sidebar *kit.SidebarItems) {
 				kit.SidebarSectionWith("First", kit.SidebarSectionOptions{Open: openTop}, func() {
-					kit.SidebarItem("item-a", "Alpha", kit.SidebarItemOptions{})
-					kit.SidebarItem("item-b", "Beta", kit.SidebarItemOptions{}).Hidden(hideB)
+					sidebar.Item("item-a", "Alpha", kit.SidebarItemOptions{})
+					sidebar.Item("item-b", "Beta", kit.SidebarItemOptions{}).Hidden(hideB)
 				})
 				kit.SidebarSectionWith("Second", kit.SidebarSectionOptions{Open: openBot}, func() {
-					kit.SidebarItem("item-c", "Gamma", kit.SidebarItemOptions{})
+					sidebar.Item("item-c", "Gamma", kit.SidebarItemOptions{})
 				})
 			})
 		})
@@ -540,9 +643,9 @@ func sBG() style.Color { return style.Hex("#ffffff") }
 func BenchmarkSidebarSelection(bench *testing.B) {
 	selected := ui.NewSignal("inbox")
 	tester := ui.NewTesterWith(func() {
-		kit.Sidebar(selected, "Mail", func() {
-			kit.SidebarItem("inbox", "Inbox", kit.SidebarItemOptions{})
-			kit.SidebarItem("sent", "Sent", kit.SidebarItemOptions{})
+		kit.Sidebar(selected, "Mail", func(sidebar *kit.SidebarItems) {
+			sidebar.Item("inbox", "Inbox", kit.SidebarItemOptions{})
+			sidebar.Item("sent", "Sent", kit.SidebarItemOptions{})
 		})
 	}, 300, 400, ui.TesterOptions{ReduceMotion: true})
 	bench.Cleanup(tester.Close)

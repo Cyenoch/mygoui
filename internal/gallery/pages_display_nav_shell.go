@@ -997,10 +997,10 @@ func desktopAndShellPages() []*docPage {
 								},
 							},
 							Sidebar: func() {
-								kit.Sidebar(selected, "Embedded sidebar", func() {
-									kit.SidebarItem("Overview", "Overview", kit.SidebarItemOptions{Icon: lucide.LayoutGrid()})
-									kit.SidebarItem("Metrics", "Metrics", kit.SidebarItemOptions{Icon: lucide.Activity()})
-									kit.SidebarItem("Settings", "Settings", kit.SidebarItemOptions{Icon: lucide.Settings()})
+								kit.Sidebar(selected, "Embedded sidebar", func(sidebar *kit.SidebarItems) {
+									sidebar.Item("Overview", "Overview", kit.SidebarItemOptions{Icon: lucide.LayoutGrid()})
+									sidebar.Item("Metrics", "Metrics", kit.SidebarItemOptions{Icon: lucide.Activity()})
+									sidebar.Item("Settings", "Settings", kit.SidebarItemOptions{Icon: lucide.Settings()})
 								}, s.Width(s.Fill))
 							},
 							Content: func() {
@@ -1019,19 +1019,22 @@ func desktopAndShellPages() []*docPage {
 			Summary:  "Neutral navigation sidebar with collapsible SidebarSectionWith counts, search header, and keyboard type-ahead.",
 			Keywords: "sidebar navigation section item toggle",
 			Code: `selected := ui.NewSignal("Inbox")
-kit.SidebarWith(selected, "Navigation", kit.SidebarOptions{FadeEdges: true}, func() {
+open := ui.NewSignal(true)
+kit.SidebarWith(selected, "Navigation", kit.SidebarOptions{FadeEdges: true}, func(sidebar *kit.SidebarItems) {
 	kit.SidebarSectionWith("Workspace", kit.SidebarSectionOptions{Open: open, Count: "2"}, func() {
-		kit.SidebarItem("Inbox", "Inbox", kit.SidebarItemOptions{Icon: lucide.Inbox()})
-		kit.SidebarItem("Archive", "Archive", kit.SidebarItemOptions{Icon: lucide.Archive()})
+		sidebar.Item("Inbox", "Inbox", kit.SidebarItemOptions{Icon: lucide.Inbox()})
+		sidebar.Item("Archive", "Archive", kit.SidebarItemOptions{Icon: lucide.Archive()})
 	})
 })`,
 			WhenToUse: []string{
 				"Navigate hierarchical or categorized views along the leading edge of a desktop window.",
 			},
 			API: []apiRow{
-				{"SidebarWith", "func(*Signal[string], string, SidebarOptions, func())", "", "Adds Header, Footer, FadeEdges, and Borderless options"},
+				{"Sidebar", "func(*ui.Signal[string], string, func(*SidebarItems), ...style.Attr)", "", "Capture the sidebar in dynamic sections to keep keyboard navigation local"},
+				{"SidebarWith", "func(*ui.Signal[string], string, SidebarOptions, func(*SidebarItems))", "", "Adds Header, Footer, FadeEdges, and Borderless options"},
+				{"Header, Footer", "func(*SidebarItems)", "nil", "Build fixed rows in the same navigation tree as the scrollable body"},
 				{"SidebarSectionWith", "func(string, SidebarSectionOptions, func())", "", "Collapsible group with Count / CountFunc and Action"},
-				{"SidebarItem", "func(string, string, SidebarItemOptions)", "", "Neutral capsule selection with optional Icon and Badge"},
+				{"SidebarItems.Item", "func(string, string, SidebarItemOptions)", "", "Neutral capsule selection with optional Icon and Badge"},
 			},
 			Preview: func(_ int) {
 				selected := ui.NewSignal("inbox")
@@ -1039,11 +1042,11 @@ kit.SidebarWith(selected, "Navigation", kit.SidebarOptions{FadeEdges: true}, fun
 				ui.Box().BaseStyle(s.Width(240), s.Height(240), s.Radius(16), s.BorderWidth(1), s.Overflow(s.Clip)).
 					Style(s.Dynamic(func() s.Attr { return s.BorderColor(kit.CurrentTokens()().Border) })).
 					Children(func() {
-						kit.SidebarWith(selected, "Mail folders", kit.SidebarOptions{Borderless: true, FadeEdges: true, Style: []s.Attr{s.Width(s.Fill), s.Height(s.Fill)}}, func() {
+						kit.SidebarWith(selected, "Mail folders", kit.SidebarOptions{Borderless: true, FadeEdges: true, Style: []s.Attr{s.Width(s.Fill), s.Height(s.Fill)}}, func(sidebar *kit.SidebarItems) {
 							kit.SidebarSectionWith("Mailbox", kit.SidebarSectionOptions{Open: open, Count: "3"}, func() {
-								kit.SidebarItem("inbox", "Inbox", kit.SidebarItemOptions{Icon: lucide.Inbox(), Badge: "4"})
-								kit.SidebarItem("sent", "Sent", kit.SidebarItemOptions{Icon: lucide.Send()})
-								kit.SidebarItem("drafts", "Drafts", kit.SidebarItemOptions{Icon: lucide.FileText()})
+								sidebar.Item("inbox", "Inbox", kit.SidebarItemOptions{Icon: lucide.Inbox(), Badge: "4"})
+								sidebar.Item("sent", "Sent", kit.SidebarItemOptions{Icon: lucide.Send()})
+								sidebar.Item("drafts", "Drafts", kit.SidebarItemOptions{Icon: lucide.FileText()})
 							})
 						})
 					})

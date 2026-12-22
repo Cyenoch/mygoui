@@ -2,8 +2,6 @@ package uiarc
 
 import (
 	"math"
-	"slices"
-	"sync"
 
 	"github.com/Cyenoch/mygoicons/lucide"
 	"github.com/Cyenoch/mygoui/headless"
@@ -24,8 +22,8 @@ type SplitOptions struct {
 }
 
 type SidebarOptions struct {
-	Header     func()
-	Footer     func()
+	Header     func(*SidebarItems)
+	Footer     func(*SidebarItems)
 	Borderless bool
 	FadeEdges  bool
 	Style      []style.Attr
@@ -292,86 +290,24 @@ func SplitPane(size *ui.Signal[float32], options SplitOptions, first, second fun
 	return split
 }
 
-var sidebarScopes struct {
-	mu       sync.RWMutex
-	stack    []*headless.SidebarParts
-	byWindow map[*ui.Context][]*headless.SidebarParts
+// SidebarItems binds rows to one sidebar. Capture it in Show and For callbacks.
+type SidebarItems struct {
+	parts  *headless.SidebarParts
+	region headless.SidebarRegion
 }
 
-func pushSidebarScope(state *headless.SidebarParts) func() {
-	sidebarScopes.mu.Lock()
-	sidebarScopes.stack = append(sidebarScopes.stack, state)
-	sidebarScopes.mu.Unlock()
-	return func() {
-		sidebarScopes.mu.Lock()
-		if n := len(sidebarScopes.stack); n > 0 {
-			sidebarScopes.stack[n-1] = nil
-			sidebarScopes.stack = sidebarScopes.stack[:n-1]
-		}
-		sidebarScopes.mu.Unlock()
-	}
-}
-
-func registerWindowSidebar(w *ui.Context, state *headless.SidebarParts) func() {
-	sidebarScopes.mu.Lock()
-	if sidebarScopes.byWindow == nil {
-		sidebarScopes.byWindow = map[*ui.Context][]*headless.SidebarParts{}
-	}
-	sidebarScopes.byWindow[w] = append(sidebarScopes.byWindow[w], state)
-	sidebarScopes.mu.Unlock()
-	return func() {
-		sidebarScopes.mu.Lock()
-		list := sidebarScopes.byWindow[w]
-		if idx := slices.Index(list, state); idx >= 0 {
-			list = slices.Delete(list, idx, idx+1)
-		}
-		if len(list) == 0 {
-			delete(sidebarScopes.byWindow, w)
-		} else {
-			sidebarScopes.byWindow[w] = list
-		}
-		sidebarScopes.mu.Unlock()
-	}
-}
-
-func peekSidebarScope() *headless.SidebarParts {
-	sidebarScopes.mu.RLock()
-	defer sidebarScopes.mu.RUnlock()
-	if len(sidebarScopes.stack) > 0 {
-		return sidebarScopes.stack[len(sidebarScopes.stack)-1]
-	}
-	return nil
-}
-
-func resolveSidebarScope(w *ui.Context) *headless.SidebarParts {
-	sidebarScopes.mu.RLock()
-	defer sidebarScopes.mu.RUnlock()
-	if len(sidebarScopes.stack) > 0 {
-		return sidebarScopes.stack[len(sidebarScopes.stack)-1]
-	}
-	if w != nil {
-		if list := sidebarScopes.byWindow[w]; len(list) == 1 {
-			return list[0]
-		}
-	}
-	return nil
-}
-
-// Sidebar builds a clean neutral sidebar (Background surface + 1px Border divider) with zero
-// purple icons or solid Accent bars. Use SidebarWith for header/footer slots.
-func Sidebar(selected *ui.Signal[string], label string, content func(), attrs ...style.Attr) ui.Element {
+// Sidebar builds a navigation tree with a scrollable body.
+func Sidebar(selected *ui.Signal[string], label string, content func(*SidebarItems), attrs ...style.Attr) ui.Element {
 	return SidebarWith(selected, label, SidebarOptions{Style: attrs}, content)
 }
 
 // SidebarWith builds a configurable sidebar with optional top filter header, bottom status
 // footer, edge-fade scrolling, and full keyboard tree navigation.
-func SidebarWith(selected *ui.Signal[string], label string, options SidebarOptions, content func()) ui.Element {
-	window := ui.Current()
+func SidebarWith(selected *ui.Signal[string], label string, options SidebarOptions, content func(*SidebarItems)) ui.Element {
 	tokens := CurrentTokens()
-	vibrant := window.Vibrancy()
+	vibrant := ui.Current().Vibrancy()
 
 	state := headless.Sidebar(selected, label)
-	ui.OnCleanup(registerWindowSidebar(window, state))
 	root := state.Root.BaseStyle(sidebarFace)
 
 	background := func() style.Color {
@@ -394,21 +330,24 @@ func SidebarWith(selected *ui.Signal[string], label string, options SidebarOptio
 	})).Style(options.Style...)
 
 	return root.Children(func() {
-		defer pushSidebarScope(state)()
 		if options.Header != nil {
-			ui.Column().BaseStyle(style.Width(style.Fill), style.NoShrink(true)).Children(options.Header)
+			ui.Column().BaseStyle(style.Width(style.Fill), style.NoShrink(true)).Children(func() { options.Header(&SidebarItems{parts: state, region: headless.SidebarHeader}) })
 		}
 		scrollArea(ScrollAreaOptions{
 			FadeEdges: options.FadeEdges,
 			Style:     []style.Attr{sidebarBodyFace},
-		}, background, content)
+		}, background, func() {
+			if content != nil {
+				content(&SidebarItems{parts: state, region: headless.SidebarBody})
+			}
+		})
 		if options.Footer != nil {
 			ui.Column().BaseStyle(style.Width(style.Fill), style.NoShrink(true)).
 				Style(style.Dynamic(func() style.Attr {
 					t := tokens()
 					return style.Of(style.BorderWidth(1, 0, 0, 0), style.BorderColor(t.BorderSubtle))
 				})).
-				Children(options.Footer)
+				Children(func() { options.Footer(&SidebarItems{parts: state, region: headless.SidebarFooter}) })
 		}
 	})
 }
@@ -427,7 +366,6 @@ func SidebarSection(title string, open *ui.Signal[bool], action *ui.SidebarActio
 // (left rotating chevron, 12px Medium TextMuted label, right tabular-nums Count, and optional Action).
 func SidebarSectionWith(title string, options SidebarSectionOptions, content func()) ui.Element {
 	tokens := CurrentTokens()
-	sb := peekSidebarScope()
 	open := options.Open
 	countText := func() string {
 		if options.CountFunc != nil {
@@ -499,41 +437,23 @@ func SidebarSectionWith(title string, options SidebarSectionOptions, content fun
 		}
 
 		ui.Show(open, func() {
-			ui.Column().BaseStyle(sidebarSectionPanelFace).Children(func() {
-				if sb != nil {
-					defer pushSidebarScope(sb)()
-				}
-				if content != nil {
-					content()
-				}
-			})
+			panel := ui.Column().BaseStyle(sidebarSectionPanelFace)
+			if content != nil {
+				panel.Children(content)
+			}
 		})
 	})
 }
 
-// SidebarItem renders a neutral sidebar navigation item: TextSecondary icon and label at rest,
-// SurfaceMuted hover, and clean SurfaceMuted + Foreground Medium capsule when selected.
-func SidebarItem(id, label string, options SidebarItemOptions) ui.Element {
+// Item renders a navigation row with the sidebar's selection and keyboard behavior.
+func (items *SidebarItems) Item(id, label string, options SidebarItemOptions) ui.Element {
 	tokens := CurrentTokens()
-	sb := resolveSidebarScope(ui.Current())
-
-	chosen := func() bool {
-		return sb != nil && sb.Selected(id)
-	}
-	var el ui.Element
-	if sb != nil {
-		el = sb.Item(id, label, options.Disabled)
-	} else {
-		el = ui.Row().Role(ui.RoleTreeItem)
-		if options.Disabled != nil {
-			el.Disabled(options.Disabled)
-		}
-	}
+	el := items.parts.Item(id, label, headless.SidebarItemOptions{Region: items.region, Disabled: options.Disabled})
 	el.BaseStyle(sidebarItemFace, style.Of(options.Style...))
 
 	el.Style(style.Dynamic(func() style.Attr {
 		t := tokens()
-		if chosen() {
+		if items.parts.Selected(id) {
 			return style.Of(
 				style.Background(t.SurfaceMuted),
 				style.TextColor(t.Foreground),
@@ -554,7 +474,7 @@ func SidebarItem(id, label string, options SidebarItemOptions) ui.Element {
 			ui.Icon(options.Icon).BaseStyle(style.Size(16), style.NoShrink(true)).
 				Style(style.TextColor(func() style.Color {
 					t := tokens()
-					if chosen() {
+					if items.parts.Selected(id) {
 						return t.Foreground
 					}
 					return t.TextSecondary

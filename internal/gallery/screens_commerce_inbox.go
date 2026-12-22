@@ -237,11 +237,11 @@ func renderInboxTriageScreen() {
 			},
 		},
 		Sidebar: func() {
-			screenEmbeddedSidebar(queueNav, "Inbox queues", nil, nil, func() {
-				kit.SidebarItem("All open", "All open", kit.SidebarItemOptions{Icon: lucide.Inbox()})
-				kit.SidebarItem("Unread", "Unread", kit.SidebarItemOptions{Icon: lucide.MailOpen()})
-				kit.SidebarItem("Starred", "Starred", kit.SidebarItemOptions{Icon: lucide.Star()})
-				kit.SidebarItem("Archived", "Archived", kit.SidebarItemOptions{Icon: lucide.Archive()})
+			screenEmbeddedSidebar(queueNav, "Inbox queues", nil, nil, func(sidebar *kit.SidebarItems) {
+				sidebar.Item("All open", "All open", kit.SidebarItemOptions{Icon: lucide.Inbox()})
+				sidebar.Item("Unread", "Unread", kit.SidebarItemOptions{Icon: lucide.MailOpen()})
+				sidebar.Item("Starred", "Starred", kit.SidebarItemOptions{Icon: lucide.Star()})
+				sidebar.Item("Archived", "Archived", kit.SidebarItemOptions{Icon: lucide.Archive()})
 			})
 		},
 		Content: func() {
@@ -528,13 +528,13 @@ func renderHelpCenterScreen() {
 			},
 		},
 		Sidebar: func() {
-			screenEmbeddedSidebar(catNav, "Help categories", nil, nil, func() {
-				kit.SidebarItem("All articles", "All articles", kit.SidebarItemOptions{Icon: lucide.Layers()})
+			screenEmbeddedSidebar(catNav, "Help categories", nil, nil, func(sidebar *kit.SidebarItems) {
+				sidebar.Item("All articles", "All articles", kit.SidebarItemOptions{Icon: lucide.Layers()})
 				screenSidebarHeading("Collections")
-				kit.SidebarItem("Getting started", "Getting started", kit.SidebarItemOptions{Icon: lucide.Rocket()})
-				kit.SidebarItem("Billing & seats", "Billing & seats", kit.SidebarItemOptions{Icon: lucide.CreditCard()})
-				kit.SidebarItem("API & webhooks", "API & webhooks", kit.SidebarItemOptions{Icon: lucide.Webhook()})
-				kit.SidebarItem("Security", "Security", kit.SidebarItemOptions{Icon: lucide.ShieldCheck()})
+				sidebar.Item("Getting started", "Getting started", kit.SidebarItemOptions{Icon: lucide.Rocket()})
+				sidebar.Item("Billing & seats", "Billing & seats", kit.SidebarItemOptions{Icon: lucide.CreditCard()})
+				sidebar.Item("API & webhooks", "API & webhooks", kit.SidebarItemOptions{Icon: lucide.Webhook()})
+				sidebar.Item("Security", "Security", kit.SidebarItemOptions{Icon: lucide.ShieldCheck()})
 			})
 		},
 		Content: func() {
@@ -865,7 +865,7 @@ func renderInvoiceStudioScreen() {
 			},
 		},
 		Sidebar: func() {
-			screenEmbeddedSidebar(statusFilter, "Invoice status filter", nil, func() {
+			screenEmbeddedSidebar(statusFilter, "Invoice status filter", nil, func(*kit.SidebarItems) {
 				kit.Button("+ New draft", kit.ButtonOptions{
 					Variant:  kit.Secondary,
 					Size:     kit.Small,
@@ -884,12 +884,12 @@ func renderInvoiceStudioScreen() {
 					activeInvID.Set(id)
 					statusFilter.Set("All")
 				})
-			}, func() {
-				kit.SidebarItem("All", "All invoices", kit.SidebarItemOptions{Icon: lucide.Layers()})
-				kit.SidebarItem("Draft", "Draft", kit.SidebarItemOptions{Icon: lucide.FilePen()})
-				kit.SidebarItem("Sent", "Sent", kit.SidebarItemOptions{Icon: lucide.Send()})
-				kit.SidebarItem("Overdue", "Overdue", kit.SidebarItemOptions{Icon: lucide.TriangleAlert()})
-				kit.SidebarItem("Paid", "Paid", kit.SidebarItemOptions{Icon: lucide.CircleCheck()})
+			}, func(sidebar *kit.SidebarItems) {
+				sidebar.Item("All", "All invoices", kit.SidebarItemOptions{Icon: lucide.Layers()})
+				sidebar.Item("Draft", "Draft", kit.SidebarItemOptions{Icon: lucide.FilePen()})
+				sidebar.Item("Sent", "Sent", kit.SidebarItemOptions{Icon: lucide.Send()})
+				sidebar.Item("Overdue", "Overdue", kit.SidebarItemOptions{Icon: lucide.TriangleAlert()})
+				sidebar.Item("Paid", "Paid", kit.SidebarItemOptions{Icon: lucide.CircleCheck()})
 			})
 		},
 		Content: func() {

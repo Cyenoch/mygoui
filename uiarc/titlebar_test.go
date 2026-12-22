@@ -217,8 +217,8 @@ func TestScaffoldFullHeightSidebarAndTrafficLightClearance(t *testing.T) {
 					},
 				},
 				Sidebar: func() {
-					kit.Sidebar(selected, "Nav", func() {
-						kit.SidebarItem("overview", "Overview", kit.SidebarItemOptions{Icon: lucide.LayoutGrid()})
+					kit.Sidebar(selected, "Nav", func(sidebar *kit.SidebarItems) {
+						sidebar.Item("overview", "Overview", kit.SidebarItemOptions{Icon: lucide.LayoutGrid()})
 					}, s.Width(s.Fill), s.BorderWidth(0))
 				},
 				Content: func() {
@@ -367,8 +367,8 @@ func TestScaffoldFullWidthAndInspectorCollapse(t *testing.T) {
 					},
 				},
 				Sidebar: func() {
-					kit.Sidebar(selected, "Components", func() {
-						kit.SidebarItem("tree-table", "Tree table", kit.SidebarItemOptions{})
+					kit.Sidebar(selected, "Components", func(sidebar *kit.SidebarItems) {
+						sidebar.Item("tree-table", "Tree table", kit.SidebarItemOptions{})
 					}, s.Width(s.Fill), s.BorderWidth(0))
 				},
 				Content: func() {
@@ -445,8 +445,8 @@ func TestEmbeddedTitleBarAndScaffoldIgnoreHostTrafficLightInsets(t *testing.T) {
 							},
 						},
 						Sidebar: func() {
-							kit.Sidebar(ui.NewSignal("overview"), "Embedded sidebar", func() {
-								kit.SidebarItem("overview", "Overview", kit.SidebarItemOptions{})
+							kit.Sidebar(ui.NewSignal("overview"), "Embedded sidebar", func(sidebar *kit.SidebarItems) {
+								sidebar.Item("overview", "Overview", kit.SidebarItemOptions{})
 							}, s.Width(s.Fill))
 						},
 						Content: func() {
@@ -534,8 +534,8 @@ func TestScaffoldAnimatedSidebarAndInspectorSpring(t *testing.T) {
 							},
 						},
 						Sidebar: func() {
-							kit.Sidebar(selected, "Main nav", func() {
-								kit.SidebarItem("overview", "Overview", kit.SidebarItemOptions{
+							kit.Sidebar(selected, "Main nav", func(sidebar *kit.SidebarItems) {
+								sidebar.Item("overview", "Overview", kit.SidebarItemOptions{
 									Icon:  lucide.LayoutGrid(),
 									Badge: "12",
 								})

@@ -365,7 +365,7 @@ func renderMetricsDashboardScreen() {
 			},
 		},
 		Sidebar: func() {
-			screenEmbeddedSidebar(nav, "Analytics navigation", nil, func() {
+			screenEmbeddedSidebar(nav, "Analytics navigation", nil, func(*kit.SidebarItems) {
 				ui.Column().BaseStyle(s.Width(s.Fill), s.Padding(10, 12), s.Gap(8)).Children(func() {
 					kit.StatusDot(kit.StatusDotOptions{Tone: kit.BadgeSuccess, Label: "Online now · 142", Size: 7})
 					ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8)).Children(func() {
@@ -378,13 +378,13 @@ func renderMetricsDashboardScreen() {
 						})
 					})
 				})
-			}, func() {
-				kit.SidebarItem("Overview", "Overview", kit.SidebarItemOptions{Icon: lucide.LayoutDashboard()})
-				kit.SidebarItem("Pages", "Pages", kit.SidebarItemOptions{Icon: lucide.FileText()})
-				kit.SidebarItem("Sources", "Sources", kit.SidebarItemOptions{Icon: lucide.Share2()})
-				kit.SidebarItem("Locations", "Locations", kit.SidebarItemOptions{Icon: lucide.Globe()})
-				kit.SidebarItem("Devices", "Devices", kit.SidebarItemOptions{Icon: lucide.Monitor()})
-				kit.SidebarItem("Goals", "Goals", kit.SidebarItemOptions{
+			}, func(sidebar *kit.SidebarItems) {
+				sidebar.Item("Overview", "Overview", kit.SidebarItemOptions{Icon: lucide.LayoutDashboard()})
+				sidebar.Item("Pages", "Pages", kit.SidebarItemOptions{Icon: lucide.FileText()})
+				sidebar.Item("Sources", "Sources", kit.SidebarItemOptions{Icon: lucide.Share2()})
+				sidebar.Item("Locations", "Locations", kit.SidebarItemOptions{Icon: lucide.Globe()})
+				sidebar.Item("Devices", "Devices", kit.SidebarItemOptions{Icon: lucide.Monitor()})
+				sidebar.Item("Goals", "Goals", kit.SidebarItemOptions{
 					Icon: lucide.Target(),
 					Trailing: func() {
 						kit.BadgeWith(func() string { return fmt.Sprintf("%d", len(goals.Get())) }, kit.BadgeOptions{
@@ -396,9 +396,9 @@ func renderMetricsDashboardScreen() {
 				})
 
 				screenSidebarHeading("Saved views")
-				kit.SidebarItem("Launch week", "Launch week", kit.SidebarItemOptions{Icon: lucide.Bookmark()})
-				kit.SidebarItem("Pricing page", "Pricing page", kit.SidebarItemOptions{Icon: lucide.Tag()})
-				kit.SidebarItem("DACH visitors", "DACH visitors", kit.SidebarItemOptions{Icon: lucide.Compass()})
+				sidebar.Item("Launch week", "Launch week", kit.SidebarItemOptions{Icon: lucide.Bookmark()})
+				sidebar.Item("Pricing page", "Pricing page", kit.SidebarItemOptions{Icon: lucide.Tag()})
+				sidebar.Item("DACH visitors", "DACH visitors", kit.SidebarItemOptions{Icon: lucide.Compass()})
 			})
 		},
 		Content: func() {
@@ -996,7 +996,7 @@ func renderMarketTerminalScreen() {
 			},
 		},
 		Sidebar: func() {
-			screenEmbeddedSidebar(nav, "Market watchlist", nil, func() {
+			screenEmbeddedSidebar(nav, "Market watchlist", nil, func(*kit.SidebarItems) {
 				ui.Column().BaseStyle(s.Width(s.Fill), s.Padding(10, 12), s.Gap(8)).Children(func() {
 					ui.Column().BaseStyle(s.Gap(1)).Children(func() {
 						ui.Text("Account value").BaseStyle(s.FontSize(11)).
@@ -1019,7 +1019,7 @@ func renderMarketTerminalScreen() {
 						})
 					})
 				})
-			}, func() {
+			}, func(sidebar *kit.SidebarItems) {
 				sidebarCountPill := func(label func() string) {
 					ui.Box().
 						BaseStyle(s.Padding(1, 7), s.Radius(999), s.BorderWidth(1), s.NoShrink(true)).
@@ -1032,8 +1032,8 @@ func renderMarketTerminalScreen() {
 								Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
 						})
 				}
-				kit.SidebarItem("Trade", "Trade", kit.SidebarItemOptions{Icon: lucide.CandlestickChart()})
-				kit.SidebarItem("Positions", "Positions", kit.SidebarItemOptions{
+				sidebar.Item("Trade", "Trade", kit.SidebarItemOptions{Icon: lucide.CandlestickChart()})
+				sidebar.Item("Positions", "Positions", kit.SidebarItemOptions{
 					Icon: lucide.PieChart(),
 					Trailing: func() {
 						sidebarCountPill(func() string {
@@ -1047,7 +1047,7 @@ func renderMarketTerminalScreen() {
 						})
 					},
 				})
-				kit.SidebarItem("Orders", "Orders", kit.SidebarItemOptions{
+				sidebar.Item("Orders", "Orders", kit.SidebarItemOptions{
 					Icon: lucide.ListChecks(),
 					Trailing: func() {
 						sidebarCountPill(func() string { return fmt.Sprintf("%d", len(openOrders.Get())) })

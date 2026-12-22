@@ -76,9 +76,9 @@ func TestSettingsShellKeepsNavigation(test *testing.T) {
 	selected := ui.NewSignal("general")
 	alerts := ui.NewSignal(false)
 	tester := ui.NewTesterWith(func() {
-		kit.SettingsShell(ui.NewSignal[float32](180), selected, kit.SettingsOptions{Label: "Settings"}, func() {
-			kit.SidebarItem("general", "General", kit.SidebarItemOptions{})
-			kit.SidebarItem("mail", "Mail", kit.SidebarItemOptions{})
+		kit.SettingsShell(ui.NewSignal[float32](180), selected, kit.SettingsOptions{Label: "Settings"}, func(sidebar *kit.SidebarItems) {
+			sidebar.Item("general", "General", kit.SidebarItemOptions{})
+			sidebar.Item("mail", "Mail", kit.SidebarItemOptions{})
 		}, func() {
 			ui.Show(func() bool { return selected.Get() == "mail" }, func() {
 				kit.SettingsSection("Notifications", kit.CardOptions{}, func() {

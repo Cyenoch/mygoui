@@ -1050,11 +1050,11 @@ func renderDesktopShellInspectorBlock() {
 					kit.SidebarWith(nav, "Cluster sections", kit.SidebarOptions{
 						Borderless: true,
 						Style:      []s.Attr{s.Width(s.Fill), s.Grow(1), s.MinHeight(0)},
-					}, func() {
-						kit.SidebarItem("Overview", "Overview", kit.SidebarItemOptions{Icon: lucide.LayoutGrid()})
-						kit.SidebarItem("Nodes", "Nodes", kit.SidebarItemOptions{Icon: lucide.Server()})
-						kit.SidebarItem("Metrics", "Metrics", kit.SidebarItemOptions{Icon: lucide.Activity()})
-						kit.SidebarItem("Security", "Security", kit.SidebarItemOptions{Icon: lucide.ShieldCheck()})
+					}, func(sidebar *kit.SidebarItems) {
+						sidebar.Item("Overview", "Overview", kit.SidebarItemOptions{Icon: lucide.LayoutGrid()})
+						sidebar.Item("Nodes", "Nodes", kit.SidebarItemOptions{Icon: lucide.Server()})
+						sidebar.Item("Metrics", "Metrics", kit.SidebarItemOptions{Icon: lucide.Activity()})
+						sidebar.Item("Security", "Security", kit.SidebarItemOptions{Icon: lucide.ShieldCheck()})
 					})
 				},
 				Content: func() {

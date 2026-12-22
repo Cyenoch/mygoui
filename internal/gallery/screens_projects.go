@@ -525,16 +525,16 @@ func renderKanbanBoardScreen() {
 			},
 		},
 		Sidebar: func() {
-			screenEmbeddedSidebar(nav, "Kanban workspace", nil, nil, func() {
-				kit.SidebarItem("My issues", "My issues", kit.SidebarItemOptions{Icon: lucide.UserCheck(), Badge: "4"})
-				kit.SidebarItem("Current cycle", "Current cycle", kit.SidebarItemOptions{Icon: lucide.RefreshCw()})
-				kit.SidebarItem("All issues", "All issues", kit.SidebarItemOptions{Icon: lucide.Layers()})
+			screenEmbeddedSidebar(nav, "Kanban workspace", nil, nil, func(sidebar *kit.SidebarItems) {
+				sidebar.Item("My issues", "My issues", kit.SidebarItemOptions{Icon: lucide.UserCheck(), Badge: "4"})
+				sidebar.Item("Current cycle", "Current cycle", kit.SidebarItemOptions{Icon: lucide.RefreshCw()})
+				sidebar.Item("All issues", "All issues", kit.SidebarItemOptions{Icon: lucide.Layers()})
 
 				screenSidebarHeading("Projects")
-				kit.SidebarItem("Checkout v3", "Checkout v3", kit.SidebarItemOptions{Icon: lucide.CreditCard()})
-				kit.SidebarItem("iOS 4.2", "iOS 4.2", kit.SidebarItemOptions{Icon: lucide.Smartphone()})
-				kit.SidebarItem("Payments API", "Payments API", kit.SidebarItemOptions{Icon: lucide.Webhook()})
-				kit.SidebarItem("Design system", "Design system", kit.SidebarItemOptions{Icon: lucide.Palette()})
+				sidebar.Item("Checkout v3", "Checkout v3", kit.SidebarItemOptions{Icon: lucide.CreditCard()})
+				sidebar.Item("iOS 4.2", "iOS 4.2", kit.SidebarItemOptions{Icon: lucide.Smartphone()})
+				sidebar.Item("Payments API", "Payments API", kit.SidebarItemOptions{Icon: lucide.Webhook()})
+				sidebar.Item("Design system", "Design system", kit.SidebarItemOptions{Icon: lucide.Palette()})
 			})
 		},
 		Content: func() {
@@ -1211,10 +1211,10 @@ func renderProjectOverviewScreen() {
 			},
 		},
 		Sidebar: func() {
-			screenEmbeddedSidebar(nav, "Tidewater workspace", nil, nil, func() {
-				kit.SidebarItem("Home", "Home", kit.SidebarItemOptions{Icon: lucide.Home()})
-				kit.SidebarItem("My tasks", "My tasks", kit.SidebarItemOptions{Icon: lucide.CheckSquare(), Badge: "3"})
-				kit.SidebarItem("Inbox", "Inbox", kit.SidebarItemOptions{
+			screenEmbeddedSidebar(nav, "Tidewater workspace", nil, nil, func(sidebar *kit.SidebarItems) {
+				sidebar.Item("Home", "Home", kit.SidebarItemOptions{Icon: lucide.Home()})
+				sidebar.Item("My tasks", "My tasks", kit.SidebarItemOptions{Icon: lucide.CheckSquare(), Badge: "3"})
+				sidebar.Item("Inbox", "Inbox", kit.SidebarItemOptions{
 					Icon: lucide.Inbox(),
 					Trailing: func() {
 						kit.BadgeWith(func() string { return fmt.Sprintf("%d", len(events.Get())) }, kit.BadgeOptions{
@@ -1226,10 +1226,10 @@ func renderProjectOverviewScreen() {
 				})
 
 				screenSidebarHeading("Projects")
-				kit.SidebarItem("Checkout redesign", "Checkout redesign", kit.SidebarItemOptions{Icon: lucide.Sparkles()})
-				kit.SidebarItem("Mobile app 3.0", "Mobile app 3.0", kit.SidebarItemOptions{Icon: lucide.Smartphone()})
-				kit.SidebarItem("Partner API", "Partner API", kit.SidebarItemOptions{Icon: lucide.Plug()})
-				kit.SidebarItem("Brand refresh", "Brand refresh", kit.SidebarItemOptions{Icon: lucide.Layers()})
+				sidebar.Item("Checkout redesign", "Checkout redesign", kit.SidebarItemOptions{Icon: lucide.Sparkles()})
+				sidebar.Item("Mobile app 3.0", "Mobile app 3.0", kit.SidebarItemOptions{Icon: lucide.Smartphone()})
+				sidebar.Item("Partner API", "Partner API", kit.SidebarItemOptions{Icon: lucide.Plug()})
+				sidebar.Item("Brand refresh", "Brand refresh", kit.SidebarItemOptions{Icon: lucide.Layers()})
 			})
 		},
 		Content: func() {

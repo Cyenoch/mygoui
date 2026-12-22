@@ -38,7 +38,7 @@ func NavigationSplitView() {
 			nav := headless.Sidebar(page, "Settings sections")
 			nav.Root.Style(s.Padding(8), s.Gap(4)).Children(func() {
 				for _, section := range []string{"General", "Keyboard"} {
-					nav.Item(section, section, nil).Style(s.Padding(9), s.Radius(8),
+					nav.Item(section, section, headless.SidebarItemOptions{}).Style(s.Padding(9), s.Radius(8),
 						s.Checked(s.Background(s.Palette.Selection)), s.Hover(s.Background(s.Palette.SurfaceHover))).Children(func() { ui.Text(section) })
 				}
 			})

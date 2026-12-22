@@ -97,7 +97,7 @@ func TestWorkspaceSidebarTypeAhead(t *testing.T) {
 		nav := Sidebar(selected, "Mail")
 		nav.Root.Children(func() {
 			for _, name := range []string{"Inbox", "Drafts", "Done", "Later"} {
-				nav.Item(name, name, func() bool { return name == "Drafts" }).Children(func() { ui.Text(name) })
+				nav.Item(name, name, SidebarItemOptions{Disabled: func() bool { return name == "Drafts" }}).Children(func() { ui.Text(name) })
 			}
 		})
 	}, 240, 260)

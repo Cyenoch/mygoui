@@ -175,16 +175,16 @@ func renderGanttTimelineScreen() {
 			},
 		},
 		Sidebar: func() {
-			screenEmbeddedSidebar(nav, "Roadmap projects", nil, func() {
+			screenEmbeddedSidebar(nav, "Roadmap projects", nil, func(*kit.SidebarItems) {
 				ui.Text(func() string {
 					return fmt.Sprintf("%d milestones", len(projectTaskIDs.Get()))
 				}).BaseStyle(s.FontSize(kit.TypeScale.XS), s.FontFeatures("tnum")).
 					Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
-			}, func() {
+			}, func(sidebar *kit.SidebarItems) {
 				screenSidebarHeading("Active roadmaps")
-				kit.SidebarItem("Checkout v3", "Checkout v3", kit.SidebarItemOptions{Icon: lucide.CreditCard()})
-				kit.SidebarItem("iOS 4.2", "iOS 4.2", kit.SidebarItemOptions{Icon: lucide.Smartphone()})
-				kit.SidebarItem("Platform Q4", "Platform Q4", kit.SidebarItemOptions{Icon: lucide.Server()})
+				sidebar.Item("Checkout v3", "Checkout v3", kit.SidebarItemOptions{Icon: lucide.CreditCard()})
+				sidebar.Item("iOS 4.2", "iOS 4.2", kit.SidebarItemOptions{Icon: lucide.Smartphone()})
+				sidebar.Item("Platform Q4", "Platform Q4", kit.SidebarItemOptions{Icon: lucide.Server()})
 			})
 		},
 		Content: func() {
@@ -902,17 +902,17 @@ func renderTeamDirectoryScreen() {
 			},
 		},
 		Sidebar: func() {
-			screenEmbeddedSidebar(officeNav, "Office locations", nil, func() {
+			screenEmbeddedSidebar(officeNav, "Office locations", nil, func(*kit.SidebarItems) {
 				ui.Text(func() string {
 					return fmt.Sprintf("%d matching people", len(filteredIDs.Get()))
 				}).BaseStyle(s.FontSize(kit.TypeScale.XS), s.FontFeatures("tnum")).
 					Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
-			}, func() {
-				kit.SidebarItem("All offices", "All offices", kit.SidebarItemOptions{Icon: lucide.Globe()})
+			}, func(sidebar *kit.SidebarItems) {
+				sidebar.Item("All offices", "All offices", kit.SidebarItemOptions{Icon: lucide.Globe()})
 				screenSidebarHeading("Hubs & timezones")
-				kit.SidebarItem("San Francisco", "San Francisco (PST)", kit.SidebarItemOptions{Icon: lucide.Building2()})
-				kit.SidebarItem("Berlin", "Berlin (CET)", kit.SidebarItemOptions{Icon: lucide.Building2()})
-				kit.SidebarItem("Tokyo", "Tokyo (JST)", kit.SidebarItemOptions{Icon: lucide.Building2()})
+				sidebar.Item("San Francisco", "San Francisco (PST)", kit.SidebarItemOptions{Icon: lucide.Building2()})
+				sidebar.Item("Berlin", "Berlin (CET)", kit.SidebarItemOptions{Icon: lucide.Building2()})
+				sidebar.Item("Tokyo", "Tokyo (JST)", kit.SidebarItemOptions{Icon: lucide.Building2()})
 			})
 		},
 		Content: func() {

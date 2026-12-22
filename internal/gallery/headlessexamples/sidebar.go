@@ -21,7 +21,7 @@ func Sidebar() {
 		})
 		ui.Show(open, func() {
 			for _, team := range []string{"Design", "Engineering", "Support"} {
-				tree.Item(team, team, nil).Style(s.Padding(8, 18), s.Radius(8), s.Checked(s.Background(s.Palette.Selection)), s.Hover(s.Background(s.Palette.SurfaceHover))).Children(func() { ui.Text(team) })
+				tree.Item(team, team, headless.SidebarItemOptions{}).Style(s.Padding(8, 18), s.Radius(8), s.Checked(s.Background(s.Palette.Selection)), s.Hover(s.Background(s.Palette.SurfaceHover))).Children(func() { ui.Text(team) })
 			}
 		})
 	})

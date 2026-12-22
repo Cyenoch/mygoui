@@ -231,7 +231,7 @@ func Workspace() {
 				tree := headless.Sidebar(folder, "Mailboxes")
 				tree.Root.Style(s.Padding(8), s.Gap(3)).Children(func() {
 					for _, name := range []string{"Inbox", "Sent", "Archive"} {
-						tree.Item(name, name, nil).Style(s.Padding(8), s.Radius(7), s.Hover(s.Background(s.Palette.SurfaceHover)),
+						tree.Item(name, name, headless.SidebarItemOptions{}).Style(s.Padding(8), s.Radius(7), s.Hover(s.Background(s.Palette.SurfaceHover)),
 							s.Checked(s.Background(s.Palette.Selection))).Children(func() { ui.Text(name) })
 					}
 				})

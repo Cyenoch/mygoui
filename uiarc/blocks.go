@@ -152,7 +152,7 @@ type SettingsOptions struct {
 }
 
 // SettingsShell renders a split-pane settings layout with navigation sidebar and scrollable body.
-func SettingsShell(width *ui.Signal[float32], selected *ui.Signal[string], options SettingsOptions, navigation, body func()) *ui.SplitElement {
+func SettingsShell(width *ui.Signal[float32], selected *ui.Signal[string], options SettingsOptions, navigation func(*SidebarItems), body func()) *ui.SplitElement {
 	return SplitPane(width, options.Split, func() {
 		Sidebar(selected, options.Label, navigation, options.SidebarStyle...).BaseStyle(sidebarFace, style.Width(style.Fill), style.Height(style.Fill))
 	}, func() {
