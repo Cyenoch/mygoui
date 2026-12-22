@@ -2,9 +2,9 @@ package uiarc
 
 import (
 	"fmt"
-	"slices"
 
 	"github.com/Cyenoch/mygoicons/lucide"
+	"github.com/Cyenoch/mygoui/headless"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -46,24 +46,7 @@ func ReorderableList[Item any, Key comparable, Items ui.ListValue[Item]](
 	options ReorderableOptions[Item, Key],
 ) *ui.ListElement[Item, Key] {
 	tokens := CurrentTokens()
-	selected := options.Selected
-	if selected == nil {
-		selected = ui.NewSignal(*new(Key))
-	}
-	readItems := readListValue[Item](items)
-
-	moveItems := func(rows []int, to int) {
-		if options.OnReorder != nil {
-			options.OnReorder(rows, to)
-			return
-		}
-		if sig, ok := any(items).(*ui.Signal[[]Item]); ok {
-			sig.Set(ui.MoveItems(sig.Peek(), rows, to))
-		}
-	}
-
-	var list *ui.ListElement[Item, Key]
-	list = ui.List(items, key, func(item Item, lr ui.ListRow) {
+	list := headless.ReorderableList(items, key, func(item Item, lr ui.ListRow) {
 		dragging := ui.NewSignal(false)
 		lr.Element().OnDragging(dragging.Set).Style(s.Dynamic(func() s.Attr {
 			if !dragging.Get() {
@@ -104,6 +87,10 @@ func ReorderableList[Item any, Key comparable, Items ui.ListValue[Item]](
 			}).BaseStyle(s.FontSize(TypeScale.XS), s.FontFeatures("tnum"), s.NoShrink(true)).
 				Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
 		}
+	}, headless.ReorderableOptions[Item, Key]{
+		Selected:  options.Selected,
+		RowLabel:  options.RowLabel,
+		OnReorder: options.OnReorder,
 	})
 
 	rowHeight := options.RowHeight
@@ -118,44 +105,7 @@ func ReorderableList[Item any, Key comparable, Items ui.ListValue[Item]](
 		Borderless: options.Borderless,
 	}, tokens)
 
-	if options.RowLabel != nil {
-		list.RowLabel(options.RowLabel)
-	}
-	list.Select(selected).
-		MoveAnimation(defaults.Spring.Smooth).
-		Reorder(moveItems).
+	list.MoveAnimation(defaults.Spring.Smooth).
 		Dividers(s.Rule{Width: 1, Color: s.LightDark(light.BorderSubtle, dark.BorderSubtle)})
-
-	list.OnKey(func(k ui.KeyEvent) bool {
-		if k.Mods != ui.Alt || (k.Key != ui.KeyUp && k.Key != ui.KeyDown) {
-			return false
-		}
-		curList := ui.Untrack(readItems)
-		if len(curList) < 2 {
-			return false
-		}
-		curKey := selected.Peek()
-		idx := slices.IndexFunc(curList, func(it Item) bool { return key(it) == curKey })
-		if idx < 0 {
-			return false
-		}
-		if k.Key == ui.KeyUp {
-			if idx == 0 {
-				return true
-			}
-			moveItems([]int{idx}, idx-1)
-			list.ScrollTo(idx-1, 0)
-			list.Focus()
-			return true
-		}
-		if idx+1 >= len(curList) {
-			return true
-		}
-		moveItems([]int{idx}, idx+2)
-		list.ScrollTo(idx+1, 0)
-		list.Focus()
-		return true
-	})
-
 	return list
 }

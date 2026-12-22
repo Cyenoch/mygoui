@@ -9,7 +9,6 @@ import (
 	"github.com/Cyenoch/mygoui/headless"
 	"github.com/egoist/mygo"
 	style "github.com/egoist/mygo/style"
-	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -39,7 +38,7 @@ var (
 )
 
 // FileDropzone delivers dropped paths and picker results on the UI thread, and uses
-// mygo@v1.0.0-beta.13 transfer.Offer.Files to preview dragged filenames before drop.
+// transfer.Offer.Files to preview dragged filenames before drop.
 func FileDropzone(label string, receive func([]string, error), options FileDropOptions) ui.Element {
 	return fileDropzone(label, receive, options, nil)
 }
@@ -50,13 +49,12 @@ func fileDropzone(label string, receive func([]string, error), options FileDropO
 	if options.Pick == nil {
 		options.Pick = mygo.Dialog.Open
 	}
-	fileOver := ui.NewSignal(false)
-	dataOver := ui.NewSignal(false)
 	if previewFiles == nil {
 		previewFiles = ui.NewSignalFunc([]string(nil), slices.Equal)
 	}
 	picking := ui.NewSignal(false)
-	over := func() bool { return fileOver.Get() || dataOver.Get() }
+	zone := headless.Button(label).BaseStyle(dropzoneFace)
+	over := headless.FileDropZone(zone, previewFiles, receive)
 
 	hint := options.Hint
 	if hint == "" {
@@ -96,16 +94,15 @@ func fileDropzone(label string, receive func([]string, error), options FileDropO
 		}
 	}
 
-	zone := headless.Button(label).BaseStyle(dropzoneFace).
-		Style(style.Dynamic(func() style.Attr {
-			t := tokens()
-			return style.Of(
-				style.Background(t.Surface), style.BorderColor(t.BorderStrong), style.TextColor(t.Foreground),
-				style.Hover(style.Background(t.SurfaceMuted), style.BorderColor(t.TextMuted)),
-				style.Focused(style.BorderColor(t.Foreground)),
-				style.Disabled(style.Opacity(.5), style.Cursor(style.CursorDefault)),
-			)
-		})).
+	zone.Style(style.Dynamic(func() style.Attr {
+		t := tokens()
+		return style.Of(
+			style.Background(t.Surface), style.BorderColor(t.BorderStrong), style.TextColor(t.Foreground),
+			style.Hover(style.Background(t.SurfaceMuted), style.BorderColor(t.TextMuted)),
+			style.Focused(style.BorderColor(t.Foreground)),
+			style.Disabled(style.Opacity(.5), style.Cursor(style.CursorDefault)),
+		)
+	})).
 		Style(override.Style...).
 		Style(style.Dynamic(func() style.Attr {
 			if !over() {
@@ -170,28 +167,6 @@ func fileDropzone(label string, receive func([]string, error), options FileDropO
 			})
 		})
 	})
-
-	zone.OnFileDragOver(fileOver.Set).
-		OnFileDrop(func(paths []string) {
-			previewFiles.Set(nil)
-			receive(paths, nil)
-		}).
-		OnDataDragOver(func(offer transfer.Offer, in bool) {
-			dataOver.Set(in)
-			if in && len(offer.Files) > 0 {
-				previewFiles.Set(slices.Clone(offer.Files))
-			} else {
-				previewFiles.Set(nil)
-			}
-		}).
-		OnDataDrop(transfer.DropOptions{Formats: []transfer.Format{transfer.FileList, transfer.URIList}}, func(drop transfer.Drop) {
-			dataOver.Set(false)
-			previewFiles.Set(nil)
-			paths, err := drop.Data.Files()
-			if err != nil || len(paths) > 0 {
-				receive(paths, err)
-			}
-		})
 
 	return zone.OnClick(func() {
 		if picking.Peek() {

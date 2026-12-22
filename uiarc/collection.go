@@ -2,6 +2,7 @@ package uiarc
 
 import (
 	"github.com/Cyenoch/mygoicons/lucide"
+	"github.com/Cyenoch/mygoui/headless"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -50,20 +51,7 @@ var (
 )
 
 func readListValue[Item any, Items ui.ListValue[Item]](items Items) func() []Item {
-	switch src := any(items).(type) {
-	case []Item:
-		return func() []Item { return src }
-	case func() []Item:
-		return src
-	case *ui.Signal[[]Item]:
-		return src.Get
-	case *ui.Memo[[]Item]:
-		return src.Get
-	case *ui.Async[[]Item]:
-		return src.Get
-	default:
-		return func() []Item { return nil }
-	}
+	return headless.ListReader[Item](items)
 }
 
 func collectionContainerStyle(tokens func() Tokens, borderless bool) s.Attr {
@@ -137,7 +125,7 @@ func collectionEmpty[Item any, Key comparable](parent ui.Element, list *ui.ListE
 // list exposes selection, activation, scrolling and FollowEnd directly.
 func VirtualList[Item any, Key comparable, Items ui.ListValue[Item]](items Items, key func(Item) Key, row func(Item, ui.ListRow), options ListOptions) *ui.ListElement[Item, Key] {
 	tokens := CurrentTokens()
-	list := ui.List(items, key, row)
+	list := headless.VirtualList(items, key, row, headless.CollectionOptions[Item, Key]{})
 	styleList(list, listRow, defaultListRowHeight, options, tokens)
 	return list
 }
