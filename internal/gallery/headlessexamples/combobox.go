@@ -1,6 +1,7 @@
 package headlessexamples
 
 import (
+	"github.com/Cyenoch/mygoicons/lucide"
 	"github.com/Cyenoch/mygoui/headless"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -32,7 +33,7 @@ func Combobox() {
 					).Children(func() {
 						ui.Spans(headless.HighlightSpans(item.Label, item.Ranges, s.FontWeight(s.Bold)))
 						picker.ItemIndicator(item.Value, func() {
-							ui.Text("✓").AccessHidden(true).Style(headless.IndicatorMotion().Attr())
+							ui.Icon(lucide.Check()).AccessHidden(true).Style(s.Size(16), headless.IndicatorMotion().Attr())
 						})
 					})
 				})

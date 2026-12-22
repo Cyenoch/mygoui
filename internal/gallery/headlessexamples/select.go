@@ -32,7 +32,7 @@ func Select() {
 					).Children(func() {
 						ui.Text(option)
 						digest.ItemIndicator(option, func() {
-							ui.Text("✓").AccessHidden(true).Style(headless.IndicatorMotion().Attr())
+							ui.Icon(lucide.Check()).AccessHidden(true).Style(s.Size(16), headless.IndicatorMotion().Attr())
 						})
 					})
 				}

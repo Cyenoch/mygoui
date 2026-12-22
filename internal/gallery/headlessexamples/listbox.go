@@ -1,6 +1,7 @@
 package headlessexamples
 
 import (
+	"github.com/Cyenoch/mygoicons/lucide"
 	"github.com/Cyenoch/mygostack/selection"
 	"github.com/Cyenoch/mygoui/headless"
 	s "github.com/egoist/mygo/style"
@@ -32,7 +33,7 @@ func Listbox() {
 				).Children(func() {
 					ui.Text(format)
 					list.ItemIndicator(format, func() {
-						ui.Text("✓").AccessHidden(true).Style(motion.Attr())
+						ui.Icon(lucide.Check()).AccessHidden(true).Style(s.Size(16), motion.Attr())
 					})
 				})
 			}

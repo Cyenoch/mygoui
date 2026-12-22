@@ -1,6 +1,7 @@
 package headlessexamples
 
 import (
+	"github.com/Cyenoch/mygoicons/lucide"
 	"github.com/Cyenoch/mygostack/selection"
 	"github.com/Cyenoch/mygoui/headless"
 	s "github.com/egoist/mygo/style"
@@ -17,7 +18,7 @@ func CheckboxGroup() {
 	}))
 	group := headless.CheckboxGroup(model, "Backup")
 	group.Root.Style(s.AlignSelf(s.Start)).Children(func() {
-		markStyle := s.Of(s.Attach(s.AnchorCenter, s.AnchorCenter), s.TextColor(s.Palette.AccentText), s.FontWeight(s.Semibold))
+		markStyle := s.Of(s.Attach(s.AnchorCenter, s.AnchorCenter), s.Size(16), s.TextColor(s.Palette.AccentText))
 		option := func(el ui.Element, label string, checked func() bool, indicator func()) {
 			el.Style(s.Align(s.Center), s.Gap(9), s.Padding(7, 9),
 				s.Radius(8), s.Hover(s.Background(s.Palette.SurfaceHover))).Children(func() {
@@ -33,9 +34,9 @@ func CheckboxGroup() {
 			ui.DynamicOn(model.CheckState, func(state selection.CheckState) {
 				switch state {
 				case selection.Checked:
-					ui.Text("✓").AccessHidden(true).Style(markStyle, motion.Attr())
+					ui.Icon(lucide.Check()).AccessHidden(true).Style(markStyle, motion.Attr())
 				case selection.Indeterminate:
-					ui.Text("−").AccessHidden(true).Style(markStyle, motion.Attr())
+					ui.Icon(lucide.Minus()).AccessHidden(true).Style(markStyle, motion.Attr())
 				}
 			})
 		})
@@ -44,7 +45,7 @@ func CheckboxGroup() {
 				checked := func() bool { return model.IsSelected(file) }
 				option(group.Item(file, file), file, checked, func() {
 					headless.Show(checked, func() {
-						ui.Text("✓").AccessHidden(true).Style(markStyle, headless.IndicatorMotion().Attr())
+						ui.Icon(lucide.Check()).AccessHidden(true).Style(markStyle, headless.IndicatorMotion().Attr())
 					})
 				})
 			}

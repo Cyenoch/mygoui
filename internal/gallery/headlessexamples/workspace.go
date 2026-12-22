@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/Cyenoch/mygoicons/lucide"
 	"github.com/Cyenoch/mygostack/action"
 	"github.com/Cyenoch/mygostack/history"
 	"github.com/Cyenoch/mygostack/selection"
@@ -122,9 +123,12 @@ func Workspace() {
 		checked := func() bool { return chosen.IsSelected(m) }
 		ui.Row().Style(s.Align(s.Center), s.NoShrink(true), s.Radius(8), s.Overflow(s.Clip)).Children(func() {
 			group.Item(m, "Select "+m.subject).Style(s.Padding(8), s.AlignSelf(s.Stretch), s.When(checked, s.Background(s.Palette.Selection))).Children(func() {
-				ui.Box().Style(s.Size(16), s.Radius(5), s.Align(s.Center), s.Justify(s.Center),
-					s.BorderWidth(1), s.BorderColor(s.Palette.TextMuted)).Children(func() {
-					ui.Show(checked, func() { ui.Text("✓") })
+				ui.Box().Style(headless.ControlMotion().Attr(), s.Size(16), s.Radius(5), s.Align(s.Center), s.Justify(s.Center),
+					s.BorderWidth(1), s.BorderColor(s.Palette.TextMuted),
+					s.When(checked, s.Background(s.Palette.Accent), s.BorderColor(s.Palette.Accent))).Children(func() {
+					headless.Show(checked, func() {
+						ui.Icon(lucide.Check()).AccessHidden(true).Style(s.Size(14), s.TextColor(s.Palette.AccentText), headless.IndicatorMotion().Attr())
+					})
 				})
 			})
 			var options headless.SwipeActionsOptions
