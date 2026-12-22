@@ -47,25 +47,45 @@ func finiteOr(v, fallback float64) float64 {
 	return fallback
 }
 
-// axisScale includes zero and guards against overflow before rounding ticks.
-func axisScale(lo, hi float64) chart.Linear {
+type chartScale struct {
+	linear chart.Linear
+	unit   float64
+}
+
+func (s chartScale) At(v float64) float32 {
+	if s.unit != 1 {
+		v /= s.unit
+	}
+	return s.linear.At(v)
+}
+
+func (s chartScale) ticks() []chart.Tick {
+	ticks := s.linear.Ticks(4)
+	if s.unit != 1 {
+		for i := range ticks {
+			ticks[i].Value *= s.unit
+			ticks[i].Label = formatCompactNumber(ticks[i].Value)
+		}
+	}
+	return ticks
+}
+
+func axisScale(lo, hi float64) chartScale {
 	if hi <= lo {
 		hi = lo + 1
 	}
+	unit := 1.0
+	// Keep the span finite in Linear.At and preserve decimal tick spacing.
 	if !isFinite(hi - lo) {
-		const halfMax = 1e150
-		lo = max(lo, -halfMax)
-		hi = min(hi, halfMax)
-		if hi <= lo {
-			hi = lo + 1
-		}
+		unit = 1e308
+		lo, hi = lo/unit, hi/unit
 	}
 	sc := chart.NewLinear(lo, hi).Nice(4)
-	if !isFinite(sc.Lo) || !isFinite(sc.Hi) || !isFinite(sc.Hi-sc.Lo) || sc.Hi <= sc.Lo {
+	if !isFinite(sc.Lo*unit) || !isFinite(sc.Hi*unit) || !isFinite(sc.Hi-sc.Lo) || sc.Hi <= sc.Lo {
 		sc = chart.NewLinear(lo, hi)
 	}
 	sc.Format = formatCompactNumber
-	return sc
+	return chartScale{linear: sc, unit: unit}
 }
 
 func formatChartNumber(v float64, unit string) string {
@@ -93,6 +113,8 @@ func formatCompactNumber(v float64) string {
 	}
 	absV := math.Abs(v)
 	switch {
+	case absV >= 1e15:
+		return strconv.FormatFloat(v, 'g', 6, 64)
 	case absV >= 1_000_000:
 		return strings.TrimSuffix(strconv.FormatFloat(v/1_000_000, 'f', 1, 64), ".0") + "M"
 	case absV >= 1_000:
@@ -359,7 +381,7 @@ type chartTrace struct {
 	line, area     *ui.Path
 }
 
-func newChartTrace(xs []float32, values []float64, scale chart.Linear, inset float32) chartTrace {
+func newChartTrace(xs []float32, values []float64, scale chartScale, inset float32) chartTrace {
 	trace := chartTrace{xs: make([]float32, 0, len(xs)), ys: make([]float32, 0, len(xs))}
 	for i, v := range values {
 		if !isFinite(v) {
@@ -462,7 +484,7 @@ func LineChart(data []LinePoint, series []LineSeries, options LineChartOptions) 
 	xs := samplePositions(n)
 	type linePlot struct {
 		series []LineSeries
-		scale  chart.Linear
+		scale  chartScale
 		ticks  []chart.Tick
 		traces []chartTrace
 	}
@@ -487,7 +509,7 @@ func LineChart(data []LinePoint, series []LineSeries, options LineChartOptions) 
 			rows = append(rows, row)
 		}
 		model.scale = axisScale(lo, hi)
-		model.ticks = model.scale.Ticks(4)
+		model.ticks = model.scale.ticks()
 		for i, sr := range model.series {
 			trace := newChartTrace(xs, rows[i], model.scale, 0)
 			trace.curve, trace.dashed = curve, sr.Dashed
@@ -767,7 +789,14 @@ func BarChart(data []BarDatum, options BarChartOptions) ui.Element {
 	}
 	xTicks := thinBottomTicks(xBand.Ticks(), 8)
 
+	type barEnd uint8
+	const (
+		square barEnd = iota
+		roundTop
+		roundBottom
+	)
 	type barMark struct {
+		end              barEnd
 		category, series int
 		span             chart.Span
 	}
@@ -819,18 +848,40 @@ func BarChart(data []BarDatum, options BarChartOptions) ui.Element {
 			}
 		}
 		scale := axisScale(lo, hi)
-		model.ticks = scale.Ticks(4)
+		model.ticks = scale.ticks()
 		if count > 0 {
-			model.average = scale.At(sum / float64(count))
+			mean := sum / float64(count)
+			if !isFinite(sum) {
+				magnitude := max(-lo, hi)
+				mean = 0
+				for _, v := range rows[0] {
+					if isFinite(v) {
+						mean += v / magnitude
+					}
+				}
+				mean = mean / float64(count) * magnitude
+			}
+			model.average = scale.At(mean)
 		}
 		model.marks = make([]barMark, 0, len(data)*len(rows))
 		for i := range data {
+			// StackStandard grows independently on either side of zero.
+			top, bottom := -1, -1
 			for j := range rows {
 				seg := segment(j, i)
-				sp := scale.Span(seg.Lo, seg.Hi)
-				if seg.Lo != seg.Hi && isFinite(float64(sp.Lo)) && isFinite(float64(sp.Hi)) {
-					model.marks = append(model.marks, barMark{i, j, sp})
+				if seg.Lo == seg.Hi || !isFinite(seg.Lo) || !isFinite(seg.Hi) {
+					continue
 				}
+				end, outer := roundTop, &top
+				if rows[j][i] < 0 {
+					end, outer = roundBottom, &bottom
+				}
+				if model.stacked && *outer >= 0 {
+					model.marks[*outer].end = square
+				}
+				*outer = len(model.marks)
+				sp := chart.Span{Lo: scale.At(seg.Lo), Hi: scale.At(seg.Hi)}
+				model.marks = append(model.marks, barMark{category: i, series: j, span: sp, end: end})
 			}
 		}
 		return model
@@ -987,9 +1038,10 @@ func BarChart(data []BarDatum, options BarChartOptions) ui.Element {
 					col := chartSeriesColor(sr.Color, seriesColorIdx[sr.Key], t).Alpha(alpha)
 					rad := min(float32(4), bw/2)
 					var radii [4]float32
-					if sp.Hi < sp.Lo {
+					switch mark.end {
+					case roundBottom:
 						radii = [4]float32{0, 0, rad, rad}
-					} else if !model.stacked || j == k-1 {
+					case roundTop:
 						radii = [4]float32{rad, rad, 0, 0}
 					}
 					p.FillRadii(ui.Rect{X: x, Y: yTop, W: bw, H: max(1, yBot-yTop)}, radii, col)
@@ -1366,9 +1418,9 @@ func Sparkline(data []float64, options SparklineOptions) ui.Element {
 			lo, hi = min(lo, v), max(hi, v)
 		}
 	}
-	scale := chart.NewLinear(lo, hi)
+	scale := chartScale{linear: chart.NewLinear(lo, hi), unit: 1}
 	if lo > hi {
-		scale = chart.NewLinear(0, 1)
+		scale.linear = chart.NewLinear(0, 1)
 	} else if !isFinite(hi - lo) {
 		scale = axisScale(lo, hi)
 	}

@@ -2,6 +2,7 @@ package uiarc_test
 
 import (
 	"fmt"
+	"image/color"
 	"math"
 	"slices"
 	"testing"
@@ -572,13 +573,122 @@ func TestDenseSparklineKeepsSingleSampleSpike(t *testing.T) {
 	}
 }
 
+func chartCenter(t *testing.T, tt *ui.Tester, label string) ui.Point {
+	t.Helper()
+	r, ok := tt.Find(label)
+	if !ok {
+		t.Fatalf("missing %q in %v", label, tt.Texts())
+	}
+	return r.Center()
+}
+
+func TestChartOverflowingDomain(t *testing.T) {
+	red := s.Hex("#ff0000")
+	for _, name := range []string{"Line", "Bar", "Sparkline"} {
+		t.Run(name, func(t *testing.T) {
+			format := func(v float64) string { return fmt.Sprintf("%g", v) }
+			tt := ui.NewTesterWith(func() {
+				switch name {
+				case "Line":
+					kit.LineChart([]kit.LinePoint{
+						{Label: "Low", Values: map[string]float64{"v": -1e308}},
+						{Label: "High", Values: map[string]float64{"v": 1e308}},
+					}, []kit.LineSeries{{Key: "v", Label: "Value", Color: red}}, kit.LineChartOptions{
+						Label: name, HideLegend: true, FormatValue: format,
+					})
+				case "Bar":
+					kit.BarChart([]kit.BarDatum{{Label: "Low", Value: -1e308}, {Label: "High", Value: 1e308}}, kit.BarChartOptions{
+						Label: name, Series: []kit.BarSeries{{Key: "v", Color: red}}, FormatValue: format,
+					})
+				case "Sparkline":
+					kit.Sparkline([]float64{-1e308, 1e308}, kit.SparklineOptions{
+						Width: 400, Height: 200, Color: red, Label: name, Interactive: true, FormatValue: format,
+					})
+				}
+			}, 480, 320, ui.TesterOptions{ReduceMotion: true})
+			t.Cleanup(tt.Close)
+			img := tt.Image()
+			top, bottom := 24, 176
+			if name != "Sparkline" {
+				top = int(chartCenter(t, tt, "1e+308").Y)
+				bottom = int(chartCenter(t, tt, "-1e+308").Y)
+				chartCenter(t, tt, "5e+307")
+			}
+			for _, y := range []int{top + 4, bottom - 4} {
+				found := false
+				for x := 0; x < img.Rect.Dx(); x++ {
+					c := img.RGBAAt(x, y)
+					if c.R > 220 && c.G < 80 && c.B < 80 {
+						found = true
+						break
+					}
+				}
+				if !found {
+					t.Errorf("missing extreme at y=%d", y)
+				}
+			}
+			tt.UseScreenReader()
+			if err := tt.Click(name); err != nil {
+				t.Fatal(err)
+			}
+			tt.Key(0, ui.KeyHome)
+			tt.Announcements()
+			tt.Key(0, ui.KeyEnd)
+			want := map[string]string{"Line": "High: Value 1e+308", "Bar": "High: 1e+308", "Sparkline": "1e+308"}[name]
+			if got := tt.Announcements(); !slices.Contains(got, want) {
+				t.Errorf("readout %v, want %q", got, want)
+			}
+		})
+	}
+}
+
+func TestStackedBarOuterCorners(t *testing.T) {
+	tt := ui.NewTesterWith(func() {
+		kit.BarChart([]kit.BarDatum{
+			{Label: "A", Values: map[string]float64{"a": 20, "b": 20, "c": -40}},
+			{Label: "B", Values: map[string]float64{"a": 40, "b": -20, "c": -20}},
+		}, kit.BarChartOptions{Stacked: true, Series: []kit.BarSeries{{Key: "a"}, {Key: "b"}, {Key: "c"}, {Key: "empty"}}})
+	}, 480, 320, ui.TesterOptions{ReduceMotion: true})
+	t.Cleanup(tt.Close)
+	tt.SetScale(2)
+	img := tt.Image()
+	for _, label := range []string{"A", "B"} {
+		x := int(chartCenter(t, tt, label).X * 2)
+		for _, edge := range []struct {
+			tick   string
+			inward int
+		}{{"40", 1}, {"-40", -1}} {
+			y := int(chartCenter(t, tt, edge.tick).Y * 2)
+			body := img.RGBAAt(x, y+edge.inward*12)
+			left := x
+			for left > 0 && img.RGBAAt(left-1, y+edge.inward*12) == body {
+				left--
+			}
+			if left == 0 || left == x || img.RGBAAt(left, y+edge.inward*2) == body {
+				t.Errorf("%s at %s: missing rounded corner", label, edge.tick)
+			}
+			zero := int(chartCenter(t, tt, "0").Y * 2)
+			seam := (y + zero) / 2
+			for _, offset := range []int{-2, 2} {
+				if img.RGBAAt(left, seam+offset) != img.RGBAAt(x, seam+offset) {
+					t.Errorf("%s at %s: gap at seam offset %d", label, edge.tick, offset)
+				}
+			}
+		}
+	}
+}
+
 func TestStackedChartLegendRescales(t *testing.T) {
 	tt := ui.NewTesterWith(func() {
 		kit.BarChart([]kit.BarDatum{
 			{Label: "A", Values: map[string]float64{"a": 40, "b": 60}},
 			{Label: "B", Values: map[string]float64{"a": math.Inf(1), "b": 20}},
+			{Label: "C", Values: map[string]float64{"a": 20}},
 		}, kit.BarChartOptions{Stacked: true, ShowAverage: true,
-			Series: []kit.BarSeries{{Key: "a", Label: "First"}, {Key: "b", Label: "Second"}},
+			Series: []kit.BarSeries{
+				{Key: "a", Label: "First", Color: s.Hex("#ff0000")},
+				{Key: "b", Label: "Second", Color: s.Hex("#0000ff")},
+			},
 		})
 	}, 480, 320, ui.TesterOptions{ReduceMotion: true})
 	// Plot rebuilds the left axis when its tick labels change.
@@ -598,6 +708,29 @@ func TestStackedChartLegendRescales(t *testing.T) {
 			if remake.Remade() {
 				t.Fatalf("repaint rebuilt the chart: %v", remake)
 			}
+		}
+		img := tt.Image()
+		a, b := int(chartCenter(t, tt, "A").X*2), int(chartCenter(t, tt, "B").X*2)
+		top, base := chartCenter(t, tt, want).Y*2, chartCenter(t, tt, "0").Y*2
+		y := func(f float32) int { return int(base - f*(base-top)) }
+		red, blue := color.RGBA{R: 255, A: 255}, color.RGBA{B: 255, A: 255}
+		upper, lower := img.RGBAAt(a, y(.85)), img.RGBAAt(b, y(.1))
+		if i == 1 {
+			if upper != red || lower != img.RGBAAt(b, y(.85)) {
+				t.Errorf("hidden: A=%v B=%v", upper, lower)
+			}
+		} else if upper != blue || lower != blue || img.RGBAAt(a, y(.2)) != red {
+			t.Errorf("stacked: A=%v B=%v", upper, lower)
+		}
+		// The two finite values average 30 on a 0–40 axis.
+		dashes := 0
+		for x := a - 40; x < a+40; x++ {
+			if img.RGBAAt(x, y(.75)) != upper {
+				dashes++
+			}
+		}
+		if (i == 1 && (dashes == 0 || dashes == 80)) || (i != 1 && dashes != 0) {
+			t.Errorf("state %d: average covered %d pixels", i, dashes)
 		}
 	}
 	if got := tt.DisposedMemos(); len(got) > 0 {
