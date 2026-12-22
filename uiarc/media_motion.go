@@ -943,32 +943,10 @@ func TextMorph(text func() string, opts ...TextMorphOptions) ui.Element {
 		read = func() string { return "" }
 	}
 
-	value := ui.NewMemo(read)
-	box := ui.Box().BaseStyle(
-		s.Width(s.Fit), s.Overflow(s.Clip), s.NoShrink(true),
-		ui.Animate(&ui.Transition{Animation: anim, Width: true}),
-	)
-	box.Children(func() {
-		label := ui.Text(value).
-			BaseStyle(s.FontSize(TypeScale.Base), s.FontWeight(TypeScale.LabelWeight), s.NoWrap(true)).
-			Style(s.TextColor(func() s.Color { return tokens().Foreground })).
-			Style(opt.TextStyle...).
-			ContentTransition(ui.ContentTransition{Morph: true, Animation: anim})
-		fitLabel(label, value.Get, anim)
-		// The old glyphs still paint at their original coordinates during a morph.
-		moving := label.Transitioning()
-		previous := ui.NewSignal(float32(0))
-		ui.Watch(value.Get, func(_, _ string) {
-			previous.Set(box.LayoutBounds().W)
-		})
-		ui.AfterFrame(func() {
-			if previous.Peek() > 0 && !moving.Peek() {
-				previous.Set(0)
-			}
-		})
-		box.Style(s.MinWidth(previous))
-	})
-	return box.Style(opt.Style...)
+	return headless.TextMorph(read, anim, func(label ui.Element) {
+		label.Style(s.FontSize(TypeScale.Base), s.FontWeight(TypeScale.LabelWeight),
+			s.TextColor(func() s.Color { return tokens().Foreground })).Style(opt.TextStyle...)
+	}).Style(opt.Style...)
 }
 
 // SlotTextDirection selects vertical roll direction for SlotText.

@@ -37,26 +37,47 @@ type dialogState struct {
 	popup           ui.Element
 	setPopup        bool
 	pressedTrigger  ui.Element
+	triggerParent   *overlayLayer
 	cancelDismissal func()
 }
 
-// MyGo dispatches layer events on the UI thread. Track the stack for the
-// entire mounted lifetime, including portals opened in a later Show or For.
-var dialogLayers = make(map[*ui.Context][]*dialogState)
-
 func (st *dialogState) content(fn func(backdrop, popup ui.Element)) func(ui.Element, ui.Element) {
+	declared := enclosingOverlay()
 	var scrim, panel overlayExit
 	return func(backdrop, popup ui.Element) {
-		c := ui.Current()
-		dialogLayers[c] = append(dialogLayers[c], st)
-		ui.OnCleanup(func() {
-			layers := slices.DeleteFunc(dialogLayers[c], func(layer *dialogState) bool { return layer == st })
-			if len(layers) == 0 {
-				delete(dialogLayers, c)
-			} else {
-				dialogLayers[c] = layers
-			}
-		})
+		parent := declared
+		if parent == nil {
+			parent = enclosingOverlay()
+		}
+		if st.triggerParent != nil && slices.Contains(overlayLayers[ui.Current()], st.triggerParent) {
+			parent = st.triggerParent
+		}
+		st.triggerParent = nil
+		layer := &overlayLayer{
+			dialog: st, parent: parent, panel: popup, modal: st.modal,
+			close: func() bool {
+				return !st.opts.DisableEscapeDismissal && st.request(false, ReasonDismiss)
+			},
+		}
+		defer pushOverlay(layer)()
+		if !st.modal {
+			// A lazily mounted control may open a child without taking focus.
+			// Observe its input on the backdrop so the panel keeps its own hooks.
+			backdrop.ObserveInput(func(ev ui.InputEvent) {
+				switch ev.Kind {
+				case ui.InputPointerDown, ui.InputPointerUp, ui.InputKeyDown, ui.InputKeyUp:
+					layer.handlingInput = true
+					ui.Current().After(0, func() { layer.handlingInput = false })
+				}
+			})
+			popup.OnPressInside(func() {
+				for current := layer; current != nil; current = current.parent {
+					if current.dialog != nil {
+						current.dialog.stopDismissal()
+					}
+				}
+			})
+		}
 		if st.modal && !st.opts.DisableEscapeDismissal {
 			// DialogBase copies only the panel's entry animation for both
 			// directions of the backdrop fade.
@@ -74,14 +95,14 @@ func (st *dialogState) content(fn func(backdrop, popup ui.Element)) func(ui.Elem
 	}
 }
 
-func (st *dialogState) layersAbove() []*dialogState {
-	layers := dialogLayers[ui.Current()]
-	return layers[slices.Index(layers, st)+1:]
+func (st *dialogState) layersAbove() []*overlayLayer {
+	layers := overlayLayers[ui.Current()]
+	return layers[slices.IndexFunc(layers, func(l *overlayLayer) bool { return l.dialog == st })+1:]
 }
 
 func (st *dialogState) covered() bool {
 	for _, layer := range st.layersAbove() {
-		if layer.modal || layer.popup.FocusWithin() {
+		if layer.modal || layer.inside(st) && layer.panel.FocusWithin() {
 			return true
 		}
 	}
@@ -123,8 +144,16 @@ func (st *dialogState) request(next bool, reason ChangeReason) bool {
 func (st *dialogState) trigger(label string) ui.Element {
 	el := Button(label).
 		HasPopup(ui.PopupDialog).
-		Expanded(st.open.Get).
-		OnClick(func() { st.request(!st.open.Peek(), ReasonTriggerPress) })
+		Expanded(st.open.Get)
+	el.OnClick(func() {
+		opening := !st.open.Peek()
+		if opening {
+			st.triggerParent = overlayParent(nil, el)
+		}
+		if !st.request(opening, ReasonTriggerPress) || !opening {
+			st.triggerParent = nil
+		}
+	})
 	if !st.modal && !st.opts.DisablePointerDismissal {
 		el.OnPointer(func(ev ui.PointerEvent) {
 			switch ev.Kind {
@@ -284,16 +313,6 @@ func (st *dialogState) portal(layout s.Attr, fn func(backdrop, popup ui.Element)
 }
 
 func (st *dialogState) bindOutsideDismissal(backdrop, popup ui.Element) {
-	if !st.modal {
-		popup.OnPressInside(func() {
-			for _, layer := range dialogLayers[ui.Current()] {
-				layer.stopDismissal()
-				if layer == st {
-					break
-				}
-			}
-		})
-	}
 	if st.opts.DisablePointerDismissal {
 		return
 	}

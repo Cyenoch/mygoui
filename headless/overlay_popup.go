@@ -221,7 +221,12 @@ func (p PopoverParts) Attach(anchor ui.Element, fn func(popup ui.Element)) {
 	if st.opts.Placement != (ui.Placement{}) {
 		place = []ui.Placement{st.opts.Placement}
 	}
+	parent := enclosingOverlay()
 	ui.PopoverBase(anchor, target, attachedMotion(PopupMotion(), func(panel ui.Element) {
+		defer pushOverlay(&overlayLayer{
+			parent: overlayParent(parent, anchor), panel: panel, modal: st.opts.Modal,
+			close: func() bool { return st.request(false, ReasonDismiss) },
+		})()
 		if st.opts.Modal {
 			panel.Modal()
 		}

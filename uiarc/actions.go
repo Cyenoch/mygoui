@@ -688,7 +688,7 @@ func ConfirmMorph(label string, onConfirm func(context.Context) error, options C
 		}
 		width, _ := el.MeasureWithin(1e30, 1e30)
 		if width > available {
-			el.Style(s.NoShrink(true), inlineOrigin(), s.Enter(s.Scale(available/width)),
+			el.Style(s.NoShrink(true), headless.InlineOrigin(), s.Enter(s.Scale(available/width)),
 				ui.Animate(&ui.Transition{Animation: defaults.Spring.Morph, Pose: true}))
 		}
 	}

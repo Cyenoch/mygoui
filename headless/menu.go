@@ -115,7 +115,12 @@ func (m *MenuParts) Popup(fn func(panel ui.Element), place ...ui.Placement) {
 	if m == nil || m.base == nil {
 		return
 	}
+	parent := enclosingOverlay()
 	m.base.Popup(attachedMotion(m.panelMotion, func(panel ui.Element) {
+		defer pushOverlay(&overlayLayer{
+			parent: overlayParent(parent, m.Trigger), panel: panel,
+			close: func() bool { m.Close(); return true },
+		})()
 		if m.Trigger.Valid() {
 			if rightToLeft(m.Trigger) {
 				panel.Direction(ui.RightToLeft)
