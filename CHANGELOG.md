@@ -2,6 +2,68 @@
 
 All notable changes to **MyGo UI** are documented in this file.
 
+## [v0.6.0](https://github.com/Cyenoch/mygoui/compare/v0.5.11...v0.6.0) — 2026-12-22
+
+**Migrating from 0.5** — Import `github.com/Cyenoch/mygoui/uiarc` for styled controls or `github.com/Cyenoch/mygoui/headless` for custom visuals. Sidebar builders now receive their own `*SidebarItems`. See the [migration notes](./README.md#headless-ui--06) for sidebar callbacks, tree loading and multi-select changes.
+
+### Features
+
+- Add editable data grids and keep tree table columns aligned ([416947a](https://github.com/Cyenoch/mygoui/commit/416947a008588c687b620edb7de362507442bed6))
+- Build responsive workspaces, navigation and recoverable document tabs on Headless ([a15be1f](https://github.com/Cyenoch/mygoui/commit/a15be1f31d7326eb4030a08326929d3fef875a9b))
+- **headless:** Add customizable motion, scroll fades and anchored toast stacks ([4bb5b46](https://github.com/Cyenoch/mygoui/commit/4bb5b4605f78088fff76b2886647bb645ff1bc6b))
+- **uiarc:** Share all 39 Headless component families and link their Gallery examples ([9797f99](https://github.com/Cyenoch/mygoui/commit/9797f99c305bb5d3c2b4e6ea83bbd0ad81ccc8e7))
+- **uiarc:** Build styled controls on Headless and showcase both in Gallery ([33e2f49](https://github.com/Cyenoch/mygoui/commit/33e2f49075e0a4fd9bf0bc6b2781837ddb3eb2eb))
+- **headless:** Add composable native controls for MyGo UI 0.6 ([1c57243](https://github.com/Cyenoch/mygoui/commit/1c57243839d5de28e1155d8854fd61e277afbd28))
+- **ui:** Adopt mygo beta.14 style.HitSlop on compact icon controls and thumbs ([942f69a](https://github.com/Cyenoch/mygoui/commit/942f69a4ad998dbfd81353c58b283b5fe485bc2c))
+- **ai:** Add kit.AIChatThread binding helper for mygostack/ai ([5b651fa](https://github.com/Cyenoch/mygoui/commit/5b651fac53b17e8526709991fc582a678c15fd71))
+- **gallery:** Adopt fuzzy search, router codec, persisted prefs, and icons stack ([1c95f05](https://github.com/Cyenoch/mygoui/commit/1c95f055ae79e07967a7cec973ca14ce05faef7b))
+- **command:** Add ActionPalette backed by action and fuzzy ([d55aa09](https://github.com/Cyenoch/mygoui/commit/d55aa09cd73310e5274019f066d6adbef8415014))
+- **form:** Add BoundField and migrate workspace blocks to form and fsm ([09bc954](https://github.com/Cyenoch/mygoui/commit/09bc9540e445a797af569b1b25c0de9f8efc834e))
+- **stacktable:** Add typed DataTable adapter backed by mygostack/table ([80772da](https://github.com/Cyenoch/mygoui/commit/80772da62938d770346129a9a977300ae237bd60))
+- **deps:** Wire mygostack v0.3.0 and gallery stack services ([022254d](https://github.com/Cyenoch/mygoui/commit/022254d02806b8c18b527a7775209404ee751177))
+
+
+### Bug Fixes
+
+- **headless:** Preserve filtered grid ranges and clear only confirmed current cuts ([90f7a6b](https://github.com/Cyenoch/mygoui/commit/90f7a6b6148d93fc8bf6c825918d1875f4cd7409))
+- **uiarc:** Preserve extreme chart values and round only exposed stack edges ([a6d9d2b](https://github.com/Cyenoch/mygoui/commit/a6d9d2be59a05fc639773b74a49c903506a836ed))
+- **motion:** Animate checkbox exits and keep edited tab actions in place ([ebc45f0](https://github.com/Cyenoch/mygoui/commit/ebc45f0d4222e0ebf864b1a1eecfe7ba7acbd683))
+- **uiarc:** [**breaking**] Bind sidebar items to their owning tree and navigation region ([a92bb33](https://github.com/Cyenoch/mygoui/commit/a92bb3317744908ca49006294fb773fc2aba30e1))
+- **overlays:** Share drawer dismissal and respect controlled confirmation state ([12772a6](https://github.com/Cyenoch/mygoui/commit/12772a68757224799b181c8a9a678f746337bbe7))
+- Bind task batches and selection updates to their original data ([5cac9c4](https://github.com/Cyenoch/mygoui/commit/5cac9c4a9ce2515d90a34aacb87c65cbf181479f))
+- **headless:** Fit action buttons to content and preserve full-row targets ([f05f70a](https://github.com/Cyenoch/mygoui/commit/f05f70ad67d4a79b37b684e8a1d3cb8eee5bff5c))
+- **motion:** Keep controls, overlays and toast stacks stable across rapid updates ([862355b](https://github.com/Cyenoch/mygoui/commit/862355bdef055b39e3dda1afa3664c6ac1cec20b))
+- **gallery:** Retain icon undo and previews and cancel obsolete bag work ([28839be](https://github.com/Cyenoch/mygoui/commit/28839bef34089f51d48a8c87240725da11c4143b))
+- **uiarc:** Retain typed tree rows and bound cancellable loading with MyGoStack ([52cabab](https://github.com/Cyenoch/mygoui/commit/52cabab0474358c046e76960250babb7220bad4c))
+- **headless:** Reconcile picker edits and navigate retained menus in layout order ([afb3e59](https://github.com/Cyenoch/mygoui/commit/afb3e59dac622eaf25f27d02d7691809344fac6d))
+- **uiarc:** Preserve JSON snapshots and upload state, handle OTP filtering and share pagination ([2dabfcb](https://github.com/Cyenoch/mygoui/commit/2dabfcb68733e6b6adf607e20fa953d49e8a1553))
+- **ci:** Format ai_stack_test.go and scroll gallery targets into view on 14px fonts ([566e1fb](https://github.com/Cyenoch/mygoui/commit/566e1fb746b5f92789ac5c4c178b8c8e0a852e2d))
+
+
+### Performance
+
+- **uiarc:** Cache chart geometry and sample dense traces at display resolution ([7a11681](https://github.com/Cyenoch/mygoui/commit/7a11681b090ffe8668511db2aebe161d6c3041bf))
+- **headless:** Share suggestion parts and index keyboard navigation ([c25904b](https://github.com/Cyenoch/mygoui/commit/c25904b3e11dbb99a5da22d4a1646102fd4af09f))
+- Share motion, focus and nested overlay behavior across native panels ([98333eb](https://github.com/Cyenoch/mygoui/commit/98333eb9b9921700e6f4904d6bfbb86d9d1e3b81))
+
+
+### Documentation
+
+- **readme:** Update pinned mygo version to v1.0.0-beta.14 ([ce831ff](https://github.com/Cyenoch/mygoui/commit/ce831ff03aa464adf5deb75237ccfd009ab6b811))
+
+
+### Refactor & Chore
+
+- Center and animate vector selection marks in Headless Gallery examples ([35b8ee7](https://github.com/Cyenoch/mygoui/commit/35b8ee70d43171897929b94786b71c633e9aa5b9))
+- Show native Headless workflows in 47 additional Gallery examples ([81e3e73](https://github.com/Cyenoch/mygoui/commit/81e3e73590b2369c6cb9ac6913dd797039f2f5e0))
+- Coordinate native windows, clipboard, notifications and background tasks ([f99cb09](https://github.com/Cyenoch/mygoui/commit/f99cb098eb1de4a103e555340899d12a0f5369bb))
+- Connect virtual collections, selection and gestures to native controls ([067e226](https://github.com/Cyenoch/mygoui/commit/067e226887fb5649f23342c74b0cdac3b771527d))
+- Extract native command, search and editing behavior into Headless ([aef4404](https://github.com/Cyenoch/mygoui/commit/aef44042c3661073f1b94e4c06495712723a78d5))
+- **gallery:** Adopt Go 1.27 errors.AsType and beta.14 version metadata ([3bbe978](https://github.com/Cyenoch/mygoui/commit/3bbe978c231841c9c8c7a0a51a1cb7a8f30498f0))
+- **deps:** Upgrade egoist/mygo to v1.0.0-beta.14 and mygostack to v0.6.0 ([9e2095a](https://github.com/Cyenoch/mygoui/commit/9e2095ae58c846bb3beb08e1f4ba30e7d6bd25a9))
+- **gallery:** Adopt mygostack/ai across AICopilotPanel, PromptStudio, and AIWorkbench ([f1f07b3](https://github.com/Cyenoch/mygoui/commit/f1f07b3faa33ebd437c96d6b519ffa1c8d488643))
+- **deps:** Upgrade mygostack to v0.5.0 ([893b9e6](https://github.com/Cyenoch/mygoui/commit/893b9e652d45d0d853625a58e558dd5320aed56e))
+
 ## [v0.5.11](https://github.com/Cyenoch/mygoui/compare/v0.5.10...v0.5.11) — 2026-12-15
 
 

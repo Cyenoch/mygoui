@@ -120,7 +120,7 @@ For a composite editor, supply the element that receives focus on validation fai
 
 For a toolbar or navigation menu with `NoLoop`, register each custom native focus target with `bar.Item(element)` or `nav.Item(element)`. The built-in constructors register their own controls. Pass a toolbar action directly to `MenuOn` so its disabled policy applies to menu activation. Use its `Element` field for native properties.
 
-In Combobox and Autocomplete, construct grouped suggestions with `group := picker.Group("Recent")`. Call `group.Item` inside `group.Children` for every member, including items created later by `ui.For`. Set `Disabled` on the group or suggestion to update keyboard navigation and the accessibility tree together.
+`Combobox` and `Autocomplete` share the input, filtering, navigation and popup methods documented on `SuggestParts[T]`. Construct grouped suggestions with `group := picker.Group("Recent")`. Call `group.Item` inside `group.Children` for every member, including items created later by `ui.For`. Set `Disabled` on the group or suggestion to update keyboard navigation and the accessibility tree together.
 
 Single-selection Combobox accepts zero as a value. Supply `FormatLabel` for selections whose rows may be unmounted. To represent an empty selection, reserve a distinct key, return an empty label for it and pass that key to `Clear`. Fuzzy searches split terms by default. Set `DisableMultiTerm` to match the entire query as one pattern.
 
@@ -183,8 +183,10 @@ Use one source of state for each interaction. The Gallery embeds the same Go fil
 | [Notes](../internal/gallery/headlessexamples/documenttabs.go) | `DocumentTabs` manages order, dirty-close requests and reopening. Store buffers by document key. `FindReplace` returns half-open rune offsets for literal, case-sensitive matches. Pass the editor’s `ReplaceText` operation to make replace-all one undo step. |
 | [Settings](../internal/gallery/headlessexamples/navigationsplitview.go) | Keep form fields and the command registry above `NavigationSplitView`. Scope the appearance preview with `ui.Themed`. |
 | [Design tools](../internal/gallery/headlessexamples/inspector.go) | Share color and radius signals between the canvas and `Inspector`. `PanZoom` owns gesture handling. The application draws the result. |
-| [Spreadsheet](../internal/gallery/headlessexamples/datagrid.go) | `DataGrid` uses MyGo’s table selection and column layout. Supply a sorted row source, a cell formatter and an edit callback for tab-separated clipboard data. |
+| [Spreadsheet](../internal/gallery/headlessexamples/datagrid.go) | `DataGrid` uses MyGo’s table selection and column layout. Supply a sorted row source, a cell formatter and an edit callback for tab-separated clipboard data. `Copy` and `Cut` return the submitted text. Use `OnClipboardWrite` to report the result, including failures from keyboard shortcuts. A cut waits for a successful write before clearing cells. |
 | [Background work](../internal/gallery/headlessexamples/taskcenter.go) | `TaskCenter` and `NotificationCenter` render separate stores. Report progress through the task reporter, observe context cancellation in the worker and update views on the UI thread. |
+
+For a `Sidebar` with fixed rows, set `SidebarItemOptions.Region` to `SidebarHeader` or `SidebarFooter` on those rows. The default is `SidebarBody`. Keyboard navigation follows these regions in order even when the body scrolls. Capture the owning sidebar in dynamic row builders.
 
 For shared multi-selection, register `WatchCollectionSelection` once per model to observe accepted changes, including programmatic changes. MyGo's native `OnChange` reports edits to the view and can also fire when the model rejects an empty selection.
 

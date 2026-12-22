@@ -46,9 +46,25 @@ To migrate a 0.5 application, change the styled import to `kit "github.com/Cyeno
 
 For `TreeTable`, add a leading `context.Context` parameter to `LoadChildren` and pass it to your I/O calls. Each table runs up to four loads concurrently and cancels work when branches disappear or the table unmounts. Read `TreeTableCell.Expanded`, `HasChildren`, `Loading` and `LoadError` inside reactive bindings, e.g. `ui.Show(cell.Loading, renderSpinner)`.
 
-## Trying 0.6 locally
+For `Sidebar` and `SidebarWith`, accept `func(sidebar *kit.SidebarItems)` and call `sidebar.Item(id, label, options)` inside it. Capture the same instance in dynamic sections. Header, footer and `SettingsShell` navigation callbacks also receive the sidebar instance.
 
-Run `go run ./cmd/gallery` from this checkout. Until 0.6 is published, use a local module replacement in a consuming project pointing `github.com/Cyenoch/mygoui` to this checkout.
+Clearing a `MultiSelect` now sets the selection to a nil slice and fires `OnChange`. If your wire format requires an empty JSON array, normalize the slice before encoding it.
+
+## Install
+
+For the UIArc quick start below, run
+
+```sh
+go get github.com/Cyenoch/mygoui/uiarc@v0.6.0
+```
+
+For custom controls built directly on Headless, run
+
+```sh
+go get github.com/Cyenoch/mygoui/headless@v0.6.0
+```
+
+Run `go run ./cmd/gallery` from a checkout to explore both packages.
 
 Requires Go `1.27.3` or newer. Zero-CGO builds powered by [`github.com/egoist/mygo`](https://github.com/egoist/mygo).
 
