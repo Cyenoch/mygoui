@@ -205,7 +205,7 @@ func attachedMotion(motion Motion, build func(ui.Element)) func(ui.Element) {
 // Attach anchors the popover panel to anchor by directly reusing
 // ui.PopoverBase. MyGo retires an attached panel's direct children
 // separately. Apply FadeMotion().Attr() to a child to fade its subtree
-// out with the panel. The same applies to PreviewCard and Tooltip.
+// out with the panel. The same applies to PreviewCard and native tooltips.
 func (p PopoverParts) Attach(anchor ui.Element, fn func(popup ui.Element)) {
 	st := p.state
 	if st.opts.OpenOnHover {
@@ -263,8 +263,8 @@ type TooltipOptions struct {
 	FollowAxes []s.Axis
 	// Disabled suppresses opening the tooltip when returning true.
 	Disabled func() bool
-	// Open optionally controls the tooltip via an external signal using
-	// ui.AttachTo. When nil, MyGo's native ui.TooltipBase manages hover delay,
+	// Open optionally controls the tooltip via an external signal.
+	// When nil, MyGo's native ui.TooltipBase manages hover delay,
 	// warm grouping across sibling tooltips, keyboard focus, Escape, click,
 	// and scroll dismissal.
 	Open *ui.Signal[bool]
@@ -291,7 +291,9 @@ type TooltipOptions struct {
 // When opts.Open is nil, Tooltip directly reuses ui.TooltipBase; note that
 // fn must add at least one child element to tip, otherwise MyGo falls back to
 // its themed dark tooltip. When opts.Open is non-nil, Tooltip drives a
-// controlled ui.AttachTo layer with RoleTooltip and IgnoreInput(true).
+// controlled tooltip with a pointer-transparent attachment. The child
+// passed to fn is the visible tip. AttachedPlacement describes the
+// attachment origin and does not report the child’s resolved side.
 // MyGo has one handler per hover and pointer move event. To compose
 // controlled tooltips with other handlers, use Hovered and OnAnchorMove.
 func Tooltip[V ui.StringValue](anchor ui.Element, text V, fn func(tip ui.Element), options ...TooltipOptions) {
@@ -299,15 +301,16 @@ func Tooltip[V ui.StringValue](anchor ui.Element, text V, fn func(tip ui.Element
 	if len(options) > 0 {
 		opts = options[0]
 	}
-	render := attachedMotion(TooltipMotion(), func(tip ui.Element) {
+	build := func(tip ui.Element) {
 		if fn != nil {
 			fn(tip)
 		}
-	})
+	}
 	if opts.Open != nil {
-		controlledTooltip(anchor, text, render, opts)
+		controlledTooltip(anchor, text, build, opts)
 		return
 	}
+	render := attachedMotion(TooltipMotion(), build)
 	if opts.Placement != (ui.Placement{}) {
 		anchor.TooltipPlacement(opts.Placement)
 	}
@@ -449,21 +452,41 @@ func controlledTooltip[V ui.StringValue](anchor ui.Element, text V, fn func(tip 
 	if place.Align == 0 {
 		place.Align = s.Center
 	}
-	attach := func(target ui.Element) {
-		ui.AttachTo(target, place, func(tip ui.Element) {
-			tip.Role(ui.RoleTooltip).IgnoreInput(true).
-				OverlayShortcut(0, ui.KeyEscape, func() { request(false, ReasonEscapeKey) })
-			fn(tip)
-		})
-	}
-	ui.Show(open.Get, func() {
-		if point == nil {
-			attach(anchor)
+	// MyGo consumes hits anywhere inside an attached panel, even with
+	// IgnoreInput. Attach a zero-size origin so the visible child moves
+	// with the anchor during layout and the pointer passes through.
+	var exit overlayExit
+	motion := TooltipMotion()
+	ui.Watch(open.Get, func(visible, _ bool) {
+		if !visible {
 			return
 		}
-		ui.Show(func() bool { return point.Get().active }, func() {
-			attachTooltipPointer(anchor, opts.FollowAxes, point, attach)
-		}, func() { attach(anchor) })
+		initial := ui.NewSignal(true)
+		ui.AttachTo(anchor, ui.Placement{EdgeMargin: -1}, func(origin ui.Element) {
+			origin.IgnoreInput(true)
+			layout := &tooltipLayout{origin: origin, anchor: anchor, place: place, axes: opts.FollowAxes}
+			origin.Placer(layout)
+			layout.tip = ui.Box().Role(ui.RoleTooltip).
+				OverlayShortcut(0, ui.KeyEscape, func() { request(false, ReasonEscapeKey) })
+			// Virtual children skip MyGo's automatic Enter. Establish the
+			// initial pose before transitioning the visible tip to rest.
+			_, from := exit.resume(layout.tip, motion.Transition)
+			layout.tip.BaseStyle(motion.Attr()).Style(s.When(initial.Get, s.Opacity(from)))
+			layout.tip.Children(func() { fn(layout.tip) })
+			layout.Place(0, 0)
+			if point != nil {
+				ui.Watch(point.Get, func(p, _ tooltipPointer) {
+					layout.pointer = p
+					origin.Relayout()
+				})
+			}
+			ui.AfterFrame(func() {
+				if anchor.Bounds() != layout.lastAnchor || c.Root().LayoutBounds() != layout.window {
+					origin.Relayout()
+				}
+			})
+		})
+		initial.Set(false)
 	})
 }
 
@@ -472,25 +495,83 @@ type tooltipPointer struct {
 	active bool
 }
 
-// AttachTo needs an element. Keep the positioning box outside the anchor's
-// layout so even a leaf can follow the pointer without taking input.
-func attachTooltipPointer(anchor ui.Element, axes []s.Axis, point *ui.Signal[tooltipPointer], attach func(ui.Element)) {
-	x := slices.Contains(axes, s.Horizontal)
-	y := slices.Contains(axes, s.Vertical)
-	ui.Overlay(func() {
-		target := ui.Box().IgnoreInput(true).AccessHidden(true).Style(s.Position(s.Absolute), s.Dynamic(func() s.Attr {
-			p := point.Get()
-			r := anchor.Bounds()
-			if x {
-				r.X, r.W = p.X, 0
-			}
-			if y {
-				r.Y, r.H = p.Y, 0
-			}
-			return s.Of(s.Left(r.X), s.Top(r.Y), s.Width(r.W), s.Height(r.H))
-		}))
-		attach(target)
-	})
+type tooltipLayout struct {
+	origin, anchor, tip ui.Element
+	place               ui.Placement
+	axes                []s.Axis
+	pointer             tooltipPointer
+	lastAnchor, window  ui.Rect
+}
+
+func (*tooltipLayout) ContentSize() (float32, float32) { return 0, 0 }
+
+func (l *tooltipLayout) Place(_, _ float32) {
+	l.window = ui.Current().Root().LayoutBounds()
+	width, height := l.window.W, l.window.H
+	a := l.anchor.Bounds()
+	l.lastAnchor = a
+	if l.pointer.active {
+		if slices.Contains(l.axes, s.Horizontal) {
+			a.X, a.W = l.pointer.X, 0
+		}
+		if slices.Contains(l.axes, s.Vertical) {
+			a.Y, a.H = l.pointer.Y, 0
+		}
+	}
+	p := l.place
+	margin := max(p.EdgeMargin, 0)
+	if p.EdgeMargin == 0 {
+		margin = 4
+	}
+	maxWidth := max(width-2*margin, 0)
+	match := p.MatchWidth && a.W > 0
+	if match {
+		maxWidth = min(maxWidth, a.W)
+	}
+	w, h := l.tip.MeasureWithin(maxWidth, 1e30)
+	w = min(w, maxWidth)
+	if match {
+		w = maxWidth
+	}
+	along := func(start, extent, size, limit float32, rtl bool) float32 {
+		if p.Align == s.Center {
+			start += (extent - size) / 2
+		} else if (p.Align == s.End) != rtl {
+			start += extent - size
+		}
+		return max(margin, min(start, limit-margin-size))
+	}
+	// Flip only if the preferred side is too small and the other has more room.
+	beside := func(start, extent, size, limit float32, before bool) (float32, float32) {
+		near := start - p.Offset - margin
+		far := limit - margin - start - extent - p.Offset
+		if before && size > near && far > near || !before && size > far && near > far {
+			before = !before
+		}
+		if before {
+			return start - p.Offset - size, max(near, 0)
+		}
+		return start + extent + p.Offset, max(far, 0)
+	}
+	var x, y float32
+	if p.Side == ui.SideLeft || p.Side == ui.SideRight {
+		x, _ = beside(a.X, a.W, w, width, p.Side == ui.SideLeft)
+		// Keep the measured width when neither side fits. Narrowing it
+		// here would rewrap the text after its height has been measured.
+		x = max(margin, min(x, width-margin-w))
+		h = min(h, max(height-2*margin, 0))
+		y = along(a.Y, a.H, h, height, false)
+	} else {
+		var room float32
+		y, room = beside(a.Y, a.H, h, height, p.Side == ui.SideTop)
+		h = min(h, room)
+		y = max(margin, y)
+		var rtl bool
+		l.anchor.Children(func() { rtl = ui.Untrack(ui.Current().Direction) == ui.RightToLeft })
+		x = along(a.X, a.W, w, width, rtl)
+	}
+	origin := l.origin.LayoutBounds()
+	l.tip.Place(x-origin.X, y-origin.Y, w, h)
 }
 
 // PreviewCardOptions configures a headless PreviewCard.

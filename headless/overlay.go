@@ -349,6 +349,11 @@ type overlayExit struct {
 }
 
 func (x *overlayExit) enter(el ui.Element, tr ui.Transition) s.Attr {
+	enter, _ := x.resume(el, tr)
+	return enter
+}
+
+func (x *overlayExit) resume(el ui.Element, tr ui.Transition) (s.Attr, float32) {
 	c := ui.Current()
 	start := c.Now()
 	var from float32
@@ -369,5 +374,5 @@ func (x *overlayExit) enter(el ui.Element, tr ui.Transition) s.Attr {
 		alpha := from + (1-from)*tr.Animation.Ease(min(1, float32(elapsed)/float32(tr.Animation.Duration)))
 		*x = overlayExit{el: el, closed: now, alpha: alpha}
 	})
-	return enter
+	return enter, from
 }

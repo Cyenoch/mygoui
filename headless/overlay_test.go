@@ -1036,6 +1036,144 @@ func TestTooltipControlledComposition(t *testing.T) {
 	}
 }
 
+func TestTooltipControlledPointerThroughPanel(t *testing.T) {
+	open := ui.NewSignal(false)
+	var tip, target ui.Element
+	var hovered, clicked bool
+	tt := ui.NewTester(func() {
+		anchor := ui.ButtonBase().Label("Save").Style(s.Width(100), s.Height(32))
+		Tooltip(anchor, "Help", func(el ui.Element) {
+			tip = el.Style(s.Width(80), s.Height(24))
+			ui.Text("Hint")
+		}, TooltipOptions{Open: open})
+		target = ui.ButtonBase().Label("More").Style(s.Width(100), s.Height(32)).
+			OnHover(func(in bool) { hovered = in }).
+			OnClick(func() { clicked = true })
+	}, 400, 300)
+	defer tt.Close()
+	tt.Frame()
+	if err := tt.Focus("Save"); err != nil {
+		t.Fatal(err)
+	}
+	center := target.Bounds().Center()
+	if !open.Peek() || !tip.Bounds().Contains(center) {
+		t.Fatalf("expected focused tooltip %v over target center %v", tip.Bounds(), center)
+	}
+	tt.MoveTo(center)
+	if !hovered || !open.Peek() {
+		t.Errorf("hover through tooltip: hovered=%v open=%v", hovered, open.Peek())
+	}
+	tt.ClickAt(center)
+	if !clicked {
+		t.Error("tooltip blocked the underlying button press")
+	}
+}
+
+func TestTooltipControlledPlacement(t *testing.T) {
+	open := ui.NewSignal(true)
+	var tip ui.Element
+	tt := ui.NewTester(func() {
+		anchor := ui.Box().Style(s.Position(s.Absolute), s.Left(90), s.Top(40), s.Width(60), s.Height(20))
+		Tooltip(anchor, "Help", func(el ui.Element) {
+			tip = el.BaseStyle(s.Height(24), s.Background(s.RGB(255, 0, 0)))
+			ui.Text("Hint")
+		}, TooltipOptions{Open: open, Placement: ui.Placement{
+			Side: ui.SideRight, Offset: 6, EdgeMargin: 8, MatchWidth: true,
+		}})
+	}, 220, 100)
+	defer tt.Close()
+	tt.Frame()
+	if got := tip.LayoutBounds(); got != (ui.Rect{X: 24, Y: 38, W: 60, H: 24}) {
+		t.Fatalf("expected tip flipped to left: %v", got)
+	}
+	if color := tt.Image().RGBAAt(80, 55); color.R != 255 || color.G != 0 || color.B != 0 {
+		t.Fatalf("tooltip lost its base background: %v", color)
+	}
+	tt.Resize(240, 64)
+	tt.Frame()
+	if got := tip.LayoutBounds(); got != (ui.Rect{X: 156, Y: 32, W: 60, H: 24}) {
+		t.Fatalf("expected tip on right within bottom margin: %v", got)
+	}
+	tt.Key(0, ui.KeyEscape)
+	if open.Peek() {
+		t.Fatal("Escape left tooltip open")
+	}
+}
+
+func TestTooltipControlledMotion(t *testing.T) {
+	for _, instant := range []bool{false, true} {
+		open := ui.NewSignal(false)
+		tt := ui.NewTester(func() {
+			ui.Box().Style(s.Size(240), s.Background(s.RGB(0, 0, 0)))
+			anchor := ui.Box().Style(s.Position(s.Absolute), s.Left(80), s.Top(120), s.Size(20))
+			Tooltip(anchor, "Hint", func(el ui.Element) {
+				el.Style(s.Size(60), s.Background(s.RGB(255, 0, 0)))
+				if instant {
+					el.Style(ui.Animate(nil))
+				}
+			}, TooltipOptions{Open: open})
+		}, 240, 240)
+		tt.Frame()
+		var prev uint8
+		for _, show := range []bool{true, false, true, false, true} {
+			open.Set(show)
+			tt.Frame()
+			next := tt.Image().RGBAAt(90, 90).R
+			if instant {
+				if show && next != 255 || !show && next != 0 {
+					t.Errorf("instant open=%v: red=%d", show, next)
+				}
+			} else if show && (next <= prev || next == 255) || !show && next > prev {
+				t.Errorf("open=%v: red=%d -> %d", show, prev, next)
+			}
+			prev = next
+		}
+		tt.Close()
+	}
+}
+
+func TestTooltipControlledNarrowWindow(t *testing.T) {
+	var tip, text ui.Element
+	tt := ui.NewTester(func() {
+		anchor := ui.Box().Style(s.Position(s.Absolute), s.Left(70), s.Top(80), s.Width(100), s.Height(20))
+		Tooltip(anchor, "Help", func(el ui.Element) {
+			tip = el
+			text = ui.Text("A long message that wraps across several lines")
+		}, TooltipOptions{Open: ui.NewSignal(true), Placement: ui.Placement{Side: ui.SideRight, MatchWidth: true}})
+	}, 240, 200)
+	defer tt.Close()
+	tt.Frame()
+	if r := tip.LayoutBounds(); r.W != 100 || r.H < text.LayoutBounds().H {
+		t.Fatalf("matched tip %v does not fit text %v", r, text.LayoutBounds())
+	}
+}
+
+func TestTooltipControlledAnchorDirectionAndScroll(t *testing.T) {
+	var viewport, anchor, tip ui.Element
+	tt := ui.NewTester(func() {
+		viewport = ui.Column().Style(s.Width(240), s.Height(160), s.Overflow(s.Scroll))
+		viewport.Children(func() {
+			ui.Box().Style(s.Height(340), s.Width(240)).Children(func() {
+				anchor = ui.Box().Direction(ui.RightToLeft).Style(s.Position(s.Absolute), s.Left(70), s.Top(80), s.Width(100), s.Height(20))
+				Tooltip(anchor, "Help", func(el ui.Element) {
+					tip = el.Style(s.Width(40), s.Height(24))
+					ui.Text("Hint")
+				}, TooltipOptions{Open: ui.NewSignal(true), Placement: ui.Placement{Side: ui.SideTop, Align: s.Start}})
+			})
+		})
+	}, 240, 160)
+	defer tt.Close()
+	tt.Frame()
+	if r := tip.LayoutBounds(); r.X != 130 {
+		t.Errorf("RTL start should align right: %v", r)
+	}
+	viewport.ScrollTo(0, 30)
+	tt.Frame()
+	if a, r := anchor.Bounds(), tip.LayoutBounds(); a.Y != 50 || r.Y+r.H != a.Y {
+		t.Errorf("first scrolled frame: anchor %v tip %v", a, r)
+	}
+}
+
 func TestTooltipControlledFollowAxes(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
