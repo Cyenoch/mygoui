@@ -47,26 +47,9 @@ func finiteOr(v, fallback float64) float64 {
 	return fallback
 }
 
-// safeLinearScale computes a finite linear axis domain, guarding NaN/±Inf and
-// float64 span overflow (such as [-1e308, 1e308]) before calling Nice(4).
-func safeLinearScale(vals []float64, includeZero bool) chart.Linear {
-	clean := make([]float64, 0, len(vals))
-	for _, v := range vals {
-		if isFinite(v) {
-			clean = append(clean, v)
-		}
-	}
-	lo, hi := 0.0, 1.0
-	if len(clean) > 0 {
-		lo, hi = chart.Extent(clean...)
-	}
-	if includeZero {
-		lo = min(lo, 0)
-		hi = max(hi, 0)
-	}
-	if !isFinite(lo) || !isFinite(hi) {
-		lo, hi = 0, 1
-	} else if hi <= lo {
+// axisScale includes zero and guards against overflow before rounding ticks.
+func axisScale(lo, hi float64) chart.Linear {
+	if hi <= lo {
 		hi = lo + 1
 	}
 	if !isFinite(hi - lo) {
@@ -353,6 +336,67 @@ func chartEmptyFrame(height float32, message string, tokens func() Tokens) ui.El
 	})
 }
 
+func samplePositions(n int) []float32 {
+	xs := make([]float32, n)
+	if n == 1 {
+		xs[0] = .5
+		return xs
+	}
+	for i := range xs {
+		xs[i] = float32(i) / float32(n-1)
+	}
+	return xs
+}
+
+// Keep the original samples for selection. Only the painted line skips
+// missing values and joins their finite neighbors.
+type chartTrace struct {
+	xs, ys         []float32
+	curve          chart.Curve
+	filled, dashed bool
+	rect           ui.Rect
+	pixels         int
+	line, area     *ui.Path
+}
+
+func newChartTrace(xs []float32, values []float64, scale chart.Linear, inset float32) chartTrace {
+	trace := chartTrace{xs: make([]float32, 0, len(xs)), ys: make([]float32, 0, len(xs))}
+	for i, v := range values {
+		if !isFinite(v) {
+			continue
+		}
+		y := inset + scale.At(v)*(1-2*inset)
+		if isFinite(float64(y)) {
+			trace.xs = append(trace.xs, xs[i])
+			trace.ys = append(trace.ys, y)
+		}
+	}
+	return trace
+}
+
+func (tr *chartTrace) draw(p *ui.Painter, r ui.Rect, width float32, col s.Color) {
+	pixels := int(math.Ceil(float64(r.W * p.Scale())))
+	if tr.rect != r || tr.pixels != pixels {
+		tr.rect, tr.pixels = r, pixels
+		xs, ys := tr.xs, tr.ys
+		// Step transitions and dash lengths depend on the exact vertices.
+		if len(xs) > 2*pixels && !tr.dashed && (tr.curve == chart.CurveLinear || tr.curve == chart.CurveMonotone) {
+			xs, ys = chart.MinMax(nil, nil, xs, ys, pixels)
+		}
+		if tr.filled {
+			tr.area = chart.Area(r, xs, nil, ys, tr.curve)
+		}
+		tr.line = chart.Line(r, xs, ys, tr.curve).Cap(ui.RoundCap).Join(ui.RoundJoin)
+		if tr.dashed {
+			tr.line.Dash(0, 5, 4)
+		}
+	}
+	if tr.area != nil {
+		p.FillPathGradient(tr.area, ui.LinearGradient{From: col.Alpha(.20), To: col.Alpha(0), Angle: 180})
+	}
+	p.StrokePath(tr.line, width, col)
+}
+
 // LineSeries defines one series in LineChart.
 type LineSeries struct {
 	Key    string
@@ -383,7 +427,7 @@ type LineChartOptions struct {
 	Style       []s.Attr
 }
 
-// LineChart renders a multi-series line/area chart using beta.13 ui/chart Plot,
+// LineChart renders a multi-series line/area chart using ui/chart Plot,
 // Scales, Monotone/Linear curves, Oklab palette, interactive legend toggles,
 // crosshair RuleX, and TooltipFollowsPointer.
 func LineChart(data []LinePoint, series []LineSeries, options LineChartOptions) ui.Element {
@@ -414,38 +458,47 @@ func LineChart(data []LinePoint, series []LineSeries, options LineChartOptions) 
 		ui.Watch(hoverIdx.Get, func(idx, _ int) { options.OnHover(idx) })
 	}
 
-	visibleSeries := func() []LineSeries {
-		h := hidden.Get()
-		out := make([]LineSeries, 0, len(series))
-		for _, sr := range series {
-			if !h[sr.Key] {
-				out = append(out, sr)
-			}
-		}
-		return out
+	n := len(data)
+	xs := samplePositions(n)
+	type linePlot struct {
+		series []LineSeries
+		scale  chart.Linear
+		ticks  []chart.Tick
+		traces []chartTrace
 	}
-
-	yScaleFor := func(vis []LineSeries) chart.Linear {
-		vals := make([]float64, 0, len(data)*max(1, len(vis)))
-		for _, sr := range vis {
-			for _, pt := range data {
-				if v := pt.Values[sr.Key]; isFinite(v) {
-					vals = append(vals, v)
+	plot := ui.NewMemoFunc(func() linePlot {
+		h := hidden.Get()
+		var model linePlot
+		var rows [][]float64
+		var lo, hi float64
+		for _, sr := range series {
+			if h[sr.Key] {
+				continue
+			}
+			model.series = append(model.series, sr)
+			row := make([]float64, n)
+			for i, pt := range data {
+				v := pt.Values[sr.Key]
+				row[i] = v
+				if isFinite(v) {
+					lo, hi = min(lo, v), max(hi, v)
 				}
 			}
+			rows = append(rows, row)
 		}
-		return safeLinearScale(vals, true)
-	}
-
-	n := len(data)
-	xs := make([]float32, n)
-	for i := range data {
-		if n <= 1 {
-			xs[i] = 0.5
-		} else {
-			xs[i] = float32(i) / float32(n-1)
+		model.scale = axisScale(lo, hi)
+		model.ticks = model.scale.Ticks(4)
+		for i, sr := range model.series {
+			trace := newChartTrace(xs, rows[i], model.scale, 0)
+			trace.curve, trace.dashed = curve, sr.Dashed
+			trace.filled = sr.Key == series[0].Key && len(rows) <= 2
+			if sr.Area != nil {
+				trace.filled = *sr.Area
+			}
+			model.traces = append(model.traces, trace)
 		}
-	}
+		return model
+	}, nil)
 	allBottomTicks := make([]chart.Tick, n)
 	for i, pt := range data {
 		lbl := pt.AxisLabel
@@ -467,7 +520,7 @@ func LineChart(data []LinePoint, series []LineSeries, options LineChartOptions) 
 			return ""
 		}
 		pt := data[i]
-		vis := ui.Untrack(visibleSeries)
+		vis := plot.Get().series
 		parts := make([]string, 0, len(vis))
 		for _, sr := range vis {
 			parts = append(parts, fmt.Sprintf("%s %s", sr.Label, fmtDatum(pt.Values[sr.Key])))
@@ -480,7 +533,7 @@ func LineChart(data []LinePoint, series []LineSeries, options LineChartOptions) 
 			return ""
 		}
 		pt := data[i]
-		vis := visibleSeries()
+		vis := plot.Get().series
 		parts := make([]string, 0, len(vis))
 		for _, sr := range vis {
 			parts = append(parts, fmt.Sprintf("%s %s", sr.Label, fmtDatum(pt.Values[sr.Key])))
@@ -531,7 +584,7 @@ func LineChart(data []LinePoint, series []LineSeries, options LineChartOptions) 
 				Ticks: func(side chart.Side) []chart.Tick {
 					switch side {
 					case chart.Left:
-						return yScaleFor(visibleSeries()).Ticks(4)
+						return plot.Get().ticks
 					case chart.Bottom:
 						return bottomTicks
 					default:
@@ -574,73 +627,41 @@ func LineChart(data []LinePoint, series []LineSeries, options LineChartOptions) 
 					),
 				})
 
+				// Exit transitions can still paint after the memo owner is disposed.
+				var model linePlot
 				area.Draw(func(p *ui.Painter, r ui.Rect) {
 					if r.W <= 0 || r.H <= 0 {
 						return
 					}
 					t := TokensOf(p.Theme())
-					vis := ui.Untrack(visibleSeries)
-					yScale := yScaleFor(vis)
-					chartDrawHorizontalGrid(p, r, yScale.Ticks(4), t)
-
-					for _, sr := range vis {
-						idx := seriesColorIdx[sr.Key]
-						col := chartSeriesColor(sr.Color, idx, t)
-						lineXs := make([]float32, 0, n)
-						lineYs := make([]float32, 0, n)
-						for i, pt := range data {
-							v := pt.Values[sr.Key]
-							if !isFinite(v) {
-								continue
-							}
-							fy := yScale.At(v)
-							if !isFinite(float64(fy)) {
-								continue
-							}
-							lineXs = append(lineXs, xs[i])
-							lineYs = append(lineYs, fy)
-						}
-						if len(lineXs) == 0 {
+					chartDrawHorizontalGrid(p, r, model.ticks, t)
+					for i, sr := range model.series {
+						tr := &model.traces[i]
+						col := chartSeriesColor(sr.Color, seriesColorIdx[sr.Key], t)
+						switch len(tr.xs) {
+						case 0:
 							continue
-						}
-						if len(lineXs) == 1 {
+						case 1:
 							var outer, inner ui.Path
-							px, py := chart.X(r, lineXs[0]), chart.Y(r, lineYs[0])
+							px, py := chart.X(r, tr.xs[0]), chart.Y(r, tr.ys[0])
 							outer.Circle(px, py, 5.5)
 							inner.Circle(px, py, 3.5)
 							p.FillPath(&outer, t.Surface)
 							p.FillPath(&inner, col)
-							continue
+						default:
+							tr.draw(p, r, 2.2, col)
 						}
-						showArea := idx == 0 && len(vis) <= 2
-						if sr.Area != nil {
-							showArea = *sr.Area
-						}
-						if showArea {
-							areaPath := chart.Area(r, lineXs, nil, lineYs, curve)
-							p.FillPathGradient(areaPath, ui.LinearGradient{
-								From:  col.Alpha(.20),
-								To:    col.Alpha(0),
-								Angle: 180,
-							})
-						}
-						linePath := chart.Line(r, lineXs, lineYs, curve)
-						linePath.Cap(ui.RoundCap).Join(ui.RoundJoin)
-						if sr.Dashed {
-							linePath.Dash(0, 5, 4)
-						}
-						p.StrokePath(linePath, 2.2, col)
 					}
 
 					if hi := hoverIdx.Peek(); hi >= 0 && hi < n {
 						xPos := chart.X(r, xs[hi])
 						p.Line(xPos, r.Y, xPos, r.Y+r.H, 1, t.BorderStrong)
-						for _, sr := range vis {
+						for _, sr := range model.series {
 							v := data[hi].Values[sr.Key]
 							if !isFinite(v) {
 								continue
 							}
-							fy := yScale.At(v)
+							fy := model.scale.At(v)
 							if !isFinite(float64(fy)) {
 								continue
 							}
@@ -658,7 +679,7 @@ func LineChart(data []LinePoint, series []LineSeries, options LineChartOptions) 
 
 				ui.Effect(func() {
 					tokens()
-					hidden.Get()
+					model = plot.Get()
 					hoverIdx.Get()
 					area.Repaint()
 				})
@@ -697,7 +718,7 @@ type BarChartOptions struct {
 	Style       []s.Attr
 }
 
-// BarChart renders grouped or stacked bars using beta.13 ui/chart Plot, Band,
+// BarChart renders grouped or stacked bars using ui/chart Plot, Band,
 // Linear, and Stack with top-rounded Painter.FillRadii bars, optional average line,
 // and pointer/keyboard selection.
 func BarChart(data []BarDatum, options BarChartOptions) ui.Element {
@@ -735,17 +756,6 @@ func BarChart(data []BarDatum, options BarChartOptions) ui.Element {
 		ui.Watch(hoverIdx.Get, func(idx, _ int) { options.OnHover(idx) })
 	}
 
-	visibleSeries := func() []BarSeries {
-		h := hidden.Get()
-		out := make([]BarSeries, 0, len(series))
-		for _, sr := range series {
-			if !h[sr.Key] {
-				out = append(out, sr)
-			}
-		}
-		return out
-	}
-
 	labels := make([]string, len(data))
 	for i, d := range data {
 		labels[i] = d.Label
@@ -757,35 +767,74 @@ func BarChart(data []BarDatum, options BarChartOptions) ui.Element {
 	}
 	xTicks := thinBottomTicks(xBand.Ticks(), 8)
 
-	yScaleFor := func(vis []BarSeries) chart.Linear {
-		if options.Stacked && len(vis) > 1 {
-			mat := make([][]float64, len(vis))
-			for sIdx, sr := range vis {
-				row := make([]float64, len(data))
-				for i, d := range data {
-					row[i] = finiteOr(valueAt(d, sr.Key), 0)
-				}
-				mat[sIdx] = row
-			}
-			stacked := chart.Stack(mat, chart.StackStandard)
-			vals := make([]float64, 0, len(vis)*len(data)*2)
-			for _, row := range stacked {
-				for _, seg := range row {
-					vals = append(vals, seg.Lo, seg.Hi)
-				}
-			}
-			return safeLinearScale(vals, true)
-		}
-		vals := make([]float64, 0, len(vis)*len(data))
-		for _, sr := range vis {
-			for _, d := range data {
-				if v := valueAt(d, sr.Key); isFinite(v) {
-					vals = append(vals, v)
-				}
-			}
-		}
-		return safeLinearScale(vals, true)
+	type barMark struct {
+		category, series int
+		span             chart.Span
 	}
+	type barPlot struct {
+		series  []BarSeries
+		stacked bool
+		ticks   []chart.Tick
+		marks   []barMark
+		average float32
+	}
+	plot := ui.NewMemoFunc(func() barPlot {
+		h := hidden.Get()
+		model := barPlot{average: float32(math.NaN())}
+		var rows [][]float64
+		for _, sr := range series {
+			if h[sr.Key] {
+				continue
+			}
+			model.series = append(model.series, sr)
+			row := make([]float64, len(data))
+			for i, d := range data {
+				row[i] = finiteOr(valueAt(d, sr.Key), math.NaN())
+			}
+			rows = append(rows, row)
+		}
+		model.stacked = options.Stacked && len(rows) > 1
+		var stacked [][]chart.Segment
+		if model.stacked {
+			stacked = chart.Stack(rows, chart.StackStandard)
+		}
+		segment := func(j, i int) chart.Segment {
+			if model.stacked {
+				return stacked[j][i]
+			}
+			return chart.Segment{Hi: rows[j][i]}
+		}
+		var lo, hi, sum float64
+		var count int
+		for j := range rows {
+			for i := range data {
+				seg := segment(j, i)
+				if isFinite(seg.Lo) && isFinite(seg.Hi) {
+					lo, hi = min(lo, seg.Lo, seg.Hi), max(hi, seg.Lo, seg.Hi)
+					if options.ShowAverage && len(rows) == 1 {
+						sum += seg.Hi
+						count++
+					}
+				}
+			}
+		}
+		scale := axisScale(lo, hi)
+		model.ticks = scale.Ticks(4)
+		if count > 0 {
+			model.average = scale.At(sum / float64(count))
+		}
+		model.marks = make([]barMark, 0, len(data)*len(rows))
+		for i := range data {
+			for j := range rows {
+				seg := segment(j, i)
+				sp := scale.Span(seg.Lo, seg.Hi)
+				if seg.Lo != seg.Hi && isFinite(float64(sp.Lo)) && isFinite(float64(sp.Hi)) {
+					model.marks = append(model.marks, barMark{i, j, sp})
+				}
+			}
+		}
+		return model
+	}, nil)
 
 	fmtBarVal := func(v float64) string {
 		if !isFinite(v) {
@@ -798,7 +847,7 @@ func BarChart(data []BarDatum, options BarChartOptions) ui.Element {
 			return ""
 		}
 		d := data[i]
-		vis := ui.Untrack(visibleSeries)
+		vis := plot.Get().series
 		if len(vis) == 1 {
 			return fmt.Sprintf("%s: %s", d.Label, fmtBarVal(valueAt(d, vis[0].Key)))
 		}
@@ -814,7 +863,7 @@ func BarChart(data []BarDatum, options BarChartOptions) ui.Element {
 			return ""
 		}
 		d := data[i]
-		vis := visibleSeries()
+		vis := plot.Get().series
 		if len(vis) == 1 {
 			return fmt.Sprintf("%s · %s", d.Label, fmtBarVal(valueAt(d, vis[0].Key)))
 		}
@@ -865,7 +914,7 @@ func BarChart(data []BarDatum, options BarChartOptions) ui.Element {
 			Ticks: func(side chart.Side) []chart.Tick {
 				switch side {
 				case chart.Left:
-					return yScaleFor(visibleSeries()).Ticks(4)
+					return plot.Get().ticks
 				case chart.Bottom:
 					return xTicks
 				default:
@@ -908,111 +957,54 @@ func BarChart(data []BarDatum, options BarChartOptions) ui.Element {
 				),
 			})
 
+			// Exit transitions can still paint after the memo owner is disposed.
+			var model barPlot
 			area.Draw(func(p *ui.Painter, r ui.Rect) {
 				if r.W <= 0 || r.H <= 0 {
 					return
 				}
 				t := TokensOf(p.Theme())
-				vis := ui.Untrack(visibleSeries)
-				yScale := yScaleFor(vis)
-				chartDrawHorizontalGrid(p, r, yScale.Ticks(4), t)
-
+				chartDrawHorizontalGrid(p, r, model.ticks, t)
 				hi := hoverIdx.Peek()
-				if options.Stacked && len(vis) > 1 {
-					mat := make([][]float64, len(vis))
-					for sIdx, sr := range vis {
-						row := make([]float64, len(data))
-						for i, d := range data {
-							row[i] = finiteOr(valueAt(d, sr.Key), 0)
-						}
-						mat[sIdx] = row
+				k := len(model.series)
+				const gap = 3
+				for _, mark := range model.marks {
+					i, j, sp := mark.category, mark.series, mark.span
+					sr := model.series[j]
+					band := xBand.Band(i)
+					x := chart.X(r, band.Lo)
+					bw := max(2, chart.X(r, band.Hi)-x)
+					if !model.stacked {
+						bw = max(2, (bw-gap*float32(k-1))/float32(k))
+						x += float32(j) * (bw + gap)
 					}
-					stacked := chart.Stack(mat, chart.StackStandard)
-					for i := range data {
-						band := xBand.Band(i)
-						bx := chart.X(r, band.Lo)
-						bw := max(2, chart.X(r, band.Hi)-bx)
-						alpha := float32(1)
-						if hi >= 0 && hi != i {
-							alpha = .45
-						}
-						for sIdx, sr := range vis {
-							seg := stacked[sIdx][i]
-							if !isFinite(seg.Hi) || !isFinite(seg.Lo) || seg.Hi == seg.Lo {
-								continue
-							}
-							yTop := chart.Y(r, yScale.At(seg.Hi))
-							yBot := chart.Y(r, yScale.At(seg.Lo))
-							col := chartSeriesColor(sr.Color, seriesColorIdx[sr.Key], t).Alpha(alpha)
-							radii := [4]float32{}
-							if sIdx == len(vis)-1 {
-								rad := min(float32(4), bw/2)
-								radii = [4]float32{rad, rad, 0, 0}
-							}
-							p.FillRadii(ui.Rect{X: bx, Y: yTop, W: bw, H: max(1, yBot-yTop)}, radii, col)
-						}
+					alpha := float32(1)
+					if hi >= 0 && hi != i {
+						alpha = .45
 					}
-				} else {
-					k := max(1, len(vis))
-					subGap := float32(3)
-					for i, d := range data {
-						band := xBand.Band(i)
-						bx := chart.X(r, band.Lo)
-						bw := max(2, chart.X(r, band.Hi)-bx)
-						subW := max(2, (bw-subGap*float32(k-1))/float32(k))
-						alpha := float32(1)
-						if hi >= 0 && hi != i {
-							alpha = .45
-						}
-						for sIdx, sr := range vis {
-							v := valueAt(d, sr.Key)
-							if !isFinite(v) || v == 0 {
-								continue
-							}
-							sp := yScale.Span(0, v)
-							if !isFinite(float64(sp.Lo)) || !isFinite(float64(sp.Hi)) {
-								continue
-							}
-							yTop := chart.Y(r, max(sp.Lo, sp.Hi))
-							yBot := chart.Y(r, min(sp.Lo, sp.Hi))
-							sx := bx + float32(sIdx)*(subW+subGap)
-							col := chartSeriesColor(sr.Color, seriesColorIdx[sr.Key], t).Alpha(alpha)
-							rad := min(float32(4), subW/2)
-							radii := [4]float32{rad, rad, 0, 0}
-							if v < 0 {
-								radii = [4]float32{0, 0, rad, rad}
-							}
-							p.FillRadii(ui.Rect{X: sx, Y: yTop, W: subW, H: max(1, yBot-yTop)}, radii, col)
-						}
+					yTop := chart.Y(r, max(sp.Lo, sp.Hi))
+					yBot := chart.Y(r, min(sp.Lo, sp.Hi))
+					col := chartSeriesColor(sr.Color, seriesColorIdx[sr.Key], t).Alpha(alpha)
+					rad := min(float32(4), bw/2)
+					var radii [4]float32
+					if sp.Hi < sp.Lo {
+						radii = [4]float32{0, 0, rad, rad}
+					} else if !model.stacked || j == k-1 {
+						radii = [4]float32{rad, rad, 0, 0}
 					}
+					p.FillRadii(ui.Rect{X: x, Y: yTop, W: bw, H: max(1, yBot-yTop)}, radii, col)
 				}
-
-				if options.ShowAverage && len(vis) == 1 && len(data) > 0 {
-					sum := 0.0
-					cnt := 0
-					for _, d := range data {
-						if v := valueAt(d, vis[0].Key); isFinite(v) {
-							sum += v
-							cnt++
-						}
-					}
-					if cnt > 0 {
-						avg := sum / float64(cnt)
-						if isFinite(avg) {
-							if fy := yScale.At(avg); isFinite(float64(fy)) {
-								avgY := chart.Y(r, fy)
-								var avgPath ui.Path
-								avgPath.MoveTo(r.X, avgY).LineTo(r.X+r.W, avgY).Dash(0, 4, 4)
-								p.StrokePath(&avgPath, 1.2, t.TextMuted)
-							}
-						}
-					}
+				if isFinite(float64(model.average)) {
+					avgY := chart.Y(r, model.average)
+					var avgPath ui.Path
+					avgPath.MoveTo(r.X, avgY).LineTo(r.X+r.W, avgY).Dash(0, 4, 4)
+					p.StrokePath(&avgPath, 1.2, t.TextMuted)
 				}
 			})
 
 			ui.Effect(func() {
 				tokens()
-				hidden.Get()
+				model = plot.Get()
 				hoverIdx.Get()
 				area.Repaint()
 			})
@@ -1367,45 +1359,22 @@ func Sparkline(data []float64, options SparklineOptions) ui.Element {
 
 	hoverIdx := ui.NewSignal(-1)
 	n := len(data)
-	xs := make([]float32, n)
-	ys := make([]float32, n)
-	validMask := make([]bool, n)
-	lastValid := -1
-	validCount := 0
-	if n > 0 {
-		validVals := make([]float64, 0, n)
-		for i, v := range data {
-			if n == 1 {
-				xs[i] = 0.5
-			} else {
-				xs[i] = float32(i) / float32(n-1)
-			}
-			if isFinite(v) {
-				validMask[i] = true
-				validVals = append(validVals, v)
-				lastValid = i
-				validCount++
-			}
-		}
-		sc := safeLinearScale(validVals, false)
-		// For flat or narrow series, safeLinearScale widens hi == lo by 1; center flat curves cleanly.
-		if len(validVals) > 0 {
-			lo, hi := chart.Extent(validVals...)
-			if lo == hi && isFinite(lo) {
-				sc = chart.NewLinear(lo-1, hi+1)
-			} else if isFinite(lo) && isFinite(hi) && isFinite(hi-lo) {
-				sc = chart.NewLinear(lo, hi)
-			}
-		}
-		for i, v := range data {
-			if !validMask[i] {
-				ys[i] = 0.5
-				continue
-			}
-			// Keep vertical breathing room so end dot never clips.
-			ys[i] = 0.12 + sc.At(v)*0.76
+	xs := samplePositions(n)
+	lo, hi := math.Inf(1), math.Inf(-1)
+	for _, v := range data {
+		if isFinite(v) {
+			lo, hi = min(lo, v), max(hi, v)
 		}
 	}
+	scale := chart.NewLinear(lo, hi)
+	if lo > hi {
+		scale = chart.NewLinear(0, 1)
+	} else if !isFinite(hi - lo) {
+		scale = axisScale(lo, hi)
+	}
+	const inset = .12
+	trace := newChartTrace(xs, data, scale, inset)
+	trace.curve, trace.filled = chart.CurveMonotone, options.Area
 
 	fmtSparkVal := func(v float64) string {
 		if !isFinite(v) {
@@ -1447,7 +1416,7 @@ func Sparkline(data []float64, options SparklineOptions) ui.Element {
 	}
 
 	canvas.Draw(func(p *ui.Painter, r ui.Rect) {
-		if r.W <= 0 || r.H <= 0 || validCount == 0 {
+		if r.W <= 0 || r.H <= 0 || len(trace.xs) == 0 {
 			return
 		}
 		t := TokensOf(p.Theme())
@@ -1459,41 +1428,19 @@ func Sparkline(data []float64, options SparklineOptions) ui.Element {
 				col = t.Tones.Sky
 			}
 		}
-		fXs := make([]float32, 0, validCount)
-		fYs := make([]float32, 0, validCount)
-		for i := range data {
-			if validMask[i] && isFinite(float64(ys[i])) {
-				fXs = append(fXs, xs[i])
-				fYs = append(fYs, ys[i])
-			}
-		}
-		if len(fXs) == 0 {
-			return
-		}
-		if options.Area && len(fXs) > 1 {
-			areaPath := chart.Area(r, fXs, nil, fYs, chart.CurveMonotone)
-			p.FillPathGradient(areaPath, ui.LinearGradient{
-				From:  col.Alpha(.20),
-				To:    col.Alpha(0),
-				Angle: 180,
-			})
-		}
-		if len(fXs) > 1 {
-			linePath := chart.Line(r, fXs, fYs, chart.CurveMonotone)
-			linePath.Cap(ui.RoundCap).Join(ui.RoundJoin)
-			p.StrokePath(linePath, 2, col)
+		last := len(trace.xs) - 1
+		if last > 0 {
+			trace.draw(p, r, 2, col)
 		}
 
-		active := hoverIdx.Peek()
-		dotIdx := lastValid
-		if active >= 0 && active < n && validMask[active] {
-			dotIdx = active
-			xPos := chart.X(r, xs[dotIdx])
+		x, y := trace.xs[last], trace.ys[last]
+		if i := hoverIdx.Peek(); i >= 0 && i < n && isFinite(data[i]) {
+			x, y = xs[i], inset+scale.At(data[i])*(1-2*inset)
+			xPos := chart.X(r, x)
 			p.Line(xPos, r.Y, xPos, r.Y+r.H, 1, t.BorderStrong)
 		}
-		if dotIdx >= 0 && validMask[dotIdx] && isFinite(float64(ys[dotIdx])) {
-			dx := chart.X(r, xs[dotIdx])
-			dy := chart.Y(r, ys[dotIdx])
+		if isFinite(float64(y)) {
+			dx, dy := chart.X(r, x), chart.Y(r, y)
 			var ring, dot ui.Path
 			ring.Circle(dx, dy, 4.5)
 			dot.Circle(dx, dy, 2.8)

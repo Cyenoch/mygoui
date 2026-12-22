@@ -471,3 +471,136 @@ func TestChartsZeroLayoutShiftOnHover(t *testing.T) {
 			heatGridBefore.Bounds, heatGridAfter.Bounds, heatCardBefore.Bounds, heatCardAfter.Bounds)
 	}
 }
+
+func BenchmarkChartRepaint(b *testing.B) {
+	values := make([]float64, 20000)
+	points := make([]kit.LinePoint, len(values))
+	bars := make([]kit.BarDatum, 500)
+	for i := range values {
+		values[i] = math.Sin(float64(i) / 100)
+		points[i].Values = map[string]float64{"a": values[i]}
+	}
+	for i := range bars {
+		bars[i].Values = map[string]float64{"a": float64(i + 1), "b": 10}
+	}
+	for _, tc := range []struct {
+		name string
+		view func()
+	}{
+		{"Line", func() { kit.LineChart(points, []kit.LineSeries{{Key: "a"}}, kit.LineChartOptions{}) }},
+		{"Sparkline", func() { kit.Sparkline(values, kit.SparklineOptions{Area: true}) }},
+		{"Stacked", func() {
+			kit.BarChart(bars, kit.BarChartOptions{Stacked: true, Series: []kit.BarSeries{{Key: "a"}, {Key: "b"}}})
+		}},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			tt := ui.NewTesterWith(tc.view, 480, 320, ui.TesterOptions{ReduceMotion: true})
+			b.Cleanup(tt.Close)
+			tt.Frame()
+			for b.Loop() {
+				// Force a full repaint at a stable device scale.
+				tt.SetScale(1)
+			}
+		})
+	}
+}
+
+func TestDenseChartSelection(t *testing.T) {
+	const n = 10001
+	values := make([]float64, n)
+	values[1], values[2], values[3] = 17, 9, math.NaN()
+	points := make([]kit.LinePoint, n)
+	for i, v := range values {
+		points[i] = kit.LinePoint{Label: fmt.Sprint(i), Values: map[string]float64{"a": v}}
+	}
+	for _, name := range []string{"Line", "Sparkline"} {
+		t.Run(name, func(t *testing.T) {
+			hovered := -1
+			tt := ui.NewTesterWith(func() {
+				if name == "Line" {
+					kit.LineChart(points, []kit.LineSeries{{Key: "a", Label: "A"}}, kit.LineChartOptions{
+						Label: name, OnHover: func(i int) { hovered = i },
+					})
+				} else {
+					kit.Sparkline(values, kit.SparklineOptions{Label: name, Interactive: true, Area: true})
+				}
+			}, 380, 320, ui.TesterOptions{ReduceMotion: true})
+			checkRetained(t, tt)
+			tt.UseScreenReader()
+			if err := tt.Click(name); err != nil {
+				t.Fatal(err)
+			}
+			tt.Key(0, ui.KeyHome)
+			tt.Announcements()
+			for i, want := range []string{"17", "9", "—", "0"} {
+				tt.Key(0, ui.KeyRight)
+				if name == "Line" {
+					if hovered != i+1 {
+						t.Fatalf("selected %d, want %d", hovered, i+1)
+					}
+					want = fmt.Sprintf("%d: A %s", i+1, want)
+				}
+				if got := tt.Announcements(); !slices.Contains(got, want) {
+					t.Fatalf("point %d: got %v, want %q", i+1, got, want)
+				}
+			}
+		})
+	}
+}
+
+func TestDenseSparklineKeepsSingleSampleSpike(t *testing.T) {
+	render := func(peak float64) []byte {
+		values := make([]float64, 10001)
+		values[0], values[5003] = 1, peak
+		tt := ui.NewTesterWith(func() {
+			kit.Sparkline(values, kit.SparklineOptions{Width: 160, Height: 48})
+		}, 160, 48, ui.TesterOptions{ReduceMotion: true})
+		defer tt.Close()
+		tt.SetScale(2)
+		img := tt.Image()
+		// Both plots have the same domain. Only the spike reaches the upper
+		// half of the middle columns.
+		var pixels []byte
+		for y := 0; y < img.Rect.Dy()/2; y++ {
+			mid := img.Rect.Dx() / 2
+			pixels = append(pixels, img.Pix[img.PixOffset(mid-4, y):img.PixOffset(mid+4, y)]...)
+		}
+		return pixels
+	}
+	if slices.Equal(render(1), render(0)) {
+		t.Fatal("the dense sparkline lost its single-sample peak")
+	}
+}
+
+func TestStackedChartLegendRescales(t *testing.T) {
+	tt := ui.NewTesterWith(func() {
+		kit.BarChart([]kit.BarDatum{
+			{Label: "A", Values: map[string]float64{"a": 40, "b": 60}},
+			{Label: "B", Values: map[string]float64{"a": math.Inf(1), "b": 20}},
+		}, kit.BarChartOptions{Stacked: true, ShowAverage: true,
+			Series: []kit.BarSeries{{Key: "a", Label: "First"}, {Key: "b", Label: "Second"}},
+		})
+	}, 480, 320, ui.TesterOptions{ReduceMotion: true})
+	// Plot rebuilds the left axis when its tick labels change.
+	t.Cleanup(tt.Close)
+	for i, want := range []string{"100", "40", "100"} {
+		if i > 0 {
+			if err := tt.Click("Toggle Second"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if !slices.Contains(tt.Texts(), want) || (i == 1 && tt.HasText("100")) {
+			t.Fatalf("expected top tick %s, got %v", want, tt.Texts())
+		}
+		before := len(tt.Remakes())
+		tt.SetScale(2)
+		for _, remake := range tt.Remakes()[before:] {
+			if remake.Remade() {
+				t.Fatalf("repaint rebuilt the chart: %v", remake)
+			}
+		}
+	}
+	if got := tt.DisposedMemos(); len(got) > 0 {
+		t.Fatalf("disposed chart reads: %v", got)
+	}
+}
