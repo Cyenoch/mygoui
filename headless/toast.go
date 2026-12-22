@@ -20,15 +20,21 @@ type ToastDeckOptions struct {
 	VisibleCount int
 	Peek, Gap    float32
 	HoverGrace   time.Duration
+	// Motion overrides the default row transition. Refreshing an unchanged
+	// notification keeps the row in place and preserves its exit motion.
+	Motion *Motion
 }
 
 // ToastDeckItem exposes a card's reactive place and its native toast controls.
 type ToastDeckItem struct {
 	ToastParts
-	depth   *ui.Signal[int]
-	focus   ui.Element
-	hovered bool
-	deck    *toastDeck
+	depth        *ui.Signal[int]
+	focus        ui.Element
+	closeButton  ui.Element
+	actionButton ui.Element
+	hovered      bool
+	match        *string
+	deck         *toastDeck
 }
 
 // Depth is zero for the newest card.
@@ -58,17 +64,19 @@ func (item *ToastDeckItem) SwipeDismiss(surface ui.Element, direction SwipeDirec
 
 // CloseButton closes the notification and hands off focus immediately.
 func (item *ToastDeckItem) CloseButton() ui.Element {
-	return item.ToastParts.CloseButton().OnClick(item.Dismiss)
+	item.closeButton = item.ToastParts.CloseButton().OnClick(item.Dismiss)
+	return item.closeButton
 }
 
 // ActionButton dismisses the card before invoking its action.
 func (item *ToastDeckItem) ActionButton() ui.Element {
-	return item.ToastParts.ActionButton().OnClick(func() {
+	item.actionButton = item.ToastParts.ActionButton().OnClick(func() {
 		item.Dismiss()
 		if item.OnAction != nil {
 			item.OnAction()
 		}
 	})
+	return item.actionButton
 }
 
 type toastDeck struct {
@@ -76,6 +84,8 @@ type toastDeck struct {
 	opts       ToastDeckOptions
 	view       ui.Element
 	items      []*ToastDeckItem
+	incoming   bool
+	mounted    []*ToastDeckItem
 	expanded   *ui.Memo[bool]
 	hover      *ui.Signal[bool]
 	cancel     func()
@@ -113,19 +123,51 @@ func ToastDeck(opts ToastDeckOptions, viewport func(ui.Element), render func(*To
 		})
 	}, func(parts ToastParts) {
 		item := &ToastDeckItem{ToastParts: parts, depth: ui.NewSignal(0).OwnedWrite(), deck: d}
-		d.add(item)
-		// For keeps an outgoing row alive through its exit. Only the front card
-		// can hand off early. Check the depth used for this frame, before sorting
-		// newly mounted rows, so a capped row cannot be mistaken for an exit.
+		// For invokes new builders in queue order. A complete replacement
+		// therefore has a known order even before the first layout.
+		d.mounted = append(d.mounted, item)
+		restoreFocus := d.add(item)
+		promoted := false
+		if len(d.mounted) == nativeToastLimit {
+			promoted = item.depth.Peek() != 0
+			d.items = d.mounted
+			d.reindex()
+		}
+		motion := ToastMotion()
+		if opts.Motion != nil {
+			motion = *opts.Motion
+		}
+		// A tucked match has only the peek height. Never fly that rectangle
+		// over the foreground when a batch moves it into the front slot.
+		if promoted {
+			motion.Enter = restPose
+		}
+		if motion.Transition.Match == nil {
+			if promoted || item.match == nil {
+				// Start a new match history on promotion so the next refresh
+				// continues from this full-height frame.
+				item.match = new(parts.ID)
+			}
+			motion.Transition.Match = item.match
+			motion.Transition.Fly = !d.incoming || item.depth.Peek() == 0
+			motion.Transition.Pose = true
+		}
+		motion.Apply(parts.Root)
+		// MyGo keeps a departing For row through its exit and can revive it
+		// if the same queue entry returns. Track both edges of that lifetime.
 		visible := parts.Root.InView(ui.InViewOptions{})
 		ui.Watch(visible.Get, func(on, was bool) {
-			if !was || on || item.depth.Peek() != 0 {
+			if on {
+				if !slices.Contains(d.items, item) {
+					d.add(item)
+				}
 				return
 			}
-			size := d.window.Size().Peek()
-			window := ui.Rect{W: size.Width, H: size.Height}
-			if !parts.Root.Bounds().Intersect(window).Empty() {
-				d.remove(item)
+			if was {
+				size := d.window.Size().Peek()
+				if !parts.Root.Bounds().Intersect(ui.Rect{W: size.Width, H: size.Height}).Empty() {
+					d.remove(item)
+				}
 			}
 		})
 
@@ -134,7 +176,8 @@ func ToastDeck(opts ToastDeckOptions, viewport func(ui.Element), render func(*To
 			depth := item.Depth()
 			base := s.ZIndex(opts.VisibleCount - depth)
 			if depth >= opts.VisibleCount {
-				return s.Of(s.Height(opts.Peek), s.Invisible(true))
+				// InView must still observe the row leaving the native queue.
+				return s.Of(s.Height(opts.Peek), s.Opacity(0))
 			}
 			if item.Tucked() {
 				return s.Of(base, s.Height(opts.Peek))
@@ -162,6 +205,9 @@ func ToastDeck(opts ToastDeckOptions, viewport func(ui.Element), render func(*To
 			return false
 		})
 		ui.Column().Style(s.Width(s.Fill), s.When(item.Tucked, s.Height(s.Fill))).Hidden(hidden).Children(func() { render(item) })
+		if restoreFocus != nil {
+			restoreFocus.Focus()
+		}
 		if drag := item.Swiping(); drag != nil {
 			ui.Watch(drag.Get, func(_, _ bool) { d.updateHover() })
 		}
@@ -218,26 +264,39 @@ func (d *toastDeck) inGap(_, y float32, _ ui.Rect) bool {
 	return false
 }
 
-func (d *toastDeck) add(item *ToastDeckItem) {
+// add returns the matching control to focus once the replacement is built.
+func (d *toastDeck) add(item *ToastDeckItem) *ui.Element {
 	d.dirty = true
 	for i, old := range d.items {
 		if old.ID == item.ID {
+			// Match carries the last painted pose into the replacement. The
+			// old row must not paint a second copy during its exit.
+			var focused *ui.Element
+			switch {
+			case old.closeButton.FocusWithin():
+				focused = &item.closeButton
+			case old.actionButton.FocusWithin():
+				focused = &item.actionButton
+			case old.focus.FocusWithin():
+				focused = &item.focus
+			}
+			old.Root.Hidden(true)
+			item.match = old.match
 			d.items[i] = item
 			d.updateHover()
 			item.depth.Set(old.depth.Peek())
-			return
+			return focused
 		}
 	}
-	// MyGo shows three rows. A fourth builder may be an older row returning
-	// from the queue while its predecessor is still painting an exit. Keep
-	// the current front in place until native layout establishes the order.
-	if len(d.items) >= nativeToastLimit {
-		item.depth.Set(len(d.items))
-		d.items = slices.Insert(d.items, 0, item)
-		return
-	}
+	// Native For builds new rows before retiring the ones they displace.
+	// Measure an incoming row at its natural height. Until layout identifies
+	// a prepend vs an append, keep the existing front card at full height.
 	d.items = append(d.items, item)
-	d.reindex()
+	d.incoming = true
+	if len(d.items) <= nativeToastLimit && len(d.mounted) == len(d.items) {
+		d.reindex()
+	}
+	return nil
 }
 
 // MyGo mounts a revealed queued row after retained siblings, then places
@@ -247,6 +306,8 @@ func (d *toastDeck) syncRows() {
 		return
 	}
 	d.dirty = false
+	d.incoming = false
+	d.mounted = nil
 	slices.SortStableFunc(d.items, func(a, b *ToastDeckItem) int {
 		order := cmp.Compare(a.Root.LayoutBounds().Y, b.Root.LayoutBounds().Y)
 		if d.opts.Top {
@@ -271,7 +332,10 @@ func (d *toastDeck) remove(item *ToastDeckItem) {
 	focused := item.Root.FocusWithin()
 	d.items = slices.Delete(d.items, i, i+1)
 	d.dirty = true
-	d.reindex()
+	// When rows arrive and leave together, layout must resolve native order first.
+	if !d.incoming {
+		d.reindex()
+	}
 	d.updateHover()
 	if focused {
 		d.focusNewest()

@@ -339,3 +339,35 @@ func fillStyle() s.Attr {
 		s.Left(0), s.Top(0), s.Right(0), s.Bottom(0),
 	)
 }
+
+// A closed MyGo layer is no longer eligible for Transition.Match. Carry
+// the last painted geometry and the preset's fade into its replacement.
+type overlayExit struct {
+	el     ui.Element
+	closed time.Time
+	alpha  float32
+}
+
+func (x *overlayExit) enter(el ui.Element, tr ui.Transition) s.Attr {
+	c := ui.Current()
+	start := c.Now()
+	var from float32
+	var enter s.Attr
+	if x.el.Valid() {
+		elapsed := start.Sub(x.closed)
+		from = x.alpha * (1 - tr.ExitEase(min(1, float32(elapsed)/float32(tr.ExitDuration))))
+		box, shown := x.el.LayoutBounds(), x.el.Bounds()
+		if box.W > 0 && box.H > 0 {
+			dx, dy := shown.Center().X-box.Center().X, shown.Center().Y-box.Center().Y
+			enter = s.Enter(restPose, s.Opacity(from), s.Scale(shown.W/box.W), s.Translate(dx, dy))
+		}
+		x.el.Hidden(true)
+	}
+	ui.OnCleanup(func() {
+		now := c.Now()
+		elapsed := now.Sub(start)
+		alpha := from + (1-from)*tr.Animation.Ease(min(1, float32(elapsed)/float32(tr.Animation.Duration)))
+		*x = overlayExit{el: el, closed: now, alpha: alpha}
+	})
+	return enter
+}

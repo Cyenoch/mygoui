@@ -51,8 +51,8 @@ func renameDialog(open *ui.Signal[bool]) {
 }
 ```
 
-- On your own elements, pass `motion.Attr()` to `Style`. Use `ControlMotion` for a track, `PositionMotion` for a moving thumb, `IndicatorMotion` for a check mark inside `ui.Show` and `ProgressMotion` for a fill.
-- Choose `FadeMotion`, `PopupMotion`, `DialogMotion`, `DrawerMotion(direction)`, `DisclosureMotion`, `TooltipMotion` or `ToastMotion` for entry and exit. `ui.Show` retires the outgoing subtree from input and accessibility while it paints the exit. Retained tab panels, avatar fallbacks and password indicators use `Hidden` to release space immediately and fade back in. Use `ContentTransition` for text or icon replacements.
+- On your own elements, pass `motion.Attr()` to `Style`. Use `ControlMotion` for a track, `PositionMotion` for a moving thumb, `IndicatorMotion` for a check mark inside `headless.Show` and `ProgressMotion` for a fill.
+- Choose `FadeMotion`, `PopupMotion`, `DialogMotion`, `DrawerMotion(direction)`, `DisclosureMotion`, `TooltipMotion` or `ToastMotion` for entry and exit. `headless.Show` resumes a keyed subtree if visibility reverses during exit. MyGo retires the outgoing subtree from input and accessibility while it paints the exit. Retained tab panels, avatar fallbacks and password indicators use `Hidden` to release space immediately and fade back in. Use `ContentTransition` for text or icon replacements.
 - MyGo retires direct children of attached layers individually. Give a content column `headless.FadeMotion().Attr()` to keep its text and controls together through dismissal. For non-modal dialogs and drawers or those with Escape disabled, the backdrop controls the whole exit. See the [Popover example](../internal/gallery/headlessexamples/popover.go).
 - Set `el.Style(ui.Animate(nil))` to disable transitions on that element and repeat for independently animated children. `BaseStyle` replaces the entire widget base, including layout. Reserve it for skins that supply their own defaults.
 - `SlidingIndicator` gives your draw callback the current selection rectangle. `AnimatedNumber` interpolates a reactive float64 for text or custom drawing. Use the original value for business logic and accessibility. `Element.Transitioning()` reports motion after each presented frame.
@@ -61,7 +61,7 @@ func renameDialog(open *ui.Signal[bool]) {
 
 Set `ScrollAreaOptions.Fade` to `headless.ScrollFade{Size: 28}` to soften edges with more content. The depth follows the remaining distance and is capped at half the viewport. Supply `Background` for an opaque surface or leave it nil to fade the content itself. For a list or grid use `headless.FadeScrollEdges(element, state, ui.Vertical, fade)`. Pass the existing tracked scroll state or nil for private tracking.
 
-Install one `ToastViewport` per window for a custom layout or `ToastDeck` for an edge-anchored stack. MyGo displays the newest three notifications. Use a stable ID to update an existing notification and distinct IDs for independent messages. UIArc supplies the card face, spacing and swipe policy.
+Install one `ToastViewport` per window for a custom layout or `ToastDeck` for an edge-anchored stack. MyGo displays the newest three notifications. Use a stable ID to refresh the timeout of an unchanged notification in place. Give independent messages distinct IDs. Set `ToastDeckOptions.Motion` to customize entry, movement and exit. UIArc supplies the card face, spacing and swipe policy.
 
 ## Shared selection
 

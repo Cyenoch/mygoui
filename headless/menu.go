@@ -22,7 +22,7 @@ type MenuParts struct {
 	Trigger ui.Element
 
 	base             *ui.MenuParts
-	panelMotion      style.Attr
+	panelMotion      Motion
 	parent           *MenuParts
 	closeParentOnEsc bool
 
@@ -57,7 +57,7 @@ func MenuOn(trigger interface {
 func ContextMenu(target ui.Element, open *ui.Signal[bool], opts ...MenuOptions) *MenuParts {
 	m := newMenuParts(ui.ContextMenuBase(target, open), nil, menuOpts(opts))
 	// Keep pointer targets fixed while the context menu appears.
-	m.panelMotion = fadeMotion
+	m.panelMotion = FadeMotion()
 	return m
 }
 
@@ -75,7 +75,7 @@ func newMenuParts(base *ui.MenuParts, parent *MenuParts, o MenuOptions) *MenuPar
 	return &MenuParts{
 		Trigger:          base.Trigger,
 		base:             base,
-		panelMotion:      popupMotion,
+		panelMotion:      PopupMotion(),
 		parent:           parent,
 		closeParentOnEsc: o.CloseParentOnEsc,
 	}
@@ -115,8 +115,7 @@ func (m *MenuParts) Popup(fn func(panel ui.Element), place ...ui.Placement) {
 	if m == nil || m.base == nil {
 		return
 	}
-	m.base.Popup(func(panel ui.Element) {
-		panel.BaseStyle(m.panelMotion)
+	m.base.Popup(attachedMotion(m.panelMotion, func(panel ui.Element) {
 		if m.Trigger.Valid() {
 			if rightToLeft(m.Trigger) {
 				panel.Direction(ui.RightToLeft)
@@ -141,7 +140,7 @@ func (m *MenuParts) Popup(fn func(panel ui.Element), place ...ui.Placement) {
 			focusMenuOnMount(panel, m.candidates)
 			m.candidates = nil
 		}
-	}, place...)
+	}), place...)
 }
 
 func (m *MenuParts) wireItem(el ui.Element, isSubTrigger bool) ui.Element {

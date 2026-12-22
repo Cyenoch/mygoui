@@ -17,40 +17,35 @@ func CheckboxGroup() {
 	}))
 	group := headless.CheckboxGroup(model, "Backup")
 	group.Root.Style(s.AlignSelf(s.Start)).Children(func() {
-		option := func(el ui.Element, label string, mark func() string) {
-			checked := func() bool { return mark() != "" }
+		markStyle := s.Of(s.Attach(s.AnchorCenter, s.AnchorCenter), s.TextColor(s.Palette.AccentText), s.FontWeight(s.Semibold))
+		option := func(el ui.Element, label string, checked func() bool, indicator func()) {
 			el.Style(s.Align(s.Center), s.Gap(9), s.Padding(7, 9),
 				s.Radius(8), s.Hover(s.Background(s.Palette.SurfaceHover))).Children(func() {
 				ui.Box().Style(headless.ControlMotion().Attr(), s.Size(18), s.Radius(5), s.Align(s.Center), s.Justify(s.Center),
 					s.BorderWidth(1), s.BorderColor(s.Palette.TextMuted),
-					s.When(checked, s.Background(s.Palette.Accent), s.BorderColor(s.Palette.Accent))).Children(func() {
-					ui.DynamicOn(mark, func(symbol string) {
-						if symbol != "" {
-							ui.Text(symbol).AccessHidden(true).Style(headless.IndicatorMotion().Attr(),
-								s.TextColor(s.Palette.AccentText), s.FontWeight(s.Semibold))
-						}
-					})
-				})
+					s.When(checked, s.Background(s.Palette.Accent), s.BorderColor(s.Palette.Accent))).Children(indicator)
 				ui.Text(label)
 			})
 		}
-		option(group.Parent("All files"), "All files", func() string {
-			switch model.CheckState() {
-			case selection.Checked:
-				return "✓"
-			case selection.Indeterminate:
-				return "−"
-			default:
-				return ""
-			}
+		option(group.Parent("All files"), "All files", func() bool { return model.CheckState() != selection.Unchecked }, func() {
+			motion := headless.IndicatorMotion()
+			motion.Transition.AfterExits = true
+			ui.DynamicOn(model.CheckState, func(state selection.CheckState) {
+				switch state {
+				case selection.Checked:
+					ui.Text("✓").AccessHidden(true).Style(markStyle, motion.Attr())
+				case selection.Indeterminate:
+					ui.Text("−").AccessHidden(true).Style(markStyle, motion.Attr())
+				}
+			})
 		})
 		ui.Column().Style(s.PaddingLeft(18)).Children(func() {
 			for _, file := range files {
-				option(group.Item(file, file), file, func() string {
-					if model.IsSelected(file) {
-						return "✓"
-					}
-					return ""
+				checked := func() bool { return model.IsSelected(file) }
+				option(group.Item(file, file), file, checked, func() {
+					headless.Show(checked, func() {
+						ui.Text("✓").AccessHidden(true).Style(markStyle, headless.IndicatorMotion().Attr())
+					})
 				})
 			}
 		})

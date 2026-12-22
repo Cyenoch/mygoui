@@ -14,7 +14,7 @@ func Toolbar() {
 		bar.Root.Style(s.AlignSelf(s.Start), s.Gap(4), s.Padding(4), s.Radius(12),
 			s.Background(s.Palette.SurfaceHover)).Children(func() {
 			button := s.Of(s.Padding(7, 12), s.Radius(8), s.Hover(s.Background(s.Palette.SurfacePressed)),
-				s.Checked(s.Background(s.Palette.Accent), s.TextColor(s.Palette.AccentText)))
+				s.Checked(s.Background(s.Palette.Accent.Alpha(.22))))
 			bar.Toggle(bold, "Bold").Style(button).Children(func() { ui.Text("Bold") })
 			bar.Toggle(italic, "Italic").Style(button).Children(func() { ui.Text("Italic") })
 			bar.Button("Clear", func() {

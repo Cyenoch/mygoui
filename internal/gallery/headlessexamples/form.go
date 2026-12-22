@@ -30,7 +30,7 @@ func Form() {
 			s.FocusVisible(s.BorderWidth(2), s.BorderColor(s.Palette.Accent)),
 			s.Align(s.Center), s.Justify(s.Center),
 		).Children(func() { ui.Text("Check email") })
-		ui.Show(func() bool { return model.Phase() == form.FormSubmitted }, func() {
+		headless.Show(func() bool { return model.Phase() == form.FormSubmitted }, func() {
 			ui.Text("Valid email format").Role(ui.RoleStatus).Style(headless.FadeMotion().Attr(), s.FontSize(13))
 		})
 	})

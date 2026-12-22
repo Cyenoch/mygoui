@@ -14,7 +14,7 @@ func Checkbox() {
 		ui.Box().Style(headless.ControlMotion().Attr(), s.Size(18), s.Radius(5), s.Align(s.Center), s.Justify(s.Center),
 			s.BorderWidth(1), s.BorderColor(s.Palette.TextMuted),
 			s.When(checked, s.Background(s.Palette.Accent), s.BorderColor(s.Palette.Accent))).Children(func() {
-			ui.Show(checked, func() {
+			headless.Show(checked.Get, func() {
 				ui.Text("✓").AccessHidden(true).Style(headless.IndicatorMotion().Attr(),
 					s.TextColor(s.Palette.AccentText), s.FontWeight(s.Semibold))
 			})

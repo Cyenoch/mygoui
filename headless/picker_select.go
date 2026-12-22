@@ -145,15 +145,14 @@ func (sp *SelectParts[T]) Popup(fn func(panel ui.Element), place ...ui.Placement
 	if len(place) == 0 || !place[0].MatchWidth {
 		triggerSize = sp.Trigger.Size()
 	}
-	sp.base.Popup(func(panel ui.Element) {
-		panel.BaseStyle(popupMotion)
+	sp.base.Popup(attachedMotion(PopupMotion(), func(panel ui.Element) {
 		// BaseStyle replaces SelectBase's minimum width. MatchWidth already
 		// follows the anchor, otherwise let wider content determine the width.
 		if triggerSize != nil {
 			panel.Style(s.MinWidth(func() float32 { return triggerSize.Get().Width }))
 		}
 		fn(panel)
-	}, place...)
+	}), place...)
 }
 
 // Group creates a labeled option group container inside Popup.
@@ -184,7 +183,7 @@ func (sp *SelectParts[T]) Item(value T, label string) ui.Element {
 // ItemIndicator renders fn only while value is selected.
 // Apply IndicatorMotion().Attr() to the mark inside fn to animate it in place.
 func (sp *SelectParts[T]) ItemIndicator(value T, fn func()) {
-	ui.Show(func() bool { return sp.IsSelected(value) }, fn)
+	Show(func() bool { return sp.IsSelected(value) }, fn)
 }
 
 // IsSelected reports reactively whether value is currently selected.

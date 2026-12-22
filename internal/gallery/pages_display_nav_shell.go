@@ -358,9 +358,14 @@ kit.KbdSubtle(ui.KeyShortcut{Mods: ui.Cmd, Key: ui.KeyK}, kit.Override{})`,
 			Keywords: "toast notification snackbar deck stack",
 			Code: `kit.ToastStack(kit.ToastOptions{Position: kit.ToastBottomRight})
 window := ui.Current()
-window.AddToast(ui.Toast{Title: "Changes saved", Type: "success"})
-window.AddToast(ui.Toast{Title: "Sync paused", Description: "Waiting for a connection.", Type: "warning"})
-window.AddToast(ui.Toast{Title: "Link copied", Type: "info"})`,
+for _, message := range []ui.Toast{
+	{ID: "changes-saved", Title: "Changes saved", Type: "success"},
+	{ID: "sync-paused", Title: "Sync paused", Description: "Waiting for a connection.", Type: "warning"},
+	{ID: "link-copied", Title: "Link copied", Type: "info"},
+} {
+	window.CloseToast(message.ID)
+	window.AddToast(message)
+}`,
 			WhenToUse: []string{
 				"Deliver non-blocking confirmations and undoable action feedback.",
 			},
@@ -375,9 +380,14 @@ window.AddToast(ui.Toast{Title: "Link copied", Type: "info"})`,
 				demoRow(func() {
 					kit.Button("Show stack", kit.ButtonOptions{Variant: kit.Primary}).OnClick(func() {
 						window := ui.Current()
-						window.AddToast(ui.Toast{Title: "Changes saved", Type: "success"})
-						window.AddToast(ui.Toast{Title: "Sync paused", Description: "Waiting for a connection.", Type: "warning"})
-						window.AddToast(ui.Toast{Title: "Link copied", Type: "info"})
+						for _, message := range []ui.Toast{
+							{ID: "changes-saved", Title: "Changes saved", Type: "success"},
+							{ID: "sync-paused", Title: "Sync paused", Description: "Waiting for a connection.", Type: "warning"},
+							{ID: "link-copied", Title: "Link copied", Type: "info"},
+						} {
+							window.CloseToast(message.ID)
+							window.AddToast(message)
+						}
 					})
 					kit.Button("Show success toast", kit.ButtonOptions{Variant: kit.Secondary}).OnClick(func() {
 						n++

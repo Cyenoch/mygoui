@@ -121,8 +121,8 @@ kit.Button(func() string {
 		},
 		Motion: []string{
 			"Pressing scales to 0.97 on a snappy spring; icon-only buttons scale slightly deeper to 0.95.",
-			"Dynamic labels (func() string or *ui.Signal[string]) cross-morph glyphs while button width springs cleanly to fit.",
-			"Under ReduceMotion, press scaling is disabled and label swaps fade cleanly without layout displacement.",
+			"Longer labels grow from the previous label width as the button expands.",
+			"ReduceMotion applies the new label and width immediately and disables press scaling.",
 		},
 		Responsive: []string{
 			"Sizes cleanly to its intrinsic content (Width(s.Fit)) so it centers inside Align(Center) columns/rows without forced full-width stretch.",
@@ -134,7 +134,7 @@ kit.Button(func() string {
 		},
 		AINotes: []string{
 			"Default choice for any single action. Use ActionButton for async mutations and ConfirmMorph for inline destructive confirmation.",
-			"Pass a reactive func() string or *ui.Signal[string] as label to get smooth width and text morphing automatically.",
+			"Pass a reactive func() string or *ui.Signal[string] as label to get automatic width transitions.",
 			"Prefer ButtonOptions.Override.Leading/Trailing for icons rather than wrapping Button in an outer container.",
 		},
 		Related: []string{"ActionButton", "CopyButton", "ConfirmMorph", "ButtonGroup"},
@@ -158,7 +158,7 @@ kit.Button(func() string {
 			"Prevents duplicate re-entry clicks while an in-flight goroutine is still active.",
 		},
 		Motion: []string{
-			"Morphs label glyphs and animates width smoothly with Spring.Snappy while swapping Spinner and status icons.",
+			"The label and button grow together on Spring.Snappy as the status icon changes.",
 			"Respects ReduceMotion for press scale, spinner fallback, and width changes.",
 		},
 		Responsive: []string{
@@ -948,7 +948,7 @@ kit.TabsUnderline(tab, kit.Choices{
 			"Glyph morphing runs inside MyGo's paint-time content motion track without recreating elements.",
 		},
 		AINotes: []string{
-			"Note that kit.Button already wires text morphing automatically when passed a func() string or *ui.Signal[string].",
+			"Use a reactive kit.Button label for actions that change width.",
 		},
 		Related: []string{"TextReveal", "SlotText", "Button"},
 	},

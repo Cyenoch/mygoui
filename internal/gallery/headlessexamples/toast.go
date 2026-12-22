@@ -9,9 +9,14 @@ import (
 func Toast() {
 	ui.Button("Show stack").OnClick(func() {
 		window := ui.Current()
-		window.AddToast(ui.Toast{Title: "Draft saved"})
-		window.AddToast(ui.Toast{Title: "Sync paused", Description: "Waiting for a connection."})
-		window.AddToast(ui.Toast{Title: "Link copied"})
+		for _, message := range []ui.Toast{
+			{ID: "draft-saved", Title: "Draft saved"},
+			{ID: "sync-paused", Title: "Sync paused", Description: "Waiting for a connection."},
+			{ID: "link-copied", Title: "Link copied"},
+		} {
+			window.CloseToast(message.ID)
+			window.AddToast(message)
+		}
 	})
 }
 

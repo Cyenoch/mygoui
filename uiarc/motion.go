@@ -3,6 +3,7 @@ package uiarc
 import (
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -42,3 +43,36 @@ func spring(period time.Duration) ui.Animation {
 }
 
 func MotionTokens() Motion { return defaults }
+
+// Scale the incoming label from the space its predecessor actually occupied.
+func movingLabel(value func() string) ui.Element {
+	text := ui.Text(value).BaseStyle(s.NoWrap(true), s.MaxLines(1), s.NoShrink(true))
+	return fitLabel(text, value, defaults.Spring.Snappy)
+}
+
+func fitLabel(text ui.Element, value func() string, anim ui.Animation) ui.Element {
+	scale := ui.NewAnimated(1, anim)
+	ui.Watch(value, func(_, _ string) {
+		previous := text.Bounds().W
+		if previous <= 0 {
+			return
+		}
+		width, _ := text.MeasureWithin(1e30, 1e30)
+		if width > 0 {
+			scale.Jump(min(1, previous/width))
+			scale.Stop()
+			scale.Set(1)
+		}
+	})
+	return text.Style(inlineOrigin(), ui.LivePose(ui.AnimatedPose{Scale: scale}))
+}
+
+func inlineOrigin() s.Attr {
+	window := ui.Current()
+	return s.Dynamic(func() s.Attr {
+		if window.Direction() == ui.RightToLeft {
+			return s.Origin(1, .5)
+		}
+		return s.Origin(0, .5)
+	})
+}

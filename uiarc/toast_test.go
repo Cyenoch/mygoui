@@ -562,6 +562,76 @@ func TestToastFrontHandoff(t *testing.T) {
 	}
 }
 
+func TestToastRefreshKeepsKeyboardFocus(t *testing.T) {
+	var window *ui.Context
+	tt := ui.NewTester(func() {
+		window = ui.Current()
+		kit.ToastStack(kit.ToastOptions{})
+	}, 500, 300)
+	checkRetained(t, tt)
+	invoked := false
+	message := ui.Toast{ID: "archive", Title: "Archived", Action: "Undo", OnAction: func() { invoked = true }, Timeout: time.Second}
+	window.AddToast(message)
+	tt.Frame()
+	tt.Key(0, ui.KeyF6)
+	if !tt.Focused("Undo") {
+		t.Fatal("missing initial focus")
+	}
+	window.AddToast(message)
+	tt.Frame()
+	tt.Advance(2 * time.Second)
+	if !tt.Focused("Undo") {
+		t.Fatal("refresh lost focus or restarted expiry while focused")
+	}
+	tt.Key(0, ui.KeyTab)
+	if !tt.Focused("Dismiss") {
+		t.Fatal("Tab did not reach Dismiss")
+	}
+	window.AddToast(message)
+	tt.Frame()
+	if !tt.Focused("Dismiss") {
+		t.Fatal("refresh moved focus off Dismiss")
+	}
+	tt.Key(0, ui.KeyEnter)
+	if invoked || tt.HasExactText("Archived") {
+		t.Fatal("Enter did not dismiss without invoking Undo")
+	}
+}
+
+func TestToastBurstFrames(t *testing.T) {
+	for _, count := range []int{1, 2, 3} {
+		var window *ui.Context
+		tt := ui.NewTester(func() {
+			window = ui.Current()
+			kit.ToastStack(kit.ToastOptions{VisibleCount: count})
+		}, 600, 480)
+		checkRetained(t, tt)
+		var titles []string
+		for batch, size := range []int{3, 1, 2, 3} {
+			for i := range size {
+				title := fmt.Sprintf("Batch %d item %d", batch, i)
+				titles = append(titles, title)
+				window.AddToast(ui.Toast{Title: title, Timeout: -1})
+			}
+			for frame := range 6 {
+				tt.Frame()
+				for i, title := range titles {
+					node, ok := tt.AccessByRole(ui.RoleStatus, title)
+					if ok != (i >= len(titles)-count) {
+						t.Fatalf("limit %d frame %d: %s visible = %v", count, frame, title, ok)
+					}
+					if i == len(titles)-1 && node.Bounds.H < 40 {
+						t.Fatalf("frame %d: front %s collapsed to %v", frame, title, node.Bounds)
+					}
+				}
+			}
+			if batch == 0 {
+				tt.Advance(time.Second)
+			}
+		}
+	}
+}
+
 func TestToastProgrammaticQueueChanges(t *testing.T) {
 	for _, position := range []kit.ToastPosition{kit.ToastTopCenter, kit.ToastBottomRight} {
 		for _, count := range []int{1, 2, 3} {

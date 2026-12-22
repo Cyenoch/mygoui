@@ -345,8 +345,7 @@ func ActionButton(label string, action func(context.Context) error, options Acti
 	}
 	if override.Content.Render == nil {
 		override.Content.Render = func() ui.Element {
-			return ui.Text(displayText).BaseStyle(s.NoWrap(true), s.MaxLines(1)).
-				ContentTransition(ui.ContentTransition{Morph: true, Animation: defaults.Spring.Morph})
+			return movingLabel(displayText.Get)
 		}
 	}
 
@@ -681,6 +680,18 @@ func ConfirmMorph(label string, onConfirm func(context.Context) error, options C
 	}
 
 	innerBtnH := max(pillH-8, 26)
+	// Start wider states at the current pill width and grow with its spring.
+	fit := func(el ui.Element) {
+		available := pill.LayoutBounds().W - 2
+		if available <= 0 {
+			return
+		}
+		width, _ := el.MeasureWithin(1e30, 1e30)
+		if width > available {
+			el.Style(s.NoShrink(true), inlineOrigin(), s.Enter(s.Scale(available/width)),
+				ui.Animate(&ui.Transition{Animation: defaults.Spring.Morph, Pose: true}))
+		}
+	}
 	pill.Children(func() {
 		ui.Show(func() bool { return phase.Get() == ConfirmIdle }, func() {
 			btn := headless.Button(label).Ref(&triggerBtn).
@@ -715,10 +726,12 @@ func ConfirmMorph(label string, onConfirm func(context.Context) error, options C
 				}
 				ui.Text(label).BaseStyle(s.NoWrap(true))
 			})
+			fit(btn)
 		})
 
 		ui.Show(func() bool { return phase.Get() == ConfirmConfirming }, func() {
-			ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Padding(0, 4), s.Gap(4)).Children(func() {
+			row := ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Padding(0, 4), s.Gap(4))
+			row.Children(func() {
 				if options.Prompt != "" {
 					ui.Text(options.Prompt).BaseStyle(
 						s.Padding(0, 6, 0, 10), s.FontSize(TypeScale.SM), s.FontWeight(TypeScale.LabelWeight), s.NoWrap(true),
@@ -754,28 +767,31 @@ func ConfirmMorph(label string, onConfirm func(context.Context) error, options C
 					OnClick(runConfirm).
 					Children(func() { ui.Text(confirmLabel).BaseStyle(s.NoWrap(true)) })
 			})
+			fit(row)
 		})
 
 		ui.Show(func() bool { return phase.Get() == ConfirmPending }, func() {
-			ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Padding(0, 14, 0, 12), s.Gap(8)).Children(func() {
+			row := ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Padding(0, 14, 0, 12), s.Gap(8)).Children(func() {
 				SpinnerWith(Small, "", s.TextColor(func() s.Color { return tokens().TextSecondary }))
 				ui.Text(pendingLabel).BaseStyle(s.FontSize(TypeScale.SM), s.FontWeight(TypeScale.LabelWeight), s.NoWrap(true)).
 					Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
 			})
+			fit(row)
 		})
 
 		ui.Show(func() bool { return phase.Get() == ConfirmDone }, func() {
-			ui.Row().Ref(&doneBox).Focusable().FocusRing(false).
+			row := ui.Row().Ref(&doneBox).Focusable().FocusRing(false).
 				BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Padding(0, 14, 0, 12), s.Gap(7)).Children(func() {
 				ui.Icon(lucide.Check()).BaseStyle(s.Size(15), s.NoShrink(true)).
 					Style(s.TextColor(func() s.Color { return tokens().Success })).AccessHidden(true)
 				ui.Text(doneLabel).BaseStyle(s.FontSize(TypeScale.SM), s.FontWeight(TypeScale.LabelWeight), s.NoWrap(true)).
 					Style(s.TextColor(func() s.Color { return tokens().Foreground }))
 			})
+			fit(row)
 		})
 
 		ui.Show(func() bool { return phase.Get() == ConfirmError }, func() {
-			ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Padding(0, 4, 0, 12), s.Gap(6)).Children(func() {
+			row := ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Padding(0, 4, 0, 12), s.Gap(6)).Children(func() {
 				ui.Icon(lucide.CircleAlert()).BaseStyle(s.Size(15), s.NoShrink(true)).
 					Style(s.TextColor(func() s.Color { return tokens().Danger })).AccessHidden(true)
 				ui.Text(errorLabel).BaseStyle(s.FontSize(TypeScale.SM), s.FontWeight(TypeScale.LabelWeight), s.NoWrap(true)).
@@ -786,6 +802,7 @@ func ConfirmMorph(label string, onConfirm func(context.Context) error, options C
 					OnClick(runConfirm).
 					Children(func() { ui.Text("Retry").BaseStyle(s.NoWrap(true)) })
 			})
+			fit(row)
 		})
 	})
 

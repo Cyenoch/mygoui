@@ -17,12 +17,19 @@ func PasswordField() {
 			password.Toggle("Show password").Style(s.Width(62), s.Height(38), s.Radius(9), s.Align(s.Center), s.Justify(s.Center),
 				s.Background(s.Palette.SurfaceHover), s.Hover(s.Background(s.Palette.SurfacePressed)),
 				s.FocusVisible(s.BorderWidth(1), s.BorderColor(s.Palette.Accent))).Children(func() {
+				scale := ui.NewAnimated(1, headless.ControlMotion().Transition.Animation)
+				ui.Watch(password.Revealed, func(revealed, previous bool) {
+					if revealed != previous {
+						scale.Jump(.9)
+						scale.Set(1)
+					}
+				})
 				ui.Text(func() string {
 					if password.Revealed() {
 						return "Hide"
 					}
 					return "Show"
-				}).AccessHidden(true).ContentTransition(ui.ContentTransition{Animation: headless.FadeMotion().Transition.Animation})
+				}).AccessHidden(true).Style(ui.LivePose(ui.AnimatedPose{Scale: scale}))
 			})
 		})
 	})

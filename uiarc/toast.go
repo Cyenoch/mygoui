@@ -133,12 +133,12 @@ func ToastStack(options ToastOptions) {
 	}
 	motion.Enter = style.Of(style.Opacity(0), style.Y(enterY))
 	headless.ToastDeck(headless.ToastDeckOptions{
-		Top: isTop, VisibleCount: options.VisibleCount, Peek: toastDeckPeek,
+		Top: isTop, VisibleCount: options.VisibleCount, Peek: toastDeckPeek, Motion: &motion,
 		Gap: toastDeckGap, HoverGrace: 80 * time.Millisecond,
 	}, func(viewport ui.Element) {
 		viewport.Style(toastBaseViewport, toastViewportPlacement(options.Position)).Style(options.Style...)
 	}, func(parts *headless.ToastDeckItem) {
-		motion.Apply(parts.Root).Style(style.When(func() bool { return window.Preferences().ReduceMotion }, ui.Animate(nil)))
+		parts.Root.Style(style.When(func() bool { return window.Preferences().ReduceMotion }, ui.Animate(nil)))
 		var focusTarget ui.Element
 
 		cardEl := ui.Row().BaseStyle(toastCardShell, toastCardMotion).
@@ -349,16 +349,15 @@ func CopyButton(label string, text func() string, options CopyOptions) ui.Elemen
 				ContentTransition(ui.ContentTransition{Animation: defaults.Spring.Snappy})
 		}
 	}
+	var button ui.Element
 	if label != "" && btnOpts.Override.Content.Render == nil {
-		btnOpts.Override.Content.Render = func() ui.Element {
-			return ui.Text(displayLabel).BaseStyle(style.NoWrap(true), style.MaxLines(1)).
-				ContentTransition(ui.ContentTransition{Animation: defaults.Spring.Snappy})
+		button = Button(displayLabel, btnOpts).Label(label)
+	} else {
+		if label == "" && btnOpts.Override.Content.Render == nil {
+			btnOpts.Override.Style = append([]style.Attr{style.Size(ControlHeights.Small), style.Padding(0)}, btnOpts.Override.Style...)
 		}
-	} else if label == "" && btnOpts.Override.Content.Render == nil {
-		btnOpts.Override.Style = append([]style.Attr{style.Size(ControlHeights.Small), style.Padding(0)}, btnOpts.Override.Style...)
+		button = Button(label, btnOpts)
 	}
-
-	button := Button(label, btnOpts)
 	var toastID string
 	var generation uint64
 	var cancelTimer func()

@@ -257,7 +257,7 @@ func MultiSelect[Values ui.ListValue[string]](selected *ui.Signal[[]string], val
 								Children(func() { ui.Icon(lucide.X()).BaseStyle(s.Size(11)) })
 						})
 				})
-				ui.Show(func() bool { return len(selected.Get()) > 2 }, func() {
+				headless.Show(func() bool { return len(selected.Get()) > 2 }, func() {
 					ui.Row().BaseStyle(selectMoreChipFace).
 						Style(s.Dynamic(func() s.Attr {
 							t := tokens()
@@ -311,7 +311,7 @@ func renderSelectOption(item ui.Element, value, display string, isSelected func(
 			if prevTrailing != nil {
 				prevTrailing()
 			}
-			ui.Show(isSelected, func() { checkGlyph(tokens) })
+			headless.Show(isSelected, func() { checkGlyph(tokens) })
 		})
 	}
 	item.FocusRing(false).BaseStyle(pickerOptionFace).Style(colors)
@@ -393,7 +393,7 @@ func suggestionPopover(shell ui.Element, list *headless.StringSuggestions, token
 		row.FocusRing(false).BaseStyle(pickerOptionFace).Style(s.Dynamic(colors)).Children(func() {
 			ui.Text(opt).BaseStyle(s.SingleLine(true), s.Grow(1), s.MinWidth(0)).HighlightText(hl)
 			if selected != nil {
-				ui.Show(func() bool { return selected.Get() == opt }, func() { checkGlyph(tokens) })
+				headless.Show(func() bool { return selected.Get() == opt }, func() { checkGlyph(tokens) })
 			}
 		})
 	}, ui.Placement{Offset: 6, MatchWidth: true})

@@ -157,3 +157,88 @@ func TestDialogDisableMotion(t *testing.T) {
 		t.Fatal("dialog or backdrop still exiting")
 	}
 }
+
+func TestOverlayReopenDuringExit(t *testing.T) {
+	for _, kind := range []string{"dialog", "drawer", "nonmodal", "popover", "preview", "tooltip"} {
+		t.Run(kind, func(t *testing.T) {
+			open := ui.NewSignal(false)
+			var panel ui.Element
+			clicks := 0
+			tt := ui.NewTester(func() {
+				ui.Box().Style(s.Size(240), s.Background(s.RGB(0, 0, 0)))
+				anchor := ui.Box().Style(s.Size(30))
+				paint := func(p ui.Element) {
+					panel = p.Style(s.Size(100), s.Background(s.RGB(255, 0, 0)))
+					ui.Box().Style(s.Size(40), s.Background(s.RGB(0, 255, 0)), FadeMotion().Attr()).OnClick(func() { clicks++ })
+				}
+				content := func(back, p ui.Element) {
+					back.Style(s.Justify(s.End), s.Background(s.RGB(0, 0, 255)))
+					paint(p)
+				}
+				switch kind {
+				case "dialog":
+					Dialog(open).Portal(content)
+				case "drawer":
+					Drawer(open).Portal(content)
+				case "nonmodal":
+					Dialog(open, DialogOptions{Modal: boolPtr(false)}).Portal(content)
+				case "popover":
+					Popover(open).Attach(anchor, paint)
+				case "preview":
+					PreviewCard(anchor, paint, PreviewCardOptions{Open: open})
+				case "tooltip":
+					Tooltip(anchor, "hint", paint, TooltipOptions{Open: open})
+				}
+			}, 240, 240)
+			defer tt.Close()
+			open.Set(true)
+			tt.Advance(time.Second)
+			old := panel
+			r := panel.LayoutBounds()
+			sample := func() [2]uint8 {
+				img := tt.Image()
+				x, y := int(r.X), int(r.Y)+20
+				return [2]uint8{img.RGBAAt(x+70, y).R, img.RGBAAt(x+20, y).G}
+			}
+			open.Set(false)
+			tt.Frame()
+			tt.ClickAt(ui.Point{X: r.X + 20, Y: r.Y + 20})
+			tt.Frame()
+			prev := sample()
+			if clicks != 0 || prev[1] == 0 || prev[0] == 255 {
+				t.Fatalf("during exit: clicks=%d pixels=%v", clicks, prev)
+			}
+			open.Set(true)
+			for frame := range 20 {
+				tt.Frame()
+				next := sample()
+				if next[0] < prev[0] || next[1] < prev[1] || frame == 0 && next[0] == 255 {
+					t.Fatalf("frame %d: %v -> %v", frame, prev, next)
+				}
+				prev = next
+			}
+			if old.Valid() || prev != [2]uint8{255, 255} || tt.Animating() {
+				t.Fatalf("after reopen: old=%v pixels=%v animating=%v", old.Valid(), prev, tt.Animating())
+			}
+		})
+	}
+}
+
+func TestTooltipExternalCloseCancelsPendingHover(t *testing.T) {
+	open := ui.NewSignal(false)
+	tt := ui.NewTester(func() {
+		anchor := ui.ButtonBase().Label("Target").Style(s.Size(40))
+		Tooltip(anchor, "Hint", func(ui.Element) { ui.Text("Details") }, TooltipOptions{Open: open})
+	}, 200, 200)
+	defer tt.Close()
+	if err := tt.Hover("Target"); err != nil {
+		t.Fatal(err)
+	}
+	open.Set(true)
+	tt.Frame()
+	open.Set(false)
+	tt.Advance(time.Second)
+	if open.Peek() {
+		t.Fatal("stale hover reopened the tooltip")
+	}
+}

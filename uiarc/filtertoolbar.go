@@ -195,7 +195,7 @@ func filterToolbarAddMenu(
 										Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
 								}
 								ui.Box().BaseStyle(s.Size(14), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-									ui.Show(selected, func() { checkGlyph(tokens) })
+									headless.Show(selected, func() { checkGlyph(tokens) })
 								})
 							})
 						})

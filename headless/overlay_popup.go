@@ -194,6 +194,14 @@ func (p PopoverParts) Placed() ui.Placement {
 	return p.state.placed.Get()
 }
 
+func attachedMotion(motion Motion, build func(ui.Element)) func(ui.Element) {
+	var exit overlayExit
+	return func(panel ui.Element) {
+		panel.BaseStyle(motion.Attr(), exit.enter(panel, motion.Transition))
+		build(panel)
+	}
+}
+
 // Attach anchors the popover panel to anchor by directly reusing
 // ui.PopoverBase. MyGo retires an attached panel's direct children
 // separately. Apply FadeMotion().Attr() to a child to fade its subtree
@@ -213,8 +221,7 @@ func (p PopoverParts) Attach(anchor ui.Element, fn func(popup ui.Element)) {
 	if st.opts.Placement != (ui.Placement{}) {
 		place = []ui.Placement{st.opts.Placement}
 	}
-	ui.PopoverBase(anchor, target, func(panel ui.Element) {
-		panel.BaseStyle(popupMotion)
+	ui.PopoverBase(anchor, target, attachedMotion(PopupMotion(), func(panel ui.Element) {
 		if st.opts.Modal {
 			panel.Modal()
 		}
@@ -239,7 +246,7 @@ func (p PopoverParts) Attach(anchor ui.Element, fn func(popup ui.Element)) {
 			st.placed.Set(ui.Placement{})
 		})
 		fn(panel)
-	}, place...)
+	}), place...)
 }
 
 // TooltipOptions configures a headless Tooltip.
@@ -287,12 +294,11 @@ func Tooltip[V ui.StringValue](anchor ui.Element, text V, fn func(tip ui.Element
 	if len(options) > 0 {
 		opts = options[0]
 	}
-	render := func(tip ui.Element) {
-		tip.BaseStyle(tooltipMotion)
+	render := attachedMotion(TooltipMotion(), func(tip ui.Element) {
 		if fn != nil {
 			fn(tip)
 		}
-	}
+	})
 	if opts.Open != nil {
 		controlledTooltip(anchor, text, render, opts)
 		return
@@ -347,6 +353,8 @@ func controlledTooltip[V ui.StringValue](anchor ui.Element, text V, fn func(tip 
 		}
 	}
 	ui.OnCleanup(stop)
+	// External changes supersede a pending hover request in either direction.
+	ui.Watch(open.Get, func(_, _ bool) { stop() })
 
 	request := func(next bool, reason ChangeReason) {
 		stop()
@@ -517,9 +525,7 @@ func PreviewCard(trigger ui.Element, fn func(panel ui.Element), options ...Previ
 			}
 		})
 	}
-	ui.PreviewCardBase(trigger, func(panel ui.Element) {
-		fn(panel.BaseStyle(popupMotion))
-	}, ui.PreviewCardOptions{
+	ui.PreviewCardBase(trigger, attachedMotion(PopupMotion(), fn), ui.PreviewCardOptions{
 		Placement:  opts.Placement,
 		Delay:      opts.Delay,
 		CloseDelay: opts.CloseDelay,

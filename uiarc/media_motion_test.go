@@ -72,6 +72,39 @@ func TestTextRevealMotionAndReduceMotion(t *testing.T) {
 	})
 }
 
+func TestOutgoingLabelKeepsItsWidth(t *testing.T) {
+	for _, kind := range []string{"morph", "slot"} {
+		t.Run(kind, func(t *testing.T) {
+			label := ui.NewSignal("Save draft")
+			var next ui.Element
+			tt := ui.NewTester(func() {
+				ui.Row().Children(func() {
+					if kind == "morph" {
+						kit.TextMorph(label.Get)
+					} else {
+						kit.SlotText(label.Get)
+					}
+					next = ui.Text("Next")
+				})
+			}, 300, 100)
+			checkRetained(t, tt)
+			tt.Advance(time.Second)
+			start := next.LayoutBounds().X
+			label.Set("Saved")
+			for frame := range 6 {
+				tt.Frame()
+				if x := next.LayoutBounds().X; x < start-1 {
+					t.Fatalf("frame %d: adjacent text moved over fading glyphs (%g to %g)", frame, start, x)
+				}
+			}
+			tt.Advance(2 * time.Second)
+			if next.LayoutBounds().X >= start || tt.Animating() {
+				t.Fatal("label did not settle at its new width")
+			}
+		})
+	}
+}
+
 func TestTextMorphTransitionAndReduceMotion(t *testing.T) {
 	for _, reduceMotion := range []bool{false, true} {
 		mode := "Animated"

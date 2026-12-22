@@ -353,7 +353,7 @@ func (cb *ComboboxParts[T]) Item(value T, label string) SuggestOption {
 // ItemIndicator renders fn only while value is selected.
 // Apply IndicatorMotion().Attr() to the mark inside fn to animate it in place.
 func (cb *ComboboxParts[T]) ItemIndicator(value T, fn func()) {
-	ui.Show(func() bool { return cb.IsSelected(value) }, fn)
+	Show(func() bool { return cb.IsSelected(value) }, fn)
 }
 
 // Empty renders fn while no options are mounted, announcing to assistive tech.

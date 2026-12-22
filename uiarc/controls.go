@@ -62,11 +62,11 @@ func labelContent[Label ui.StringValue](root ui.Element, label Label, override O
 		}
 		if text, ok := any(label).(string); !ok || text != "" || override.Content.Render != nil {
 			override.Content.build(func() ui.Element {
-				t := ui.Text(label).BaseStyle(s.NoWrap(true), s.MaxLines(1))
-				if !ok {
-					t.ContentTransition(ui.ContentTransition{Morph: true, Animation: defaults.Spring.Morph})
+				if ok {
+					return ui.Text(label).BaseStyle(s.NoWrap(true), s.MaxLines(1))
 				}
-				return t
+				value := ui.NewMemo(readStringValue(label))
+				return movingLabel(value.Get)
 			})
 		}
 		if override.Trailing != nil {

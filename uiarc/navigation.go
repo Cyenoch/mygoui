@@ -73,8 +73,10 @@ func (section Disclosure) build(parts *headless.CollapsibleParts, triggerFace, p
 		}
 	}
 	labelContent(trigger, section.Title, override, nil)
+	window := ui.Current()
 	parts.Panel(func(panel ui.Element) {
 		panel.BaseStyle(panelFace).
+			Style(style.When(func() bool { return window.Preferences().ReduceMotion }, ui.Animate(nil))).
 			Style(style.TextColor(func() style.Color { return tokens().TextSecondary })).
 			Style(section.PanelStyle...)
 		if section.Content != nil {

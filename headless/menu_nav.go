@@ -339,9 +339,9 @@ func (nm *NavigationMenuParts[K]) Content(value K, fn func(panel *NavigationMenu
 	if !e.trigger.Valid() {
 		return
 	}
-	ui.PopoverBase(e.trigger, e.open, func(el ui.Element) {
+	ui.PopoverBase(e.trigger, e.open, attachedMotion(PopupMotion(), func(el ui.Element) {
 		panel := &NavigationMenuPanel{
-			Element: el.BaseStyle(popupMotion).TabStop(false),
+			Element: el.TabStop(false),
 			close: func() {
 				if nm.active.Peek() == value {
 					nm.Close()
@@ -377,7 +377,7 @@ func (nm *NavigationMenuParts[K]) Content(value K, fn func(panel *NavigationMenu
 			e.focusOnOpen = false
 			focusMenuOnMount(panel.AutoFocus(), panel.links)
 		}
-	}, place...)
+	}), place...)
 }
 
 // Link creates a top-level link in List. Use Current(ui.CurrentPage) to

@@ -416,9 +416,9 @@ func (ps *pickerSuggest[T]) Trigger(label string) ui.Element {
 }
 
 func (ps *pickerSuggest[T]) Popup(fn func(panel ui.Element), place ...ui.Placement) {
-	ui.PopoverBase(ps.Input.Element, ps.open, func(panel ui.Element) {
-		ps.fillPanel(panel.BaseStyle(popupMotion), fn)
-	}, place...)
+	ui.PopoverBase(ps.Input.Element, ps.open, attachedMotion(PopupMotion(), func(panel ui.Element) {
+		ps.fillPanel(panel, fn)
+	}), place...)
 }
 
 func (ps *pickerSuggest[T]) Inline(fn func(panel ui.Element)) ui.Element {
@@ -484,7 +484,7 @@ func (ps *pickerSuggest[T]) Separator() ui.Element {
 }
 
 func (ps *pickerSuggest[T]) Empty(fn func()) {
-	ui.Show(func() bool { return ps.itemCount.Get() == 0 }, func() {
+	Show(func() bool { return ps.itemCount.Get() == 0 }, func() {
 		box := ui.Column().Role(ui.RoleStatus).BaseStyle(s.Gap(0), fadeMotion)
 		box.Children(fn)
 	})

@@ -317,7 +317,7 @@ func (m *MenuItems) CheckItem(label string, checked *ui.Signal[bool]) ui.Element
 	tokens := CurrentTokens()
 	return drawnMenuRow(m.parts.CheckItem(checked, label), label, m.colors, func() {
 		ui.Box().BaseStyle(style.Size(14)).Children(func() {
-			ui.Show(checked.Get, func() { checkGlyph(tokens) })
+			headless.Show(checked.Get, func() { checkGlyph(tokens) })
 		})
 	})
 }

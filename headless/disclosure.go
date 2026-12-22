@@ -8,14 +8,15 @@ import (
 // CollapsibleParts adds default panel motion to MyGo's disclosure.
 type CollapsibleParts struct {
 	*ui.CollapsibleParts
+	open *ui.Signal[bool]
 }
 
 // Panel builds a column on expansion. Use Motion.Apply to replace the preset
 // or panel.Style(ui.Animate(nil)) for instant expansion and collapse.
 func (p *CollapsibleParts) Panel(fn func(ui.Element)) {
-	p.CollapsibleParts.Panel(func(panel ui.Element) {
-		panel.BaseStyle(s.NoShrink(true), disclosureMotion)
-		fn(panel)
+	Show(p.open.Get, func() {
+		panel := ui.Column().BaseStyle(s.NoShrink(true), disclosureMotion)
+		panel.Children(func() { fn(panel) })
 	})
 }
 
@@ -27,12 +28,12 @@ func fadeOnShow(el ui.Element, hidden func() bool) ui.Element {
 
 // Collapsible returns a disclosure trigger and a lazily mounted panel.
 func Collapsible(open *ui.Signal[bool], label string) *CollapsibleParts {
-	return disclosure(ui.CollapsibleBase(open), label)
+	return disclosure(ui.CollapsibleBase(open), open, label)
 }
 
-func disclosure(parts *ui.CollapsibleParts, label string) *CollapsibleParts {
+func disclosure(parts *ui.CollapsibleParts, open *ui.Signal[bool], label string) *CollapsibleParts {
 	parts.Trigger.BaseStyle(controlRowStyle).Label(label)
-	return &CollapsibleParts{parts}
+	return &CollapsibleParts{parts, open}
 }
 
 // AccordionParts groups disclosures with arrow, Home and End navigation.
@@ -55,14 +56,15 @@ func Accordion[K comparable](open ToggleSelection[K], label string) AccordionPar
 // disclosure role and panel lifetime, including external selection changes.
 func (a AccordionParts[K]) Item(key K, label string) *CollapsibleParts {
 	if signals, ok := a.model.(ToggleSignals[K]); ok {
-		return disclosure(a.base.Item(signals(key)), label)
+		open := signals(key)
+		return disclosure(a.base.Item(open), open, label)
 	}
 	selected := func() bool { return a.model.IsSelected(key) }
 	open := ui.NewSignal(ui.Untrack(selected))
 	ui.Watch(selected, func(next, _ bool) {
 		open.Set(next)
 	})
-	parts := disclosure(a.base.Item(open), label)
+	parts := disclosure(a.base.Item(open), open, label)
 	bindToggle(parts.Trigger, a.model, key)
 	return parts
 }
@@ -103,45 +105,50 @@ func SlidingIndicator(root ui.Element, selected ui.Reader[int], items []ui.Eleme
 		return
 	}
 	window := ui.Current()
-	x, y := ui.NewAnimated(0, animation), ui.NewAnimated(0, animation)
-	w, h := ui.NewAnimated(0, animation), ui.NewAnimated(0, animation)
+	phase := ui.NewAnimated(1, animation)
 	lastIndex := -1
-	var last ui.Rect
+	var from, target, painted ui.Rect
 	root.Draw(func(p *ui.Painter, tray ui.Rect) {
 		index := selected.Peek()
 		if index < 0 || index >= len(items) || !items[index].Valid() {
 			lastIndex = -1
+			phase.Stop()
 			return
 		}
 		item := items[index].LayoutBounds()
 		if item.W <= 0 || item.H <= 0 {
 			lastIndex = -1
+			phase.Stop()
 			return
 		}
 		origin := root.LayoutBounds()
 		item.X -= origin.X
 		item.Y -= origin.Y
 		if lastIndex >= 0 && index != lastIndex {
-			x.Set(item.X)
-			y.Set(item.Y)
-			w.Set(item.W)
-			h.Set(item.H)
-		} else if lastIndex < 0 || item != last {
-			x.Jump(item.X)
-			y.Jump(item.Y)
-			w.Jump(item.W)
-			h.Jump(item.H)
+			// The clock already advanced the previous animation this frame.
+			// Reverse from the rectangle the user actually saw.
+			from, target = painted, item
+			phase.Jump(0)
+			phase.Set(1)
+		} else if lastIndex < 0 || item != target {
+			from, target = item, item
+			// Clear Jump velocity before the next selection starts a spring.
+			phase.Jump(1)
+			phase.Stop()
 		}
-		lastIndex, last = index, item
-		draw(p, tray, ui.Rect{X: tray.X + x.Peek(), Y: tray.Y + y.Peek(), W: w.Peek(), H: h.Peek()})
+		lastIndex = index
+		t := phase.Peek()
+		mix := func(a, b float32) float32 { return a*(1-t) + b*t }
+		painted = ui.Rect{
+			X: mix(from.X, target.X), Y: mix(from.Y, target.Y),
+			W: mix(from.W, target.W), H: mix(from.H, target.H),
+		}
+		draw(p, tray, ui.Rect{X: tray.X + painted.X, Y: tray.Y + painted.Y, W: painted.W, H: painted.H})
 	})
 	ui.Effect(func() {
 		selected.Get()
 		window.Theme()
-		x.Get()
-		y.Get()
-		w.Get()
-		h.Get()
+		phase.Get()
 		root.Repaint()
 	})
 }

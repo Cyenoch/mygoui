@@ -110,15 +110,15 @@ func (l *StringSuggestions) Trigger(label string) ui.Element { return l.ps.Trigg
 // Popup anchors the list to the full field. The renderer styles registered rows.
 func (l *StringSuggestions) Popup(anchor ui.Element, panel func(ui.Element), row func(ui.Element, string), place ...ui.Placement) {
 	anchor.OnClick(func() { l.Input.Focus() })
-	ui.PopoverBase(anchor, l.ps.visible, func(el ui.Element) {
-		l.ps.fillPanel(el.BaseStyle(popupMotion), func(el ui.Element) {
+	ui.PopoverBase(anchor, l.ps.visible, attachedMotion(PopupMotion(), func(el ui.Element) {
+		l.ps.fillPanel(el, func(el ui.Element) {
 			panel(el)
 			ui.For(l.shown, func(v string) string { return v }, func(v string) {
 				item := l.ps.item(v, v, nil)
 				row(item.Element, v)
 			})
 		})
-	}, place...)
+	}), place...)
 }
 
 // TagInputParts adds comma-separated and free-form entry to a suggestion list.

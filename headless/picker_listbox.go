@@ -223,7 +223,7 @@ func (lb *ListboxParts[K]) Item(key K, label string) ui.Element {
 // ItemIndicator renders fn only while key is selected.
 // Apply IndicatorMotion().Attr() to the mark inside fn to animate it in place.
 func (lb *ListboxParts[K]) ItemIndicator(key K, fn func()) {
-	ui.Show(func() bool { return lb.model.IsSelected(key) }, fn)
+	Show(func() bool { return lb.model.IsSelected(key) }, fn)
 }
 
 // IsSelected reports reactively whether key is selected in the model.

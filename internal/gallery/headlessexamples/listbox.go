@@ -8,6 +8,8 @@ import (
 )
 
 func Listbox() {
+	motion := headless.IndicatorMotion()
+	motion.Transition.ExitEase = ui.EaseOut
 	formats := []string{"PNG", "JPEG", "WebP", "SVG"}
 	model := selection.New[string](selection.Options{Mode: selection.Single})
 	// Sync writes selection signals, so initialize them in the first UI event.
@@ -30,7 +32,7 @@ func Listbox() {
 				).Children(func() {
 					ui.Text(format)
 					list.ItemIndicator(format, func() {
-						ui.Text("✓").AccessHidden(true).Style(headless.IndicatorMotion().Attr())
+						ui.Text("✓").AccessHidden(true).Style(motion.Attr())
 					})
 				})
 			}

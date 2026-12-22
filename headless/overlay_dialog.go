@@ -33,7 +33,7 @@ type dialogState struct {
 	opts            DialogOptions
 	modal           bool
 	role            ui.AccessRole
-	motion          s.Attr
+	motion          Motion
 	popup           ui.Element
 	setPopup        bool
 	pressedTrigger  ui.Element
@@ -45,6 +45,7 @@ type dialogState struct {
 var dialogLayers = make(map[*ui.Context][]*dialogState)
 
 func (st *dialogState) content(fn func(backdrop, popup ui.Element)) func(ui.Element, ui.Element) {
+	var scrim, panel overlayExit
 	return func(backdrop, popup ui.Element) {
 		c := ui.Current()
 		dialogLayers[c] = append(dialogLayers[c], st)
@@ -56,7 +57,17 @@ func (st *dialogState) content(fn func(backdrop, popup ui.Element)) func(ui.Elem
 				dialogLayers[c] = layers
 			}
 		})
-		popup.BaseStyle(st.motion)
+		if st.modal && !st.opts.DisableEscapeDismissal {
+			// DialogBase copies only the panel's entry animation for both
+			// directions of the backdrop fade.
+			tr := st.motion.Transition
+			tr.ExitDuration, tr.ExitEase = tr.Animation.Duration, tr.Animation.Ease
+			backdrop.Style(scrim.enter(backdrop, tr))
+			popup.BaseStyle(st.motion.Attr(), panel.enter(popup, st.motion.Transition))
+		} else {
+			backdrop.Style(scrim.enter(backdrop, FadeMotion().Transition))
+			popup.BaseStyle(st.motion.Attr())
+		}
 		st.popup, st.setPopup = popup, true
 		defer func() { st.setPopup = false }()
 		popup.Children(func() { fn(backdrop, popup) })
@@ -89,7 +100,7 @@ func Dialog(open *ui.Signal[bool], options ...DialogOptions) DialogParts {
 			opts:   opts,
 			modal:  boolDefault(opts.Modal, true),
 			role:   ui.RoleDialog,
-			motion: dialogMotion,
+			motion: DialogMotion(),
 		},
 	}
 }
@@ -241,12 +252,15 @@ func renderOverlayDialog(st *dialogState, fn func(backdrop, popup ui.Element)) {
 }
 
 func (st *dialogState) portal(layout s.Attr, fn func(backdrop, popup ui.Element)) {
-	content := st.content(fn)
+	content := st.content(func(backdrop, popup ui.Element) {
+		backdrop.BaseStyle(fillStyle(), layout, fadeMotion)
+		fn(backdrop, popup)
+	})
 	ui.Show(st.open.Get, func() {
 		ui.Overlay(func() {
 			// Overlay retires its direct children. Fade the whole subtree on
 			// exit, even when the panel is nested inside a transparent backdrop.
-			backdrop := ui.Box().BaseStyle(fillStyle(), layout, fadeMotion)
+			backdrop := ui.Box()
 			if st.modal {
 				backdrop.Modal()
 			} else {
@@ -356,7 +370,7 @@ func AlertDialog(open *ui.Signal[bool], options ...AlertDialogOptions) AlertDial
 			},
 			modal:  true,
 			role:   ui.RoleAlertDialog,
-			motion: dialogMotion,
+			motion: DialogMotion(),
 		},
 	}
 }
@@ -478,7 +492,7 @@ func Drawer(open *ui.Signal[bool], options ...DrawerOptions) DrawerParts {
 			},
 			modal:  boolDefault(opts.Modal, true),
 			role:   ui.RoleDialog,
-			motion: DrawerMotion(dir).Attr(),
+			motion: DrawerMotion(dir),
 		},
 		dir:        dir,
 		snapPoints: slices.Clone(opts.SnapPoints),

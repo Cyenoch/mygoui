@@ -94,6 +94,17 @@ func DrawerMotion(direction SwipeDirection) Motion {
 	return timedMotion(240*time.Millisecond, 180*time.Millisecond, pose, pose)
 }
 
+// Show builds content while visible. If it returns during an exit, MyGo
+// resumes the same elements and their animations from the current frame.
+func Show(visible func() bool, build func()) {
+	ui.For(func() []bool {
+		if visible() {
+			return []bool{true}
+		}
+		return nil
+	}, func(key bool) bool { return key }, func(bool) { build() })
+}
+
 // DisclosureMotion animates the natural extent of a collapsible panel.
 func DisclosureMotion() Motion {
 	pose := s.Of(s.Collapse(true), s.Opacity(0))
@@ -178,11 +189,8 @@ func AnimatedNumber(value func() float64, animation ui.Animation) func() float64
 var (
 	restPose         = s.Of(s.Pose(s.Transform{}), s.Collapse(false), s.Opacity(1))
 	fadeMotion       = FadeMotion().Attr()
-	popupMotion      = PopupMotion().Attr()
-	dialogMotion     = DialogMotion().Attr()
 	disclosureMotion = DisclosureMotion().Attr()
 	controlMotion    = ControlMotion().Attr()
 	progressMotion   = ProgressMotion().Attr()
-	tooltipMotion    = TooltipMotion().Attr()
 	toastMotion      = ToastMotion().Attr()
 )
