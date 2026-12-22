@@ -25,6 +25,7 @@ All notable changes to **MyGo UI** are documented in this file.
 
 ### Bug Fixes
 
+- **headless:** Let pointer input pass through controlled tooltips ([c1bccd2](https://github.com/Cyenoch/mygoui/commit/c1bccd2154a79bf5e28119dd94074dd8841160cf))
 - **headless:** Preserve filtered grid ranges and clear only confirmed current cuts ([90f7a6b](https://github.com/Cyenoch/mygoui/commit/90f7a6b6148d93fc8bf6c825918d1875f4cd7409))
 - **uiarc:** Preserve extreme chart values and round only exposed stack edges ([a6d9d2b](https://github.com/Cyenoch/mygoui/commit/a6d9d2be59a05fc639773b74a49c903506a836ed))
 - **motion:** Animate checkbox exits and keep edited tab actions in place ([ebc45f0](https://github.com/Cyenoch/mygoui/commit/ebc45f0d4222e0ebf864b1a1eecfe7ba7acbd683))
@@ -54,6 +55,7 @@ All notable changes to **MyGo UI** are documented in this file.
 
 ### Refactor & Chore
 
+- **headless:** Use platform-native absolute paths for file clipboard checks ([078c93e](https://github.com/Cyenoch/mygoui/commit/078c93efe81260c9fe1a2c21e2eaac128b7b726d))
 - Center and animate vector selection marks in Headless Gallery examples ([35b8ee7](https://github.com/Cyenoch/mygoui/commit/35b8ee70d43171897929b94786b71c633e9aa5b9))
 - Show native Headless workflows in 47 additional Gallery examples ([81e3e73](https://github.com/Cyenoch/mygoui/commit/81e3e73590b2369c6cb9ac6913dd797039f2f5e0))
 - Coordinate native windows, clipboard, notifications and background tasks ([f99cb09](https://github.com/Cyenoch/mygoui/commit/f99cb098eb1de4a103e555340899d12a0f5369bb))
