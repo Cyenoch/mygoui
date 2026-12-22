@@ -2,6 +2,7 @@ package headless
 
 import (
 	"errors"
+	"path/filepath"
 	"slices"
 	"testing"
 
@@ -80,14 +81,16 @@ func TestNormalizeFilePaths(t *testing.T) {
 	if _, err := NormalizeFilePaths([]string{"relative/file.txt"}); err == nil {
 		t.Fatal("expected error for relative path")
 	}
-	if _, err := NormalizeFilePaths([]string{"/tmp/bad\x00file"}); err == nil {
+	dir := t.TempDir()
+	if _, err := NormalizeFilePaths([]string{filepath.Join(dir, "bad\x00file")}); err == nil {
 		t.Fatal("expected error for NUL byte")
 	}
-	got, err := NormalizeFilePaths([]string{"/tmp/a/../b.txt", "/tmp/b.txt", "/tmp/c.txt/"})
+	b, c := filepath.Join(dir, "b.txt"), filepath.Join(dir, "c.txt")
+	got, err := NormalizeFilePaths([]string{dir + "/a/../b.txt", b, c + "/"})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if !slices.Equal(got, []string{"/tmp/b.txt", "/tmp/c.txt"}) {
+	if !slices.Equal(got, []string{b, c}) {
 		t.Fatalf("unexpected normalized paths: %v", got)
 	}
 }
@@ -115,10 +118,12 @@ func TestFileClipboardCutCopyPasteAndExternalChange(t *testing.T) {
 	fake := &fakeTransferClipboard{}
 	fc := NewFileClipboard(fake)
 
-	if err := fc.CutFiles("/tmp/a.txt", "/tmp/dir/../b.txt", "/tmp/a.txt"); err != nil {
+	dir := t.TempDir()
+	a, b := filepath.Join(dir, "a.txt"), filepath.Join(dir, "b.txt")
+	if err := fc.CutFiles(a, dir+"/dir/../b.txt", a); err != nil {
 		t.Fatalf("CutFiles: %v", err)
 	}
-	if !fc.IsCut("/tmp/b.txt") || !slices.Equal(fc.PendingCut(), []string{"/tmp/a.txt", "/tmp/b.txt"}) {
+	if !fc.IsCut(b) || !slices.Equal(fc.PendingCut(), []string{a, b}) {
 		t.Fatalf("unexpected pending cut: %v", fc.PendingCut())
 	}
 
@@ -126,7 +131,7 @@ func TestFileClipboardCutCopyPasteAndExternalChange(t *testing.T) {
 	if err != nil {
 		t.Fatalf("TakePaste: %v", err)
 	}
-	if !paste.Cut || !slices.Equal(paste.Paths, []string{"/tmp/a.txt", "/tmp/b.txt"}) {
+	if !paste.Cut || !slices.Equal(paste.Paths, []string{a, b}) {
 		t.Fatalf("expected cut paste result, got %+v", paste)
 	}
 	// Consumed cut should clear pending state.
@@ -135,22 +140,25 @@ func TestFileClipboardCutCopyPasteAndExternalChange(t *testing.T) {
 	}
 
 	// External clipboard overwrite invalidates cut even without NotifyClipboardChanged.
-	if err := fc.CutFiles("/tmp/one.txt"); err != nil {
+	if err := fc.CutFiles(a); err != nil {
 		t.Fatalf("CutFiles: %v", err)
 	}
-	other, _ := transfer.FileData("/tmp/other.txt")
+	other, err := transfer.FileData(b)
+	if err != nil {
+		t.Fatal(err)
+	}
 	_ = fake.WriteData(other, false, nil)
 	paste, err = fc.TakePaste()
-	if err != nil || paste.Cut || !slices.Equal(paste.Paths, []string{"/tmp/other.txt"}) {
+	if err != nil || paste.Cut || !slices.Equal(paste.Paths, []string{b}) {
 		t.Fatalf("expected mismatch to suppress Cut flag, got %+v err=%v", paste, err)
 	}
 
 	// NotifyClipboardChanged also invalidates pending cut immediately.
-	if err := fc.CutFiles("/tmp/two.txt"); err != nil {
+	if err := fc.CutFiles(b); err != nil {
 		t.Fatalf("CutFiles: %v", err)
 	}
 	fc.NotifyClipboardChanged()
-	if fc.IsCut("/tmp/two.txt") {
+	if fc.IsCut(b) {
 		t.Fatal("expected NotifyClipboardChanged to clear cut intent")
 	}
 
@@ -165,13 +173,13 @@ func TestFileClipboardCutCopyPasteAndExternalChange(t *testing.T) {
 	tester := ui.NewTesterWith(func() {
 		testerCB = ui.Current().Clipboard()
 	}, 100, 60, ui.TesterOptions{ReduceMotion: true})
-	_ = tester
+	t.Cleanup(tester.Close)
 	uiFC := NewFileClipboard(UIClipboardAdapter(testerCB))
-	if err := uiFC.CopyFiles("/tmp/from-tester.txt"); err != nil {
+	if err := uiFC.CopyFiles(a); err != nil {
 		t.Fatalf("CopyFiles via ui.Tester: %v", err)
 	}
 	gotFiles, err := uiFC.ReadFiles()
-	if err != nil || !slices.Equal(gotFiles, []string{"/tmp/from-tester.txt"}) {
+	if err != nil || !slices.Equal(gotFiles, []string{a}) {
 		t.Fatalf("ReadFiles via ui.Tester: got=%v err=%v", gotFiles, err)
 	}
 }
@@ -190,22 +198,23 @@ func (cb *changingClipboard) ReadData(formats []transfer.Format) (transfer.Data,
 func TestFileClipboardPasteDuringNewCut(t *testing.T) {
 	cb := &changingClipboard{}
 	fc := NewFileClipboard(cb)
-	if err := fc.CopyFiles("/tmp/file"); err != nil {
+	path := filepath.Join(t.TempDir(), "file")
+	if err := fc.CopyFiles(path); err != nil {
 		t.Fatal(err)
 	}
 	cb.afterRead = func() {
-		if err := fc.CutFiles("/tmp/file"); err != nil {
+		if err := fc.CutFiles(path); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if paste, err := fc.TakePaste(); !errors.Is(err, mygo.ErrClipboardChanged) || paste.Cut || !fc.IsCut("/tmp/file") {
+	if paste, err := fc.TakePaste(); !errors.Is(err, mygo.ErrClipboardChanged) || paste.Cut || !fc.IsCut(path) {
 		t.Fatalf("stale paste consumed a new cut: %+v, %v", paste, err)
 	}
 }
 
 func TestFileClipboardUnavailableUIClipboard(t *testing.T) {
 	fc := NewFileClipboard(UIClipboardAdapter(ui.Clipboard{}))
-	if err := fc.CutFiles("/tmp/file"); err == nil || len(fc.PendingCut()) != 0 {
+	if err := fc.CutFiles(filepath.Join(t.TempDir(), "file")); err == nil || len(fc.PendingCut()) != 0 {
 		t.Fatal("unavailable clipboard accepted cut")
 	}
 }
