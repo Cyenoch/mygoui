@@ -34,7 +34,7 @@ func matchSuggestions(all []string, query string, excludeExact bool) []string {
 // without losing the search, so asynchronous results can appear later.
 type StringSuggestions struct {
 	Input    *ui.TextInputElement
-	ps       *pickerSuggest[string]
+	ps       *SuggestParts[string]
 	shown    *ui.Memo[[]string]
 	selected *ui.Signal[string]
 }
@@ -55,7 +55,7 @@ func StringAutocomplete(value *ui.Signal[string], values func() []string) *Strin
 	return bindStrings(ac.ps, values, func(all []string, q string) []string { return matchSuggestions(all, q, true) })
 }
 
-func bindStrings(ps *pickerSuggest[string], values func() []string, filter func([]string, string) []string) *StringSuggestions {
+func bindStrings(ps *SuggestParts[string], values func() []string, filter func([]string, string) []string) *StringSuggestions {
 	return bindStringResults(ps, func() []string {
 		all := values()
 		if !ps.Filtering() {
@@ -65,7 +65,7 @@ func bindStrings(ps *pickerSuggest[string], values func() []string, filter func(
 	})
 }
 
-func bindStringResults(ps *pickerSuggest[string], results func() []string) *StringSuggestions {
+func bindStringResults(ps *SuggestParts[string], results func() []string) *StringSuggestions {
 	ps.visible = ui.NewSignal(false)
 	ps.cfg.keepHighlight = true
 	ps.cfg.onEscape = nil
@@ -78,7 +78,7 @@ func bindStringResults(ps *pickerSuggest[string], results func() []string) *Stri
 	ui.WatchFunc(shown.Get, func(items, _ []string) {
 		ps.order = items
 		ps.visible.Set(len(items) > 0)
-		ps.changes.Set(ps.changes.Peek() + 1)
+		ps.itemsChanged()
 	}, slices.Equal[[]string])
 	ui.Watch(ps.visible.Get, func(on, _ bool) {
 		if !on && len(shown.Peek()) != 0 {

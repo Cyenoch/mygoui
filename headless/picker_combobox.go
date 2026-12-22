@@ -32,11 +32,9 @@ type ComboboxOptions[T comparable] struct {
 }
 
 // ComboboxParts holds the composable elements of a headless [Combobox] or
-// [ComboboxMultiple].
+// [ComboboxMultiple]. See [SuggestParts] for the shared input and list methods.
 type ComboboxParts[T comparable] struct {
-	Input *ui.TextInputElement
-
-	ps            *pickerSuggest[T]
+	*ps[T]
 	selected      *ui.Signal[T]
 	selectedLabel *ui.Signal[string]
 	many          *ui.Signal[[]T]
@@ -88,14 +86,13 @@ func Combobox[T comparable](
 		onChoose: func(val T, label string) {
 			selected.Set(val)
 			cb.selectedLabel.Set(label)
-			cb.ps.commitText(label)
-			cb.ps.closeInternal()
+			cb.commitText(label)
+			cb.closeInternal()
 		},
 		onLeave:  cb.restoreSelection,
 		onEscape: cb.restoreSelection,
 	}
 	cb.ps = newPickerSuggest(query, open, sc)
-	cb.Input = cb.ps.Input
 
 	// Keep only the selected label across popup lifetimes. A controlled
 	// initial query may be the only label available until the first mount.
@@ -104,8 +101,8 @@ func Combobox[T comparable](
 		val := selected.Get()
 		// Bound strings already carry their labels. Row registration must
 		// not overwrite a dismissed draft before the editor loses focus.
-		if cb.ps.visible == nil {
-			cb.ps.changes.Get()
+		if cb.visible == nil {
+			cb.changes.Get()
 		}
 		if label, found := cb.mountedLabel(val); found {
 			cb.selectedLabel.Set(label)
@@ -119,7 +116,7 @@ func Combobox[T comparable](
 			}
 		}
 		last = val
-		if !cb.ps.edit.Peek().filtering() {
+		if !cb.edit.Peek().filtering() {
 			cb.restoreSelection()
 		}
 	})
@@ -169,7 +166,7 @@ func ComboboxMultiple[T comparable](
 		onChoose: func(val T, label string) {
 			cb.toggleValue(val)
 			if !cfg.KeepQueryOnSelect {
-				cb.ps.commitText("")
+				cb.commitText("")
 			}
 		},
 		onEmptyBackspace: func() bool {
@@ -179,12 +176,11 @@ func ComboboxMultiple[T comparable](
 			}
 			next := slices.Clone(cur[:len(cur)-1])
 			selected.Set(next)
-			cb.ps.Input.SetChanged()
+			cb.Input.SetChanged()
 			return true
 		},
 	}
 	cb.ps = newPickerSuggest(query, open, sc)
-	cb.Input = cb.ps.Input
 	return cb
 }
 
@@ -230,7 +226,7 @@ func (cb *ComboboxParts[T]) toggleValue(val T) {
 }
 
 func (cb *ComboboxParts[T]) mountedLabel(val T) (string, bool) {
-	for row := cb.ps.itemsList.Front(); row != nil; row = row.Next() {
+	for row := cb.itemsList.Front(); row != nil; row = row.Next() {
 		item := row.Value.(*suggestItem[T])
 		if cb.equal(item.value, val) {
 			return item.label, true
@@ -241,25 +237,19 @@ func (cb *ComboboxParts[T]) mountedLabel(val T) (string, bool) {
 
 func (cb *ComboboxParts[T]) restoreSelection() {
 	label := cb.selectedLabel.Peek()
-	cb.ps.baseQuery.Set(label)
-	if cb.ps.text.Peek() != label {
-		cb.ps.setTextQuiet(label, -1, -1)
+	cb.baseQuery.Set(label)
+	if cb.text.Peek() != label {
+		cb.setTextQuiet(label, -1, -1)
 	}
 }
-
-// Label returns a clickable label associated with Input via LabelledBy.
-func (cb *ComboboxParts[T]) Label(text string) ui.Element { return cb.ps.Label(text) }
-
-// Trigger returns an unstyled toggle button that opens/closes the popup.
-func (cb *ComboboxParts[T]) Trigger(label string) ui.Element { return cb.ps.Trigger(label) }
 
 // Clear resets a single selection to the supplied value (defaulting to T's
 // zero value) and displays its label. For multiple selection it clears all values.
 func (cb *ComboboxParts[T]) Clear(label string, zero ...T) ui.Element {
-	return cb.ps.clearButton(label, func() {
+	return cb.clearButton(label, func() {
 		if cb.many != nil {
 			cb.many.Set(nil)
-			cb.ps.commitText("")
+			cb.commitText("")
 			return
 		}
 		var z T
@@ -313,7 +303,7 @@ func (cb *ComboboxParts[T]) Chip(_ T, label string) ui.Element {
 func (cb *ComboboxParts[T]) ChipRemove(value T, label string) ui.Element {
 	btn := Button(label).KeepFocus().Disabled(cb.opts.Disabled || cb.opts.ReadOnly)
 	btn.OnClick(func() {
-		if cb.many == nil || !cb.ps.focusEditor() {
+		if cb.many == nil || !cb.focusEditor() {
 			return
 		}
 		cur := cb.many.Peek()
@@ -329,71 +319,11 @@ func (cb *ComboboxParts[T]) ChipRemove(value T, label string) ui.Element {
 	return btn
 }
 
-// Popup builds the floating listbox anchored to Input while open.
-func (cb *ComboboxParts[T]) Popup(fn func(panel ui.Element), place ...ui.Placement) {
-	cb.ps.Popup(fn, place...)
-}
-
-// Inline builds an always-mounted listbox in the current layout flow.
-func (cb *ComboboxParts[T]) Inline(fn func(panel ui.Element)) ui.Element {
-	return cb.ps.Inline(fn)
-}
-
-// Filtered filters items against the active query (using mygostack/fuzzy by
-// default) and records keyboard navigation order.
-func (cb *ComboboxParts[T]) Filtered(items []T, label func(T) string) []FilteredItem[T] {
-	return cb.ps.Filtered(items, label)
-}
-
-// Item creates an option element for value with accessible label.
-func (cb *ComboboxParts[T]) Item(value T, label string) SuggestOption {
-	return cb.ps.item(value, label, nil)
-}
-
 // ItemIndicator renders fn only while value is selected.
 // Apply IndicatorMotion().Attr() to the mark inside fn to animate it in place.
 func (cb *ComboboxParts[T]) ItemIndicator(value T, fn func()) {
 	Show(func() bool { return cb.IsSelected(value) }, fn)
 }
-
-// Empty renders fn while no options are mounted, announcing to assistive tech.
-func (cb *ComboboxParts[T]) Empty(fn func()) { cb.ps.Empty(fn) }
-
-// Status creates a RoleStatus live region inside the popup or inline panel.
-func (cb *ComboboxParts[T]) Status(fn func()) ui.Element { return cb.ps.Status(fn) }
-
-// Group creates a labeled option group container.
-func (cb *ComboboxParts[T]) Group(label string) SuggestGroup[T] {
-	return cb.ps.Group(label)
-}
-
-// GroupLabel creates an unstyled group heading text element.
-func (cb *ComboboxParts[T]) GroupLabel(text string) ui.Element { return cb.ps.GroupLabel(text) }
-
-// Separator creates a RoleSeparator element between groups.
-func (cb *ComboboxParts[T]) Separator() ui.Element { return cb.ps.Separator() }
-
-// Open reports reactively whether the popup is open.
-func (cb *ComboboxParts[T]) Open() bool { return cb.ps.Open() }
-
-// SetOpen sets the popup open state.
-func (cb *ComboboxParts[T]) SetOpen(on bool) { cb.ps.SetOpen(on) }
-
-// Close closes the popup (inline panels remain visible).
-func (cb *ComboboxParts[T]) Close() { cb.ps.Close() }
-
-// Filtering reports reactively whether user typing is actively filtering items.
-func (cb *ComboboxParts[T]) Filtering() bool { return cb.ps.Filtering() }
-
-// FilterQuery returns the active filter query (empty when not filtering).
-func (cb *ComboboxParts[T]) FilterQuery() string { return cb.ps.FilterQuery() }
-
-// Highlighted returns the currently highlighted option value and true, or zero
-// and false when no option is highlighted.
-func (cb *ComboboxParts[T]) Highlighted() (T, bool) { return cb.ps.Highlighted() }
-
-// IsHighlighted reports reactively whether value is currently highlighted.
-func (cb *ComboboxParts[T]) IsHighlighted(value T) bool { return cb.ps.IsHighlighted(value) }
 
 // IsSelected reports reactively whether value is currently selected.
 func (cb *ComboboxParts[T]) IsSelected(value T) bool { return cb.containsValue(value) }

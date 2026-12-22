@@ -42,10 +42,9 @@ type AutocompleteOptions[T comparable] struct {
 }
 
 // AutocompleteParts holds the composable elements of a headless [Autocomplete].
+// See [SuggestParts] for the shared input and list methods.
 type AutocompleteParts[T comparable] struct {
-	Input *ui.TextInputElement
-
-	ps *pickerSuggest[T]
+	*ps[T]
 }
 
 // Autocomplete builds an unstyled free-form text input with suggestions backed
@@ -59,12 +58,6 @@ func Autocomplete[T comparable](
 	var cfg AutocompleteOptions[T]
 	if len(opts) > 0 {
 		cfg = opts[0]
-	}
-	if value == nil {
-		value = ui.NewSignal("")
-	}
-	if open == nil {
-		open = ui.NewSignal(false)
 	}
 
 	var acKind ui.AutoComplete
@@ -101,83 +94,15 @@ func Autocomplete[T comparable](
 		inlinePreview:         inlinePreview,
 		disableFiltering:      disableFiltering,
 		onChoose: func(_ T, label string) {
-			ac.ps.commitText(label)
-			ac.ps.closeInternal()
+			ac.commitText(label)
+			ac.closeInternal()
 		},
 	}
 	ac.ps = newPickerSuggest(value, open, sc)
-	ac.Input = ac.ps.Input
 	return ac
 }
 
-// Label returns a clickable label associated with Input via LabelledBy.
-func (ac *AutocompleteParts[T]) Label(text string) ui.Element { return ac.ps.Label(text) }
-
-// Trigger returns an unstyled toggle button that opens/closes the popup.
-func (ac *AutocompleteParts[T]) Trigger(label string) ui.Element { return ac.ps.Trigger(label) }
-
 // Clear returns an unstyled button that clears the input value and closes the popup.
 func (ac *AutocompleteParts[T]) Clear(label string) ui.Element {
-	return ac.ps.clearButton(label, func() { ac.ps.commitText("") })
+	return ac.clearButton(label, func() { ac.commitText("") })
 }
-
-// Popup builds the floating suggestion listbox anchored to Input while open.
-func (ac *AutocompleteParts[T]) Popup(fn func(panel ui.Element), place ...ui.Placement) {
-	ac.ps.Popup(fn, place...)
-}
-
-// Inline builds an always-mounted suggestion listbox in the current layout.
-func (ac *AutocompleteParts[T]) Inline(fn func(panel ui.Element)) ui.Element {
-	return ac.ps.Inline(fn)
-}
-
-// Filtered filters items against the active query (using mygostack/fuzzy by
-// default in list/both modes, or passthrough in inline/none/ExternalFilter
-// modes) and records keyboard navigation order.
-func (ac *AutocompleteParts[T]) Filtered(items []T, label func(T) string) []FilteredItem[T] {
-	return ac.ps.Filtered(items, label)
-}
-
-// Item creates an option element for value with accessible label.
-func (ac *AutocompleteParts[T]) Item(value T, label string) SuggestOption {
-	return ac.ps.item(value, label, nil)
-}
-
-// Empty renders fn while no suggestions are mounted, announcing to assistive tech.
-func (ac *AutocompleteParts[T]) Empty(fn func()) { ac.ps.Empty(fn) }
-
-// Status creates a RoleStatus live region inside the popup or inline panel.
-func (ac *AutocompleteParts[T]) Status(fn func()) ui.Element { return ac.ps.Status(fn) }
-
-// Group creates a labeled option group container.
-func (ac *AutocompleteParts[T]) Group(label string) SuggestGroup[T] {
-	return ac.ps.Group(label)
-}
-
-// GroupLabel creates an unstyled group heading text element.
-func (ac *AutocompleteParts[T]) GroupLabel(text string) ui.Element { return ac.ps.GroupLabel(text) }
-
-// Separator creates a RoleSeparator element between groups.
-func (ac *AutocompleteParts[T]) Separator() ui.Element { return ac.ps.Separator() }
-
-// Open reports reactively whether the popup is open.
-func (ac *AutocompleteParts[T]) Open() bool { return ac.ps.Open() }
-
-// SetOpen sets the popup open state.
-func (ac *AutocompleteParts[T]) SetOpen(on bool) { ac.ps.SetOpen(on) }
-
-// Close closes the popup (inline panels remain visible).
-func (ac *AutocompleteParts[T]) Close() { ac.ps.Close() }
-
-// Filtering reports reactively whether user typing is actively filtering items.
-func (ac *AutocompleteParts[T]) Filtering() bool { return ac.ps.Filtering() }
-
-// FilterQuery returns the active filter query (empty when not filtering).
-func (ac *AutocompleteParts[T]) FilterQuery() string { return ac.ps.FilterQuery() }
-
-// Highlighted returns the currently highlighted suggestion value and true, or
-// zero and false when no suggestion is highlighted.
-func (ac *AutocompleteParts[T]) Highlighted() (T, bool) { return ac.ps.Highlighted() }
-
-// IsHighlighted reports reactively whether value is currently highlighted.
-func (ac *AutocompleteParts[T]) IsHighlighted(value T) bool { return ac.ps.IsHighlighted(value) }

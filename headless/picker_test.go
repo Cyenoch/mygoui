@@ -1355,3 +1355,103 @@ func TestAutocompleteInlineBlurRestoresFreeText(t *testing.T) {
 	}
 	assertCleanReactivity(t, tt)
 }
+
+func TestAutocompleteRepeatedValues(t *testing.T) {
+	value := ui.NewSignal("")
+	disabled := ui.NewSignal(false)
+	tt := ui.NewTester(func() {
+		ac := headless.Autocomplete(value, nil, headless.AutocompleteOptions[int]{Mode: headless.AutocompleteInline})
+		ac.Input.Label("Search").Style(s.Width(180), s.Height(28))
+		ac.Inline(func(ui.Element) {
+			items := ui.Untrack(func() []headless.FilteredItem[int] {
+				return ac.Filtered([]int{1, 2, 1}, strconv.Itoa)
+			})
+			ac.Item(items[0].Value, "First").Disabled(disabled)
+			ac.Item(items[1].Value, "Middle")
+			ac.Item(items[2].Value, "Last")
+		})
+	}, 320, 240)
+	defer tt.Close()
+	if err := tt.Focus("Search"); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"First", "Middle", "Last"} {
+		tt.Key(0, ui.KeyDown)
+		if got := value.Peek(); got != want {
+			t.Fatalf("preview = %q, want %q", got, want)
+		}
+	}
+	disabled.Set(true)
+	tt.Frame()
+	tt.Key(0, ui.KeyUp)
+	tt.Key(0, ui.KeyUp)
+	if got := value.Peek(); got != "Middle" {
+		t.Fatalf("disabled first occurrence moved the last one ahead of Middle: %q", got)
+	}
+	disabled.Set(false)
+	tt.Frame()
+	tt.Key(0, ui.KeyUp)
+	if got := value.Peek(); got != "First" {
+		t.Fatalf("re-enabled preview = %q", got)
+	}
+	assertCleanReactivity(t, tt)
+}
+
+func TestComboboxKeyedReorderAndRemoval(t *testing.T) {
+	items := ui.NewSignalFunc([]string{"A", "B", "C"}, slices.Equal[[]string])
+	var cb *headless.ComboboxParts[string]
+	tt := ui.NewTester(func() {
+		cb = headless.Combobox[string](nil, nil, nil)
+		cb.Input.Label("Search").Style(s.Width(180), s.Height(28))
+		cb.Inline(func(ui.Element) {
+			ui.For(func() []headless.FilteredItem[string] {
+				return cb.Filtered(items.Get(), func(v string) string { return v })
+			}, func(it headless.FilteredItem[string]) string { return it.Value }, func(it headless.FilteredItem[string]) {
+				cb.Item(it.Value, it.Label)
+			})
+		})
+	}, 320, 240)
+	defer tt.Close()
+	if err := tt.Focus("Search"); err != nil {
+		t.Fatal(err)
+	}
+	down := func(want string) {
+		t.Helper()
+		tt.Key(0, ui.KeyDown)
+		if got, ok := highlightedOf(cb); !ok || got != want {
+			t.Fatalf("highlight = %q, want %q", got, want)
+		}
+	}
+	down("A")
+	items.Set([]string{"A", "C", "B"})
+	tt.Frame()
+	down("C")
+	items.Set([]string{"B", "A"})
+	tt.Frame()
+	down("B")
+	assertCleanReactivity(t, tt)
+}
+
+func TestStringAutocompleteKeyedReorder(t *testing.T) {
+	items := ui.NewSignalFunc([]string{"qA", "qB", "qC"}, slices.Equal[[]string])
+	value := ui.NewSignal("")
+	tt := ui.NewTester(func() {
+		list := headless.StringAutocomplete(value, items.Get)
+		list.Input.Label("Search").Style(s.Width(180), s.Height(28))
+		list.Popup(list.Input.Element, func(panel ui.Element) { panel.Style(s.Width(180)) },
+			func(row ui.Element, _ string) { row.Style(s.Height(24)) })
+	}, 320, 240)
+	defer tt.Close()
+	if err := tt.Focus("Search"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("q")
+	items.Set([]string{"qA", "qC", "qB"})
+	tt.Frame()
+	tt.Key(0, ui.KeyDown)
+	tt.Key(0, ui.KeyEnter)
+	if got := value.Peek(); got != "qC" {
+		t.Fatalf("selected %q after reorder", got)
+	}
+	assertCleanReactivity(t, tt)
+}

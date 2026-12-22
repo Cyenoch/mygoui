@@ -118,6 +118,7 @@ type suggestItem[T comparable] struct {
 	group    *ui.Signal[bool]
 	id       uint64
 	disabled bool
+	index    int // position among enabled rows, or -1 when disabled
 	value    T
 	label    string
 	el       ui.Element
@@ -171,9 +172,12 @@ func (e pickerEdit) previewing() bool {
 	return e == pickerPreview || e == pickerFilteredPreview
 }
 
-// pickerSuggest is the shared headless engine powering Combobox and
-// Autocomplete on top of ui.TextInputBase, ui.PopoverBase, and mygostack/fuzzy.
-type pickerSuggest[T comparable] struct {
+// Embed privately so the editor and its callbacks stay bound to the same picker.
+type ps[T comparable] = SuggestParts[T]
+
+// SuggestParts holds the editor and suggestion list shared by [Combobox] and
+// [Autocomplete].
+type SuggestParts[T comparable] struct {
 	Input *ui.TextInputElement
 
 	text *ui.Signal[string]
@@ -193,6 +197,7 @@ type pickerSuggest[T comparable] struct {
 	itemsByID  map[uint64]*suggestItem[T]
 	itemsList  list.List // registration order, with constant-time removal
 	order      []T
+	navigation []*suggestItem[T]
 	pendingDir int
 	// A bound list follows the focused editor and mounts only for nonempty results.
 	visible   *ui.Signal[bool]
@@ -204,7 +209,7 @@ type pickerSuggest[T comparable] struct {
 // MyGo runs OnChange handlers in registration order, before signal watchers.
 // Fold the split into the typing edit so callers see only the committed tokens
 // and the remaining draft. ReplaceText here would start another undo step.
-func (ps *pickerSuggest[T]) splitTokens(separator string, add func(string)) {
+func (ps *SuggestParts[T]) splitTokens(separator string, add func(string)) {
 	ps.onEdit = func(v string) string {
 		for {
 			part, tail, ok := strings.Cut(v, separator)
@@ -233,7 +238,7 @@ func newPickerSuggest[T comparable](
 	text *ui.Signal[string],
 	open *ui.Signal[bool],
 	cfg suggestConfig[T],
-) *pickerSuggest[T] {
+) *SuggestParts[T] {
 	if text == nil {
 		text = ui.NewSignal("")
 	}
@@ -241,7 +246,7 @@ func newPickerSuggest[T comparable](
 		open = ui.NewSignal(false)
 	}
 	in := Input(text)
-	ps := &pickerSuggest[T]{
+	ps := &SuggestParts[T]{
 		Input:     in,
 		text:      text,
 		open:      open,
@@ -369,7 +374,8 @@ func newPickerSuggest[T comparable](
 	return ps
 }
 
-func (ps *pickerSuggest[T]) Label(text string) ui.Element {
+// Label returns a clickable label associated with Input via LabelledBy.
+func (ps *SuggestParts[T]) Label(text string) ui.Element {
 	lbl := ui.Text(text)
 	ps.Input.LabelledBy(lbl)
 	lbl.OnClick(func() {
@@ -380,14 +386,14 @@ func (ps *pickerSuggest[T]) Label(text string) ui.Element {
 	return lbl
 }
 
-func (ps *pickerSuggest[T]) focusEditor() bool {
+func (ps *SuggestParts[T]) focusEditor() bool {
 	if !ps.Input.Focused() {
 		ps.Input.Focus()
 	}
 	return ps.editable()
 }
 
-func (ps *pickerSuggest[T]) clearButton(label string, clear func()) ui.Element {
+func (ps *SuggestParts[T]) clearButton(label string, clear func()) ui.Element {
 	btn := Button(label).KeepFocus().Disabled(ps.cfg.disabled || ps.cfg.readOnly)
 	btn.OnClick(func() {
 		if !ps.focusEditor() {
@@ -404,7 +410,8 @@ func (ps *pickerSuggest[T]) clearButton(label string, clear func()) ui.Element {
 	return btn
 }
 
-func (ps *pickerSuggest[T]) Trigger(label string) ui.Element {
+// Trigger returns an unstyled toggle button that opens/closes the popup.
+func (ps *SuggestParts[T]) Trigger(label string) ui.Element {
 	btn := Button(label).
 		KeepFocus().
 		Disabled(ps.cfg.disabled || ps.cfg.readOnly).
@@ -443,13 +450,15 @@ func (ps *pickerSuggest[T]) Trigger(label string) ui.Element {
 	return btn
 }
 
-func (ps *pickerSuggest[T]) Popup(fn func(panel ui.Element), place ...ui.Placement) {
+// Popup builds the floating listbox anchored to Input while open.
+func (ps *SuggestParts[T]) Popup(fn func(panel ui.Element), place ...ui.Placement) {
 	ui.PopoverBase(ps.Input.Element, ps.open, attachedMotion(PopupMotion(), func(panel ui.Element) {
 		ps.fillPanel(panel, fn)
 	}), place...)
 }
 
-func (ps *pickerSuggest[T]) Inline(fn func(panel ui.Element)) ui.Element {
+// Inline builds an always-mounted listbox in the current layout flow.
+func (ps *SuggestParts[T]) Inline(fn func(panel ui.Element)) ui.Element {
 	ps.inline.Set(true)
 	panel := ui.Column().BaseStyle(s.Gap(0))
 	panel.Children(func() {
@@ -461,7 +470,7 @@ func (ps *pickerSuggest[T]) Inline(fn func(panel ui.Element)) ui.Element {
 	return panel
 }
 
-func (ps *pickerSuggest[T]) fillPanel(panel ui.Element, fn func(ui.Element)) {
+func (ps *SuggestParts[T]) fillPanel(panel ui.Element, fn func(ui.Element)) {
 	panel.Role(ui.RoleListBox).
 		KeepFocus().
 		Multiselectable(ps.cfg.multiselectable)
@@ -471,6 +480,7 @@ func (ps *pickerSuggest[T]) fillPanel(panel ui.Element, fn func(ui.Element)) {
 		ps.pendingDir = 0
 		if ps.visible == nil {
 			ps.order = nil
+			ps.navigation = nil
 		}
 		ps.setHighlight(0, false)
 		ps.Input.Controls(ui.Element{})
@@ -481,15 +491,16 @@ func (ps *pickerSuggest[T]) fillPanel(panel ui.Element, fn func(ui.Element)) {
 // mounted later by Show or For. Group and row disabling combine with OR.
 type SuggestGroup[T comparable] struct {
 	SuggestOption
-	picker   *pickerSuggest[T]
+	picker   *SuggestParts[T]
 	disabled *ui.Signal[bool]
 }
 
-func (ps *pickerSuggest[T]) Group(label string) SuggestGroup[T] {
+// Group creates a labeled option group container.
+func (ps *SuggestParts[T]) Group(label string) SuggestGroup[T] {
 	disabled := ui.NewSignal(false).OwnedWrite()
 	ui.Watch(disabled.Get, func(next, prev bool) {
 		if next != prev {
-			ps.changes.Set(ps.changes.Peek() + 1)
+			ps.itemsChanged()
 		}
 	})
 	return SuggestGroup[T]{
@@ -503,22 +514,26 @@ func (g SuggestGroup[T]) Item(value T, label string) SuggestOption {
 	return g.picker.item(value, label, g.disabled)
 }
 
-func (ps *pickerSuggest[T]) GroupLabel(text string) ui.Element {
+// GroupLabel creates an unstyled group heading text element.
+func (ps *SuggestParts[T]) GroupLabel(text string) ui.Element {
 	return ui.Text(text)
 }
 
-func (ps *pickerSuggest[T]) Separator() ui.Element {
+// Separator creates a RoleSeparator element between groups.
+func (ps *SuggestParts[T]) Separator() ui.Element {
 	return ui.Box().Role(ui.RoleSeparator)
 }
 
-func (ps *pickerSuggest[T]) Empty(fn func()) {
+// Empty renders fn while no options are mounted, announcing to assistive tech.
+func (ps *SuggestParts[T]) Empty(fn func()) {
 	Show(func() bool { return ps.itemCount.Get() == 0 }, func() {
 		box := ui.Column().Role(ui.RoleStatus).BaseStyle(s.Gap(0), fadeMotion)
 		box.Children(fn)
 	})
 }
 
-func (ps *pickerSuggest[T]) Status(fn func()) ui.Element {
+// Status creates a RoleStatus live region inside the popup or inline panel.
+func (ps *SuggestParts[T]) Status(fn func()) ui.Element {
 	st := ui.Box().Role(ui.RoleStatus)
 	st.Children(fn)
 	return st
@@ -558,7 +573,12 @@ func (o SuggestOption) Children(fn func()) SuggestOption {
 	return o
 }
 
-func (ps *pickerSuggest[T]) item(value T, label string, group *ui.Signal[bool]) SuggestOption {
+// Item creates an option element for value with accessible label.
+func (ps *SuggestParts[T]) Item(value T, label string) SuggestOption {
+	return ps.item(value, label, nil)
+}
+
+func (ps *SuggestParts[T]) item(value T, label string, group *ui.Signal[bool]) SuggestOption {
 	ps.nextSeq++
 	id := ps.nextSeq
 	el := ui.Row().
@@ -571,13 +591,13 @@ func (ps *pickerSuggest[T]) item(value T, label string, group *ui.Signal[bool]) 
 	ps.itemsByID[id] = rec
 	row := ps.itemsList.PushBack(rec)
 	ps.itemCount.Set(len(ps.itemsByID))
-	ps.changes.Set(ps.changes.Peek() + 1)
+	ps.itemsChanged()
 
 	ui.OnCleanup(func() {
 		delete(ps.itemsByID, id)
 		ps.itemsList.Remove(row)
 		ps.itemCount.Set(len(ps.itemsByID))
-		ps.changes.Set(ps.changes.Peek() + 1)
+		ps.itemsChanged()
 	})
 
 	if ps.cfg.isSelected != nil {
@@ -603,16 +623,16 @@ func (ps *pickerSuggest[T]) item(value T, label string, group *ui.Signal[bool]) 
 	setDisabled := func(disabled bool) {
 		if rec.disabled != disabled {
 			rec.disabled = disabled
-			ps.changes.Set(ps.changes.Peek() + 1)
+			ps.itemsChanged()
 		}
 	}
 	return SuggestOption{Element: el, setDisabled: setDisabled}
 }
 
 // Filtered filters items according to the active query (using mygostack/fuzzy
-// by default, custom FilterFunc if set, or passthrough when ExternalFilter or
-// disableFiltering is enabled) and records display order for keyboard stepping.
-func (ps *pickerSuggest[T]) Filtered(items []T, label func(T) string) []FilteredItem[T] {
+// by default) and records keyboard order. Equal values are matched to mounted
+// rows in registration order, including disabled rows.
+func (ps *SuggestParts[T]) Filtered(items []T, label func(T) string) []FilteredItem[T] {
 	query := ps.FilterQuery()
 
 	var out []FilteredItem[T]
@@ -644,24 +664,34 @@ func (ps *pickerSuggest[T]) Filtered(items []T, label func(T) string) []Filtered
 		out = FuzzyFilter(items, query, label, fo)
 	}
 
-	clear(ps.order)
-	ps.order = ps.order[:0]
-	for i := range out {
-		ps.order = append(ps.order, out[i].Value)
+	if len(ps.order) != len(out) {
+		ps.navigation = nil
+		clear(ps.order)
+		ps.order = ps.order[:0]
+	}
+	for i, item := range out {
+		if i == len(ps.order) {
+			ps.order = append(ps.order, item.Value)
+		} else if ps.order[i] != item.Value {
+			ps.navigation = nil
+			ps.order[i] = item.Value
+		}
 	}
 	return out
 }
 
-func (ps *pickerSuggest[T]) expanded() bool {
+func (ps *SuggestParts[T]) expanded() bool {
 	if ps.visible != nil {
 		return ps.visible.Get()
 	}
 	return ps.Open()
 }
 
-func (ps *pickerSuggest[T]) Open() bool { return ps.open.Get() || ps.inline.Get() }
+// Open reports reactively whether the popup is open.
+func (ps *SuggestParts[T]) Open() bool { return ps.open.Get() || ps.inline.Get() }
 
-func (ps *pickerSuggest[T]) SetOpen(on bool) {
+// SetOpen sets the popup open state.
+func (ps *SuggestParts[T]) SetOpen(on bool) {
 	if on == ps.open.Peek() {
 		return
 	}
@@ -673,9 +703,10 @@ func (ps *pickerSuggest[T]) SetOpen(on bool) {
 	ps.open.Set(true)
 }
 
-func (ps *pickerSuggest[T]) Close() { ps.closeInternal() }
+// Close closes the popup (inline panels remain visible).
+func (ps *SuggestParts[T]) Close() { ps.closeInternal() }
 
-func (ps *pickerSuggest[T]) closeInternal() {
+func (ps *SuggestParts[T]) closeInternal() {
 	ps.pendingDir = 0
 	ps.restoreBaseQuery()
 	ps.edit.Set(pickerIdle)
@@ -686,16 +717,20 @@ func (ps *pickerSuggest[T]) closeInternal() {
 	}
 }
 
-func (ps *pickerSuggest[T]) Filtering() bool { return ps.edit.Get().filtering() }
+// Filtering reports reactively whether user typing is actively filtering items.
+func (ps *SuggestParts[T]) Filtering() bool { return ps.edit.Get().filtering() }
 
-func (ps *pickerSuggest[T]) FilterQuery() string {
+// FilterQuery returns the active filter query (empty when not filtering).
+func (ps *SuggestParts[T]) FilterQuery() string {
 	if !ps.Filtering() {
 		return ""
 	}
 	return ps.baseQuery.Get()
 }
 
-func (ps *pickerSuggest[T]) Highlighted() (T, bool) {
+// Highlighted returns the currently highlighted option value and true, or zero
+// and false when no option is highlighted.
+func (ps *SuggestParts[T]) Highlighted() (T, bool) {
 	id := ps.hiID.Get()
 	if id == 0 {
 		var zero T
@@ -708,7 +743,8 @@ func (ps *pickerSuggest[T]) Highlighted() (T, bool) {
 	return zero, false
 }
 
-func (ps *pickerSuggest[T]) IsHighlighted(value T) bool {
+// IsHighlighted reports reactively whether value is currently highlighted.
+func (ps *SuggestParts[T]) IsHighlighted(value T) bool {
 	id := ps.hiID.Get()
 	if id == 0 {
 		return false
@@ -717,7 +753,7 @@ func (ps *pickerSuggest[T]) IsHighlighted(value T) bool {
 	return ok && it.value == value
 }
 
-func (ps *pickerSuggest[T]) setTextQuiet(v string, selectFrom, selectTo int) {
+func (ps *SuggestParts[T]) setTextQuiet(v string, selectFrom, selectTo int) {
 	ps.seenText = v
 	ps.Input.ReplaceText(0, math.MaxInt, v)
 	if selectFrom >= 0 && selectTo >= selectFrom {
@@ -725,14 +761,14 @@ func (ps *pickerSuggest[T]) setTextQuiet(v string, selectFrom, selectTo int) {
 	}
 }
 
-func (ps *pickerSuggest[T]) commitText(label string) {
+func (ps *SuggestParts[T]) commitText(label string) {
 	ps.edit.Set(pickerIdle)
 	ps.baseQuery.Set(label)
 	n := len([]rune(label))
 	ps.setTextQuiet(label, n, n)
 }
 
-func (ps *pickerSuggest[T]) applyPreview(label string) {
+func (ps *SuggestParts[T]) applyPreview(label string) {
 	if !ps.cfg.inlinePreview {
 		return
 	}
@@ -751,7 +787,7 @@ func (ps *pickerSuggest[T]) applyPreview(label string) {
 	ps.setTextQuiet(label, 0, labelRunes)
 }
 
-func (ps *pickerSuggest[T]) restoreBaseQuery() {
+func (ps *SuggestParts[T]) restoreBaseQuery() {
 	switch ps.edit.Peek() {
 	case pickerFilteredPreview:
 		ps.edit.Set(pickerFiltering)
@@ -765,38 +801,54 @@ func (ps *pickerSuggest[T]) restoreBaseQuery() {
 	ps.setTextQuiet(base, n, n)
 }
 
-func (ps *pickerSuggest[T]) orderedItems() []*suggestItem[T] {
-	enabled := make([]*suggestItem[T], 0, len(ps.itemsByID))
-	for row := ps.itemsList.Front(); row != nil; row = row.Next() {
-		it := row.Value.(*suggestItem[T])
-		if !it.isDisabled() {
-			enabled = append(enabled, it)
-		}
-	}
-	if len(ps.order) == 0 {
-		return enabled
-	}
-	byVal := make(map[T]*suggestItem[T], len(enabled))
-	for _, it := range enabled {
-		byVal[it.value] = it
-	}
-	out := make([]*suggestItem[T], 0, len(enabled))
-	seen := make(map[uint64]bool, len(enabled))
-	for _, k := range ps.order {
-		if it, ok := byVal[k]; ok && !seen[it.id] {
-			out = append(out, it)
-			seen[it.id] = true
-		}
-	}
-	for _, it := range enabled {
-		if !seen[it.id] {
-			out = append(out, it)
-		}
-	}
-	return out
+func (ps *SuggestParts[T]) itemsChanged() {
+	ps.navigation = nil
+	ps.changes.Set(ps.changes.Peek() + 1)
 }
 
-func (ps *pickerSuggest[T]) setHighlight(id uint64, byKey bool) {
+// Filtered and bound strings supply display order. Rows retained by ui.For
+// can move without registering again. Unranked rows follow in mount order.
+func (ps *SuggestParts[T]) orderedItems() []*suggestItem[T] {
+	if ps.navigation != nil {
+		return ps.navigation
+	}
+	rows := make([]*suggestItem[T], len(ps.order), max(len(ps.order), len(ps.itemsByID)))
+	// Chain equal values by occurrence so even disabled rows take their slot.
+	first := make(map[T]int, len(ps.order))
+	next := make([]int, len(ps.order))
+	for i := len(ps.order) - 1; i >= 0; i-- {
+		value := ps.order[i]
+		next[i] = first[value]
+		first[value] = i + 1
+	}
+	for row := ps.itemsList.Front(); row != nil; row = row.Next() {
+		item := row.Value.(*suggestItem[T])
+		if len(ps.order) > 0 {
+			if pos := first[item.value]; pos != 0 {
+				rows[pos-1] = item
+				first[item.value] = next[pos-1]
+				continue
+			}
+		}
+		rows = append(rows, item)
+	}
+	enabled := rows[:0]
+	for _, item := range rows {
+		if item == nil {
+			continue
+		}
+		item.index = -1
+		if !item.isDisabled() {
+			item.index = len(enabled)
+			enabled = append(enabled, item)
+		}
+	}
+	clear(rows[len(enabled):])
+	ps.navigation = enabled
+	return enabled
+}
+
+func (ps *SuggestParts[T]) setHighlight(id uint64, byKey bool) {
 	if item := ps.itemsByID[id]; item != nil && item.isDisabled() {
 		return
 	}
@@ -811,7 +863,7 @@ func (ps *pickerSuggest[T]) setHighlight(id uint64, byKey bool) {
 	ps.restoreBaseQuery()
 }
 
-func (ps *pickerSuggest[T]) highlightEdge(dir int, byKey bool) {
+func (ps *SuggestParts[T]) highlightEdge(dir int, byKey bool) {
 	list := ps.orderedItems()
 	if len(list) == 0 {
 		ps.setHighlight(0, byKey)
@@ -832,18 +884,14 @@ func (ps *pickerSuggest[T]) highlightEdge(dir int, byKey bool) {
 	ps.setHighlight(list[len(list)-1].id, byKey)
 }
 
-func (ps *pickerSuggest[T]) moveHighlight(dir int) {
+func (ps *SuggestParts[T]) moveHighlight(dir int) {
 	list := ps.orderedItems()
 	if len(list) == 0 {
 		return
 	}
-	cur := ps.hiID.Peek()
 	idx := -1
-	for i, it := range list {
-		if it.id == cur {
-			idx = i
-			break
-		}
+	if current := ps.itemsByID[ps.hiID.Peek()]; current != nil {
+		idx = current.index
 	}
 	if idx < 0 {
 		if dir > 0 {
@@ -863,7 +911,7 @@ func (ps *pickerSuggest[T]) moveHighlight(dir int) {
 	ps.setHighlight(list[next].id, true)
 }
 
-func (ps *pickerSuggest[T]) chooseItem(rec *suggestItem[T]) {
+func (ps *SuggestParts[T]) chooseItem(rec *suggestItem[T]) {
 	if rec.isDisabled() || ps.itemsByID[rec.id] != rec {
 		return
 	}
@@ -880,11 +928,11 @@ func (ps *pickerSuggest[T]) chooseItem(rec *suggestItem[T]) {
 
 // FocusTakesText checks the live native ReadOnly and ancestor Disabled
 // bindings. It only describes this editor while the editor has focus.
-func (ps *pickerSuggest[T]) editable() bool {
+func (ps *SuggestParts[T]) editable() bool {
 	return !ps.cfg.disabled && !ps.cfg.readOnly && ps.Input.Focused() && ui.Current().FocusTakesText()
 }
 
-func (ps *pickerSuggest[T]) handleTextKey(k ui.TextKey) bool {
+func (ps *SuggestParts[T]) handleTextKey(k ui.TextKey) bool {
 	if !ps.editable() || ps.Input.Composing() {
 		return false
 	}
