@@ -3,6 +3,7 @@ package headless_test
 import (
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/Cyenoch/mygoui/headless"
 	s "github.com/egoist/mygo/style"
@@ -261,9 +262,54 @@ func TestMenuOnAndContextMenu(t *testing.T) {
 		t.Fatal("Shift+F10 did not open context menu")
 	}
 	menuAssertFocus(t, tt, "Paste")
+	canvas, _ := tt.Find("Canvas")
+	if r, ok := tt.Find("Paste"); !ok || r.X != canvas.X || r.Y != canvas.Y+32 {
+		t.Fatalf("keyboard menu at %v, expected canvas start at %v", r, canvas)
+	}
 	tt.Key(0, ui.KeyEscape)
 	if ctxOpen.Peek() {
 		t.Fatal("Escape did not close context menu")
+	}
+	menuAssertCleanReactive(t, tt)
+}
+
+func TestMenuMotionAndExitFocus(t *testing.T) {
+	open := ui.NewSignal(false)
+	var panel ui.Element
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Size(180), s.Background(s.RGB(0, 0, 0))).Children(func() {
+			menu := headless.Menu(open, "Actions")
+			menu.Trigger.Style(s.Width(80), s.Height(30))
+			menu.Popup(func(el ui.Element) {
+				panel = el.Style(s.Size(80), s.Background(s.RGB(255, 255, 255)))
+				menu.Item("Copy").Style(s.Height(20))
+			})
+		})
+	}, 180, 180)
+	defer tt.Close()
+	if err := tt.Focus("Actions"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(0, ui.KeyDown)
+	menuAssertFocus(t, tt, "Copy")
+	center := panel.LayoutBounds().Center()
+	brightness := func() uint8 { return tt.Image().RGBAAt(int(center.X), int(center.Y)).R }
+	tt.Advance(40 * time.Millisecond)
+	enter := brightness()
+	tt.Advance(200 * time.Millisecond)
+	if full := brightness(); enter == 0 || enter >= full || full != 255 {
+		t.Fatalf("menu entry brightness %d -> %d", enter, full)
+	}
+	tt.Key(0, ui.KeyEscape)
+	menuAssertFocus(t, tt, "Actions")
+	if open.Peek() || tt.HasText("Copy") {
+		t.Fatal("closing menu still exposes its items")
+	}
+	tt.Advance(32 * time.Millisecond)
+	exit := brightness()
+	tt.Advance(200 * time.Millisecond)
+	if gone := brightness(); exit == 255 || exit <= gone || gone != 0 {
+		t.Fatalf("menu exit brightness %d -> %d", exit, gone)
 	}
 	menuAssertCleanReactive(t, tt)
 }

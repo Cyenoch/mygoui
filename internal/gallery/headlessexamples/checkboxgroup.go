@@ -21,10 +21,15 @@ func CheckboxGroup() {
 			checked := func() bool { return mark() != "" }
 			el.Style(s.Align(s.Center), s.Gap(9), s.Padding(7, 9),
 				s.Radius(8), s.Hover(s.Background(s.Palette.SurfaceHover))).Children(func() {
-				ui.Box().Style(s.Size(18), s.Radius(5), s.Align(s.Center), s.Justify(s.Center),
+				ui.Box().Style(headless.ControlMotion().Attr(), s.Size(18), s.Radius(5), s.Align(s.Center), s.Justify(s.Center),
 					s.BorderWidth(1), s.BorderColor(s.Palette.TextMuted),
 					s.When(checked, s.Background(s.Palette.Accent), s.BorderColor(s.Palette.Accent))).Children(func() {
-					ui.Text(mark).AccessHidden(true).Style(s.TextColor(s.Palette.AccentText), s.FontWeight(s.Semibold))
+					ui.DynamicOn(mark, func(symbol string) {
+						if symbol != "" {
+							ui.Text(symbol).AccessHidden(true).Style(headless.IndicatorMotion().Attr(),
+								s.TextColor(s.Palette.AccentText), s.FontWeight(s.Semibold))
+						}
+					})
 				})
 				ui.Text(label)
 			})

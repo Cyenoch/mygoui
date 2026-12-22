@@ -29,7 +29,9 @@ func Progress() {
 		progress.Root.Style(s.Gap(10)).Children(func() {
 			ui.Row().Style(s.Justify(s.SpaceBetween)).Children(func() {
 				progress.Label("Newsletter").Style(s.FontWeight(600))
-				progress.Value().Style(s.TextColor(s.Palette.TextMuted))
+				progress.Value().Style(s.TextColor(s.Palette.TextMuted)).ContentTransition(ui.ContentTransition{
+					Numeric: true, Animation: headless.ProgressMotion().Transition.Animation,
+				})
 			})
 			progress.Track().Style(s.Height(6), s.Radius(3), s.Background(s.Palette.SurfacePressed)).Children(func() {
 				progress.Indicator().Style(s.Height(6), s.Radius(3), s.Background(s.Palette.Accent))

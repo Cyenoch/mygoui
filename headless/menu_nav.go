@@ -244,7 +244,7 @@ func (nm *NavigationMenuParts[K]) Item(el ui.Element) ui.Element {
 func (nm *NavigationMenuParts[K]) Trigger(value K, label string) MenuTrigger {
 	var zero K
 	e := nm.entryFor(value)
-	el := ui.ButtonBase().Label(label).HasPopup(ui.PopupMenu)
+	el := Button(label).HasPopup(ui.PopupMenu)
 	e.trigger = el
 	menuRegisterFocusable(nm.listItems, el)
 
@@ -341,7 +341,7 @@ func (nm *NavigationMenuParts[K]) Content(value K, fn func(panel *NavigationMenu
 	}
 	ui.PopoverBase(e.trigger, e.open, func(el ui.Element) {
 		panel := &NavigationMenuPanel{
-			Element: el.TabStop(false),
+			Element: el.BaseStyle(popupMotion).TabStop(false),
 			close: func() {
 				if nm.active.Peek() == value {
 					nm.Close()
@@ -395,7 +395,7 @@ func (panel *NavigationMenuPanel) Link(label string, closeOnClick bool, activate
 }
 
 func navigationLink(label string, closeOnClick bool, activate, closeMenu func()) ui.Element {
-	return ui.ButtonBase().Role(ui.RoleLink).Label(label).OnClick(func() {
+	return Button(label).Role(ui.RoleLink).OnClick(func() {
 		if activate != nil {
 			activate()
 		}

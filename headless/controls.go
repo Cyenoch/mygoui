@@ -10,29 +10,36 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// BaseStyle replaces the native base, including its row layout.
+var (
+	rowBaseStyle    = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), controlMotion)
+	controlRowStyle = s.Of(rowBaseStyle, s.NoShrink(true))
+	buttonBaseStyle = s.Of(controlRowStyle, s.Justify(s.Center))
+)
+
 // Button returns a named activation target. Supply its action with OnClick.
 func Button[Label ui.StringValue](label Label) ui.Element {
-	return ui.ButtonBase().Label(label)
+	return ui.ButtonBase().BaseStyle(buttonBaseStyle).Label(label)
 }
 
 // Checkbox exposes the checked state to styles and assistive technology.
 func Checkbox(checked *ui.Signal[bool], label string) ui.Element {
-	return ui.CheckboxBase(checked).Label(label)
+	return ui.CheckboxBase(checked).BaseStyle(controlRowStyle).Label(label)
 }
 
 // TriStateCheckbox activates from mixed to checked.
 func TriStateCheckbox(state *ui.Signal[ui.CheckState], label string) ui.Element {
-	return ui.CheckboxStateBase(state).Label(label)
+	return ui.CheckboxStateBase(state).BaseStyle(controlRowStyle).Label(label)
 }
 
 // Switch toggles a setting. Draw the track and thumb in Children.
 func Switch(on *ui.Signal[bool], label string) ui.Element {
-	return ui.SwitchBase(on).Label(label)
+	return ui.SwitchBase(on).BaseStyle(controlRowStyle).Label(label)
 }
 
 // Toggle is a button that stays pressed while on is true.
 func Toggle(on *ui.Signal[bool], label string) ui.Element {
-	return ui.ToggleBase(on).Label(label)
+	return ui.ToggleBase(on).BaseStyle(buttonBaseStyle).Label(label)
 }
 
 // RadioGroup gives its radios one tab stop and arrow-key selection.
@@ -40,7 +47,7 @@ func Toggle(on *ui.Signal[bool], label string) ui.Element {
 func RadioGroup[K comparable](value *ui.Signal[K], label string, children func(item func(K, string) ui.Element)) ui.Element {
 	return ui.RadioGroup(func() {
 		children(func(key K, name string) ui.Element {
-			return ui.RadioBase(value, key).Label(name)
+			return ui.RadioBase(value, key).BaseStyle(controlRowStyle).Label(name)
 		})
 	}).Label(label).BaseStyle(s.Gap(0))
 }
@@ -61,7 +68,7 @@ func CheckboxGroup[K comparable](model *selection.Model[K], label string) Checkb
 // Parent selects or clears all visible enabled items and reports partial selection.
 func (g CheckboxGroupParts[K]) Parent(label string) ui.Element {
 	m := g.model
-	el := ui.Row().Focusable().Label(label).Role(ui.RoleCheckBox).
+	el := ui.Row().BaseStyle(rowBaseStyle).Focusable().Label(label).Role(ui.RoleCheckBox).
 		Checked(func() bool { return m.CheckState() == selection.Checked }).
 		AccessMixed(func() bool { return m.CheckState() == selection.Indeterminate })
 	return el.OnClick(func() {
@@ -75,7 +82,7 @@ func (g CheckboxGroupParts[K]) Parent(label string) ui.Element {
 
 // Item makes an independently focusable checkbox in Root.
 func (g CheckboxGroupParts[K]) Item(key K, label string) ui.Element {
-	el := ui.Row().Focusable().Label(label).Role(ui.RoleCheckBox).
+	el := ui.Row().BaseStyle(rowBaseStyle).Focusable().Label(label).Role(ui.RoleCheckBox).
 		Checked(func() bool { return g.model.IsSelected(key) })
 	return bindToggle(el, g.model, key)
 }

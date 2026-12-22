@@ -9,10 +9,13 @@ import (
 func AlertDialog() {
 	archived := ui.NewSignal(false)
 	alert := headless.AlertDialog(ui.NewSignal(false))
+	motion := headless.FadeMotion()
+	motion.Transition.Colors = true
+	motion.Transition.AfterExits = true
 	ui.Show(archived.Get, func() {
-		ui.Button("Restore project").OnClick(func() { archived.Set(false) })
+		ui.Button("Restore project").Style(motion.Attr()).OnClick(func() { archived.Set(false) })
 	}, func() {
-		alert.Trigger("Archive project").Style(s.Padding(9, 14), s.Radius(9), s.Background(s.Palette.Surface),
+		alert.Trigger("Archive project").Style(motion.Attr(), s.Padding(9, 14), s.Radius(9), s.Background(s.Palette.Surface),
 			s.Hover(s.Background(s.Palette.SurfaceHover)), s.Pressed(s.Background(s.Palette.SurfacePressed)),
 			s.Focused(s.Background(s.Palette.Selection))).Children(func() { ui.Text("Archive project") })
 	})

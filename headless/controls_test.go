@@ -2,6 +2,7 @@ package headless
 
 import (
 	"testing"
+	"time"
 
 	"github.com/Cyenoch/mygostack/selection"
 	"github.com/egoist/mygo/ui"
@@ -151,6 +152,10 @@ func TestDisclosureAndTabs(t *testing.T) {
 	if err := tt.Click("Options"); err != nil {
 		t.Fatal(err)
 	}
+	if err := tt.Focus("First"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(250 * time.Millisecond)
 	if err := tt.Click("Second"); err != nil || index.Peek() != 1 {
 		t.Fatalf("click tab: %v, selected %d", err, index.Peek())
 	}

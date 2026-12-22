@@ -33,6 +33,7 @@ type dialogState struct {
 	opts            DialogOptions
 	modal           bool
 	role            ui.AccessRole
+	motion          s.Attr
 	popup           ui.Element
 	setPopup        bool
 	pressedTrigger  ui.Element
@@ -55,6 +56,7 @@ func (st *dialogState) content(fn func(backdrop, popup ui.Element)) func(ui.Elem
 				dialogLayers[c] = layers
 			}
 		})
+		popup.BaseStyle(st.motion)
 		st.popup, st.setPopup = popup, true
 		defer func() { st.setPopup = false }()
 		popup.Children(func() { fn(backdrop, popup) })
@@ -83,10 +85,11 @@ func Dialog(open *ui.Signal[bool], options ...DialogOptions) DialogParts {
 	}
 	return DialogParts{
 		state: &dialogState{
-			open:  open,
-			opts:  opts,
-			modal: boolDefault(opts.Modal, true),
-			role:  ui.RoleDialog,
+			open:   open,
+			opts:   opts,
+			modal:  boolDefault(opts.Modal, true),
+			role:   ui.RoleDialog,
+			motion: dialogMotion,
 		},
 	}
 }
@@ -107,8 +110,7 @@ func (st *dialogState) request(next bool, reason ChangeReason) bool {
 }
 
 func (st *dialogState) trigger(label string) ui.Element {
-	el := ui.ButtonBase().
-		Label(label).
+	el := Button(label).
 		HasPopup(ui.PopupDialog).
 		Expanded(st.open.Get).
 		OnClick(func() { st.request(!st.open.Peek(), ReasonTriggerPress) })
@@ -158,8 +160,7 @@ func (st *dialogState) deferDismissal(reason ChangeReason) {
 }
 
 func (st *dialogState) closeButton(label string) ui.Element {
-	return ui.ButtonBase().
-		Label(label).
+	return Button(label).
 		OnClick(func() { st.request(false, ReasonClosePress) })
 }
 
@@ -200,12 +201,17 @@ func (d DialogParts) Title(text string) ui.Element { return d.state.title(text) 
 func (d DialogParts) Description(text string) ui.Element { return d.state.description(text) }
 
 // Portal renders the dialog backdrop and popup into a top-level layer while
-// open is true. Neither backdrop nor popup receives visual styling.
+// open is true. DialogBase follows the popup's motion. Non-modal dialogs
+// and dialogs with Escape disabled fade as a unit. Style the backdrop with
+// ui.Animate(nil) to disable that fade.
 func (d DialogParts) Portal(fn func(backdrop, popup ui.Element)) {
 	st := d.state
-	// Default modal dialog with both dismissal paths reuses MyGo's ui.DialogBase.
-	if st.modal && !st.opts.DisablePointerDismissal && !st.opts.DisableEscapeDismissal {
-		st.modalPortal(fn)
+	if st.modal && !st.opts.DisableEscapeDismissal {
+		reason := ReasonDismiss
+		if st.opts.DisablePointerDismissal {
+			reason = ReasonEscapeKey
+		}
+		st.modalPortal(reason, fn)
 		return
 	}
 	renderOverlayDialog(st, fn)
@@ -213,13 +219,10 @@ func (d DialogParts) Portal(fn func(backdrop, popup ui.Element)) {
 
 // DialogBase keeps focus on a refused dismissal and derives the backdrop
 // transition from the final panel style, including Animate(nil).
-func (st *dialogState) modalPortal(fn func(backdrop, popup ui.Element)) {
+func (st *dialogState) modalPortal(reason ChangeReason, fn func(backdrop, popup ui.Element)) {
 	target := st.open
 	if st.opts.OnOpenChange != nil {
-		target = refusableProxy(st.open, func(reason ChangeReason) bool {
-			if st.opts.DisablePointerDismissal {
-				reason = ReasonEscapeKey
-			}
+		target = refusableProxy(st.open, func() bool {
 			return st.request(false, reason)
 		})
 	}
@@ -241,7 +244,9 @@ func (st *dialogState) portal(layout s.Attr, fn func(backdrop, popup ui.Element)
 	content := st.content(fn)
 	ui.Show(st.open.Get, func() {
 		ui.Overlay(func() {
-			backdrop := ui.Box().BaseStyle(fillStyle(), layout)
+			// Overlay retires its direct children. Fade the whole subtree on
+			// exit, even when the panel is nested inside a transparent backdrop.
+			backdrop := ui.Box().BaseStyle(fillStyle(), layout, fadeMotion)
 			if st.modal {
 				backdrop.Modal()
 			} else {
@@ -300,7 +305,7 @@ func (st *dialogState) bindOutsideDismissal(backdrop, popup ui.Element) {
 // refusableProxy mirrors open onto a proxy signal so MyGo's refusable layer
 // dismissal (DialogBase, PopoverBase) can be intercepted and canceled while
 // keeping the layer mounted with its content and focus intact.
-func refusableProxy(open *ui.Signal[bool], onDismiss func(ChangeReason) bool) *ui.Signal[bool] {
+func refusableProxy(open *ui.Signal[bool], onDismiss func() bool) *ui.Signal[bool] {
 	proxy := ui.NewSignal(open.Peek())
 	ui.Watch(open.Get, func(on, _ bool) {
 		if proxy.Peek() != on {
@@ -309,7 +314,7 @@ func refusableProxy(open *ui.Signal[bool], onDismiss func(ChangeReason) bool) *u
 	})
 	ui.Watch(proxy.Get, func(on, _ bool) {
 		if !on && open.Peek() {
-			if !onDismiss(ReasonDismiss) {
+			if !onDismiss() {
 				proxy.Set(true)
 			}
 		}
@@ -349,8 +354,9 @@ func AlertDialog(open *ui.Signal[bool], options ...AlertDialogOptions) AlertDial
 				DisableEscapeDismissal:  opts.DisableEscapeDismissal,
 				OnOpenChange:            opts.OnOpenChange,
 			},
-			modal: true,
-			role:  ui.RoleAlertDialog,
+			modal:  true,
+			role:   ui.RoleAlertDialog,
+			motion: dialogMotion,
 		},
 	}
 }
@@ -387,13 +393,14 @@ func (a AlertDialogParts) Description(text string) ui.Element { return a.state.d
 
 // Portal renders the modal alert dialog backdrop and popup into a top-level
 // layer while open is true. Clicking the backdrop blocks background input and
-// does not close the dialog.
+// does not close the dialog. With Escape disabled, the backdrop controls
+// the fade for the entire dialog.
 func (a AlertDialogParts) Portal(fn func(backdrop, popup ui.Element)) {
 	if a.state.opts.DisableEscapeDismissal {
 		renderOverlayDialog(a.state, fn)
 		return
 	}
-	a.state.modalPortal(fn)
+	a.state.modalPortal(ReasonEscapeKey, fn)
 }
 
 // DrawerOptions configures a headless Drawer with swipe-to-dismiss gestures
@@ -469,8 +476,9 @@ func Drawer(open *ui.Signal[bool], options ...DrawerOptions) DrawerParts {
 				DisableEscapeDismissal:  opts.DisableEscapeDismissal,
 				OnOpenChange:            opts.OnOpenChange,
 			},
-			modal: boolDefault(opts.Modal, true),
-			role:  ui.RoleDialog,
+			modal:  boolDefault(opts.Modal, true),
+			role:   ui.RoleDialog,
+			motion: DrawerMotion(dir).Attr(),
 		},
 		dir:        dir,
 		snapPoints: slices.Clone(opts.SnapPoints),
@@ -614,16 +622,22 @@ func (d DrawerParts) SwipeArea(direction ...SwipeDirection) ui.Element {
 // Portal renders the drawer backdrop and popup into a top-level layer while
 // open is true, wiring swipe-to-dismiss and snap-point tracking onto popup.
 // No colors, scrims, shadows, or fixed dimensions are applied.
+// Non-modal drawers and drawers with Escape disabled fade as a unit using
+// the backdrop's transition.
 func (d DrawerParts) Portal(fn func(backdrop, popup ui.Element)) {
 	st := d.state
 	render := func(backdrop, popup ui.Element) {
 		st.bindSwipe(backdrop, popup)
 		fn(backdrop, popup)
 	}
-	// DialogBase combines outside and Escape requests, so keep distinct
-	// dismissal reasons for observers using the overlay path.
-	if st.modal && !st.opts.DisableEscapeDismissal && st.opts.OnOpenChange == nil {
-		st.modalPortal(func(backdrop, popup ui.Element) {
+	if st.modal && !st.opts.DisableEscapeDismissal {
+		st.modalPortal(ReasonEscapeKey, func(backdrop, popup ui.Element) {
+			// A clickable backdrop takes outside presses itself, leaving only
+			// Escape to DialogBase's combined dismissal callback.
+			if st.opts.OnOpenChange != nil && !st.opts.DisablePointerDismissal {
+				popup.OnClick(func() {})
+				st.bindOutsideDismissal(backdrop, popup)
+			}
 			// Restore the drawer's normal flow before applying user placement.
 			backdrop.Style(s.Align(s.Stretch), s.Justify(s.Start))
 			render(backdrop, popup)
@@ -639,8 +653,8 @@ func (st *drawerState) bindSwipe(backdrop, popup ui.Element) {
 			return
 		}
 		if st.dismiss != nil {
-			st.drag.animateDismiss(popup, *st.dismiss, func() {
-				st.request(false, ReasonSwipe)
+			st.drag.animateDismiss(popup, *st.dismiss, func() bool {
+				return st.request(false, ReasonSwipe)
 			})
 			return
 		}

@@ -19,10 +19,12 @@ func ContextMenu() {
 					s.Shadow(s.BoxShadow{Y: 4, Blur: 18, Color: s.RGBA(0, 0, 0, .2)}))
 				item := s.Of(s.Padding(8, 12), s.Radius(7),
 					s.Hover(s.Background(s.Palette.SurfaceHover)), s.Focused(s.Background(s.Palette.Selection)))
-				menu.Item("Duplicate").Style(item).OnClick(func() { file.Set("Brief copy.pdf") }).
-					Children(func() { ui.Text("Duplicate") })
-				menu.Item("Show original").Style(item).OnClick(func() { file.Set("Brief.pdf") }).
-					Children(func() { ui.Text("Show original") })
+				ui.Column().Style(s.Gap(0), headless.FadeMotion().Attr()).Children(func() {
+					menu.Item("Duplicate").Style(item).OnClick(func() { file.Set("Brief copy.pdf") }).
+						Children(func() { ui.Text("Duplicate") })
+					menu.Item("Show original").Style(item).OnClick(func() { file.Set("Brief.pdf") }).
+						Children(func() { ui.Text("Show original") })
+				})
 			})
 		}
 		actions(headless.ContextMenu(target, ui.NewSignal(false)))

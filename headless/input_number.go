@@ -310,7 +310,7 @@ func (n NumberFieldParts) Input() *ui.TextInputElement {
 	st := n.st
 	initial := st.value.Peek()
 	ed := &numberEditor{shown: initial, text: ui.NewSignal(st.format(initial))}
-	in := ui.TextInputBase(ed.text)
+	in := Input(ed.text)
 	ed.input = in
 	st.editor = ed
 	ui.OnCleanup(func() {
@@ -438,9 +438,9 @@ func (n NumberFieldParts) Stepper() ui.Element {
 
 func (n NumberFieldParts) button() ui.Element {
 	if n.st.fixed {
-		return ui.Box().KeepFocus().Role(ui.RoleButton)
+		return ui.Box().BaseStyle(controlMotion).KeepFocus().Role(ui.RoleButton)
 	}
-	return ui.ButtonBase()
+	return ui.ButtonBase().BaseStyle(buttonBaseStyle)
 }
 
 // Decrement returns an unstyled stepper button that decreases value by step.

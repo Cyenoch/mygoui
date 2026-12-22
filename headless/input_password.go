@@ -103,7 +103,7 @@ func (p PasswordFieldParts) ToggleIndicator(match ...bool) ui.Element {
 	el := ui.Box().AccessHidden(true)
 	if len(match) > 0 {
 		want := match[0]
-		el.Hidden(func() bool { return p.revealed.Get() != want })
+		fadeOnShow(el, func() bool { return p.revealed.Get() != want })
 	}
 	return el
 }

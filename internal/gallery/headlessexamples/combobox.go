@@ -17,8 +17,9 @@ func Combobox() {
 			s.Height(38), s.PaddingX(11), s.Radius(9), s.Background(s.Palette.Surface),
 			s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Focused(s.BorderColor(s.Palette.Accent)))
 		picker.Popup(func(panel ui.Element) {
-			panel.Style(s.Padding(5), s.Gap(2), s.Radius(11), s.Background(s.Palette.Surface),
-				s.BorderWidth(1), s.BorderColor(s.Palette.Border)).Children(func() {
+			panel.Style(s.Padding(5), s.Radius(11), s.Background(s.Palette.Surface),
+				s.BorderWidth(1), s.BorderColor(s.Palette.Border))
+			ui.Column().Style(s.Gap(2), headless.FadeMotion().Attr()).Children(func() {
 				type Match = headless.FilteredItem[string]
 				matches := func() []Match {
 					return picker.Filtered(items, func(value string) string { return value })
@@ -30,7 +31,9 @@ func Combobox() {
 						s.When(func() bool { return picker.IsHighlighted(item.Value) }, s.Background(s.Palette.SurfaceHover)),
 					).Children(func() {
 						ui.Spans(headless.HighlightSpans(item.Label, item.Ranges, s.FontWeight(s.Bold)))
-						picker.ItemIndicator(item.Value, func() { ui.Text("✓") })
+						picker.ItemIndicator(item.Value, func() {
+							ui.Text("✓").AccessHidden(true).Style(headless.IndicatorMotion().Attr())
+						})
 					})
 				})
 				picker.Empty(func() { ui.Text("No matches").Style(s.Padding(8), s.TextColor(s.Palette.TextMuted)) })

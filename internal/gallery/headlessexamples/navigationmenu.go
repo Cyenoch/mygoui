@@ -20,9 +20,11 @@ func NavigationMenu() {
 					nav.Content(name, func(panel *headless.NavigationMenuPanel) {
 						panel.Style(s.Padding(5), s.Background(s.Palette.Surface), s.Radius(12),
 							s.Shadow(s.BoxShadow{Y: 4, Blur: 18, Color: s.RGBA(0, 0, 0, .2)}))
-						for _, title := range pages {
-							panel.Link(title, true, func() { page.Set(title) }).Style(item).Children(func() { ui.Text(title) })
-						}
+						ui.Column().Style(s.Gap(0), headless.FadeMotion().Attr()).Children(func() {
+							for _, title := range pages {
+								panel.Link(title, true, func() { page.Set(title) }).Style(item).Children(func() { ui.Text(title) })
+							}
+						})
 					}, ui.Placement{Offset: 8})
 				}
 				section("Mail", "Inbox", "Sent", "Drafts")

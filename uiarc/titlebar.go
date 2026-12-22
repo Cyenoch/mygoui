@@ -247,15 +247,17 @@ func TitleBar(options TitleBarOptions) ui.Element {
 		return options.Embedded || active.Get()
 	}
 
-	root.Style(s.Dynamic(func() s.Attr {
-		t := tokens()
-		height := minHeight
+	root.Style(s.MinHeight(func() float32 {
+		if options.Embedded {
+			return minHeight
+		}
+		b := bar.Get()
+		return max(minHeight/max(window.Zoom(), 0.25), b.Height, b.Bottom)
+	}), s.Padding(func() s.Edges {
 		var startInset, endInset, controlsStart, controlsEnd float32
 		rtl := rtlState.isRTL(window)
 		if !options.Embedded {
 			b := bar.Get()
-			zoom := max(window.Zoom(), 0.25)
-			height = max(minHeight/zoom, b.Height, b.Bottom)
 			startInset, endInset = b.Left, b.Right
 			controlsStart, controlsEnd = b.ControlsLeft, b.ControlsRight
 			if rtl {
@@ -284,7 +286,9 @@ func TitleBar(options TitleBarOptions) ui.Element {
 		if rtl {
 			padLeft, padRight = padRight, padLeft
 		}
-
+		return s.Pad(0, padRight, 0, padLeft)
+	}), s.Dynamic(func() s.Attr {
+		t := tokens()
 		bg := t.Background
 		if !options.Embedded && vibrant.Get() {
 			bg = s.Transparent
@@ -294,8 +298,6 @@ func TitleBar(options TitleBarOptions) ui.Element {
 			borderW = 0
 		}
 		return s.Of(
-			s.MinHeight(height),
-			s.Padding(0, padRight, 0, padLeft),
 			s.Background(bg),
 			s.BorderWidth(0, 0, borderW, 0),
 			s.BorderColor(t.Border),

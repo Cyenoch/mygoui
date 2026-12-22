@@ -264,6 +264,53 @@ func TestSelectExternalSignalsAndClear(t *testing.T) {
 	assertCleanReactivity(t, tt)
 }
 
+func TestSelectOptionMotion(t *testing.T) {
+	selected := ui.NewSignalFunc([]string(nil), slices.Equal[[]string])
+	width := ui.NewSignal(float32(120))
+	var panel, option, mark ui.Element
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Align(s.Start)).Children(func() {
+			sel := headless.SelectMultiple(selected)
+			sel.Trigger.Label("Labels").Style(s.Width(width), s.Height(28))
+			sel.Popup(func(el ui.Element) {
+				panel = el.Style(ui.Animate(nil))
+				option = sel.Item("bug", "Bug").Style(s.Width(80), s.Height(32), s.Checked(s.X(10)))
+				option.Children(func() {
+					sel.ItemIndicator("bug", func() {
+						mark = ui.Box().Style(s.Size(16), headless.IndicatorMotion().Attr())
+					})
+				})
+			})
+		})
+	}, 240, 180)
+	defer tt.Close()
+	if err := tt.Click("Labels"); err != nil {
+		t.Fatal(err)
+	}
+	if panel.Bounds() != panel.LayoutBounds() || panel.Bounds().W != 120 {
+		t.Fatalf("unanimated panel %v, layout %v", panel.Bounds(), panel.LayoutBounds())
+	}
+	width.Set(160)
+	tt.Frame()
+	tt.Frame()
+	if panel.Bounds().W != 160 {
+		t.Fatalf("panel did not follow the trigger width: %v", panel.Bounds())
+	}
+	if err := tt.Click("Bug"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(32 * time.Millisecond)
+	dx := option.Bounds().X - option.LayoutBounds().X
+	if dx <= 0 || dx >= 10 || mark.Bounds().W <= 0 || mark.Bounds().W >= 16 {
+		t.Fatalf("expected intermediate option and indicator, dx=%v mark=%v", dx, mark.Bounds())
+	}
+	tt.Advance(200 * time.Millisecond)
+	if option.Bounds().X != option.LayoutBounds().X+10 || mark.Bounds().W != 16 {
+		t.Fatalf("unsettled option %v or indicator %v", option.Bounds(), mark.Bounds())
+	}
+	assertCleanReactivity(t, tt)
+}
+
 func TestSelectMultiple(t *testing.T) {
 	selected := ui.NewSignalFunc([]string(nil), slices.Equal[[]string])
 	tt := ui.NewTester(func() {

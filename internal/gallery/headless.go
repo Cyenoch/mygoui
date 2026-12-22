@@ -274,7 +274,7 @@ func headlessCategories() []*categorySpec {
 				},
 				"Provide a close button alongside any swipe gesture.", keyRow{"Escape", "Dismiss the drawer."}),
 			headlessPage("Popover", "Popover", examples.Popover,
-				"Anchor an interactive panel to a trigger.",
+				"Compare default, spring and instant transitions on an anchored panel.",
 				[]apiRow{
 					{"open", "*ui.Signal[bool]", "—", "Controls panel visibility."},
 					{"options", "...PopoverOptions", "optional", "Set placement, modality and hover delays."},
@@ -298,13 +298,13 @@ func headlessCategories() []*categorySpec {
 				},
 				"Keep the action understandable without the hint."),
 			headlessPage("Toast", "Toast", examples.Toast,
-				"Publish a transient notification to a window viewport.",
+				"Stack notifications and expand them with hover or keyboard focus.",
 				[]apiRow{
-					{"viewport", "func(ui.Element)", "—", "Configures the shared toast container."},
-					{"toast", "func(headless.ToastParts)", "—", "Render each active toast."},
-					{"options", "...ToastOptions", "optional", "Choose a swipe direction to allow dismissal."},
+					{"opts", "ToastDeckOptions", "—", "Set the anchor edge, visible count, peek and gap."},
+					{"viewport", "func(ui.Element)", "—", "Set the width and horizontal position."},
+					{"render", "func(*ToastDeckItem)", "—", "Draw the card using Depth and Tucked."},
 				},
-				"Keep the title concise and expose essential outcomes elsewhere."),
+				"Keep the title concise and expose essential outcomes elsewhere.", keyRow{"F6", "Focus the newest toast."}, keyRow{"Escape", "Dismiss the focused toast."}),
 			headlessPage("Menu", "Menu", examples.Menu,
 				"Present commands or mutually exclusive choices in a popup.",
 				[]apiRow{
@@ -357,7 +357,7 @@ func headlessCategories() []*categorySpec {
 				"Compose a viewport, scrollable content and draggable scrollbar.",
 				[]apiRow{
 					{"state", "*ui.ScrollState", "—", "Shares offsets between the viewport and scrollbar."},
-					{"opts", "...ScrollAreaOptions", "optional", "Set scroll axes, overflow thresholds and native scrollbars."},
+					{"opts", "...ScrollAreaOptions", "optional", "Set scroll axes, fade depth, overflow thresholds and native scrollbars."},
 				},
 				"Keep interactive content keyboard reachable."),
 			headlessPage("Separator", "Separator", examples.Separator,

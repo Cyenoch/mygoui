@@ -11,9 +11,9 @@ func Switch() {
 	headless.Switch(on, "Auto-save drafts").Style(s.AlignSelf(s.Start),
 		s.Align(s.Center), s.Gap(9), s.Padding(7, 9),
 		s.Radius(8), s.Hover(s.Background(s.Palette.SurfaceHover))).Children(func() {
-		ui.Row().Style(s.Size(38, 22), s.Padding(3), s.Radius(11), s.Background(s.Palette.TextMuted),
+		ui.Row().Style(headless.ControlMotion().Attr(), s.Size(38, 22), s.Padding(3), s.Radius(11), s.Background(s.Palette.TextMuted),
 			s.When(on, s.Justify(s.End), s.Background(s.Palette.Accent))).Children(func() {
-			ui.Box().Style(s.Size(16), s.Radius(8), s.Background(s.Palette.Background),
+			ui.Box().Style(headless.PositionMotion().Attr(), s.Size(16), s.Radius(8), s.Background(s.Palette.Background),
 				s.When(on, s.Background(s.Palette.AccentText)))
 		})
 		ui.Text("Auto-save drafts")

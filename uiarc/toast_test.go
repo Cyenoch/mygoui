@@ -2,6 +2,7 @@ package uiarc_test
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -408,5 +409,234 @@ func TestToastVisibleCountAndMotionExit(test *testing.T) {
 	tester.Advance(600 * time.Millisecond)
 	if tester.HasExactText("Front card") || !tester.HasExactText("Hidden third") {
 		test.Fatalf("left swipe did not dismiss Front card and promote Hidden third: %v", tester.Texts())
+	}
+}
+
+func TestToastAnchorsAndClosingFrames(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		pos  kit.ToastPosition
+		top  bool
+		x    float32
+	}{
+		{"top left", kit.ToastTopLeft, true, 16}, {"top center", kit.ToastTopCenter, true, 130}, {"top right", kit.ToastTopRight, true, 244},
+		{"bottom left", kit.ToastBottomLeft, false, 16}, {"bottom center", kit.ToastBottomCenter, false, 130}, {"bottom right", kit.ToastBottomRight, false, 244},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var w *ui.Context
+			clicks := 0
+			tt := ui.NewTester(func() {
+				w = ui.Current()
+				ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill)).OnClick(func() { clicks++ })
+				kit.ToastStack(kit.ToastOptions{Position: tc.pos})
+			}, 640, 480)
+			checkRetained(t, tt)
+			row := func(id string) ui.Rect {
+				t.Helper()
+				r, ok := tt.Find(id)
+				if !ok {
+					t.Fatalf("missing %s", id)
+				}
+				return r
+			}
+			for _, id := range []string{"Oldest", "Middle", "Latest"} {
+				msg := ui.Toast{ID: id, Title: id, Timeout: -1}
+				if id == "Middle" {
+					msg.Description = "A taller card with details"
+				}
+				w.AddToast(msg)
+			}
+			tt.Frame()
+			start := row("Latest")
+			tt.Advance(time.Second)
+			front := row("Latest")
+			sign := float32(1)
+			if tc.top {
+				sign = -1
+			}
+			if front.X != tc.x || tc.top && front.Y != 16 || !tc.top && front.Y+front.H != 464 || (start.Y-front.Y)*sign <= 0 {
+				t.Fatalf("entry %v -> %v", start, front)
+			}
+			if err := tt.Hover("Latest"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Advance(time.Second)
+			middle, old := row("Middle"), row("Oldest")
+			gap := front.Y - 5
+			if tc.top {
+				gap = front.Y + front.H + 5
+			}
+			tt.MoveTo(ui.Point{X: front.Center().X, Y: gap})
+			tt.Advance(time.Second)
+			if got := row("Middle"); got.Y-middle.Y > 0.1 || middle.Y-got.Y > 0.1 || middle.H <= front.H {
+				t.Fatalf("gap hover collapsed %v -> %v", middle, got)
+			}
+			w.CloseToast("Middle")
+			prev := old.Y
+			for frame := range 48 {
+				tt.Frame()
+				locked := row("Latest")
+				moving := row("Oldest")
+				delta := (moving.Y - prev) * sign
+				if locked != front || delta < -0.1 || delta > (middle.H+10)*.2 {
+					t.Fatalf("frame %d: front %v -> %v, back %v -> %v", frame, front, locked, prev, moving)
+				}
+				prev = moving.Y
+			}
+			if (prev-old.Y)*sign < middle.H+9 {
+				t.Fatalf("gap left after close %v -> %v", old, prev)
+			}
+			w.CloseToast("")
+			tt.Frame()
+			tt.ClickAt(front.Center())
+			tt.Advance(time.Second)
+			if clicks != 1 || tt.Focused("Dismiss") || tt.Timers() != 0 {
+				t.Fatalf("stale input after close: clicks %d timers %d", clicks, tt.Timers())
+			}
+		})
+	}
+}
+
+func TestToastQueueRestoresNativeOrder(t *testing.T) {
+	for _, count := range []int{1, 2, 3} {
+		for _, reduce := range []bool{true, false} {
+			var w *ui.Context
+			tt := ui.NewTesterWith(func() { w = ui.Current(); kit.ToastStack(kit.ToastOptions{VisibleCount: count}) }, 600, 480, ui.TesterOptions{ReduceMotion: reduce})
+			checkRetained(t, tt)
+			add := func(id, title string) {
+				w.AddToast(ui.Toast{ID: id, Title: title, Action: "Open " + title, Timeout: -1})
+			}
+			for _, id := range []string{"A", "B", "C", "D", "E"} {
+				add(id, id)
+			}
+			tt.Advance(time.Second)
+			add("D", "Updated")
+			tt.Advance(time.Second)
+			for _, front := range []string{"E", "Updated", "C", "B", "A"} {
+				tt.Key(0, ui.KeyF6)
+				if !tt.Focused("Open " + front) {
+					t.Fatalf("count=%d reduce=%v want focus %s, visible %v", count, reduce, front, tt.Texts())
+				}
+				tt.Key(0, ui.KeyEscape)
+				tt.Advance(time.Second)
+			}
+		}
+	}
+}
+
+func TestToastFrontHandoff(t *testing.T) {
+	var window *ui.Context
+	tt := ui.NewTester(func() {
+		window = ui.Current()
+		kit.ToastStack(kit.ToastOptions{Position: kit.ToastBottomCenter})
+	}, 340, 254)
+	checkRetained(t, tt)
+	window.AddToast(ui.Toast{ID: "back", Title: "Changes synced", Description: "A second line of content", Timeout: -1})
+	window.AddToast(ui.Toast{ID: "front", Title: "Link copied", Timeout: -1})
+	tt.Advance(time.Second)
+	window.CloseToast("front")
+	// The paint-only outgoing row stays alive after it leaves the native queue.
+	// Check the incoming label before that row has finished fading away.
+	for range 7 {
+		tt.Frame()
+	}
+	if _, ok := tt.AccessByRole(ui.RoleStatus, "Link copied"); ok {
+		t.Fatal("outgoing notification is still accessible")
+	}
+	frame := tt.Image()
+	ink := 0
+	for y := 170; y < 245; y++ {
+		for x := 65; x < 215; x++ {
+			if frame.RGBAAt(x, y).R < 130 {
+				ink++
+			}
+		}
+	}
+	if ink < 20 {
+		t.Fatalf("empty card during promotion: %d label pixels", ink)
+	}
+	tt.Advance(time.Second)
+	card, ok := tt.Find("Changes synced")
+	if !ok || card.Y+card.H != 238 || tt.Animating() {
+		t.Fatalf("promoted card failed to settle: %v", card)
+	}
+}
+
+func TestToastProgrammaticQueueChanges(t *testing.T) {
+	for _, position := range []kit.ToastPosition{kit.ToastTopCenter, kit.ToastBottomRight} {
+		for _, count := range []int{1, 2, 3} {
+			for _, closed := range []string{"C", "D", "reuse", "append", "burst", "click"} {
+				t.Run(fmt.Sprintf("position%d/count%d/%s", position, count, closed), func(t *testing.T) {
+					var w *ui.Context
+					tt := ui.NewTester(func() { w = ui.Current(); kit.ToastStack(kit.ToastOptions{Position: position, VisibleCount: count}) }, 600, 480)
+					checkRetained(t, tt)
+					var invoked string
+					add := func(id string) {
+						w.AddToast(ui.Toast{ID: id, Title: id, Timeout: -1, Action: "Open " + id, OnAction: func() { invoked = id }})
+					}
+					if closed != "reuse" {
+						add("A")
+						add("B")
+					}
+					add("C")
+					if closed != "append" {
+						add("D")
+					}
+					tt.Advance(time.Second)
+					front, _ := tt.Find("D")
+					want := []string{"A", "B", "D"}
+					switch closed {
+					case "click":
+						if err := tt.Click("Dismiss"); err != nil {
+							t.Fatal(err)
+						}
+						want = []string{"A", "B", "C"}
+					case "append":
+						add("D")
+						want = []string{"B", "C", "D"}
+					case "burst":
+						w.CloseToast("C")
+						tt.Frame()
+						w.CloseToast("D")
+						tt.Frame()
+						add("C")
+						want = []string{"A", "B", "C"}
+					case "reuse":
+						w.CloseToast("C")
+						tt.Frame()
+						add("C")
+						want = []string{"D", "C"}
+					case "D":
+						w.CloseToast("D")
+						want = []string{"A", "B", "C"}
+					case "C":
+						w.CloseToast("C")
+					}
+					for frame := range 48 {
+						tt.Frame()
+						if closed == "C" {
+							if got, ok := tt.Find("D"); !ok || got != front {
+								t.Fatalf("front moved in frame %d: %v -> %v", frame, front, got)
+							}
+						}
+					}
+					want = want[max(0, len(want)-count):]
+					for _, id := range []string{"A", "B", "C", "D"} {
+						if _, ok := tt.AccessByRole(ui.RoleStatus, id); ok != slices.Contains(want, id) {
+							t.Fatalf("visible %s = %v, want %v", id, ok, want)
+						}
+					}
+					newest := want[len(want)-1]
+					tt.Key(0, ui.KeyF6)
+					if !tt.Focused("Open " + newest) {
+						t.Fatalf("focus did not reach %s", newest)
+					}
+					tt.Key(0, ui.KeyEnter)
+					if invoked != newest {
+						t.Fatalf("invoked %s, want %s", invoked, newest)
+					}
+				})
+			}
+		}
 	}
 }

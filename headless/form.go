@@ -62,10 +62,7 @@ func (f FormParts) SubmitForm() {
 // Error returns an unstyled alert element showing the form-level banner error
 // while it is non-empty.
 func (f FormParts) Error() ui.Element {
-	m := f.model
-	return ui.Text(m.FormError).
-		Role(ui.RoleAlert).
-		Hidden(func() bool { return m.FormError() == "" })
+	return validationAlert(f.model.FormError)
 }
 
 // Pending covers the initial dispatch, validation and background submission.
@@ -76,8 +73,7 @@ func (f FormParts) Pending() bool {
 // Submit returns an unstyled button that submits the form and disables itself
 // while validation or submission is in progress.
 func (f FormParts) Submit(label string) ui.Element {
-	return ui.ButtonBase().
-		Label(label).
+	return Button(label).
 		Disabled(f.Pending).
 		OnClick(f.SubmitForm)
 }

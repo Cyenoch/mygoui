@@ -22,6 +22,6 @@ func Tooltip() {
 	})
 	headless.Tooltip(button, hint, func(tip ui.Element) {
 		tip.Style(s.Background(s.Palette.Inverse), s.Padding(7, 10), s.Radius(7))
-		ui.Text(hint).Style(s.TextColor(s.Palette.InverseText), s.FontSize(13))
+		ui.Text(hint).Style(headless.TooltipMotion().Attr(), s.TextColor(s.Palette.InverseText), s.FontSize(13))
 	})
 }

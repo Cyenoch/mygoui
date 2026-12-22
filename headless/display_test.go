@@ -162,6 +162,11 @@ func TestDisplayMeterAndProgress(t *testing.T) {
 
 	disk.Set(50)
 	tt.Frame()
+	tt.Advance(60 * time.Millisecond)
+	if got := indEl.LayoutBounds().W; got <= 50 || got >= 100 {
+		t.Fatalf("meter width during transition = %v", got)
+	}
+	tt.Advance(200 * time.Millisecond)
 	if got := indEl.LayoutBounds().W; got != 100 {
 		t.Fatalf("meter indicator width after update = %v, want 100", got)
 	}
@@ -190,6 +195,11 @@ func TestDisplayMeterAndProgress(t *testing.T) {
 	if status != ProgressProgressing {
 		t.Fatalf("status = %v, want ProgressProgressing", status)
 	}
+	tt.Advance(60 * time.Millisecond)
+	if got := progIndEl.LayoutBounds().W; got <= 0 || got >= 40 {
+		t.Fatalf("progress width during transition = %v", got)
+	}
+	tt.Advance(200 * time.Millisecond)
 	if got := progIndEl.LayoutBounds().W; got != 40 {
 		t.Fatalf("progressing indicator width = %v, want 40", got)
 	}
@@ -198,8 +208,12 @@ func TestDisplayMeterAndProgress(t *testing.T) {
 	}
 
 	// Complete.
+	tt.SetReduceMotion(true)
 	job.Set(100)
 	tt.Frame()
+	if got := progIndEl.LayoutBounds().W; got != 100 {
+		t.Fatalf("reduced motion progress width = %v, want 100", got)
+	}
 	if status != ProgressComplete {
 		t.Fatalf("status = %v, want ProgressComplete", status)
 	}

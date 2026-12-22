@@ -21,13 +21,14 @@ func Button() {
 		headless.Button(label).OnClick(func() { saved.Set(true) }).Disabled(saved.Get).
 			Style(face, s.MinWidth(130), s.Justify(s.Center), s.Radius(20), s.Background(s.Hex("#5945D8")), s.TextColor(s.Hex("#FFFFFF")),
 				s.Hover(s.Background(s.Hex("#4835BF")))).Children(func() {
+			change := ui.ContentTransition{Animation: headless.IndicatorMotion().Transition.Animation}
 			ui.Icon(func() *ui.SVG {
 				if saved.Get() {
 					return lucide.Check()
 				}
 				return lucide.Save()
-			}).Style(s.Size(16))
-			ui.Text(label)
+			}).Style(s.Size(16)).ContentTransition(change)
+			ui.Text(label).ContentTransition(change)
 		})
 		headless.Button("Undo").OnClick(func() { saved.Set(false) }).
 			Style(face, s.Radius(9), s.Background(s.Palette.SurfaceHover),

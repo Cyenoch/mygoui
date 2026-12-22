@@ -145,8 +145,7 @@ func (p PopoverParts) TriggerHovered() bool { return p.state.hoverTrig.Get() }
 // Attach(trigger, fn).
 func (p PopoverParts) Trigger(label string) ui.Element {
 	st := p.state
-	el := ui.ButtonBase().
-		Label(label).
+	el := Button(label).
 		HasPopup(ui.PopupDialog).
 		OnClick(func() { st.request(!st.open.Peek(), ReasonTriggerPress) })
 	if st.opts.OpenOnHover {
@@ -168,8 +167,7 @@ func (p PopoverParts) Trigger(label string) ui.Element {
 
 // Close returns an unstyled button closing the popover.
 func (p PopoverParts) Close(label string) ui.Element {
-	return ui.ButtonBase().
-		Label(label).
+	return Button(label).
 		OnClick(func() { p.state.request(false, ReasonClosePress) })
 }
 
@@ -197,7 +195,9 @@ func (p PopoverParts) Placed() ui.Placement {
 }
 
 // Attach anchors the popover panel to anchor by directly reusing
-// ui.PopoverBase. No visual styling or default offset is applied.
+// ui.PopoverBase. MyGo retires an attached panel's direct children
+// separately. Apply FadeMotion().Attr() to a child to fade its subtree
+// out with the panel. The same applies to PreviewCard and Tooltip.
 func (p PopoverParts) Attach(anchor ui.Element, fn func(popup ui.Element)) {
 	st := p.state
 	if st.opts.OpenOnHover {
@@ -205,8 +205,8 @@ func (p PopoverParts) Attach(anchor ui.Element, fn func(popup ui.Element)) {
 	}
 	target := st.open
 	if st.opts.OnOpenChange != nil {
-		target = refusableProxy(st.open, func(reason ChangeReason) bool {
-			return st.request(false, reason)
+		target = refusableProxy(st.open, func() bool {
+			return st.request(false, ReasonDismiss)
 		})
 	}
 	var place []ui.Placement
@@ -214,6 +214,7 @@ func (p PopoverParts) Attach(anchor ui.Element, fn func(popup ui.Element)) {
 		place = []ui.Placement{st.opts.Placement}
 	}
 	ui.PopoverBase(anchor, target, func(panel ui.Element) {
+		panel.BaseStyle(popupMotion)
 		if st.opts.Modal {
 			panel.Modal()
 		}
@@ -286,8 +287,14 @@ func Tooltip[V ui.StringValue](anchor ui.Element, text V, fn func(tip ui.Element
 	if len(options) > 0 {
 		opts = options[0]
 	}
+	render := func(tip ui.Element) {
+		tip.BaseStyle(tooltipMotion)
+		if fn != nil {
+			fn(tip)
+		}
+	}
 	if opts.Open != nil {
-		controlledTooltip(anchor, text, fn, opts)
+		controlledTooltip(anchor, text, render, opts)
 		return
 	}
 	if opts.Placement != (ui.Placement{}) {
@@ -304,10 +311,10 @@ func Tooltip[V ui.StringValue](anchor ui.Element, text V, fn func(tip ui.Element
 				return ""
 			}
 			return readText()
-		}, fn)
+		}, render)
 		return
 	}
-	ui.TooltipBase(anchor, text, fn)
+	ui.TooltipBase(anchor, text, render)
 }
 
 func stringReader[V ui.StringValue](v V) func() string {
@@ -510,7 +517,9 @@ func PreviewCard(trigger ui.Element, fn func(panel ui.Element), options ...Previ
 			}
 		})
 	}
-	ui.PreviewCardBase(trigger, fn, ui.PreviewCardOptions{
+	ui.PreviewCardBase(trigger, func(panel ui.Element) {
+		fn(panel.BaseStyle(popupMotion))
+	}, ui.PreviewCardOptions{
 		Placement:  opts.Placement,
 		Delay:      opts.Delay,
 		CloseDelay: opts.CloseDelay,
@@ -536,11 +545,12 @@ type ToastParts struct {
 // Dismiss, so a stack can update focus and order while the row is mounted.
 func (t *ToastParts) SwipeDismiss(surface ui.Element, direction SwipeDirection, opts SwipeDismissOptions, beforeClose func()) {
 	t.swipe = newSwipeDrag(ui.Current(), direction)
-	t.swipe.animateDismiss(surface, opts, func() {
+	t.swipe.animateDismiss(surface, opts, func() bool {
 		if beforeClose != nil {
 			beforeClose()
 		}
 		t.Dismiss()
+		return true
 	})
 }
 
@@ -580,6 +590,7 @@ func ToastViewport(viewport func(v ui.Element), toast func(t ToastParts), option
 		opts = options[0]
 	}
 	ui.ToastViewportBase(viewport, func(base ui.ToastParts) {
+		base.Root.BaseStyle(toastMotion)
 		parts := ToastParts{ToastParts: base}
 		if opts.SwipeDirection != 0 {
 			dir := opts.SwipeDirection

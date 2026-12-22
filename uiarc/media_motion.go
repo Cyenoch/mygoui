@@ -642,7 +642,7 @@ type AnimatedCounterOptions struct {
 
 func formatGroupedFloat(v float64, decimals int, commas bool) string {
 	if math.IsNaN(v) || math.IsInf(v, 0) {
-		return "0"
+		v = 0
 	}
 	if decimals < 0 {
 		decimals = 0
@@ -686,44 +686,12 @@ func formatGroupedFloat(v float64, decimals int, commas bool) string {
 func AnimatedCounter[Value ui.FloatValue](value Value, options AnimatedCounterOptions) ui.Element {
 	tokens := CurrentTokens()
 	read := readFloatValue(value)
-	sanitize := func(v float64) float64 {
-		if math.IsNaN(v) || math.IsInf(v, 0) {
-			return 0
-		}
-		return v
-	}
-	initial := sanitize(ui.Untrack(read))
-	fromVal := initial
-	toVal := initial
-	var progress *ui.Animated
 	switch any(value).(type) {
-	case float64, float32, int:
-		// Static constant value: no Watch needed.
-	default:
-		progress = ui.NewAnimated(1, defaults.Spring.Smooth)
-		ui.Watch(read, func(next, _ float64) {
-			next = sanitize(next)
-			if next == toVal {
-				return
-			}
-			cur := sanitize(fromVal + (toVal-fromVal)*float64(progress.Peek()))
-			fromVal = cur
-			toVal = next
-			progress.Jump(0)
-			progress.Animate(1, defaults.Spring.Smooth)
-		})
+	case func() float64, ui.Reader[float64]:
+		read = headless.AnimatedNumber(read, defaults.Spring.Smooth)
 	}
-
 	formatted := func() string {
-		current := toVal
-		if progress != nil {
-			t := float64(progress.Get())
-			current = fromVal + (toVal-fromVal)*t
-			if t >= 1 {
-				current = toVal
-			}
-		}
-		return options.Prefix + formatGroupedFloat(current, options.Decimals, !options.NoComma) + options.Suffix
+		return options.Prefix + formatGroupedFloat(read(), options.Decimals, !options.NoComma) + options.Suffix
 	}
 
 	return ui.Column().BaseStyle(s.Gap(2), s.NoShrink(true)).Style(options.Style...).Children(func() {

@@ -162,7 +162,7 @@ func RangeSlider(low, high *ui.Signal[float64], label string, lo, hi, step float
 				if label != "" {
 					thumbName = label + " " + suffix
 				}
-				thumb := ui.Box().BaseStyle(s.Position(s.Absolute), s.Width(thumbWidth)).Focusable().Role(ui.RoleSlider).Label(thumbName).
+				thumb := ui.Box().BaseStyle(s.Position(s.Absolute), s.Width(thumbWidth), controlMotion).Focusable().Role(ui.RoleSlider).Label(thumbName).
 					Range(lo, hi, sig.Get).Step(keyStep).
 					Style(s.Dynamic(func() s.Attr {
 						return s.InsetStart(s.Percent(displayFraction(sig.Get(), lo, hi) * 100))

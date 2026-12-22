@@ -357,12 +357,15 @@ kit.KbdSubtle(ui.KeyShortcut{Mods: ui.Cmd, Key: ui.KeyK}, kit.Override{})`,
 			Summary:  "3-card stacked toast deck with hover expansion, swipe dismissal, semantic icons, and inline actions.",
 			Keywords: "toast notification snackbar deck stack",
 			Code: `kit.ToastStack(kit.ToastOptions{Position: kit.ToastBottomRight})
-ui.Current().AddToast(ui.Toast{Title: "Changes saved"})`,
+window := ui.Current()
+window.AddToast(ui.Toast{Title: "Changes saved", Type: "success"})
+window.AddToast(ui.Toast{Title: "Sync paused", Description: "Waiting for a connection.", Type: "warning"})
+window.AddToast(ui.Toast{Title: "Link copied", Type: "info"})`,
 			WhenToUse: []string{
 				"Deliver non-blocking confirmations and undoable action feedback.",
 			},
 			API: []apiRow{
-				{"Position", "ToastPosition", "", "BottomRight, BottomLeft, TopRight, TopLeft"},
+				{"Position", "ToastPosition", "ToastBottomRight", "Align left, center or right along the top or bottom edge."},
 			},
 			Keyboard: []keyRow{
 				{"F6 / Escape", "Focus toast deck or dismiss active toast"},
@@ -370,7 +373,13 @@ ui.Current().AddToast(ui.Toast{Title: "Changes saved"})`,
 			Preview: func(_ int) {
 				n := 0
 				demoRow(func() {
-					kit.Button("Show success toast", kit.ButtonOptions{Variant: kit.Primary}).OnClick(func() {
+					kit.Button("Show stack", kit.ButtonOptions{Variant: kit.Primary}).OnClick(func() {
+						window := ui.Current()
+						window.AddToast(ui.Toast{Title: "Changes saved", Type: "success"})
+						window.AddToast(ui.Toast{Title: "Sync paused", Description: "Waiting for a connection.", Type: "warning"})
+						window.AddToast(ui.Toast{Title: "Link copied", Type: "info"})
+					})
+					kit.Button("Show success toast", kit.ButtonOptions{Variant: kit.Secondary}).OnClick(func() {
 						n++
 						ui.Current().AddToast(ui.Toast{Title: fmt.Sprintf("Deployment #%d succeeded", n), Type: "success"})
 					})

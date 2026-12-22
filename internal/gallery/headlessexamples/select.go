@@ -1,6 +1,7 @@
 package headlessexamples
 
 import (
+	"github.com/Cyenoch/mygoicons/lucide"
 	"github.com/Cyenoch/mygoui/headless"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -18,18 +19,21 @@ func Select() {
 			s.Hover(s.Background(s.Palette.SurfaceHover)),
 		).Children(func() {
 			digest.Value(func(value string) string { return value }, "Choose frequency")
-			ui.Text("▾").AccessHidden(true)
+			ui.Icon(lucide.ChevronDown()).AccessHidden(true).Style(s.Size(15), headless.ControlMotion().Attr(), s.When(digest.Open, s.Rotate(180)))
 		})
 		digest.Popup(func(panel ui.Element) {
-			panel.Style(s.Padding(5), s.Gap(2), s.Radius(11), s.Background(s.Palette.Surface),
-				s.BorderWidth(1), s.BorderColor(s.Palette.Border)).Children(func() {
+			panel.Style(s.Padding(5), s.Radius(11), s.Background(s.Palette.Surface),
+				s.BorderWidth(1), s.BorderColor(s.Palette.Border))
+			ui.Column().Style(s.Gap(2), headless.FadeMotion().Attr()).Children(func() {
 				for _, option := range []string{"Daily", "Weekly", "Monthly", "Never"} {
 					digest.Item(option, option).Style(
 						s.Height(34), s.PaddingX(10), s.Radius(6), s.Align(s.Center), s.Justify(s.SpaceBetween),
 						s.Hover(s.Background(s.Palette.SurfaceHover)), s.Focused(s.Background(s.Palette.SurfaceHover)),
 					).Children(func() {
 						ui.Text(option)
-						digest.ItemIndicator(option, func() { ui.Text("✓") })
+						digest.ItemIndicator(option, func() {
+							ui.Text("✓").AccessHidden(true).Style(headless.IndicatorMotion().Attr())
+						})
 					})
 				}
 			})

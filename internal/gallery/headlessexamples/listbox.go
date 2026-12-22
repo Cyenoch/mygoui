@@ -29,7 +29,9 @@ func Listbox() {
 					s.When(func() bool { return list.IsHighlighted(format) }, s.Background(s.Palette.SurfaceHover)),
 				).Children(func() {
 					ui.Text(format)
-					list.ItemIndicator(format, func() { ui.Text("✓") })
+					list.ItemIndicator(format, func() {
+						ui.Text("✓").AccessHidden(true).Style(headless.IndicatorMotion().Attr())
+					})
 				})
 			}
 		})

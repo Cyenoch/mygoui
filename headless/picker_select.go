@@ -28,7 +28,7 @@ func Select[T comparable](selected *ui.Signal[T], open *ui.Signal[bool]) *Select
 	}
 	base := ui.SelectBaseOpen(selected, open)
 	return &SelectParts[T]{
-		Trigger:  base.Trigger,
+		Trigger:  base.Trigger.BaseStyle(buttonBaseStyle),
 		base:     base,
 		selected: selected,
 		open:     open,
@@ -44,7 +44,7 @@ func Select[T comparable](selected *ui.Signal[T], open *ui.Signal[bool]) *Select
 func SelectMultiple[T comparable](selected *ui.Signal[[]T]) *SelectParts[T] {
 	base := ui.SelectBaseMultiple(selected)
 	return &SelectParts[T]{
-		Trigger: base.Trigger,
+		Trigger: base.Trigger.BaseStyle(buttonBaseStyle),
 		base:    base,
 		many:    selected,
 	}
@@ -98,7 +98,7 @@ func (sp *SelectParts[T]) ValueMany(format func([]T) string, placeholder string)
 // Clear returns an unstyled button that resets the selection to zero (single)
 // or empty (multiple) and notifies OnChange observers on Trigger.
 func (sp *SelectParts[T]) Clear(label string, zero ...T) ui.Element {
-	btn := ui.ButtonBase().Label(label)
+	btn := Button(label)
 	var z T
 	if len(zero) > 0 {
 		z = zero[0]
@@ -141,7 +141,19 @@ func (sp *SelectParts[T]) Remove(value T) {
 // Popup builds the option panel while open, delegating directly to MyGo's
 // SelectParts.Popup.
 func (sp *SelectParts[T]) Popup(fn func(panel ui.Element), place ...ui.Placement) {
-	sp.base.Popup(fn, place...)
+	var triggerSize ui.Reader[ui.Size]
+	if len(place) == 0 || !place[0].MatchWidth {
+		triggerSize = sp.Trigger.Size()
+	}
+	sp.base.Popup(func(panel ui.Element) {
+		panel.BaseStyle(popupMotion)
+		// BaseStyle replaces SelectBase's minimum width. MatchWidth already
+		// follows the anchor, otherwise let wider content determine the width.
+		if triggerSize != nil {
+			panel.Style(s.MinWidth(func() float32 { return triggerSize.Get().Width }))
+		}
+		fn(panel)
+	}, place...)
 }
 
 // Group creates a labeled option group container inside Popup.
@@ -166,10 +178,11 @@ func (sp *SelectParts[T]) Separator() ui.Element {
 // Item returns an option element for value with accessible name label,
 // delegating directly to MyGo's SelectParts.Item.
 func (sp *SelectParts[T]) Item(value T, label string) ui.Element {
-	return sp.base.Item(value).Label(label)
+	return sp.base.Item(value).BaseStyle(rowBaseStyle).Label(label)
 }
 
 // ItemIndicator renders fn only while value is selected.
+// Apply IndicatorMotion().Attr() to the mark inside fn to animate it in place.
 func (sp *SelectParts[T]) ItemIndicator(value T, fn func()) {
 	ui.Show(func() bool { return sp.IsSelected(value) }, fn)
 }

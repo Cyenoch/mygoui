@@ -7,7 +7,10 @@ import (
 )
 
 func ScrollArea() {
-	area := headless.ScrollArea(ui.NewScrollState(), headless.ScrollAreaOptions{Label: "Playlist"})
+	area := headless.ScrollArea(ui.NewScrollState(), headless.ScrollAreaOptions{
+		Label: "Playlist",
+		Fade:  headless.ScrollFade{Size: 28},
+	})
 	area.Root.Style(s.Width(s.Fill), s.MaxWidth(360), s.Direction(s.Horizontal)).Children(func() {
 		area.Viewport().Focusable().Style(s.Height(144), s.Grow(1), s.Radius(8),
 			s.Focused(s.Background(s.Palette.SurfaceHover))).Children(func() {

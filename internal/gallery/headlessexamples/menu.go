@@ -18,6 +18,7 @@ func Menu() {
 		item := s.Of(s.Padding(8, 12), s.Radius(7),
 			s.Hover(s.Background(s.Palette.SurfaceHover)), s.Focused(s.Background(s.Palette.Selection)))
 		menu.RadioGroup(func(group ui.Element) {
+			group.Style(headless.FadeMotion().Attr())
 			for _, field := range []string{"Last updated", "Name", "File size"} {
 				menu.RadioItem(sort, field, field).Style(item, s.Checked(s.FontWeight(s.Bold))).Children(func() { ui.Text(field) })
 			}

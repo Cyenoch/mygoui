@@ -1,6 +1,7 @@
 package headlessexamples
 
 import (
+	"github.com/Cyenoch/mygoicons/lucide"
 	"github.com/Cyenoch/mygostack/selection"
 	"github.com/Cyenoch/mygoui/headless"
 	s "github.com/egoist/mygo/style"
@@ -28,12 +29,8 @@ func Accordion() {
 				s.Radius(8), s.Background(s.Palette.Surface),
 				s.Hover(s.Background(s.Palette.SurfaceHover))).Children(func() {
 				ui.Text(topic).Style(s.Grow(1), s.FontWeight(s.Semibold))
-				ui.Text(func() string {
-					if open.IsSelected(topic) {
-						return "−"
-					}
-					return "+"
-				}).AccessHidden(true)
+				ui.Icon(lucide.ChevronRight()).AccessHidden(true).Style(s.Size(15),
+					headless.ControlMotion().Attr(), s.When(func() bool { return open.IsSelected(topic) }, s.Rotate(90)))
 			})
 			part.Panel(func(panel ui.Element) {
 				panel.Style(s.Padding(4, 9, 10))

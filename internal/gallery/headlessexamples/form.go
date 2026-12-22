@@ -31,7 +31,7 @@ func Form() {
 			s.Align(s.Center), s.Justify(s.Center),
 		).Children(func() { ui.Text("Check email") })
 		ui.Show(func() bool { return model.Phase() == form.FormSubmitted }, func() {
-			ui.Text("Valid email format").Role(ui.RoleStatus).Style(s.FontSize(13))
+			ui.Text("Valid email format").Role(ui.RoleStatus).Style(headless.FadeMotion().Attr(), s.FontSize(13))
 		})
 	})
 }

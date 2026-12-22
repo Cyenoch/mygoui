@@ -26,9 +26,11 @@ func Menubar() {
 				menu.Popup(func(panel ui.Element) {
 					panel.Style(s.Padding(5), s.Background(s.Palette.Surface), s.Radius(12),
 						s.Shadow(s.BoxShadow{Y: 4, Blur: 18, Color: s.RGBA(0, 0, 0, .2)}))
-					for _, cmd := range commands {
-						menu.Item(cmd.label).Style(item).OnClick(cmd.run).Children(func() { ui.Text(cmd.label) })
-					}
+					ui.Column().Style(s.Gap(0), headless.FadeMotion().Attr()).Children(func() {
+						for _, cmd := range commands {
+							menu.Item(cmd.label).Style(item).OnClick(cmd.run).Children(func() { ui.Text(cmd.label) })
+						}
+					})
 				}, ui.Placement{Offset: 8})
 			}
 			section("Edit",

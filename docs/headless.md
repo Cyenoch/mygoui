@@ -19,13 +19,49 @@ func volumeSetting(enabled *ui.Signal[bool]) {
                 s.Background(s.Hex("#797979")),
                 s.Checked(s.Background(s.Hex("#296348")), s.Justify(s.End))).
             Children(func() {
-                ui.Box().Style(s.Size(18), s.Radius(9), s.Background(s.Hex("#ffffff")))
+                ui.Box().Style(headless.PositionMotion().Attr(), s.Size(18), s.Radius(9), s.Background(s.Hex("#ffffff")))
             })
     })
 }
 ```
 
 Create elements in the view and use bindings for changing properties. Use `OnChange` for user edits. MyGo replaces an existing activation handler when you call `OnClick`. Reserve it for elements that ask for an action, such as `Button`. Pass text elements to `LabelledBy` because MyGo installs a click handler on the label.
+
+## Motion
+
+Controls interpolate the colors, opacity, shadows, radii and transforms you set for hover, press, focus and selection. Overlays, disclosure panels and determinate fills have built-in transitions. Dragging a slider or drawer follows the pointer directly. With reduced motion, MyGo skips movement and size changes while allowing fades and color changes.
+
+Each preset returns an independent `Motion`. Use `Apply` inside the builder to replace a part’s preset from the first frame. This example also imports `time`.
+
+```go
+func renameDialog(open *ui.Signal[bool]) {
+    dialog := headless.Dialog(open)
+    dialog.Portal(func(back, panel ui.Element) {
+        motion := headless.DialogMotion()
+        motion.Transition.Animation = ui.Animation{
+            Spring: ui.SpringOptions{Duration: 320 * time.Millisecond, Bounce: 0.1},
+        }
+        motion.Transition.ExitDuration = 140 * time.Millisecond
+        motion.Enter = s.Of(s.Opacity(0), s.Y(12))
+        motion.Exit = s.Of(s.Opacity(0), s.Y(4))
+        motion.Apply(panel).Style(s.Padding(16), s.Background(s.Palette.Surface))
+        dialog.Title("Rename project")
+        ui.Button("Cancel").OnClick(func() { dialog.SetOpen(false) })
+    })
+}
+```
+
+- On your own elements, pass `motion.Attr()` to `Style`. Use `ControlMotion` for a track, `PositionMotion` for a moving thumb, `IndicatorMotion` for a check mark inside `ui.Show` and `ProgressMotion` for a fill.
+- Choose `FadeMotion`, `PopupMotion`, `DialogMotion`, `DrawerMotion(direction)`, `DisclosureMotion`, `TooltipMotion` or `ToastMotion` for entry and exit. `ui.Show` retires the outgoing subtree from input and accessibility while it paints the exit. Retained tab panels, avatar fallbacks and password indicators use `Hidden` to release space immediately and fade back in. Use `ContentTransition` for text or icon replacements.
+- MyGo retires direct children of attached layers individually. Give a content column `headless.FadeMotion().Attr()` to keep its text and controls together through dismissal. For non-modal dialogs and drawers or those with Escape disabled, the backdrop controls the whole exit. See the [Popover example](../internal/gallery/headlessexamples/popover.go).
+- Set `el.Style(ui.Animate(nil))` to disable transitions on that element and repeat for independently animated children. `BaseStyle` replaces the entire widget base, including layout. Reserve it for skins that supply their own defaults.
+- `SlidingIndicator` gives your draw callback the current selection rectangle. `AnimatedNumber` interpolates a reactive float64 for text or custom drawing. Use the original value for business logic and accessibility. `Element.Transitioning()` reports motion after each presented frame.
+
+## Scroll fades and notifications
+
+Set `ScrollAreaOptions.Fade` to `headless.ScrollFade{Size: 28}` to soften edges with more content. The depth follows the remaining distance and is capped at half the viewport. Supply `Background` for an opaque surface or leave it nil to fade the content itself. For a list or grid use `headless.FadeScrollEdges(element, state, ui.Vertical, fade)`. Pass the existing tracked scroll state or nil for private tracking.
+
+Install one `ToastViewport` per window for a custom layout or `ToastDeck` for an edge-anchored stack. MyGo displays the newest three notifications. Use a stable ID to update an existing notification and distinct IDs for independent messages. UIArc supplies the card face, spacing and swipe policy.
 
 ## Shared selection
 
@@ -124,7 +160,7 @@ The reference is the [Base UI React 1.10.0 release](https://base-ui.com/react/ov
 | [Preview Card](https://base-ui.com/react/components/preview-card) | `PreviewCard` uses native hover intent and placement. Its change callback observes the updated state. |
 | [Progress](https://base-ui.com/react/components/progress) | `Progress` exposes determinate, complete and indeterminate states. Supply the animation for an unknown duration. |
 | [Radio Group](https://base-ui.com/react/components/radio-group) | `RadioGroup` gives typed radio choices a common value, one tab stop and arrow selection. |
-| [Scroll Area](https://base-ui.com/react/components/scroll-area) | `ScrollArea` exposes viewport, content, overflow distances, scrollbars, draggable thumbs and corner. Offset changes drive the scrolling state. |
+| [Scroll Area](https://base-ui.com/react/components/scroll-area) | `ScrollArea` exposes viewport, content, adaptive fades, overflow distances, scrollbars, draggable thumbs and corner. Offset changes drive the scrolling state. |
 | [Select](https://base-ui.com/react/components/select) | `Select` and `SelectMultiple` support native dropdowns. Zero is a valid selection. A formatter returning an empty string requests the placeholder. `SetOpen` reports whether the requested state was reached. MyGo owns multiple-selection popup visibility. Use Combobox for text filtering. |
 | [Separator](https://base-ui.com/react/components/separator) | `Separator` supplies orientation and an accessibility role. Give it dimensions and a visual treatment. |
 | [Slider](https://base-ui.com/react/components/slider) | `Slider` uses one thumb, with orientation, steps, drag and commit. `RangeSlider` handles two horizontal thumbs, clamping each at the other and resolving overlaps by drag direction. |
@@ -138,7 +174,7 @@ The reference is the [Base UI React 1.10.0 release](https://base-ui.com/react/ov
 
 ## UIArc integration
 
-Each Headless page links to its working UIArc counterpart under **Related**. UIArc supplies tokens, drawing, motion and convenience APIs. Applications can also compose the underlying parts directly.
+Each Headless page links to its working UIArc counterpart under **Related**. UIArc supplies tokens, drawing, custom motion settings and convenience APIs. Applications can also compose the underlying parts directly.
 
 | UIArc entry points | Shared behavior |
 | --- | --- |

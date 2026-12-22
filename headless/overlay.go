@@ -113,7 +113,7 @@ type SwipeDismissOptions struct {
 	Animation      ui.Animation
 }
 
-func (d *swipeDrag) animateDismiss(el ui.Element, opts SwipeDismissOptions, dismiss func()) {
+func (d *swipeDrag) animateDismiss(el ui.Element, opts SwipeDismissOptions, dismiss func() bool) {
 	if opts.Fraction <= 0 {
 		opts.Fraction = .5
 	}
@@ -165,7 +165,10 @@ func (d *swipeDrag) animateDismiss(el ui.Element, opts SwipeDismissOptions, dism
 		OnSettle: func(at ui.Point) {
 			if dismissOnSettle {
 				dismissOnSettle = false
-				dismiss()
+				// Keep a dismissed surface offscreen while its layer fades.
+				if dismiss() {
+					return
+				}
 			}
 			// Return a refused dismissal or interrupted gesture to rest.
 			if at != (ui.Point{}) {

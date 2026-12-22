@@ -148,7 +148,7 @@ func (mb *MenubarParts) Menu(label string, open *ui.Signal[bool], opts ...Menuba
 		o = opts[0]
 	}
 	// RoleMenuItem inside RoleMenuBar preserves MyGo's PosInSet/SetSize counts.
-	trigger := ui.ButtonBase().Role(ui.RoleMenuItem).Label(label).HasPopup(ui.PopupMenu)
+	trigger := Button(label).Role(ui.RoleMenuItem).HasPopup(ui.PopupMenu)
 	menu := MenuOn(trigger, open, o.MenuOptions)
 	entry := &menubarEntry{
 		menu:     menu,

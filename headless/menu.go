@@ -22,6 +22,7 @@ type MenuParts struct {
 	Trigger ui.Element
 
 	base             *ui.MenuParts
+	panelMotion      style.Attr
 	parent           *MenuParts
 	closeParentOnEsc bool
 
@@ -38,7 +39,7 @@ type MenuParts struct {
 // stay-open default for checkbox and radio items.
 func Menu(open *ui.Signal[bool], label string, opts ...MenuOptions) *MenuParts {
 	base := ui.MenuBase(open)
-	base.Trigger.Label(label)
+	base.Trigger.BaseStyle(buttonBaseStyle).Label(label)
 	return newMenuParts(base, nil, menuOpts(opts))
 }
 
@@ -54,7 +55,10 @@ func MenuOn(trigger interface {
 // ContextMenu attaches an unstyled context menu to target. It opens on
 // secondary click (Control-click on macOS), Menu key, or Shift+F10.
 func ContextMenu(target ui.Element, open *ui.Signal[bool], opts ...MenuOptions) *MenuParts {
-	return newMenuParts(ui.ContextMenuBase(target, open), nil, menuOpts(opts))
+	m := newMenuParts(ui.ContextMenuBase(target, open), nil, menuOpts(opts))
+	// Keep pointer targets fixed while the context menu appears.
+	m.panelMotion = fadeMotion
+	return m
 }
 
 func menuOpts(opts []MenuOptions) MenuOptions {
@@ -71,6 +75,7 @@ func newMenuParts(base *ui.MenuParts, parent *MenuParts, o MenuOptions) *MenuPar
 	return &MenuParts{
 		Trigger:          base.Trigger,
 		base:             base,
+		panelMotion:      popupMotion,
 		parent:           parent,
 		closeParentOnEsc: o.CloseParentOnEsc,
 	}
@@ -111,6 +116,7 @@ func (m *MenuParts) Popup(fn func(panel ui.Element), place ...ui.Placement) {
 		return
 	}
 	m.base.Popup(func(panel ui.Element) {
+		panel.BaseStyle(m.panelMotion)
 		if m.Trigger.Valid() {
 			if rightToLeft(m.Trigger) {
 				panel.Direction(ui.RightToLeft)
@@ -139,6 +145,7 @@ func (m *MenuParts) Popup(fn func(panel ui.Element), place ...ui.Placement) {
 }
 
 func (m *MenuParts) wireItem(el ui.Element, isSubTrigger bool) ui.Element {
+	el.BaseStyle(rowBaseStyle)
 	if m.focusFirstOnOpen {
 		m.candidates = append(m.candidates, el)
 	}

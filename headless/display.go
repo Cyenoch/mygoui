@@ -54,7 +54,7 @@ func (a AvatarParts) Image(src func() ui.ImageSource, keepMounted ...bool) *ui.I
 	if len(keepMounted) > 0 && keepMounted[0] {
 		img.AccessHidden(notLoaded)
 	} else {
-		img.Hidden(notLoaded)
+		fadeOnShow(img.Element, notLoaded)
 	}
 	return img
 }
@@ -62,7 +62,7 @@ func (a AvatarParts) Image(src func() ui.ImageSource, keepMounted ...bool) *ui.I
 // Initials returns a text fallback using the first and last words of the label.
 // Like Fallback(0), it is hidden once the image loads.
 func (a AvatarParts) Initials() ui.Element {
-	return ui.Text(avatarInitials(a.label)).Hidden(a.loaded)
+	return fadeOnShow(ui.Text(avatarInitials(a.label)), a.loaded)
 }
 
 func (a AvatarParts) loaded() bool { return a.Status() == ImageLoaded }
@@ -96,7 +96,7 @@ func avatarInitials(name string) string {
 // ImageLoaded, cancelling the timer on load or unmount.
 func (a AvatarParts) Fallback(delay time.Duration) ui.Element {
 	if delay <= 0 {
-		return ui.Box().Hidden(a.loaded)
+		return fadeOnShow(ui.Box(), a.loaded)
 	}
 	ready := ui.NewSignal(false)
 	c := ui.Current()
@@ -128,7 +128,7 @@ func (a AvatarParts) Fallback(delay time.Duration) ui.Element {
 		}
 	})
 	ui.OnCleanup(stop)
-	return ui.Box().Hidden(func() bool {
+	return fadeOnShow(ui.Box(), func() bool {
 		return a.loaded() || !ready.Get()
 	})
 }
@@ -226,7 +226,7 @@ func (m MeterParts) Track() ui.Element {
 // Indicator returns an element whose width tracks the meter fraction as a
 // percentage of its Track.
 func (m MeterParts) Indicator() ui.Element {
-	return ui.Box().Style(s.Width(func() s.Length {
+	return ui.Box().BaseStyle(progressMotion).Style(s.Width(func() s.Length {
 		return s.Percent(m.Fraction() * 100)
 	}))
 }
@@ -375,7 +375,7 @@ func (p ProgressParts) Track() ui.Element {
 // Indicator returns an element whose width tracks the determinate progress
 // fraction as a percentage of its Track (0% while indeterminate).
 func (p ProgressParts) Indicator() ui.Element {
-	return ui.Box().Style(s.Width(func() s.Length {
+	return ui.Box().BaseStyle(progressMotion).Style(s.Width(func() s.Length {
 		return s.Percent(p.Fraction() * 100)
 	}))
 }
@@ -405,6 +405,8 @@ type ScrollAreaOptions struct {
 	Orientation ui.Orientation
 	// Threshold sets per-edge overflow tolerances in DIPs.
 	Threshold ScrollEdges
+	// Fade optionally fades the viewport along its scrolling axes.
+	Fade ScrollFade
 	// NativeScrollbars keeps MyGo's built-in overlay scrollbars enabled on
 	// Viewport. By default they are hidden so custom Scrollbar parts do not
 	// duplicate them.
@@ -512,7 +514,7 @@ func ScrollDistances(state *ui.ScrollState) ScrollEdges {
 }
 
 // ScrollViewport builds a standalone viewport or the viewport of a ScrollArea.
-// A nil state leaves scroll tracking to MyGo.
+// A nil state enables private tracking only when a fade needs it.
 func ScrollViewport(state *ui.ScrollState, opts ScrollAreaOptions) ui.Element {
 	mode := displayScrollOverflow(opts.Orientation)
 	vp := ui.Box().BaseStyle(s.Overflow(mode), s.MinWidth(0), s.MinHeight(0)).Role(ui.RoleScroll)
@@ -527,6 +529,7 @@ func ScrollViewport(state *ui.ScrollState, opts ScrollAreaOptions) ui.Element {
 	} else {
 		vp.Scrollbars(false)
 	}
+	FadeScrollEdges(vp, state, opts.Orientation, opts.Fade)
 	return vp
 }
 
@@ -1008,9 +1011,9 @@ func (sl SliderParts) Thumb() ui.Element {
 	axis := s.Horizontal
 	if sl.orientation == ui.Vertical {
 		axis = s.Vertical
-		thumb.BaseStyle(s.Attach(s.AnchorBottomStart, s.AnchorStart)).Style(s.Bottom(position))
+		thumb.BaseStyle(controlMotion, s.Attach(s.AnchorBottomStart, s.AnchorStart)).Style(s.Bottom(position))
 	} else {
-		thumb.BaseStyle(s.Attach(s.AnchorTopStart, s.AnchorTop)).Style(s.InsetStart(position))
+		thumb.BaseStyle(controlMotion, s.Attach(s.AnchorTopStart, s.AnchorTop)).Style(s.InsetStart(position))
 	}
 	held := false
 	ui.OnCleanup(func() {

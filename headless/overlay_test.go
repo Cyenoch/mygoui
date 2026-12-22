@@ -388,6 +388,7 @@ func TestDrawerAnimatedDismissThresholdAndRefusal(t *testing.T) {
 
 func TestDrawerSwipeDirectionsAndVelocity(t *testing.T) {
 	open := ui.NewSignal(false)
+	var panel ui.Element
 	var reasons []ChangeReason
 	var progress float32
 
@@ -403,7 +404,7 @@ func TestDrawerSwipeDirectionsAndVelocity(t *testing.T) {
 			d.SwipeArea().Style(s.Width(400), s.Height(40))
 			d.Portal(func(backdrop, popup ui.Element) {
 				backdrop.Style(s.Justify(s.End))
-				popup.Style(s.Width(400), s.Height(200))
+				panel = popup.Style(s.Width(400), s.Height(200))
 				d.Title("Bottom Sheet")
 				d.Close("Close").Style(s.Width(80), s.Height(32))
 				ui.Effect(func() { progress = d.SwipeProgress().Get() })
@@ -417,10 +418,18 @@ func TestDrawerSwipeDirectionsAndVelocity(t *testing.T) {
 	if !open.Peek() {
 		t.Fatal("expected SwipeArea upward drag to open drawer")
 	}
+	tt.Advance(48 * time.Millisecond)
+	if y := panel.Bounds().Y; y <= 200 || y >= 400 {
+		t.Fatalf("drawer entering at y=%v", y)
+	}
+	tt.Advance(time.Second)
 
 	// Short slow drag snaps back and stays open.
 	tt.Press(ui.Point{X: 200, Y: 250}, 0)
 	tt.MoveTo(ui.Point{X: 200, Y: 310})
+	if y := panel.Bounds().Y; y != 260 {
+		t.Fatalf("drawer should track drag immediately, y=%v", y)
+	}
 	if progress <= 0 || progress >= 0.5 {
 		t.Fatalf("expected intermediate swipe progress, got %v", progress)
 	}
@@ -454,7 +463,7 @@ func TestDrawerSwipeDirectionsAndVelocity(t *testing.T) {
 
 	// Fast flick dismisses even below half height.
 	open.Set(true)
-	tt.Frame()
+	tt.Advance(time.Second)
 	tt.Press(ui.Point{X: 200, Y: 250}, 0)
 	tt.Advance(20 * time.Millisecond)
 	tt.MoveTo(ui.Point{X: 200, Y: 290})

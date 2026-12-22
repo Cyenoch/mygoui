@@ -111,7 +111,7 @@ func (l *StringSuggestions) Trigger(label string) ui.Element { return l.ps.Trigg
 func (l *StringSuggestions) Popup(anchor ui.Element, panel func(ui.Element), row func(ui.Element, string), place ...ui.Placement) {
 	anchor.OnClick(func() { l.Input.Focus() })
 	ui.PopoverBase(anchor, l.ps.visible, func(el ui.Element) {
-		l.ps.fillPanel(el, func(el ui.Element) {
+		l.ps.fillPanel(el.BaseStyle(popupMotion), func(el ui.Element) {
 			panel(el)
 			ui.For(l.shown, func(v string) string { return v }, func(v string) {
 				item := l.ps.item(v, v, nil)
@@ -202,7 +202,7 @@ func (t *TagInputParts) Query(q *ui.Signal[string]) {
 
 // TagRemove keeps the editor as the field's sole tab stop.
 func TagRemove(tags *ui.Signal[[]string], value, label string) ui.Element {
-	return ui.Box().KeepFocus().Role(ui.RoleButton).Label(label).OnClick(func() {
+	return ui.Box().BaseStyle(controlMotion).KeepFocus().Role(ui.RoleButton).Label(label).OnClick(func() {
 		removeChoice(tags, value)
 	})
 }

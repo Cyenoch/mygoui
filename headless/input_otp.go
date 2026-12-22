@@ -315,7 +315,7 @@ func (o OTPFieldParts) Input(index int) *ui.TextInputElement {
 		panic(fmt.Sprintf("headless.OTPField.Input: slot index %d out of range [0, %d)", index, st.length))
 	}
 	sig := st.slotSigs[index]
-	in := ui.TextInputBase(sig)
+	in := Input(sig)
 	st.slotEls[index] = in
 
 	kind := "Character"

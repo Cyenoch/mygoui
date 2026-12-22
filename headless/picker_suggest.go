@@ -212,7 +212,7 @@ func newPickerSuggest[T comparable](
 	if open == nil {
 		open = ui.NewSignal(false)
 	}
-	in := ui.TextInputBase(text)
+	in := Input(text)
 	ps := &pickerSuggest[T]{
 		Input:     in,
 		text:      text,
@@ -377,8 +377,7 @@ func (ps *pickerSuggest[T]) clearButton(label string, clear func()) ui.Element {
 }
 
 func (ps *pickerSuggest[T]) Trigger(label string) ui.Element {
-	btn := ui.ButtonBase().
-		Label(label).
+	btn := Button(label).
 		KeepFocus().
 		Disabled(ps.cfg.disabled || ps.cfg.readOnly).
 		Expanded(ps.expanded)
@@ -418,7 +417,7 @@ func (ps *pickerSuggest[T]) Trigger(label string) ui.Element {
 
 func (ps *pickerSuggest[T]) Popup(fn func(panel ui.Element), place ...ui.Placement) {
 	ui.PopoverBase(ps.Input.Element, ps.open, func(panel ui.Element) {
-		ps.fillPanel(panel, fn)
+		ps.fillPanel(panel.BaseStyle(popupMotion), fn)
 	}, place...)
 }
 
@@ -486,7 +485,7 @@ func (ps *pickerSuggest[T]) Separator() ui.Element {
 
 func (ps *pickerSuggest[T]) Empty(fn func()) {
 	ui.Show(func() bool { return ps.itemCount.Get() == 0 }, func() {
-		box := ui.Column().Role(ui.RoleStatus).BaseStyle(s.Gap(0))
+		box := ui.Column().Role(ui.RoleStatus).BaseStyle(s.Gap(0), fadeMotion)
 		box.Children(fn)
 	})
 }
@@ -538,7 +537,7 @@ func (ps *pickerSuggest[T]) item(value T, label string, group *ui.Signal[bool]) 
 		Role(ui.RoleOption).
 		Label(label).
 		KeepFocus().
-		BaseStyle(s.Gap(0))
+		BaseStyle(s.Gap(0), controlMotion)
 
 	rec := &suggestItem[T]{id: id, value: value, label: label, el: el, group: group}
 	ps.itemsByID[id] = rec

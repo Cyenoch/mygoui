@@ -305,13 +305,13 @@ func (cb *ComboboxParts[T]) Chips(fn func(container ui.Element)) ui.Element {
 
 // Chip creates an unstyled chip element representing a selected value.
 func (cb *ComboboxParts[T]) Chip(_ T, label string) ui.Element {
-	return ui.Row().Label(label).BaseStyle(s.Gap(0))
+	return ui.Row().Label(label).BaseStyle(s.Gap(0), fadeMotion)
 }
 
 // ChipRemove returns an unstyled button that removes value from the multi
 // selection while keeping focus on Input.
 func (cb *ComboboxParts[T]) ChipRemove(value T, label string) ui.Element {
-	btn := ui.ButtonBase().Label(label).KeepFocus().Disabled(cb.opts.Disabled || cb.opts.ReadOnly)
+	btn := Button(label).KeepFocus().Disabled(cb.opts.Disabled || cb.opts.ReadOnly)
 	btn.OnClick(func() {
 		if cb.many == nil || !cb.ps.focusEditor() {
 			return
@@ -351,6 +351,7 @@ func (cb *ComboboxParts[T]) Item(value T, label string) SuggestOption {
 }
 
 // ItemIndicator renders fn only while value is selected.
+// Apply IndicatorMotion().Attr() to the mark inside fn to animate it in place.
 func (cb *ComboboxParts[T]) ItemIndicator(value T, fn func()) {
 	ui.Show(func() bool { return cb.IsSelected(value) }, fn)
 }

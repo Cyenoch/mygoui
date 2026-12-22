@@ -124,56 +124,9 @@ func buildChoiceItem(choice Choice, root ui.Element, face s.Attr, dynamic func(T
 	return labeled(el, choice.Label, override, indicator)
 }
 
-func attachSlidingIndicator(root ui.Element, selected *ui.Signal[int], items []ui.Element, underline bool, defaultRadius float32, tokens func() Tokens) {
-	if selected == nil || len(items) == 0 {
-		return
-	}
-	indX := ui.NewAnimated(0, ui.Animation{})
-	indY := ui.NewAnimated(0, ui.Animation{})
-	indW := ui.NewAnimated(0, ui.Animation{})
-	indH := ui.NewAnimated(0, ui.Animation{})
-	initialized := false
-	lastIdx := ui.Untrack(selected.Get)
-	var lastTX, lastTY, lastTW, lastTH float32
-
-	root.Draw(func(p *ui.Painter, r ui.Rect) {
-		cur := selected.Peek()
-		if cur < 0 || cur >= len(items) {
-			return
-		}
-		rootLB := root.LayoutBounds()
-		itemLB := items[cur].LayoutBounds()
-		if itemLB.W <= 0 || itemLB.H <= 0 {
-			return
-		}
-		tx := itemLB.X - rootLB.X
-		ty := itemLB.Y - rootLB.Y
-		tw, th := itemLB.W, itemLB.H
-		if !initialized {
-			indX.Jump(tx)
-			indY.Jump(ty)
-			indW.Jump(tw)
-			indH.Jump(th)
-			initialized = true
-			lastIdx = cur
-			lastTX, lastTY, lastTW, lastTH = tx, ty, tw, th
-		} else if cur != lastIdx {
-			indX.Animate(tx, defaults.Spring.Snappy)
-			indY.Animate(ty, defaults.Spring.Snappy)
-			indW.Animate(tw, defaults.Spring.Snappy)
-			indH.Animate(th, defaults.Spring.Snappy)
-			lastIdx = cur
-			lastTX, lastTY, lastTW, lastTH = tx, ty, tw, th
-		} else if tx != lastTX || ty != lastTY || tw != lastTW || th != lastTH {
-			indX.Jump(tx)
-			indY.Jump(ty)
-			indW.Jump(tw)
-			indH.Jump(th)
-			lastTX, lastTY, lastTW, lastTH = tx, ty, tw, th
-		}
-
+func attachSlidingIndicator(root ui.Element, selected *ui.Signal[int], items []ui.Element, underline bool, defaultRadius float32) {
+	headless.SlidingIndicator(root, selected, items, defaults.Spring.Snappy, func(p *ui.Painter, r, rect ui.Rect) {
 		t := TokensOf(p.Theme())
-		rect := ui.Rect{X: r.X + indX.Peek(), Y: r.Y + indY.Peek(), W: indW.Peek(), H: indH.Peek()}
 		if underline {
 			p.Fill(ui.Rect{X: rect.X, Y: r.Y + r.H - 2, W: rect.W, H: 2}, t.Foreground, 1)
 			return
@@ -188,16 +141,6 @@ func attachSlidingIndicator(root ui.Element, selected *ui.Signal[int], items []u
 		}
 		p.Fill(rect, t.Surface, rad)
 		p.Border(rect, t.Border, 1, rad)
-	})
-
-	ui.Effect(func() {
-		indX.Get()
-		indY.Get()
-		indW.Get()
-		indH.Get()
-		selected.Get()
-		tokens()
-		root.Repaint()
 	})
 }
 
@@ -214,7 +157,7 @@ func (choices Choices) row(selected *ui.Signal[int], root ui.Element, trayFace, 
 				itemEls = append(itemEls, buildChoiceItem(choice, item(), itemFace, shared, nil, false))
 			}
 		})
-	attachSlidingIndicator(el, selected, itemEls, underline, pillRadius, tokens)
+	attachSlidingIndicator(el, selected, itemEls, underline, pillRadius)
 	return el
 }
 

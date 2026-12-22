@@ -47,7 +47,7 @@ var (
 	pageRow = style.Of(choiceRow, style.Gap(4), style.AlignSelf(style.Start), style.Wrap(true))
 )
 
-func (section Disclosure) build(parts *ui.CollapsibleParts, triggerFace, panelFace style.Attr, hoverBg bool, tokens func() Tokens) {
+func (section Disclosure) build(parts *headless.CollapsibleParts, triggerFace, panelFace style.Attr, hoverBg bool, tokens func() Tokens) {
 	trigger := parts.Trigger.BaseStyle(triggerFace).Style(style.Dynamic(func() style.Attr {
 		t := tokens()
 		if hoverBg {

@@ -25,7 +25,9 @@ func Meter() {
 		meter.Root.Style(s.Gap(10)).Children(func() {
 			ui.Row().Style(s.Justify(s.SpaceBetween)).Children(func() {
 				meter.Label("Backup size").Style(s.FontWeight(600))
-				meter.Value().Style(s.TextColor(s.Palette.TextMuted))
+				meter.Value().Style(s.TextColor(s.Palette.TextMuted)).ContentTransition(ui.ContentTransition{
+					Numeric: true, Animation: headless.ProgressMotion().Transition.Animation,
+				})
 			})
 			meter.Track().Style(s.Height(10), s.Radius(5), s.Background(s.Palette.SurfacePressed)).Children(func() {
 				meter.Indicator().Style(s.Height(10), s.Radius(5), s.Background(s.Palette.Accent))

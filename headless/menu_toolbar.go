@@ -185,7 +185,7 @@ func (tb *ToolbarParts) Button(label string, activate func(), opts ...ToolbarIte
 }
 
 func (tb *ToolbarParts) button(parentDisabled bool, label string, activate func(), o ToolbarItemOptions) ToolbarAction {
-	el := ui.ButtonBase().Label(label)
+	el := Button(label)
 	disabled := tb.applyDisabled(el, parentDisabled, o)
 	if !disabled && activate != nil {
 		el.OnClick(activate)
@@ -200,7 +200,7 @@ func (tb *ToolbarParts) Toggle(on *ui.Signal[bool], label string, opts ...Toolba
 }
 
 func (tb *ToolbarParts) toggle(parentDisabled bool, on *ui.Signal[bool], label string, o ToolbarItemOptions) ToolbarAction {
-	el := ui.ButtonBase().Role(ui.RoleToggleButton).Label(label).Checked(on)
+	el := Button(label).Role(ui.RoleToggleButton).Checked(on)
 	disabled := tb.applyDisabled(el, parentDisabled, o)
 	el.OnClick(func() {
 		if disabled {
@@ -226,7 +226,7 @@ func (tb *ToolbarParts) Input(value *ui.Signal[string], label string, opts ...To
 }
 
 func (tb *ToolbarParts) input(parentDisabled bool, value *ui.Signal[string], label string, o ToolbarItemOptions) *ui.TextInputElement {
-	el := ui.TextInputBase(value)
+	el := Input(value)
 	el.Label(label)
 	disabled := tb.disabled || parentDisabled || o.Disabled
 	if disabled && o.NotFocusableWhenDisabled {

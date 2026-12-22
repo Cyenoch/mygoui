@@ -7,18 +7,30 @@ import (
 )
 
 func Toast() {
-	ui.Button("Save draft").OnClick(func() {
-		ui.Current().AddToast(ui.Toast{ID: "draft-saved", Title: "Draft saved"})
+	ui.Button("Show stack").OnClick(func() {
+		window := ui.Current()
+		window.AddToast(ui.Toast{Title: "Draft saved"})
+		window.AddToast(ui.Toast{Title: "Sync paused", Description: "Waiting for a connection."})
+		window.AddToast(ui.Toast{Title: "Link copied"})
 	})
 }
 
 // StandaloneToast installs the window viewport once. Gallery already has one.
 func StandaloneToast() {
-	headless.ToastViewport(func(view ui.Element) {
-		view.Style(s.AlignSelf(s.Center), s.Margin(16, 0, 0, 0), s.Gap(8))
-	}, func(t headless.ToastParts) {
-		t.Root.Style(s.Background(s.Palette.Inverse), s.Radius(10), s.Padding(10, 16))
-		ui.Text(t.Title).Style(s.TextColor(s.Palette.InverseText))
+	headless.ToastDeck(headless.ToastDeckOptions{Top: true, Peek: 10, Gap: 8}, func(view ui.Element) {
+		view.Style(s.Top(16), s.Right(16), s.Width(300), s.MaxWidth(s.Percent(90)))
+	}, func(t *headless.ToastDeckItem) {
+		t.Root.Style(s.Background(s.Palette.Inverse), s.Radius(10))
+		ui.Row().Style(s.Padding(10, 16), s.Align(s.Center)).Hidden(t.Tucked).Children(func() {
+			ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+				ui.Text(t.Title).Style(s.TextColor(s.Palette.InverseText))
+				if t.Description != "" {
+					ui.Text(t.Description).Style(s.TextColor(s.Palette.InverseText))
+				}
+			})
+			close := t.CloseButton().Label("Dismiss").Children(func() { ui.Text("Dismiss").Style(s.TextColor(s.Palette.InverseText)) })
+			t.FocusTarget(close)
+		})
 	})
 	Toast()
 }

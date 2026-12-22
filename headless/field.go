@@ -2,6 +2,7 @@ package headless
 
 import (
 	"github.com/Cyenoch/mygostack/form"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -136,10 +137,7 @@ func (f FieldParts[T]) Description(text string) ui.Element {
 // Error returns an unstyled alert element showing model.Error while non-empty
 // and linked to the field's control via ErrorMessage.
 func (f FieldParts[T]) Error() ui.Element {
-	m := f.model
-	el := ui.Text(m.Error).
-		Role(ui.RoleAlert).
-		Hidden(func() bool { return m.Error() == "" })
+	el := validationAlert(f.model.Error)
 	f.st.errEl = el
 	if f.st.control.Valid() {
 		f.st.control.ErrorMessage(el)
@@ -164,3 +162,30 @@ func (f FieldParts[T]) Touched() bool { return f.model.Touched() }
 
 // Blurred reports whether the field has lost focus reactively.
 func (f FieldParts[T]) Blurred() bool { return f.model.Blurred() }
+
+// Keep the last message painted while its space closes. The control keeps a
+// single ErrorMessage relation across repeated validation failures.
+func validationAlert(message func() string) ui.Element {
+	text := ui.NewSignal("")
+	empty := func() bool { return message() == "" }
+	el := ui.Text(text).Role(ui.RoleAlert).BaseStyle(disclosureMotion).
+		Style(s.When(empty, s.Opacity(0), s.Collapse(true))).
+		AccessHidden(empty).IgnoreInput(empty).Hidden(func() bool { return text.Get() == "" })
+	moving := el.Transitioning()
+	ui.Watch(message, func(next, _ string) {
+		if next != "" {
+			text.Set(next)
+		}
+	})
+	// Watch owns the frame hook only during exit. An incoming message cancels it.
+	ui.Watch(func() bool { return empty() && text.Get() != "" }, func(leaving, _ bool) {
+		if leaving {
+			ui.AfterFrame(func() {
+				if !moving.Peek() {
+					text.Set("")
+				}
+			})
+		}
+	})
+	return el
+}
