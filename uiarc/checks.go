@@ -70,30 +70,27 @@ func checkMark(active, mixed func() bool, opticalTop bool) ui.Element {
 			)
 		})).Checked(active)
 	return box.Children(func() {
-		glyph := ui.Box().BaseStyle(markGlyph, s.Size(18)).Checked(active)
-		glyph.Draw(func(p *ui.Painter, r ui.Rect) {
-			if !ui.Untrack(active) {
-				return
-			}
+		checked := active
+		if mixed != nil {
+			checked = func() bool { return active() && !mixed() }
+		}
+		ui.Box().BaseStyle(markGlyph, s.Size(18)).Checked(checked).Draw(func(p *ui.Painter, r ui.Rect) {
 			ink := TokensOf(p.Theme()).Control.Glyph
 			sx, sy := r.W/18, r.H/18
 			var path ui.Path
-			if mixed != nil && ui.Untrack(mixed) {
-				path.MoveTo(r.X+3.75*sx, r.Y+r.H/2).LineTo(r.X+14.25*sx, r.Y+r.H/2)
-				p.StrokePath(&path, 2*sx, ink)
-				return
-			}
 			path.MoveTo(r.X+4.25*sx, r.Y+9.25*sy).LineTo(r.X+7.25*sx, r.Y+12.25*sy).LineTo(r.X+13.75*sx, r.Y+5.75*sy)
 			p.StrokePath(&path, 1.85*sx, ink)
 		})
-		ui.Effect(func() {
-			active()
-			if mixed != nil {
-				mixed()
-			}
-			tokens()
-			glyph.Repaint()
-		})
+		if mixed != nil {
+			ui.Box().BaseStyle(s.Position(s.Absolute), s.Insets(0), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+				ui.Box().BaseStyle(markGlyph, s.Size(18)).Checked(mixed).Draw(func(p *ui.Painter, r ui.Rect) {
+					sx := r.W / 18
+					var path ui.Path
+					path.MoveTo(r.X+3.75*sx, r.Y+r.H/2).LineTo(r.X+14.25*sx, r.Y+r.H/2)
+					p.StrokePath(&path, 2*sx, TokensOf(p.Theme()).Control.Glyph)
+				})
+			})
+		}
 	})
 }
 

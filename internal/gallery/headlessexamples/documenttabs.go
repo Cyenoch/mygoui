@@ -3,6 +3,7 @@ package headlessexamples
 import (
 	"slices"
 
+	"github.com/Cyenoch/mygoicons/lucide"
 	"github.com/Cyenoch/mygoui/headless"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -33,11 +34,16 @@ func DocumentTabs() {
 				docs.Tab(file).Style(s.Padding(4, 6), s.Gap(4), s.Radius(6),
 					s.Checked(s.Background(s.Palette.SurfacePressed))).Children(func() {
 					ui.Text(file.Title)
-					if file.Dirty {
-						ui.Text("•").AccessHidden(true)
-					}
-					docs.CloseButton(file).Label("Close " + file.Title).Style(s.Padding(4)).
-						Children(func() { ui.Text("×") })
+					docs.CloseButton(file).Label("Close " + file.Title).Group().Style(s.Size(24)).Children(func() {
+						closeIcon := ui.Icon(lucide.X()).AccessHidden(true).Style(s.Size(14))
+						if file.Dirty {
+							motion := headless.ControlMotion().Attr()
+							closeIcon.Style(motion, s.Opacity(0), s.GroupHover(s.Opacity(1)))
+							ui.Box().AccessHidden(true).Style(s.Attach(s.AnchorCenter, s.AnchorCenter),
+								s.Size(6), s.Radius(3), s.Background(s.Palette.Text),
+								motion, s.GroupHover(s.Opacity(0)))
+						}
+					})
 				})
 			})
 		})

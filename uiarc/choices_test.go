@@ -1,6 +1,7 @@
 package uiarc_test
 
 import (
+	"bytes"
 	"math"
 	"testing"
 	"time"
@@ -284,6 +285,58 @@ func TestSwitchBorderlessAndThumbPalette(t *testing.T) {
 		// ON: track uses Control.On; thumb at x+30 uses Control.ThumbOn.
 		checkColor(t, tester, int(sw.X)+2, int(sw.Center().Y), tokens.Control.On)
 		checkColor(t, tester, int(sw.X)+30, int(sw.Center().Y), tokens.Control.ThumbOn)
+	}
+}
+
+func TestCheckboxMarkTransitions(t *testing.T) {
+	state := ui.NewSignal(ui.CheckOn)
+	tt := ui.NewTester(func() {
+		kit.CheckboxState(state, "", kit.CheckOptions{})
+	}, 28, 28)
+	checkRetained(t, tt)
+	steady := make(map[ui.CheckState][]byte)
+	states := []ui.CheckState{ui.CheckOn, ui.CheckMixed, ui.CheckOff}
+	for _, value := range states {
+		state.Set(value)
+		tt.Frame()
+		tt.Advance(time.Second)
+		steady[value] = tt.Image().Pix
+	}
+	// A disappearing stroke changes a whole pixel even if the face is still fading.
+	peakChange := func(a, b []byte) float64 {
+		var peak float64
+		for i, v := range a {
+			peak = max(peak, math.Abs(float64(v)-float64(b[i])))
+		}
+		return peak
+	}
+	for _, from := range states {
+		for _, to := range states {
+			if from == to {
+				continue
+			}
+			state.Set(from)
+			tt.Frame()
+			tt.Advance(time.Second)
+			state.Set(to)
+			tt.Frame()
+			first := tt.Image().Pix
+			tt.Advance(48 * time.Millisecond)
+			mid := tt.Image().Pix
+			limit := peakChange(steady[from], steady[to]) / 2
+			if peakChange(first, steady[from]) > limit || bytes.Equal(mid, steady[from]) || bytes.Equal(mid, steady[to]) {
+				t.Errorf("%v -> %v jumped or skipped intermediate frames", from, to)
+			}
+			state.Set(from)
+			tt.Frame()
+			if peakChange(tt.Image().Pix, mid) > limit {
+				t.Errorf("%v -> %v jumped on reversal", from, to)
+			}
+			tt.Advance(time.Second)
+			if !bytes.Equal(tt.Image().Pix, steady[from]) {
+				t.Errorf("%v -> %v did not reverse cleanly", from, to)
+			}
+		}
 	}
 }
 
