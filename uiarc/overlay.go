@@ -48,11 +48,12 @@ type PopconfirmOptions struct {
 	ConfirmLabel string
 	CancelLabel  string
 	Destructive  bool
-	Loading      func() bool
-	OnConfirm    func()
-	OnCancel     func()
-	Placement    ui.Placement
-	Style        []style.Attr
+	// Loading disables actions and user dismissal. The owner can still close via open.
+	Loading   func() bool
+	OnConfirm func()
+	OnCancel  func()
+	Placement ui.Placement
+	Style     []style.Attr
 }
 
 const (
@@ -486,13 +487,17 @@ func Popconfirm(anchor ui.Element, open *ui.Signal[bool], options PopconfirmOpti
 		options.Placement.Offset = 6
 	}
 	isLoading := func() bool { return options.Loading != nil && options.Loading() }
-	ui.Watch(open.Get, func(on, _ bool) {
-		if !on && isLoading() {
-			open.Set(true)
+	opts := headless.PopoverOptions{Placement: options.Placement}
+	if options.Loading != nil {
+		opts.OnOpenChange = func(next bool, details *headless.ChangeDetails) {
+			if !next && isLoading() {
+				details.Cancel()
+			}
 		}
-	})
+	}
+	popover := headless.Popover(open, opts)
 	styleAttrs := append([]style.Attr{style.Width(280), style.Padding(14), style.Gap(12)}, options.Style...)
-	Popover(anchor, open, PopoverOptions{Placement: options.Placement, Style: styleAttrs}, func() {
+	popover.Attach(anchor, popup(styleAttrs, func() {
 		ui.Row().BaseStyle(style.Direction(style.Horizontal), style.Width(style.Fill), style.Align(style.Start), style.Gap(10)).Children(func() {
 			iconSVG := lucide.CircleHelp
 			if options.Destructive {
@@ -523,8 +528,7 @@ func Popconfirm(anchor ui.Element, open *ui.Signal[bool], options PopconfirmOpti
 			cancelBtn := Button(cancelLabel, ButtonOptions{Variant: Secondary, Size: Small}).
 				Disabled(isLoading).
 				OnClick(func() {
-					open.Set(false)
-					if options.OnCancel != nil {
+					if popover.SetOpen(false) && options.OnCancel != nil {
 						options.OnCancel()
 					}
 				})
@@ -538,9 +542,7 @@ func Popconfirm(anchor ui.Element, open *ui.Signal[bool], options PopconfirmOpti
 				if options.OnConfirm != nil {
 					options.OnConfirm()
 				}
-				if !isLoading() {
-					open.Set(false)
-				}
+				popover.SetOpen(false)
 			})
 			if options.Destructive {
 				cancelBtn.AutoFocus()
@@ -548,5 +550,5 @@ func Popconfirm(anchor ui.Element, open *ui.Signal[bool], options PopconfirmOpti
 				confirmBtn.AutoFocus()
 			}
 		})
-	})
+	}))
 }

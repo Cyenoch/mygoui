@@ -550,6 +550,31 @@ func TestPopconfirmAndTooltipWith(test *testing.T) {
 	}
 }
 
+func TestPopconfirmLoadingRespectsControlledOpen(t *testing.T) {
+	open := ui.NewSignal(false)
+	loading := ui.NewSignal(true)
+	tester := ui.NewTesterWith(func() {
+		anchor := kit.Button("Archive", kit.ButtonOptions{})
+		kit.Popconfirm(anchor, open, kit.PopconfirmOptions{Title: "Archive item?", Loading: loading.Get})
+	}, 480, 320, ui.TesterOptions{ReduceMotion: true})
+	checkRetained(t, tester)
+	if open.Peek() || tester.HasExactText("Archive item?") {
+		t.Fatal("loading opened a closed popconfirm on mount")
+	}
+	open.Set(true)
+	tester.Frame()
+	tester.Key(0, ui.KeyEscape)
+	tester.ClickAt(ui.Point{X: 460, Y: 300})
+	if !open.Peek() || !tester.HasExactText("Archive item?") {
+		t.Fatal("loading allowed user dismissal")
+	}
+	open.Set(false)
+	tester.Frame()
+	if open.Peek() || tester.HasExactText("Archive item?") {
+		t.Fatal("loading reversed the owner's close")
+	}
+}
+
 func TestSheetGesturesDrawerEdgesAndPopconfirmLoading(test *testing.T) {
 	sheetOpen := ui.NewSignal(false)
 	topOpen := ui.NewSignal(false)

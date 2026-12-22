@@ -51,7 +51,7 @@ func (b BottomSheetParts) Portal(build func(backdrop, panel, handle ui.Element))
 		in := safe.Get()
 		return max(0, size.Get().Height-in.Top-in.Bottom)
 	}
-	b.DialogParts.Portal(func(back, panel ui.Element) {
+	st.drawerPortal(func(back, panel ui.Element) {
 		back.Style(s.Align(s.Center), s.Justify(s.End), SafePadding(ui.Insets{}))
 		height := func() float32 { return available() * st.snapPoints[b.SnapPoint()] }
 		drag := st.drag

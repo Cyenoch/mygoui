@@ -46,6 +46,46 @@ func (f *sheetFixture) checkChanges(t *testing.T, want ...sheetChange) {
 	f.changes = nil
 }
 
+func TestDrawerAndBottomSheetDismissal(t *testing.T) {
+	for _, name := range []string{"Drawer", "BottomSheet"} {
+		t.Run(name, func(t *testing.T) {
+			open := ui.NewSignal(true)
+			var reasons []ChangeReason
+			refuse := true
+			opts := DrawerOptions{OnOpenChange: func(next bool, details *ChangeDetails) {
+				reasons = append(reasons, details.Reason)
+				if refuse {
+					details.Cancel()
+				}
+			}}
+			tester := ui.NewTesterWith(func() {
+				if name == "BottomSheet" {
+					BottomSheet(open, opts).Portal(func(_, _, handle ui.Element) {
+						handle.Style(s.Size(90, 32))
+					})
+					return
+				}
+				Drawer(open, opts).Portal(func(back, panel ui.Element) {
+					back.Style(s.Justify(s.End))
+					panel.Style(s.Size(360, 300))
+				})
+			}, 360, 600, ui.TesterOptions{ReduceMotion: true})
+			defer tester.Close()
+			tester.ClickAt(ui.Point{X: 100, Y: 450})
+			tester.Key(0, ui.KeyEscape)
+			tester.ClickAt(ui.Point{X: 20, Y: 20})
+			if !open.Peek() || !slices.Equal(reasons, []ChangeReason{ReasonEscapeKey, ReasonOutsidePress}) {
+				t.Fatalf("refused dismissal: open=%v reasons=%v", open.Peek(), reasons)
+			}
+			refuse = false
+			tester.Key(0, ui.KeyEscape)
+			if open.Peek() || len(reasons) != 3 || reasons[2] != ReasonEscapeKey {
+				t.Fatalf("accepted dismissal: open=%v reasons=%v", open.Peek(), reasons)
+			}
+		})
+	}
+}
+
 func TestBottomSheetDragConsumesClick(t *testing.T) {
 	for _, tc := range []struct {
 		name  string

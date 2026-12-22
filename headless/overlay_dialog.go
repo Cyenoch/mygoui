@@ -659,10 +659,14 @@ func (d DrawerParts) SwipeArea(direction ...SwipeDirection) ui.Element {
 // the backdrop's transition.
 func (d DrawerParts) Portal(fn func(backdrop, popup ui.Element)) {
 	st := d.state
-	render := func(backdrop, popup ui.Element) {
+	st.drawerPortal(func(backdrop, popup ui.Element) {
 		st.bindSwipe(backdrop, popup)
 		fn(backdrop, popup)
-	}
+	})
+}
+
+// BottomSheet shares drawer dismissal but binds dragging only to its handle.
+func (st *drawerState) drawerPortal(render func(backdrop, popup ui.Element)) {
 	if st.modal && !st.opts.DisableEscapeDismissal {
 		st.modalPortal(ReasonEscapeKey, func(backdrop, popup ui.Element) {
 			// A clickable backdrop takes outside presses itself, leaving only
