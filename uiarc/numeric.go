@@ -105,14 +105,13 @@ var (
 	)
 )
 
-func numberField(value *ui.Signal[float64], options NumberOptions, scrubbing *ui.Signal[bool]) headless.NumberFieldParts {
+func numberField(value *ui.Signal[float64], options NumberOptions) headless.NumberFieldParts {
 	step := options.Step
 	if step <= 0 {
 		step = 1
 	}
 	return headless.NumberField(value, options.Min, options.Max, step, headless.NumberFieldOptions{
 		NumberInputMode: true,
-		Scrubbing:       scrubbing,
 	})
 }
 
@@ -150,7 +149,8 @@ func buildNumberShell(label, prefix, suffix string, styleAttrs []s.Attr, parts n
 			Children(func() { ui.Icon(lucide.Minus()).BaseStyle(s.Size(14)) })
 
 		hasAffix := prefix != "" || suffix != ""
-		mid := ui.Row().BaseStyle(
+		group := headless.InputGroup(label)
+		mid := group.Root.BaseStyle(
 			s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center),
 			s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Gap(2), s.Overflow(s.Clip),
 		)
@@ -161,11 +161,8 @@ func buildNumberShell(label, prefix, suffix string, styleAttrs []s.Attr, parts n
 			}
 
 			mount := func(attrs ...s.Attr) {
-				editor = parts.input()
+				editor = group.Editor(parts.input())
 				editor.BaseStyle(numberEditorFace).BaseStyle(attrs...).Style(s.Dynamic(func() s.Attr { return s.TextColor(tokens().Foreground) }))
-				if label != "" {
-					editor.Label(label)
-				}
 			}
 			if hasAffix {
 				// Size single-line TextInputBase to the measured value width so prefix/value/suffix stay compactly centered.
@@ -188,9 +185,6 @@ func buildNumberShell(label, prefix, suffix string, styleAttrs []s.Attr, parts n
 					Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
 			}
 		})
-		if hasAffix {
-			mid.OnClick(func() { editor.Focus() })
-		}
 
 		parts.increment().BaseStyle(numberStepBtnFace).
 			Style(s.Dynamic(func() s.Attr { return stepButtonColors(tokens()) })).
@@ -200,7 +194,7 @@ func buildNumberShell(label, prefix, suffix string, styleAttrs []s.Attr, parts n
 }
 
 func NumberInput(value *ui.Signal[float64], options NumberOptions) ui.Element {
-	field := numberField(value, options, nil)
+	field := numberField(value, options)
 	shell, _ := buildNumberShell(options.Label, options.Prefix, options.Suffix, options.Style, numberShellParts{
 		root: field.Root, input: field.Input, draft: field.Draft, decrement: field.Decrement, increment: field.Increment,
 	})
@@ -463,8 +457,12 @@ func ScrubInput(value *ui.Signal[float64], options ScrubInputOptions) ui.Element
 	tokens := CurrentTokens()
 	fieldInvalid := peekFieldInvalid()
 	ctx := ui.Current()
-	field := numberField(value, options.NumberOptions, options.Drag.Scrubbing)
-	shell := field.Root.Group().Role(ui.RoleGroup).BaseStyle(scrubShellFace, s.Disabled(s.Opacity(.5), s.Cursor(s.CursorDefault))).
+	step := options.Step
+	if step <= 0 {
+		step = 1
+	}
+	field := headless.ScrubInput(value, options.Min, options.Max, step, options.Label, options.Drag)
+	shell := field.Root.BaseStyle(scrubShellFace, s.Disabled(s.Opacity(.5), s.Cursor(s.CursorDefault))).
 		Style(s.Dynamic(func() s.Attr {
 			t := tokens()
 			invalid := fieldInvalid != nil && fieldInvalid()
@@ -506,7 +504,7 @@ func ScrubInput(value *ui.Signal[float64], options ScrubInputOptions) ui.Element
 	})
 
 	shell.Children(func() {
-		handle := field.ScrubArea(options.Drag).Element.BaseStyle(scrubHandleFace).
+		handle := field.Handle().Element.BaseStyle(scrubHandleFace).
 			Style(s.Dynamic(func() s.Attr {
 				t := tokens()
 				if field.Scrubbing() {
@@ -523,10 +521,6 @@ func ScrubInput(value *ui.Signal[float64], options ScrubInputOptions) ui.Element
 		editor := field.Input()
 		editor.BaseStyle(scrubEditorFace).
 			Style(s.Dynamic(func() s.Attr { return s.TextColor(tokens().Foreground) }))
-		if options.Label != "" {
-			editor.Label(options.Label)
-		}
-
 		if options.Unit != "" {
 			ui.Text(options.Unit).BaseStyle(s.FontSize(TypeScale.XS), s.NoShrink(true)).
 				Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
@@ -545,7 +539,7 @@ func ScrubInput(value *ui.Signal[float64], options ScrubInputOptions) ui.Element
 
 func Stepper(value *ui.Signal[float64], options NumberOptions) ui.Element {
 	tokens := CurrentTokens()
-	field := numberField(value, options, nil)
+	field := numberField(value, options)
 	el := field.Stepper().BaseStyle(stepperShellFace).
 		Style(s.Dynamic(func() s.Attr {
 			t := tokens()

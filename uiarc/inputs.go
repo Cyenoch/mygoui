@@ -1,8 +1,6 @@
 package uiarc
 
 import (
-	"math"
-
 	"github.com/Cyenoch/mygoicons/lucide"
 	"github.com/Cyenoch/mygoui/headless"
 	s "github.com/egoist/mygo/style"
@@ -103,13 +101,6 @@ func searchLeadingIcon(text *ui.Signal[string], tokens func() Tokens) {
 		}))
 }
 
-func textEditorEditable(editor *ui.TextInputElement, focused *bool) bool {
-	if !*focused {
-		editor.Focus()
-	}
-	return *focused && ui.Current().FocusTakesText()
-}
-
 func inputShell(options InputOptions, pad s.Attr, gap float32, build func(shell ui.Element, tokens func() Tokens) *ui.TextInputElement) *ui.TextInputElement {
 	tokens := CurrentTokens()
 	fieldInvalid := peekFieldInvalid()
@@ -155,30 +146,16 @@ func TextArea(value *ui.Signal[string], options InputOptions) *ui.TextAreaElemen
 func SearchInput(query *ui.Signal[string], options InputOptions) *ui.TextInputElement {
 	return inputShell(options, s.Padding(0, 12), 8, func(_ ui.Element, tokens func() Tokens) *ui.TextInputElement {
 		searchLeadingIcon(query, tokens)
-		editor := configureShellEditor(headless.Input(query).Search(), options, tokens)
-		var focused bool
-		editor.OnFocus(func(in bool) { focused = in })
-		editor.OnTextKey(func(k ui.TextKey) bool {
-			if k.Key != ui.KeyEscape || k.Mods != 0 || query.Peek() == "" || !ui.Current().FocusTakesText() {
-				return false
-			}
-			editor.ReplaceText(0, math.MaxInt, "")
-			return true
-		})
+		search := headless.SearchField(query)
+		editor := configureShellEditor(search.Input(), options, tokens)
 		clearLabel := options.ClearLabel
 		if clearLabel == "" {
 			clearLabel = "Clear"
 		}
-		ui.Show(func() bool { return query.Get() != "" }, func() {
-			headless.Button(clearLabel).KeepFocus().
+		ui.Show(search.HasQuery, func() {
+			search.Clear(clearLabel).
 				BaseStyle(shellIconButtonFace, s.Size(24), s.HitSlop(4), s.Radius(Radii.Pill)).
 				Style(s.Dynamic(func() s.Attr { return shellIconColors(tokens()) })).
-				OnClick(func() {
-					if !textEditorEditable(editor, &focused) {
-						return
-					}
-					editor.ReplaceText(0, math.MaxInt, "")
-				}).
 				Children(func() { ui.Icon(lucide.X()).BaseStyle(s.Size(14)) })
 		})
 		return editor

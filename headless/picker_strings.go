@@ -56,6 +56,16 @@ func StringAutocomplete(value *ui.Signal[string], values func() []string) *Strin
 }
 
 func bindStrings(ps *pickerSuggest[string], values func() []string, filter func([]string, string) []string) *StringSuggestions {
+	return bindStringResults(ps, func() []string {
+		all := values()
+		if !ps.Filtering() {
+			return all
+		}
+		return filter(all, ps.baseQuery.Get())
+	})
+}
+
+func bindStringResults(ps *pickerSuggest[string], results func() []string) *StringSuggestions {
 	ps.visible = ui.NewSignal(false)
 	ps.cfg.keepHighlight = true
 	ps.cfg.onEscape = nil
@@ -63,11 +73,7 @@ func bindStrings(ps *pickerSuggest[string], values func() []string, filter func(
 		if !ps.open.Get() {
 			return nil
 		}
-		all := values()
-		if !ps.Filtering() {
-			return all
-		}
-		return filter(all, ps.baseQuery.Get())
+		return results()
 	}, slices.Equal[[]string])
 	ui.WatchFunc(shown.Get, func(items, _ []string) {
 		ps.order = items
@@ -145,23 +151,14 @@ func TagInput(tags *ui.Signal[[]string], values func() []string) *TagInputParts 
 			cb.many.Set(append(slices.Clip(cb.many.Peek()), v))
 		}
 	}
-	ps.onEdit = func(v string) string {
-		for {
-			part, tail, ok := strings.Cut(v, ",")
-			if !ok {
-				return v
-			}
-			add(part)
-			v = tail
-		}
-	}
+	ps.splitTokens(",", add)
 	ps.onSubmit = func(v string) bool {
 		if strings.TrimSpace(v) == "" {
 			return false
 		}
 		add(v)
-		ps.commitText("")
 		ps.closeInternal()
+		ps.commitText("")
 		return true
 	}
 	ps.cfg.onChoose = func(v, _ string) { ps.onSubmit(v) }

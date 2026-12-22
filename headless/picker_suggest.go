@@ -201,6 +201,34 @@ type pickerSuggest[T comparable] struct {
 	preferred func(T) bool
 }
 
+// MyGo runs OnChange handlers in registration order, before signal watchers.
+// Fold the split into the typing edit so callers see only the committed tokens
+// and the remaining draft. ReplaceText here would start another undo step.
+func (ps *pickerSuggest[T]) splitTokens(separator string, add func(string)) {
+	ps.onEdit = func(v string) string {
+		for {
+			part, tail, ok := strings.Cut(v, separator)
+			if !ok {
+				return v
+			}
+			add(part)
+			v = tail
+		}
+	}
+	ps.Input.OnChange(func() {
+		v := ps.text.Peek()
+		if v == ps.seenText || !ps.editable() {
+			return
+		}
+		if tail := ps.onEdit(v); tail != v {
+			ps.text.Set(tail)
+			if strings.TrimSpace(tail) == "" {
+				ps.closeInternal()
+			}
+		}
+	})
+}
+
 func newPickerSuggest[T comparable](
 	text *ui.Signal[string],
 	open *ui.Signal[bool],
@@ -842,8 +870,12 @@ func (ps *pickerSuggest[T]) chooseItem(rec *suggestItem[T]) {
 	if !ps.focusEditor() {
 		return
 	}
+	before := ps.text.Peek()
 	ps.cfg.onChoose(rec.value, rec.label)
-	ps.Input.SetChanged()
+	// ReplaceText already notified listeners when the choice edited the draft.
+	if ps.text.Peek() == before {
+		ps.Input.SetChanged()
+	}
 }
 
 // FocusTakesText checks the live native ReadOnly and ancestor Disabled

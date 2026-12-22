@@ -456,6 +456,7 @@ func TestComboboxSingleFuzzyFilterAndRestore(t *testing.T) {
 }
 
 func TestComboboxMultipleChipsAndBackspace(t *testing.T) {
+	changes := 0
 	selected := ui.NewSignalFunc([]string(nil), slices.Equal[[]string])
 	query := ui.NewSignal("")
 	open := ui.NewSignal(false)
@@ -468,6 +469,7 @@ func TestComboboxMultipleChipsAndBackspace(t *testing.T) {
 				cb = headless.ComboboxMultiple(selected, query, open, headless.ComboboxOptions[string]{
 					AutoHighlight: true,
 				})
+				cb.Input.OnChange(func() { changes++ })
 				cb.Input.Label("Items").Style(s.Width(180), s.Height(28))
 				cb.Chips(func(ui.Element) {
 					ui.For(selected, func(v string) string { return v }, func(v string) {
@@ -496,7 +498,11 @@ func TestComboboxMultipleChipsAndBackspace(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Type("al")
+	changes = 0
 	tt.Key(0, ui.KeyEnter)
+	if changes != 1 {
+		t.Errorf("multiple pick changes = %d, want 1", changes)
+	}
 	if !slices.Equal(selected.Peek(), []string{"Alpha"}) || query.Peek() != "" || !open.Peek() {
 		t.Fatalf("after first pick: selected=%v query=%q open=%v", selected.Peek(), query.Peek(), open.Peek())
 	}

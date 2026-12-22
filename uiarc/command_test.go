@@ -29,7 +29,15 @@ func TestCommandPaletteGroupSearch(test *testing.T) {
 		test.Fatal(err)
 	}
 	tester.Key(ui.Cmd, ui.KeyK)
+	checkWidth := func() {
+		test.Helper()
+		if panel, ok := tester.AccessByRole(ui.RoleDialog, "Actions"); !ok || panel.Bounds.W != 560 {
+			test.Fatalf("palette width = %v", panel.Bounds)
+		}
+	}
+	checkWidth()
 	tester.Type("fls brw")
+	checkWidth()
 	if !tester.HasExactText("Files") || !tester.HasExactText("From disk") || tester.HasExactText("Files · From disk") || !tester.HasExactText(shortcut.String()) || tester.HasExactText("Open recent") {
 		test.Fatalf("unexpected filtered results: %v", tester.Texts())
 	}

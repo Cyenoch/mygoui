@@ -11,21 +11,15 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// InlineEditPhase is the explicit state machine of InlineEdit.
-type InlineEditPhase uint8
+type InlineEditPhase = headless.InlineEditPhase
+type InlineEditBlurAction = headless.InlineEditBlurAction
 
 const (
-	InlineIdle InlineEditPhase = iota
-	InlineEditing
-	InlineError
-)
-
-// InlineEditBlurAction determines how InlineEdit responds when focus leaves the editor.
-type InlineEditBlurAction uint8
-
-const (
-	InlineBlurCommit InlineEditBlurAction = iota
-	InlineBlurCancel
+	InlineIdle       = headless.InlineIdle
+	InlineEditing    = headless.InlineEditing
+	InlineError      = headless.InlineError
+	InlineBlurCommit = headless.InlineBlurCommit
+	InlineBlurCancel = headless.InlineBlurCancel
 )
 
 // InlineEditVariant selects body or title typography for InlineEdit.
@@ -59,98 +53,11 @@ func inlineEditFontAttr(v InlineEditVariant) s.Attr {
 // InlineEdit renders click-to-edit text that switches in place to a neutral-focus
 // input, supporting Enter commit, Escape revert, configurable blur behavior, and placeholders.
 func InlineEdit(value *ui.Signal[string], options InlineEditOptions) ui.Element {
-	window := ui.Current()
 	tokens := CurrentTokens()
-
-	phase := options.Phase
-	if phase == nil {
-		phase = ui.NewSignal(InlineIdle)
-	}
-	draft := ui.NewSignal(ui.Untrack(value.Get))
-	errMsg := ui.NewSignal("")
-
-	placeholder := options.Placeholder
-	if placeholder == "" {
-		placeholder = "Click to edit"
-	}
-	ariaLabel := options.Label
-	if ariaLabel == "" {
-		ariaLabel = "Edit text"
-	}
-
-	var displayBtn ui.Element
-	var editor *ui.TextInputElement
-	var reverting bool
-
-	isEditing := func() bool {
-		p := phase.Get()
-		return p == InlineEditing || p == InlineError
-	}
-
-	startEdit := func() {
-		if phase.Peek() == InlineEditing || phase.Peek() == InlineError {
-			return
-		}
-		draft.Set(value.Peek())
-		errMsg.Set("")
-		phase.Set(InlineEditing)
-		window.Post(func() {
-			if editor != nil && editor.Valid() {
-				editor.Focus()
-			}
-		})
-	}
-
-	cancelEdit := func(refocus bool) {
-		reverting = true
-		draft.Set(value.Peek())
-		errMsg.Set("")
-		phase.Set(InlineIdle)
-		reverting = false
-		if refocus {
-			window.Post(func() {
-				if displayBtn.Valid() && phase.Peek() == InlineIdle {
-					displayBtn.Focus()
-				}
-			})
-		}
-	}
-
-	commitEdit := func(refocus bool) {
-		next := draft.Peek()
-		if options.Validate != nil {
-			if msg := options.Validate(next); msg != "" {
-				errMsg.Set(msg)
-				phase.Set(InlineError)
-				return
-			}
-		}
-		if options.OnCommit != nil {
-			if err := options.OnCommit(next); err != nil {
-				errMsg.Set(err.Error())
-				phase.Set(InlineError)
-				return
-			}
-		}
-		value.Set(next)
-		errMsg.Set("")
-		phase.Set(InlineIdle)
-		if refocus {
-			window.Post(func() {
-				if displayBtn.Valid() && phase.Peek() == InlineIdle {
-					displayBtn.Focus()
-				}
-			})
-		}
-	}
-
-	ui.Watch(draft.Get, func(_, _ string) {
-		if phase.Peek() == InlineError {
-			errMsg.Set("")
-			phase.Set(InlineEditing)
-		}
+	edit := headless.InlineEdit(value, headless.InlineEditOptions{
+		Label: options.Label, Placeholder: options.Placeholder, BlurAction: options.BlurAction,
+		Validate: options.Validate, OnCommit: options.OnCommit, Phase: options.Phase,
 	})
-
 	fontAttr := inlineEditFontAttr(options.Variant)
 	minH := float32(36)
 	if options.Variant == InlineTitle {
@@ -159,51 +66,25 @@ func InlineEdit(value *ui.Signal[string], options InlineEditOptions) ui.Element 
 
 	root := ui.Column().BaseStyle(s.MinWidth(0)).Style(options.Style...)
 	return root.Children(func() {
-		ui.Show(isEditing, func() {
+		ui.Show(edit.Editing, func() {
 			shell := ui.Row().Group().BaseStyle(
 				shellBoxFace, s.MinHeight(minH), s.Padding(0, 10), s.Gap(8),
 			).Style(s.Dynamic(func() s.Attr {
 				t := tokens()
-				invalid := phase.Get() == InlineError
+				invalid := edit.Invalid()
 				return inputBorderedStyle(t, t.Foreground, true, invalid)
 			}))
 			shell.Children(func() {
-				ed := headless.Input(draft)
-				editor = ed
+				ed := edit.Input()
 				ed.FocusRing(false)
 				ed.BaseStyle(shellEditorFace, fontAttr, s.MinHeight(minH-8)).
 					Style(s.Dynamic(func() s.Attr {
 						t := tokens()
 						return s.Of(s.TextColor(t.Foreground), s.PlaceholderColor(t.TextMuted))
-					})).
-					Label(ariaLabel)
-				if placeholder != "" {
-					ed.Placeholder(placeholder)
-				}
-				ed.OnSubmit(func() { commitEdit(true) })
-				ed.OnTextKey(func(k ui.TextKey) bool {
-					if k.Key == ui.KeyEscape && k.Mods == 0 {
-						cancelEdit(true)
-						return true
-					}
-					return false
-				})
-				ed.OnFocus(func(in bool) {
-					if in || reverting {
-						return
-					}
-					if p := phase.Peek(); p != InlineEditing && p != InlineError {
-						return
-					}
-					if options.BlurAction == InlineBlurCancel {
-						cancelEdit(false)
-					} else {
-						commitEdit(false)
-					}
-				})
+					}))
 			})
 		}, func() {
-			btn := headless.Button(ariaLabel).Group().Role(ui.RoleButton).Ref(&displayBtn).
+			btn := edit.Trigger().Group().
 				BaseStyle(
 					s.Direction(s.Horizontal), s.Align(s.Center), s.MinHeight(minH),
 					s.Padding(0, 10), s.Gap(8), s.Radius(Radii.Control), s.BorderWidth(1),
@@ -216,22 +97,9 @@ func InlineEdit(value *ui.Signal[string], options InlineEditOptions) ui.Element 
 						s.Hover(s.Background(t.SurfaceMuted), s.BorderColor(t.Border)),
 						s.Focused(s.BorderColor(t.Foreground), s.Background(t.SurfaceMuted)),
 					)
-				})).
-				OnClick(startEdit).
-				OnKey(func(k ui.KeyEvent) bool {
-					if k.Mods == 0 && (k.Key == ui.KeyEnter || k.Key == ui.KeySpace || k.Key == ui.KeyF2) {
-						startEdit()
-						return true
-					}
-					return false
-				})
+				}))
 			btn.Children(func() {
-				ui.Text(func() string {
-					if v := value.Get(); v != "" {
-						return v
-					}
-					return placeholder
-				}).BaseStyle(fontAttr, s.SingleLine(true), s.Grow(1), s.MinWidth(0)).
+				ui.Text(edit.Text).BaseStyle(fontAttr, s.SingleLine(true), s.Grow(1), s.MinWidth(0)).
 					Style(s.TextColor(func() s.Color {
 						t := tokens()
 						if value.Get() == "" {
@@ -249,7 +117,7 @@ func InlineEdit(value *ui.Signal[string], options InlineEditOptions) ui.Element 
 		})
 
 		ui.Show(func() bool {
-			return errMsg.Get() != "" || (options.ShowActions && isEditing())
+			return edit.Error() != "" || (options.ShowActions && edit.Editing())
 		}, func() {
 			ui.AttachTo(root, ui.Placement{Side: ui.SideBottom, Align: s.Start, Offset: 4}, func(panel ui.Element) {
 				panel.BaseStyle(
@@ -259,12 +127,12 @@ func InlineEdit(value *ui.Signal[string], options InlineEditOptions) ui.Element 
 					t := tokens()
 					return s.Of(s.Background(t.SurfaceRaised), s.BorderColor(t.Border), t.Shadows.RaisedAttr())
 				}))
-				ui.Show(func() bool { return errMsg.Get() != "" }, func() {
-					ui.Text(errMsg).BaseStyle(s.FontSize(TypeScale.XS), s.Padding(0, 4), s.SingleLine(true)).
+				ui.Show(func() bool { return edit.Error() != "" }, func() {
+					ui.Text(edit.Error).BaseStyle(s.FontSize(TypeScale.XS), s.Padding(0, 4), s.SingleLine(true)).
 						Style(s.TextColor(func() s.Color { return tokens().Danger }))
 				})
 				if options.ShowActions {
-					ui.Show(isEditing, func() {
+					ui.Show(edit.Editing, func() {
 						ui.Row().BaseStyle(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4)).Children(func() {
 							headless.Button("Save").KeepFocus().
 								BaseStyle(shellIconButtonFace, s.Size(26), s.Radius(Radii.Pill)).
@@ -272,12 +140,12 @@ func InlineEdit(value *ui.Signal[string], options InlineEditOptions) ui.Element 
 									t := tokens()
 									return s.Of(s.Background(t.Foreground), s.TextColor(t.Background))
 								})).
-								OnClick(func() { commitEdit(true) }).
+								OnClick(edit.Save).
 								Children(func() { ui.Icon(lucide.Check()).BaseStyle(s.Size(13)).AccessHidden(true) })
 							headless.Button("Cancel").KeepFocus().
 								BaseStyle(shellIconButtonFace, s.Size(26), s.Radius(Radii.Pill)).
 								Style(s.Dynamic(func() s.Attr { return shellIconColors(tokens()) })).
-								OnClick(func() { cancelEdit(true) }).
+								OnClick(edit.Cancel).
 								Children(func() { ui.Icon(lucide.X()).BaseStyle(s.Size(13)).AccessHidden(true) })
 						})
 					})
