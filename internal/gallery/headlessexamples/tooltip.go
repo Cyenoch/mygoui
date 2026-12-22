@@ -13,7 +13,7 @@ func Tooltip() {
 			return "Saved"
 		}
 		return "Save"
-	}).OnClick(func() { saved.Set(!saved.Peek()) })
+	}).Style(s.AlignSelf(s.Center)).OnClick(func() { saved.Set(!saved.Peek()) })
 	hint := ui.NewMemo(func() string {
 		if saved.Get() {
 			return "Remove from reading list"

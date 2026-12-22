@@ -389,7 +389,7 @@ func (nm *NavigationMenuParts[K]) Link(label string, closeOnClick bool, activate
 // Link adds a focus target to this panel. Closing after activation leaves
 // another panel opened by the action alone.
 func (panel *NavigationMenuPanel) Link(label string, closeOnClick bool, activate func()) ui.Element {
-	el := navigationLink(label, closeOnClick, activate, panel.close)
+	el := navigationLink(label, closeOnClick, activate, panel.close).BaseStyle(buttonRowStyle)
 	menuRegisterFocusable(&panel.links, el)
 	return el
 }

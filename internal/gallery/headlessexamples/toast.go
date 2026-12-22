@@ -7,7 +7,7 @@ import (
 )
 
 func Toast() {
-	ui.Button("Show stack").OnClick(func() {
+	ui.Button("Show stack").Style(s.AlignSelf(s.Center)).OnClick(func() {
 		window := ui.Current()
 		for _, message := range []ui.Toast{
 			{ID: "draft-saved", Title: "Draft saved"},

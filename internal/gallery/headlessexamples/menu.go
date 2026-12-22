@@ -9,7 +9,7 @@ import (
 func Menu() {
 	sort := ui.NewSignal("Last updated")
 	menu := headless.Menu(ui.NewSignal(false), "Sort by")
-	menu.Trigger.Value(sort).Style(s.Padding(9, 14), s.Radius(9), s.Background(s.Palette.Surface),
+	menu.Trigger.Value(sort).Style(s.AlignSelf(s.Center), s.Padding(9, 14), s.Radius(9), s.Background(s.Palette.Surface),
 		s.Hover(s.Background(s.Palette.SurfaceHover)), s.Pressed(s.Background(s.Palette.SurfacePressed)),
 		s.Focused(s.Background(s.Palette.Selection))).Children(func() { ui.Textf("Sort by: %s", sort) })
 	menu.Popup(func(panel ui.Element) {

@@ -25,9 +25,9 @@ func Form() {
 			field.Error().Style(s.FontSize(13), s.TextColor(s.Palette.Danger))
 		})
 		check.Submit("Check email").Style(
-			s.Height(36), s.Radius(9), s.Background(s.Palette.Text), s.TextColor(s.Palette.Background),
+			s.Height(36), s.PaddingX(12), s.Radius(9), s.Background(s.Palette.Text), s.TextColor(s.Palette.Background),
 			s.Hover(s.Opacity(.85)),
-			s.FocusVisible(s.BorderWidth(2), s.BorderColor(s.Palette.Accent)),
+			s.BorderWidth(2), s.BorderColor(s.Transparent), s.FocusVisible(s.BorderColor(s.Palette.Accent)),
 			s.Align(s.Center), s.Justify(s.Center),
 		).Children(func() { ui.Text("Check email") })
 		headless.Show(func() bool { return model.Phase() == form.FormSubmitted }, func() {

@@ -28,7 +28,7 @@ func Select[T comparable](selected *ui.Signal[T], open *ui.Signal[bool]) *Select
 	}
 	base := ui.SelectBaseOpen(selected, open)
 	return &SelectParts[T]{
-		Trigger:  base.Trigger.BaseStyle(buttonBaseStyle),
+		Trigger:  base.Trigger.BaseStyle(buttonRowStyle),
 		base:     base,
 		selected: selected,
 		open:     open,
@@ -44,7 +44,7 @@ func Select[T comparable](selected *ui.Signal[T], open *ui.Signal[bool]) *Select
 func SelectMultiple[T comparable](selected *ui.Signal[[]T]) *SelectParts[T] {
 	base := ui.SelectBaseMultiple(selected)
 	return &SelectParts[T]{
-		Trigger: base.Trigger.BaseStyle(buttonBaseStyle),
+		Trigger: base.Trigger.BaseStyle(buttonRowStyle),
 		base:    base,
 		many:    selected,
 	}

@@ -5,11 +5,31 @@ import (
 	"time"
 
 	"github.com/Cyenoch/mygostack/selection"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func caption(el ui.Element, text string) {
 	el.Children(func() { ui.Text(text) })
+}
+
+func TestButtonFitsContentUnlessStretched(t *testing.T) {
+	var compact, full, label ui.Element
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(300)).Children(func() {
+			compact = Button("Save").Style(s.PaddingX(12)).Children(func() { label = ui.Text("Save") })
+			full = Button("Continue").Style(s.Width(s.Fill))
+			caption(full, "Continue")
+		})
+	}, 400, 150)
+	defer tt.Close()
+	tt.Frame()
+	if got, want := compact.LayoutBounds().W, label.LayoutBounds().W+24; got != want {
+		t.Fatalf("button width %g, want label plus padding %g", got, want)
+	}
+	if got := full.LayoutBounds().W; got != 300 {
+		t.Fatalf("explicit fill width %g, want 300", got)
+	}
 }
 
 func TestControlsKeyboardAndExternalState(t *testing.T) {

@@ -14,10 +14,11 @@ import (
 var (
 	rowBaseStyle    = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), controlMotion)
 	controlRowStyle = s.Of(rowBaseStyle, s.NoShrink(true))
-	buttonBaseStyle = s.Of(controlRowStyle, s.Justify(s.Center))
+	buttonRowStyle  = s.Of(controlRowStyle, s.Justify(s.Center))
+	buttonBaseStyle = s.Of(buttonRowStyle, s.Width(s.Fit))
 )
 
-// Button returns a named activation target. Supply its action with OnClick.
+// Button fits its content. Use s.Width(s.Fill) for a full-width action.
 func Button[Label ui.StringValue](label Label) ui.Element {
 	return ui.ButtonBase().BaseStyle(buttonBaseStyle).Label(label)
 }

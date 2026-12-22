@@ -23,6 +23,36 @@ func motionPreview(t *testing.T, view func(), reduced bool) *ui.Tester {
 	return tt
 }
 
+func TestFormSubmitFocusKeepsBounds(t *testing.T) {
+	tt := motionPreview(t, examples.Form, false)
+	if err := tt.Click("Contact email"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("a@example.com")
+	before, ok := tt.Find("Check email")
+	tt.Key(0, ui.KeyTab)
+	if after, found := tt.Find("Check email"); !ok || !found || !tt.Focused("Check email") || after != before {
+		t.Fatalf("submit button on focus: %v -> %v", before, after)
+	}
+}
+
+func TestNavigationPanelLinksFillRow(t *testing.T) {
+	tt := motionPreview(t, examples.NavigationMenu, false)
+	if err := tt.Click("People"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	contacts, ok := tt.Find("Contacts")
+	groups, found := tt.Find("Groups")
+	if !ok || !found {
+		t.Fatal("missing navigation links")
+	}
+	tt.ClickAt(ui.Point{X: contacts.X + contacts.W - 3, Y: groups.Center().Y})
+	if _, ok := tt.AccessByRole(ui.RoleHeading, "Groups"); !ok {
+		t.Fatal("the trailing edge of the shorter link did not navigate")
+	}
+}
+
 func TestSwitchTravel(t *testing.T) {
 	for name, reduced := range map[string]bool{"default": false, "reduced": true} {
 		t.Run(name, func(t *testing.T) {
