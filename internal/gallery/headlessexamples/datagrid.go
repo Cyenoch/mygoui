@@ -97,9 +97,7 @@ func DataGrid() {
 				}
 			})
 			actionBtn("Copy", func() {
-				if tsv := grid.Copy(); tsv != "" {
-					report(fmt.Sprintf("Copied %d bytes of TSV.", len(tsv)))
-				} else {
+				if grid.Copy() == "" {
 					report("Select cells to copy.")
 				}
 			})
@@ -140,6 +138,13 @@ func DataGrid() {
 						return sig.Peek()
 					}
 					return ""
+				},
+				OnClipboardWrite: func(tsv string, err error) {
+					if err != nil {
+						report("Clipboard write failed: " + err.Error())
+						return
+					}
+					report(fmt.Sprintf("Copied %d bytes of TSV.", len(tsv)))
 				},
 				OnPaste: func(edits []headless.DataGridCell[*gridService]) {
 					for _, edit := range edits {

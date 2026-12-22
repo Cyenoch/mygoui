@@ -691,3 +691,321 @@ func TestDataGridEditAfterKeyboardReselection(t *testing.T) {
 		})
 	}
 }
+
+func TestDataGridClipboardCompletion(t *testing.T) {
+	rows := newTestGridRows()
+	var grid *DataGridParts[*testGridRow, int]
+	var results []error
+	var batches [][]DataGridCell[*testGridRow]
+	tt := ui.NewTester(func() {
+		cols := []ui.TableColumn{{ID: "a", Title: "A"}, {ID: "b", Title: "B"}}
+		grid = DataGrid(rows, func(r *testGridRow) int { return r.id }, cols,
+			func(r *testGridRow, col int) { ui.Text(r.vals[cols[col].ID]) },
+			DataGridOptions[*testGridRow, int]{
+				CopyText:         func(r *testGridRow, col string) string { return r.vals[col].Peek() },
+				OnClipboardWrite: func(tsv string, err error) { results = append(results, err) },
+				OnPaste:          func(edits []DataGridCell[*testGridRow]) { batches = append(batches, edits) },
+			})
+		grid.Table.Style(s.Height(180))
+	}, 360, 240)
+	checkGridRetained(t, tt)
+	if err := tt.Click("A1"); err != nil {
+		t.Fatal(err)
+	}
+	refused := fmt.Errorf("clipboard denied")
+	tt.SetClipboard("previous")
+	tt.FailClipboard(refused)
+	tt.Key(ui.Cmd, ui.KeyX)
+	tt.Frame()
+	if !slices.Equal(results, []error{refused}) || len(batches) != 0 || tt.Clipboard() != "previous" {
+		t.Fatalf("refused cut: results=%v batches=%v clipboard=%q", results, batches, tt.Clipboard())
+	}
+
+	tt.FailClipboard(nil)
+	tt.Key(ui.Shift, ui.KeyDown)
+	if got := grid.Cut(); got != "A1\nA2" || len(batches) != 0 {
+		t.Fatalf("pending cut: text=%q batches=%v", got, batches)
+	}
+	grid.MoveCell(1, 1, false)
+	rows[1].vals["a"].Set("new value")
+	tt.Frame()
+	want := []DataGridCell[*testGridRow]{{Item: rows[0], Column: "a"}}
+	if !slices.Equal(results, []error{refused, nil}) || len(batches) != 1 || !slices.Equal(batches[0], want) || tt.Clipboard() != "A1\nA2" {
+		t.Fatalf("completed cut: results=%v batches=%v clipboard=%q", results, batches, tt.Clipboard())
+	}
+}
+
+func TestDataGridFilteredShiftAnchor(t *testing.T) {
+	for _, action := range []string{"keyboard", "pointer", "MoveCell", "arrow"} {
+		t.Run(action, func(t *testing.T) {
+			rows := newTestGridRows()
+			filtered := ui.NewSignal(false)
+			visible := func() []*testGridRow {
+				if filtered.Get() {
+					return rows[1:]
+				}
+				return rows
+			}
+			var grid *DataGridParts[*testGridRow, int]
+			var edits []DataGridCell[*testGridRow]
+			tt := ui.NewTester(func() {
+				grid = DataGrid(visible, func(r *testGridRow) int { return r.id },
+					[]ui.TableColumn{{ID: "a", Title: "A"}},
+					func(r *testGridRow, col int) { ui.Text(r.vals["a"]) },
+					DataGridOptions[*testGridRow, int]{
+						OnPaste: func(batch []DataGridCell[*testGridRow]) { edits = batch },
+					})
+				grid.Table.Style(s.Height(180))
+			}, 320, 220)
+			checkGridRetained(t, tt)
+			if err := tt.Click("A1"); err != nil {
+				t.Fatal(err)
+			}
+			if action == "arrow" {
+				tt.Key(0, ui.KeyDown)
+				if grid.Cursor.Peek() != 2 || !slices.Equal(grid.SelectedRows(), rows[1:2]) {
+					t.Fatalf("Down: cursor=%d selection=%v", grid.Cursor.Peek(), grid.Selected.PeekKeys())
+				}
+				tt.Key(0, ui.KeyUp)
+			}
+			tt.Key(ui.Shift, ui.KeyDown)
+			if grid.Cursor.Peek() != 2 || !slices.Equal(grid.SelectedRows(), rows[:2]) {
+				t.Fatalf("initial extension: cursor=%d selection=%v", grid.Cursor.Peek(), grid.Selected.PeekKeys())
+			}
+			filtered.Set(true)
+			tt.Frame()
+			switch action {
+			case "keyboard", "arrow":
+				tt.Key(ui.Shift, ui.KeyDown)
+			case "pointer":
+				box, ok := tt.Find("A3")
+				if !ok {
+					t.Fatal("missing A3")
+				}
+				tt.Press(box.Center(), ui.Shift)
+				tt.Release(box.Center())
+			case "MoveCell":
+				grid.MoveCell(1, 0, true)
+			}
+			if grid.Cursor.Peek() != 3 || grid.Selected.PeekLen() != 2 || !slices.Equal(grid.SelectedRows(), rows[1:]) {
+				t.Fatalf("cursor=%d selection=%v", grid.Cursor.Peek(), grid.Selected.PeekKeys())
+			}
+			filtered.Set(false)
+			tt.Frame()
+			tt.Key(0, ui.KeyDelete)
+			if len(edits) != 2 || edits[0].Item != rows[1] || edits[1].Item != rows[2] {
+				t.Fatalf("Delete after restoring hidden row: %v", edits)
+			}
+			tt.Key(0, ui.KeyUp)
+			if grid.Cursor.Peek() != 2 || !slices.Equal(grid.SelectedRows(), rows[1:2]) {
+				t.Fatalf("Up after extension: cursor=%d selection=%v", grid.Cursor.Peek(), grid.Selected.PeekKeys())
+			}
+			tt.Key(ui.Shift, ui.KeyUp)
+			if !slices.Equal(grid.SelectedRows(), rows[:2]) {
+				t.Fatalf("Shift+Up from the new pivot: %v", grid.Selected.PeekKeys())
+			}
+		})
+	}
+}
+
+func TestDataGridCutResolvesCurrentRows(t *testing.T) {
+	type row struct {
+		id      int
+		text    string
+		version int
+		locked  bool
+	}
+	rows := ui.NewSignalFunc([]row{
+		{1, "one", 1, false},
+		{2, "two", 1, false},
+		{3, "three", 1, false},
+		{4, "four", 1, false},
+	}, slices.Equal[[]row])
+	var grid *DataGridParts[row, int]
+	var edits []DataGridCell[row]
+	tt := ui.NewTester(func() {
+		grid = DataGrid(rows, func(r row) int { return r.id }, []ui.TableColumn{{ID: "a", Title: "A"}},
+			func(r row, col int) { ui.Text(r.text) }, DataGridOptions[row, int]{
+				CopyText: func(r row, col string) string { return r.text },
+				Editable: func(r row, col string) bool { return !r.locked },
+				OnPaste:  func(batch []DataGridCell[row]) { edits = append(edits, batch...) },
+			})
+		grid.Table.Style(s.Height(180))
+	}, 320, 220)
+	checkGridRetained(t, tt)
+	grid.SelectAll()
+	tt.Frame()
+	if got := grid.Cut(); got != "one\ntwo\nthree\nfour" {
+		t.Fatalf("cut=%q", got)
+	}
+	current := row{4, "four", 2, false}
+	rows.Set([]row{current, {2, "updated", 2, false}, {1, "one", 2, true}})
+	tt.Frame()
+	if !slices.Equal(edits, []DataGridCell[row]{{Item: current, Column: "a"}}) {
+		t.Fatalf("edits=%+v", edits)
+	}
+}
+
+func TestDataGridCopySupersedesCut(t *testing.T) {
+	rows := newTestGridRows()
+	var first, second *DataGridParts[*testGridRow, int]
+	var results []string
+	tt := ui.NewTester(func() {
+		build := func(colID string) *DataGridParts[*testGridRow, int] {
+			grid := DataGrid(rows, func(r *testGridRow) int { return r.id }, []ui.TableColumn{{ID: colID, Title: colID}},
+				func(r *testGridRow, col int) { ui.Text(r.vals[colID]) }, DataGridOptions[*testGridRow, int]{
+					CopyText: func(r *testGridRow, col string) string { return r.vals[col].Peek() },
+					OnPaste:  func(batch []DataGridCell[*testGridRow]) { t.Errorf("superseded cut cleared %v", batch) },
+					OnClipboardWrite: func(tsv string, err error) {
+						if err != nil {
+							t.Error(err)
+						}
+						results = append(results, tsv)
+					},
+				})
+			grid.Table.Style(s.Height(180))
+			return grid
+		}
+		ui.Column().Children(func() {
+			first = build("a")
+			second = build("b")
+		})
+	}, 320, 420)
+	checkGridRetained(t, tt)
+	if err := tt.Click("A1"); err != nil {
+		t.Fatal(err)
+	}
+	first.Cut()
+	first.MoveCell(1, 0, false)
+	first.Copy()
+	tt.Frame()
+	if !slices.Equal(results, []string{"A1", "A2"}) || tt.Clipboard() != "A2" {
+		t.Fatalf("results=%v clipboard=%q", results, tt.Clipboard())
+	}
+
+	results = nil
+	if err := tt.Click("B1"); err != nil {
+		t.Fatal(err)
+	}
+	first.Cut()
+	second.Copy()
+	tt.Frame()
+	if !slices.Equal(results, []string{"A2", "B1"}) || tt.Clipboard() != "B1" {
+		t.Fatalf("results=%v clipboard=%q", results, tt.Clipboard())
+	}
+}
+
+func TestStackDataGridCut(t *testing.T) {
+	type record struct{ Name, Version string }
+	for _, action := range []string{"replace", "hide", "remount"} {
+		t.Run(action, func(t *testing.T) {
+			data := ui.NewSignalFunc([]record{{"api", "v1"}}, slices.Equal[[]record])
+			name := table.Ordered("name", func(r record) string { return r.Name })
+			version := table.Ordered("version", func(r record) string { return r.Version })
+			model := table.New(data.Get, func(r record) string { return r.Name }, []table.Column[record]{
+				name.Column().Header(ui.TableColumn{Title: "Name"}),
+				version.Column().Header(ui.TableColumn{Title: "Version"}),
+			}, table.ColumnLayout(), table.RowSelection())
+			var grid *DataGridParts[table.Row[record], string]
+			var cleared []record
+			var results []string
+			text := func(row table.Row[record], col string) string {
+				r, _ := row.Original()
+				if col == "name" {
+					return r.Name
+				}
+				return r.Version
+			}
+			tt := ui.NewTester(func() {
+				grid = StackDataGrid(model, func(row table.Row[record], col string) { ui.Text(text(row, col)) },
+					DataGridOptions[table.Row[record], string]{
+						Configure: func(tb *ui.TableElement[table.Row[record], string]) { tb.Style(s.Height(180)) },
+						CopyText:  text,
+						OnClipboardWrite: func(tsv string, err error) {
+							if err != nil {
+								t.Error(err)
+							}
+							results = append(results, tsv)
+						},
+						OnPaste: func(batch []DataGridCell[table.Row[record]]) {
+							for _, edit := range batch {
+								r, _ := edit.Item.Original()
+								cleared = append(cleared, r)
+							}
+						},
+					})
+			}, 320, 220)
+			checkGridRetained(t, tt)
+			if err := tt.Click("api"); err != nil {
+				t.Fatal(err)
+			}
+			original := grid.Table
+			grid.Cut()
+			var want []record
+			switch action {
+			case "replace":
+				want = []record{{"api", "v2"}}
+				data.Set(want)
+			case "hide":
+				model.SetVisible(name, false)
+			case "remount":
+				model.SetVisible(version, false)
+				ui.Flush()
+				if original == grid.Table {
+					t.Fatal("expected a replacement table")
+				}
+			}
+			tt.Frame()
+			if !slices.Equal(results, []string{"api"}) || !slices.Equal(cleared, want) {
+				t.Fatalf("results=%v cleared=%v", results, cleared)
+			}
+		})
+	}
+}
+
+func TestDataGridNativeShiftSelection(t *testing.T) {
+	rows := newTestGridRows()
+	filtered := ui.NewSignal(false)
+	reads := 0
+	visible := func() []*testGridRow {
+		reads++
+		if filtered.Get() {
+			return rows[1:]
+		}
+		return rows
+	}
+	var grid *DataGridParts[*testGridRow, int]
+	tt := ui.NewTester(func() {
+		grid = DataGrid(visible, func(r *testGridRow) int { return r.id },
+			[]ui.TableColumn{{ID: "a", Title: "A"}},
+			func(r *testGridRow, col int) { ui.Text(r.vals["a"]) })
+		grid.Table.Style(s.Height(180))
+	}, 320, 220)
+	checkGridRetained(t, tt)
+	if err := tt.Click("A1"); err != nil {
+		t.Fatal(err)
+	}
+	box, ok := tt.Find("A2")
+	if !ok {
+		t.Fatal("missing A2")
+	}
+	tt.Press(box.Center(), ui.Cmd)
+	tt.Release(box.Center())
+	if !slices.Equal(grid.SelectedRows(), rows[:2]) || grid.Cursor.Peek() != 2 {
+		t.Fatalf("Cmd-click: cursor=%d selection=%v", grid.Cursor.Peek(), grid.Selected.PeekKeys())
+	}
+	tt.Key(ui.Shift, ui.KeyDown)
+	reads = 0
+	tt.Key(ui.Shift, ui.KeyUp)
+	tt.Key(ui.Shift, ui.KeyDown)
+	if reads != 0 {
+		t.Errorf("repeated native Shift navigation reread the row source %d times", reads)
+	}
+	keepFirst := grid.Selected.PeekHas(1)
+	filtered.Set(true)
+	tt.Frame()
+	tt.Key(ui.Shift, ui.KeyUp)
+	if grid.Selected.PeekHas(1) != keepFirst || !slices.Equal(grid.SelectedRows(), rows[1:2]) {
+		t.Fatalf("shrinking a native range changed an unrelated selection: before=%v after=%v", keepFirst, grid.Selected.PeekKeys())
+	}
+}

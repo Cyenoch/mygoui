@@ -40,6 +40,9 @@ type DataGridOptions[Item any, Key comparable] struct {
 	OnActivate    func(Item)
 	// CopyText formats a cell value for TSV copy and cut.
 	CopyText func(item Item, colID string) string
+	// OnClipboardWrite receives the submitted TSV and the clipboard result
+	// for Copy and Cut, including keyboard shortcuts.
+	OnClipboardWrite func(tsv string, err error)
 	// OnPaste applies cell edits from Paste (Cmd/Ctrl+V), Cut (Cmd/Ctrl+X),
 	// and Clear (Delete/Backspace).
 	OnPaste func(edits []DataGridCell[Item])
@@ -71,20 +74,23 @@ type DataGridParts[Item any, Key comparable] struct {
 	Sort     *ui.Signal[ui.SortOrder]
 	SortBy   *ui.Signal[[]ui.SortOrder]
 
-	ctx           *ui.Context
-	readItems     func() []Item
-	key           func(Item) Key
-	columns       []ui.TableColumn
-	headers       map[string]ui.Element
-	reveal        ui.Element
-	anchor        *Key
-	cursorState   gridCursorState
-	header        func(Item) bool
-	tabMovesCells bool
-	copyText      func(Item, string) string
-	onPaste       func([]DataGridCell[Item])
-	editable      func(Item, string) bool
-	resetLayout   func()
+	ctx              *ui.Context
+	readItems        func() []Item
+	key              func(Item) Key
+	columns          func() []ui.TableColumn
+	headers          map[string]ui.Element
+	reveal           ui.Element
+	anchor           *Key
+	nativePivot      *ui.Signal[*Key]
+	missingPivot     *ui.Memo[*Key]
+	cursorState      gridCursorState
+	header           func(Item) bool
+	tabMovesCells    bool
+	copyText         func(Item, string) string
+	onClipboardWrite func(string, error)
+	onPaste          func([]DataGridCell[Item])
+	editable         func(Item, string) bool
+	resetLayout      func()
 }
 
 // DataGrid composes MyGo's native Table with multi-row and 2D cell selection,
@@ -105,7 +111,9 @@ func DataGrid[Item any, Key comparable, Items ui.ListValue[Item]](
 	if g.Sort == nil && g.SortBy == nil && hasSortableColumn(columns) {
 		g.Sort = ui.NewSignal(ui.SortOrder{})
 	}
-	g.mount(ui.Table(items, key, columns, cell), slices.Clone(columns), opt)
+	cols := slices.Clone(columns)
+	g.columns = func() []ui.TableColumn { return cols }
+	g.mount(ui.Table(items, key, columns, cell), cols, opt)
 	return g
 }
 
@@ -127,13 +135,31 @@ func newDataGrid[Item any, Key comparable](read func() []Item, key func(Item) Ke
 		Layout: opt.Layout, Sort: opt.Sort, SortBy: opt.SortBy,
 		ctx: ui.Current(), readItems: read, key: key,
 		header: opt.Header, tabMovesCells: opt.TabMovesCells,
-		copyText: opt.CopyText, onPaste: opt.OnPaste, editable: opt.Editable,
+		copyText: opt.CopyText, onClipboardWrite: opt.OnClipboardWrite,
+		onPaste: opt.OnPaste, editable: opt.Editable,
 	}
 }
 
 func (g *DataGridParts[Item, Key]) mount(tb *ui.TableElement[Item, Key], cols []ui.TableColumn, opt DataGridOptions[Item, Key]) {
-	g.Table, g.columns = tb, cols
+	g.Table = tb
+	ui.OnCleanup(func() {
+		if cut := pendingGridCuts[g.ctx]; cut != nil && cut.owner == tb.Element {
+			delete(pendingGridCuts, g.ctx)
+		}
+	})
 	g.anchor = nil
+	g.nativePivot = ui.NewSignal[*Key](nil)
+	g.missingPivot = ui.NewMemo(func() *Key {
+		pivot := g.nativePivot.Get()
+		if pivot != nil {
+			for _, item := range g.readItems() {
+				if g.key(item) == *pivot && !g.isHeader(item) {
+					return nil
+				}
+			}
+		}
+		return pivot
+	})
 	if opt.Label != "" {
 		tb.Label(opt.Label)
 	}
@@ -171,7 +197,7 @@ func (g *DataGridParts[Item, Key]) mount(tb *ui.TableElement[Item, Key], cols []
 		// equal size. A native choice updates its cursor before OnChange.
 		ui.WatchFunc(g.Selected.Len, func(count, _ int) {
 			if count == 0 {
-				g.anchor = nil
+				g.resetAnchor()
 				if g.cursorState == gridCursorAutomatic {
 					cells.Set(empty)
 				}
@@ -221,7 +247,11 @@ func (g *DataGridParts[Item, Key]) mount(tb *ui.TableElement[Item, Key], cols []
 		case ui.InputPointerDown:
 			shiftPress = ev.Button == 0 && ev.Mods&ui.Shift != 0
 			if !shiftPress {
-				g.anchor = nil
+				g.resetAnchor()
+			} else if g.needsRangeAnchor() {
+				items := g.snapshot()
+				rows := g.dataRowIndices(items)
+				g.restoreAnchor(items, rows, g.activeRowPos(items, rows))
 			}
 		case ui.InputPointerUp:
 			shiftPress = false
@@ -300,6 +330,7 @@ func StackDataGrid[T any](
 		opt.Header = table.Row[T].IsGroup
 	}
 	g := newDataGrid(m.Rows, table.Row[T].ID, opt)
+	g.columns = m.UIColumns
 	if g.Layout == m.Layout() {
 		// An omitted order preserves the model's last preferred order.
 		initial := ui.TableLayout{Order: slices.Clone(g.Layout.Peek().Order)}
@@ -351,9 +382,9 @@ func (g *DataGridParts[Item, Key]) handleKey(k ui.KeyEvent) bool {
 		return true
 	case (k.Key == ui.KeyDelete || k.Key == ui.KeyBackspace) && k.Mods == 0 && g.onPaste != nil:
 		return g.Clear()
-	case k.Mods == ui.Shift && k.Key == ui.KeyUp && g.anchor != nil:
+	case k.Mods == ui.Shift && k.Key == ui.KeyUp && g.needsRangeAnchor():
 		return g.move(-1, 0, true, gridKeyMove)
-	case k.Mods == ui.Shift && k.Key == ui.KeyDown && g.anchor != nil:
+	case k.Mods == ui.Shift && k.Key == ui.KeyDown && g.needsRangeAnchor():
 		return g.move(1, 0, true, gridKeyMove)
 	case k.Key == ui.KeyHome && k.Mods&^ui.Shift == ui.Cmd:
 		return g.jumpCorner(true, k.Mods&ui.Shift != 0)
@@ -371,17 +402,34 @@ func (g *DataGridParts[Item, Key]) handleKey(k ui.KeyEvent) bool {
 		return g.move(0, delta, false, gridTabMove)
 	case k.Mods == 0:
 		switch k.Key {
-		case ui.KeyUp, ui.KeyDown, ui.KeyHome, ui.KeyEnd, ui.KeyLeft, ui.KeyRight:
-			g.anchor = nil
+		case ui.KeyUp, ui.KeyDown, ui.KeyHome, ui.KeyEnd, ui.KeyLeft, ui.KeyRight, ui.KeyPageUp, ui.KeyPageDown:
+			g.resetAnchor()
 		}
 	}
 	return false
 }
 
-// Copy writes the selected cells in visual row and column order to the
-// clipboard as TSV and returns the formatted text.
+// Copy returns the submitted TSV in visual order, or "" for no selection.
+// OnClipboardWrite reports whether the write succeeded.
 func (g *DataGridParts[Item, Key]) Copy() string {
-	if g.copyText == nil {
+	return g.writeClipboard(false)
+}
+
+// Cut returns the submitted TSV as Copy does. After a successful write,
+// it clears matching editable cells in the current rows unless another
+// write or a replacement table has superseded this cut.
+func (g *DataGridParts[Item, Key]) Cut() string {
+	return g.writeClipboard(g.onPaste != nil)
+}
+
+// All tables in a window write to the same clipboard on the UI thread.
+// A later write supersedes the pending clear, even across grid types.
+type gridCut struct{ owner ui.Element }
+
+var pendingGridCuts = make(map[*ui.Context]*gridCut)
+
+func (g *DataGridParts[Item, Key]) writeClipboard(cut bool) string {
+	if g.copyText == nil || g.ctx == nil {
 		return ""
 	}
 	rows := g.SelectedRows()
@@ -389,28 +437,70 @@ func (g *DataGridParts[Item, Key]) Copy() string {
 	if len(rows) == 0 || len(cols) == 0 {
 		return ""
 	}
+	var pending []cutCell[Key]
 	matrix := make([][]string, len(rows))
 	for r, item := range rows {
 		line := make([]string, len(cols))
 		for c, colID := range cols {
 			line[c] = g.copyText(item, colID)
+			if cut && g.canEdit(item, colID) {
+				pending = append(pending, cutCell[Key]{g.key(item), colID, line[c]})
+			}
 		}
 		matrix[r] = line
 	}
 	tsv := FormatTSV(matrix)
-	if g.ctx != nil {
-		g.ctx.Clipboard().SetText(tsv)
+	delete(pendingGridCuts, g.ctx)
+	var request *gridCut
+	if len(pending) > 0 {
+		request = &gridCut{owner: g.Table.Element}
+		pendingGridCuts[g.ctx] = request
 	}
+	g.ctx.WriteClipboardThen(tsv, func(err error) {
+		if request != nil && pendingGridCuts[g.ctx] == request {
+			delete(pendingGridCuts, g.ctx)
+			if err == nil && request.owner == g.Table.Element && request.owner.Valid() {
+				g.clearCut(pending)
+			}
+		}
+		if g.onClipboardWrite != nil {
+			g.onClipboardWrite(tsv, err)
+		}
+	})
 	return tsv
 }
 
-// Cut copies the selected cells as TSV and clears editable selected cells.
-func (g *DataGridParts[Item, Key]) Cut() string {
-	tsv := g.Copy()
-	if tsv != "" && g.onPaste != nil {
-		g.Clear()
+type cutCell[Key comparable] struct {
+	key          Key
+	column, text string
+}
+
+func (g *DataGridParts[Item, Key]) clearCut(snapshot []cutCell[Key]) {
+	items := g.snapshot()
+	rows := make(map[Key]int, len(items))
+	for i, item := range items {
+		if !g.isHeader(item) {
+			rows[g.key(item)] = i
+		}
 	}
-	return tsv
+	columns := make(map[string]bool)
+	for _, col := range g.columns() {
+		if !col.RowHeader {
+			columns[columnID(col)] = true
+		}
+	}
+	var edits []DataGridCell[Item]
+	for _, cell := range snapshot {
+		i, ok := rows[cell.key]
+		if !ok || !columns[cell.column] {
+			continue
+		}
+		item := items[i]
+		if g.canEdit(item, cell.column) && g.copyText(item, cell.column) == cell.text {
+			edits = append(edits, DataGridCell[Item]{Item: item, Column: cell.column})
+		}
+	}
+	g.apply(edits)
 }
 
 // Paste reads text from the clipboard and applies it as TSV edits.
@@ -567,11 +657,12 @@ func (g *DataGridParts[Item, Key]) move(dr, dc int, extend bool, source gridMove
 
 // SetColumnWidth sets an explicit width override clamped to the column's limits.
 func (g *DataGridParts[Item, Key]) SetColumnWidth(colID string, width float32) {
-	idx := slices.IndexFunc(g.columns, func(c ui.TableColumn) bool { return columnID(c) == colID })
+	cols := g.columns()
+	idx := slices.IndexFunc(cols, func(c ui.TableColumn) bool { return columnID(c) == colID })
 	if idx < 0 {
 		return
 	}
-	SetColumnWidth(g.Layout, g.columns[idx], width)
+	SetColumnWidth(g.Layout, cols[idx], width)
 }
 
 // SetColumnWidth updates one resizable column without mutating a shared layout.
@@ -605,11 +696,12 @@ func (g *DataGridParts[Item, Key]) ResetLayout() {
 // VisibleColumnIDs returns non-RowHeader column IDs in the displayed order,
 // honoring Fixed columns and Layout.Order.
 func (g *DataGridParts[Item, Key]) VisibleColumnIDs() []string {
-	order := ColumnOrder(g.columns, g.Layout.Peek())
+	cols := g.columns()
+	order := ColumnOrder(cols, g.Layout.Peek())
 	ids := make([]string, 0, len(order))
 	for _, idx := range order {
-		if !g.columns[idx].RowHeader {
-			ids = append(ids, columnID(g.columns[idx]))
+		if !cols[idx].RowHeader {
+			ids = append(ids, columnID(cols[idx]))
 		}
 	}
 	return ids
@@ -693,8 +785,9 @@ func (g *DataGridParts[Item, Key]) revealColumn(id string) {
 	layout := g.Layout.Peek()
 	// Reveal treats a rectangle wholly inside the pinned strip as fixed.
 	// Include the first DIP outside it for a cell scrolled under that strip.
-	for _, j := range ColumnOrder(g.columns, layout) {
-		col := g.columns[j]
+	cols := g.columns()
+	for _, j := range ColumnOrder(cols, layout) {
+		col := cols[j]
 		width := col.Width
 		if w, ok := layout.Widths[columnID(col)]; ok && !col.Fixed {
 			width = w
@@ -747,7 +840,7 @@ func (g *DataGridParts[Item, Key]) selectRange(items []Item, from, to Key) bool 
 func (g *DataGridParts[Item, Key]) moveTo(items []Item, rows []int, current, target int, col string, extend, user bool) bool {
 	key := g.key(items[rows[target]])
 	changed := g.moveColumn(col, extend)
-	if extend && current >= 0 && g.anchor == nil && user {
+	if extend && current >= 0 && user && !g.needsRangeAnchor() {
 		if current != target {
 			g.Table.Rows.ExtendTo(rows[target])
 		} else if changed {
@@ -757,7 +850,49 @@ func (g *DataGridParts[Item, Key]) moveTo(items []Item, rows []int, current, tar
 	}
 	if !extend || current < 0 {
 		g.anchor = &key
-	} else if g.anchor == nil || !g.Selected.PeekHas(*g.anchor) {
+	} else {
+		g.restoreAnchor(items, rows, current)
+	}
+	g.Cursor.Set(key)
+	changed = g.selectRange(items, *g.anchor, key) || changed
+	g.Table.Rows.ScrollTo(rows[target], 0)
+	if user && changed {
+		g.Table.SetChanged()
+	}
+	return true
+}
+
+func (g *DataGridParts[Item, Key]) resetAnchor() {
+	g.anchor = nil
+	g.nativePivot.Set(nil)
+}
+
+// Remember the cursor before MyGo extends from it. Leave native selection
+// intact until that specific row disappears, even with other hidden selections.
+func (g *DataGridParts[Item, Key]) needsRangeAnchor() bool {
+	if g.anchor != nil {
+		return true
+	}
+	if g.nativePivot.Peek() == nil {
+		if g.cursorState == gridCursorAbsent || g.Selected.PeekLen() == 0 {
+			return false
+		}
+		pivot := g.Cursor.Peek()
+		g.nativePivot.Set(&pivot)
+	}
+	g.anchor = g.missingPivot.Peek()
+	return g.anchor != nil
+}
+
+// Filtering can leave a selected key outside the visible data rows.
+func (g *DataGridParts[Item, Key]) restoreAnchor(items []Item, rows []int, current int) {
+	if current < 0 {
+		g.anchor = nil
+		return
+	}
+	if g.anchor == nil || !g.Selected.PeekHas(*g.anchor) || !slices.ContainsFunc(rows, func(i int) bool {
+		return g.key(items[i]) == *g.anchor
+	}) {
 		pivot := current
 		for pivot > 0 && g.Selected.PeekHas(g.key(items[rows[pivot-1]])) {
 			pivot--
@@ -770,13 +905,6 @@ func (g *DataGridParts[Item, Key]) moveTo(items []Item, rows []int, current, tar
 		start := g.key(items[rows[pivot]])
 		g.anchor = &start
 	}
-	g.Cursor.Set(key)
-	changed = g.selectRange(items, *g.anchor, key) || changed
-	g.Table.Rows.ScrollTo(rows[target], 0)
-	if user && changed {
-		g.Table.SetChanged()
-	}
-	return true
 }
 
 func (g *DataGridParts[Item, Key]) dataRowIndices(items []Item) []int {
