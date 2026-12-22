@@ -38,7 +38,7 @@ Use `github.com/Cyenoch/mygoui/headless` for native interaction, keyboard naviga
 
 Headless includes [motion presets](./docs/headless.md#motion) for interaction states, overlays and disclosures. Try **Headless → Popover** to compare the default transition, a custom spring and instant updates.
 
-The Gallery opens on **Headless → Button**. Each of the 39 pages displays the source of its running example and links to a styled UIArc implementation under **Related**. See the [Base UI coverage matrix](./docs/base-ui-coverage.md) for API differences and platform limits.
+The Gallery opens on **Headless → Button**. Its 86 runnable examples cover 39 Base UI component families and 47 additional [native examples](./docs/headless.md#native-application-patterns). Each page shows the source it runs and links to related UIArc components. See the [Base UI coverage matrix](./docs/base-ui-coverage.md) for API differences and platform limits.
 
 **UIArc** is the first styled library built on Headless. It owns the theme, layout, motion and drawing. It also provides native menus, composite editors, tables, charts and application shells. Choose UIArc in the Gallery to browse the styled components. Existing `#/components/…` links still work.
 

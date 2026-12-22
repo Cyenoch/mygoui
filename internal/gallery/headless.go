@@ -22,6 +22,20 @@ func compiledExample(directory, name, title string, view func()) exampleSpec {
 
 func headlessPage(name, title string, view func(), summary string, parameters []apiRow, a11y string, keys ...keyRow) *docPage {
 	ex := compiledExample("headlessexamples", name, title, view)
+	switch name {
+	case "DatePicker", "DateRangePicker", "RangeCalendar":
+		// Include the shared renderer in the code shown and copied by the Gallery.
+		source, err := exampleSources.ReadFile("headlessexamples/calendar.go")
+		if err != nil {
+			panic(err)
+		}
+		const signature = "func calendarMonth("
+		_, body, ok := strings.Cut(string(source), signature)
+		if !ok {
+			panic("missing calendarMonth example")
+		}
+		ex.Code += "\n" + signature + body
+	}
 	return &docPage{
 		ID: "Headless" + name, Title: title, Summary: summary, Filename: ex.Filename,
 		Preview: ex.Preview, Code: ex.Code,
@@ -33,6 +47,44 @@ func headlessPage(name, title string, view func(), summary string, parameters []
 // several controls or share a single page with related parts.
 func styledExamples(name string) []string {
 	switch name {
+	case "Workspace", "NavigationSplitView", "Inspector":
+		return []string{"Scaffold", "SplitPane"}
+	case "ResizableGroup":
+		return []string{"SplitPane"}
+	case "NavigationStack":
+		return []string{"Breadcrumb", "Scaffold"}
+	case "VirtualGrid", "BoxSelect":
+		return []string{"VirtualList", "TreeView"}
+	case "DataGrid":
+		return []string{"DataTable", "TreeTable"}
+	case "CommandMenu", "CommandScope", "ContextActions", "UndoRedo":
+		return []string{"CommandPalette", "Menu"}
+	case "KeyboardHint":
+		return []string{"Kbd", "ShortcutRecorder"}
+	case "SearchTokens":
+		return []string{"TagInput", "SearchInput"}
+	case "FindBar":
+		return []string{"SearchInput"}
+	case "InputGroup":
+		return []string{"FormAndField"}
+	case "SwipeActions", "PullToRefresh":
+		return []string{"VirtualList"}
+	case "LongPress":
+		return []string{"ContextMenu"}
+	case "PanZoom":
+		return []string{"ImageCompare"}
+	case "DropZone":
+		return []string{"FileDropzone"}
+	case "TaskCenter":
+		return []string{"NotificationCenter", "ProgressAndMeter"}
+	case "ActionSheet", "BottomSheet":
+		return []string{"Sheet"}
+	case "FloatingPanel":
+		return []string{"Dialog", "Flyout"}
+	case "QuickPreview":
+		return []string{"Dialog", "VirtualList"}
+	case "NewMotionGroup":
+		return []string{"TextReveal", "TextMorph"}
 	case "Input":
 		return []string{"TextInput", "SearchInput"}
 	case "Field", "Form":
@@ -367,5 +419,12 @@ func headlessCategories() []*categorySpec {
 				},
 				"Use headings when each section also needs a name."),
 		}},
+		{ID: "headless-workspace", Title: "Workspace", Pages: append(workspacePages(), nativeNavigationPages()...)},
+		{ID: "headless-collections", Title: "Collections", Pages: append(collectionsPages(), gridPages()...)},
+		{ID: "headless-commands", Title: "Commands & Search", Pages: append(commandsPages(), searchPages()...)},
+		{ID: "headless-gestures", Title: "Gestures & Drop", Pages: gesturesPages()},
+		{ID: "headless-editing", Title: "Editing & Pickers", Pages: editingPages()},
+		{ID: "headless-panels", Title: "Panels & Activity", Pages: append(panelPages(), activityPages()...)},
+		{ID: "headless-motion", Title: "Motion", Pages: motionPages()},
 	}
 }

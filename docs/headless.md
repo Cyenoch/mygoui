@@ -172,9 +172,41 @@ The reference is the [Base UI React 1.10.0 release](https://base-ui.com/react/ov
 | [Toolbar](https://base-ui.com/react/components/toolbar) | `Toolbar` groups actions, links, toggles and text inputs with one tab stop. Pass actions to the constructors so disabled controls stay inert. |
 | [Tooltip](https://base-ui.com/react/components/tooltip) | `Tooltip` accepts custom contents and optional controlled visibility. Supply children to the tip to override MyGo's fallback presentation. |
 
+## Native application patterns
+
+Use one source of state for each interaction. The Gallery embeds the same Go files that it runs. These examples show where to keep that state when views change.
+
+| Example | Composition and ownership |
+| --- | --- |
+| [Mail](../internal/gallery/headlessexamples/workspace.go) | `Workspace` combines navigation, content and an inspector. Keep selection and undo history above the compact and wide layouts. `SwipeActions` and toolbar actions can share one command. |
+| [Files](../internal/gallery/headlessexamples/virtualgrid.go) | Use stable keys across `VirtualGrid` and `VirtualList`. Share the selected key with `QuickPreview` and validate the destination in `DropZone`. For rectangle selection, register mounted cells with `BoxSelect` and pass the viewport’s scroll state to `AutoScroll`. |
+| [Notes](../internal/gallery/headlessexamples/documenttabs.go) | `DocumentTabs` manages order, dirty-close requests and reopening. Store buffers by document key. `FindReplace` returns half-open rune offsets for literal, case-sensitive matches. Pass the editor’s `ReplaceText` operation to make replace-all one undo step. |
+| [Settings](../internal/gallery/headlessexamples/navigationsplitview.go) | Keep form fields and the command registry above `NavigationSplitView`. Scope the appearance preview with `ui.Themed`. |
+| [Design tools](../internal/gallery/headlessexamples/inspector.go) | Share color and radius signals between the canvas and `Inspector`. `PanZoom` owns gesture handling. The application draws the result. |
+| [Spreadsheet](../internal/gallery/headlessexamples/datagrid.go) | `DataGrid` uses MyGo’s table selection and column layout. Supply a sorted row source, a cell formatter and an edit callback for tab-separated clipboard data. |
+| [Background work](../internal/gallery/headlessexamples/taskcenter.go) | `TaskCenter` and `NotificationCenter` render separate stores. Report progress through the task reporter, observe context cancellation in the worker and update views on the UI thread. |
+
+For shared multi-selection, register `WatchCollectionSelection` once per model to observe accepted changes, including programmatic changes. MyGo's native `OnChange` reports edits to the view and can also fire when the model rejects an empty selection.
+
+### Commands, navigation and editing
+
+Register actions once in a MyGoStack action registry. `CommandScope`, `CommandPalette`, `CommandMenu`, `ContextActions`, `KeyboardHint` and `ShortcutRecorder` share those IDs. `UndoRedo` exposes a history stack as actions. For document search, mount `FindBar` in the editor and bind the shortcut to the editor. For filtering a collection, use `SearchField` or `SearchTokens`.
+
+Use `NavigationStack` with a MyGo router for page history. Set the router’s system stack before mounting on phones. Use `SplitPane` or `ResizableGroup` for independent panes, and `TitleBar` for window controls. `InlineEdit`, `InputGroup`, `ScrubInput`, date, range, time and color pickers expose native editor behavior separately from UIArc styling.
+
+### Layers and motion
+
+`Overlays().DismissTop()` requests dismissal of the top registered layer. Use `NewFocusScope` to group related controls. `BottomSheet` takes ascending fractions of the available height and handles dragging on its grip. Put scrolling on the body. `ActionSheet` invokes the chosen action after the close request succeeds. Apply `SafePadding` to edge-to-edge overlays whose parent has yet to account for system insets.
+
+`LayoutMotion().SharedElement(key)` pairs views across parents. Give each object a unique, comparable key. `FadeMotion().Stagger(i, interval)` delays entry by visible index. `TextMorph` animates glyphs and width. Use `NewMotionGroup` to coordinate multiple properties during a gesture. Call `Jump` with the drag fraction, then `Set` to commit or `Cancel` to return. `ScrollProgress` maps a scroll offset to a clamped fraction.
+
+### Host integration
+
+Use `NewWindowRegistry` to reuse open windows by key. Persist its snapshot in the application and supply a factory to restore it. `NewCloseGuard` coordinates save, discard and cancellation. `NewFlyout` supports parent windows, tray anchors and standalone panels. `SyncMenuActions` updates native menu items. `NewFileClipboard` tracks pending cuts while the application performs file operations. `NewSystemNotifier` handles notification delivery and permission outcomes. These services depend on the host platform. The embedded Gallery uses in-app controls for demonstrations.
+
 ## UIArc integration
 
-Each Headless page links to its working UIArc counterpart under **Related**. UIArc supplies tokens, drawing, custom motion settings and convenience APIs. Applications can also compose the underlying parts directly.
+Each Headless page links to related UIArc examples under **Related**. UIArc supplies tokens, drawing, custom motion settings and convenience APIs. Applications can also compose the underlying parts directly.
 
 | UIArc entry points | Shared behavior |
 | --- | --- |

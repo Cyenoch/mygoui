@@ -14,7 +14,7 @@ func TestHeadlessExamples(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(catalog.HeadlessByID) != 39 || len(files) != len(catalog.AllHeadless) {
+	if len(catalog.HeadlessByID) != len(catalog.AllHeadless) || len(files) != len(catalog.AllHeadless) {
 		t.Fatalf("got %d pages for %d examples", len(catalog.HeadlessByID), len(files))
 	}
 	for _, page := range catalog.AllHeadless {
