@@ -239,13 +239,14 @@ func TestSelectMatchesUiarcWithoutLeftBorder(test *testing.T) {
 }
 
 func TestMultiSelectChipsOverflowAndClear(test *testing.T) {
+	changes := 0
 	labels := ui.NewSignalFunc([]string{"Bug", "Docs", "Task"}, slices.Equal[[]string])
 	tester := ui.NewTesterWith(func() {
 		ui.Column().Style(style.Padding(16)).Children(func() {
 			kit.MultiSelect(labels, []string{"Bug", "Docs", "Task", "Perf"}, kit.SelectOptions{
 				Label: "Labels", Placeholder: "Any label",
 				Trigger: kit.Override{Style: []style.Attr{style.Width(280)}},
-			})
+			}).OnChange(func() { changes++ })
 		})
 	}, 360, 200, ui.TesterOptions{ReduceMotion: true})
 	checkRetained(test, tester)
@@ -256,11 +257,14 @@ func TestMultiSelectChipsOverflowAndClear(test *testing.T) {
 	if err := tester.Click("Remove Bug"); err != nil {
 		test.Fatal(err)
 	}
-	if !slices.Equal(labels.Peek(), []string{"Docs", "Task"}) {
+	if changes != 1 || !slices.Equal(labels.Peek(), []string{"Docs", "Task"}) {
 		test.Fatalf("chip remove failed: %v", labels.Peek())
 	}
 	if err := tester.Click("Clear selection"); err != nil {
 		test.Fatal(err)
+	}
+	if changes != 2 {
+		test.Fatalf("expected one change per removal and clear, got %d", changes)
 	}
 	if len(labels.Peek()) != 0 || !tester.HasExactText("Any label") {
 		test.Fatalf("clear selection failed: %v, texts=%v", labels.Peek(), tester.Texts())

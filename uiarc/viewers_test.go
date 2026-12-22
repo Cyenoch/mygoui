@@ -400,6 +400,9 @@ func TestJSONViewerCycleMaxDepthSearchCollapseAndMatchNav(t *testing.T) {
 	if !multiTester.HasExactText("3/3") {
 		t.Fatalf("expected 3/3 on Enter in search input, texts=%v", multiTester.Texts())
 	}
+	if !multiTester.HasExactText("multi.c.hit") || !multiTester.HasExactText("string") {
+		t.Fatalf("wrong path or type after keyboard navigation: %v", multiTester.Texts())
+	}
 	multiTester.Key(ui.Shift, ui.KeyEnter)
 	multiTester.Frame()
 	if !multiTester.HasExactText("2/3") {

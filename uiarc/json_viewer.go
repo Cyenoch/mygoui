@@ -47,9 +47,9 @@ type jsonRow struct {
 }
 
 type jsonSearchResult struct {
-	needle     string
-	ancestors  map[string]bool
-	matchPaths []string
+	needle    string
+	ancestors map[string]bool
+	matches   []*jsonNode
 }
 
 type jsonVisibleState struct {
@@ -285,7 +285,7 @@ func collectAllBranches(node *jsonNode, out map[string]bool) {
 	}
 }
 
-func searchJSONTree(node *jsonNode, needle string, ancestors map[string]bool, matchPaths *[]string) bool {
+func searchJSONTree(node *jsonNode, needle string, ancestors map[string]bool, matches *[]*jsonNode) bool {
 	if node == nil {
 		return false
 	}
@@ -297,11 +297,11 @@ func searchJSONTree(node *jsonNode, needle string, ancestors map[string]bool, ma
 		hit = true
 	}
 	if hit {
-		*matchPaths = append(*matchPaths, node.Path)
+		*matches = append(*matches, node)
 	}
 	childHit := false
 	for _, ch := range node.Children {
-		if searchJSONTree(ch, needle, ancestors, matchPaths) {
+		if searchJSONTree(ch, needle, ancestors, matches) {
 			childHit = true
 		}
 	}
@@ -410,8 +410,7 @@ func JSONViewer(data any, options JSONViewerOptions) ui.Element {
 	if query == nil {
 		query = ui.NewSignal("")
 	}
-	selectedPath := ui.NewSignal(rootName)
-	selectedType := ui.NewSignal(jsonNodeTypeName(treeRoot.Kind))
+	selected := ui.NewSignal(treeRoot)
 	activeMatchIdx := ui.NewSignal(0)
 
 	ui.Watch(query.Get, func(_, _ string) {
@@ -434,12 +433,12 @@ func JSONViewer(data any, options JSONViewerOptions) ui.Element {
 			return jsonSearchResult{}
 		}
 		ancestors := map[string]bool{}
-		var matchPaths []string
-		searchJSONTree(treeRoot, needle, ancestors, &matchPaths)
+		var matches []*jsonNode
+		searchJSONTree(treeRoot, needle, ancestors, &matches)
 		return jsonSearchResult{
-			needle:     needle,
-			ancestors:  ancestors,
-			matchPaths: matchPaths,
+			needle:    needle,
+			ancestors: ancestors,
+			matches:   matches,
 		}
 	}, nil)
 
@@ -483,14 +482,15 @@ func JSONViewer(data any, options JSONViewerOptions) ui.Element {
 
 	jumpToMatch := func(delta int) {
 		sr := searchMemo.Peek()
-		n := len(sr.matchPaths)
+		n := len(sr.matches)
 		if n == 0 {
 			return
 		}
 		next := ((activeMatchIdx.Peek()+delta)%n + n) % n
 		activeMatchIdx.Set(next)
-		target := sr.matchPaths[next]
-		selectedPath.Set(target)
+		node := sr.matches[next]
+		selected.Set(node)
+		target := node.Path
 
 		if closed := closedWhileSearching.Peek(); len(closed) > 0 {
 			nextClosed := maps.Clone(closed)
@@ -511,8 +511,7 @@ func JSONViewer(data any, options JSONViewerOptions) ui.Element {
 	}
 
 	togglePath := func(n *jsonNode) {
-		selectedPath.Set(n.Path)
-		selectedType.Set(jsonNodeTypeName(n.Kind))
+		selected.Set(n)
 		if n.Kind != jsonObject && n.Kind != jsonArray {
 			return
 		}
@@ -567,7 +566,7 @@ func JSONViewer(data any, options JSONViewerOptions) ui.Element {
 				}
 				ui.Show(func() bool { return searchMemo.Get().needle != "" }, func() {
 					ui.Text(func() string {
-						n := len(searchMemo.Get().matchPaths)
+						n := len(searchMemo.Get().matches)
 						if n == 0 {
 							return "0/0"
 						}
@@ -579,7 +578,7 @@ func JSONViewer(data any, options JSONViewerOptions) ui.Element {
 					}).BaseStyle(s.FontSize(TypeScale.XS), s.FontFeatures("tnum"), s.NoWrap(true), s.Padding(0, 4)).
 						Style(s.TextColor(func() s.Color { return tokens().TextMuted }))
 
-					hasMatches := func() bool { return len(searchMemo.Get().matchPaths) == 0 }
+					hasMatches := func() bool { return len(searchMemo.Get().matches) == 0 }
 					headless.Button("Previous match").
 						BaseStyle(shellIconButtonFace, s.Size(toolHeight), s.Radius(toolRadius)).
 						Style(s.Dynamic(func() s.Attr { return shellIconColors(tokens()) })).
@@ -707,11 +706,11 @@ func JSONViewer(data any, options JSONViewerOptions) ui.Element {
 			).Style(s.Dynamic(func() s.Attr {
 				return s.BorderColor(tokens().BorderSubtle)
 			})).Children(func() {
-				ui.Text(selectedPath).BaseStyle(
+				ui.Text(func() string { return selected.Get().Path }).BaseStyle(
 					s.Font(monoFontFamily), s.FontSize(TypeScale.XS), s.SingleLine(true), s.Grow(1), s.MinWidth(0),
 				).Style(s.TextColor(func() s.Color { return tokens().TextSecondary }))
-				BadgeWith(selectedType, BadgeOptions{Size: Small})
-				iconCopyButton("Copy path", 26, 8, selectedPath.Peek, func(path string) {
+				BadgeWith(func() string { return jsonNodeTypeName(selected.Get().Kind) }, BadgeOptions{Size: Small})
+				iconCopyButton("Copy path", 26, 8, func() string { return selected.Peek().Path }, func(path string) {
 					if options.OnCopy != nil {
 						options.OnCopy("path", path, path)
 					}

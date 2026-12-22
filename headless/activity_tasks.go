@@ -514,7 +514,10 @@ func (s *TaskStore) enqueue(t *Task) {
 
 // Cancel cancels a queued or running task and invalidates its active attempt.
 func (s *TaskStore) Cancel(id string) bool {
-	t := s.Find(id)
+	return s.cancel(s.Find(id))
+}
+
+func (s *TaskStore) cancel(t *Task) bool {
 	if t == nil || t.machine.Peek().Terminal() {
 		return false
 	}
@@ -525,11 +528,11 @@ func (s *TaskStore) Cancel(id string) bool {
 
 // Retry re-queues a failed or canceled task as a new attempt.
 func (s *TaskStore) Retry(id string) bool {
-	if s.closed {
-		return false
-	}
-	t := s.Find(id)
-	if t == nil || t.machine.Send(taskEvRetry) != nil {
+	return s.retry(s.Find(id))
+}
+
+func (s *TaskStore) retry(t *Task) bool {
+	if s.closed || t == nil || t.machine.Send(taskEvRetry) != nil {
 		return false
 	}
 
@@ -547,26 +550,33 @@ func (s *TaskStore) Retry(id string) bool {
 	return true
 }
 
-// CancelAll cancels every queued or running task and returns how many were canceled.
-func (s *TaskStore) CancelAll() int {
-	canceled := 0
-	for _, t := range s.tasks.Peek() {
-		if s.Cancel(t.ID) {
-			canceled++
+// A status callback can replace a task or start a new attempt synchronously.
+// Bind the batch to the eligible attempts before dispatching any callbacks.
+func (s *TaskStore) applyBatch(eligible func(TaskStatus) bool, apply func(*Task) bool) int {
+	tasks := s.tasks.Peek()
+	runs := make([]taskRun, 0, len(tasks))
+	for _, t := range tasks {
+		if eligible(t.machine.Peek()) {
+			runs = append(runs, taskRun{t, t.attempt.Peek()})
 		}
 	}
-	return canceled
+	count := 0
+	for _, run := range runs {
+		if run.task.attempt.Peek() == run.attempt && apply(run.task) {
+			count++
+		}
+	}
+	return count
+}
+
+// CancelAll cancels queued or running attempts present at the start of the call.
+func (s *TaskStore) CancelAll() int {
+	return s.applyBatch(func(status TaskStatus) bool { return !status.Terminal() }, s.cancel)
 }
 
 // RetryFailed re-queues every failed task and returns how many were retried.
 func (s *TaskStore) RetryFailed() int {
-	retried := 0
-	for _, t := range s.tasks.Peek() {
-		if t.machine.Peek() == TaskFailed && s.Retry(t.ID) {
-			retried++
-		}
-	}
-	return retried
+	return s.applyBatch(func(status TaskStatus) bool { return status == TaskFailed }, s.retry)
 }
 
 // Remove cancels the task if active, stops its state machine, and removes it.

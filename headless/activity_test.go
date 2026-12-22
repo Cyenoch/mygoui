@@ -478,6 +478,48 @@ func TestNotificationStoreTaskIdentityAndRetry(t *testing.T) {
 	}
 }
 
+func TestCancelAllLeavesReplacementAttemptsQueued(t *testing.T) {
+	var tasks *TaskStore
+	tt := ui.NewTester(func() { tasks = NewTaskStore() }, 320, 240)
+	defer tt.Close()
+	tasks.Pause()
+	tasks.Submit(TaskSpec{ID: "replace"})
+	retried := tasks.Submit(TaskSpec{ID: "retry"})
+	var replacement *Task
+	tasks.Submit(TaskSpec{ID: "first", OnStatus: func(_ *Task, status TaskStatus, _ error) {
+		if status == TaskCanceled {
+			tasks.Remove("replace")
+			replacement = tasks.Submit(TaskSpec{ID: "replace"})
+			tasks.Cancel("retry")
+			tasks.Retry("retry")
+		}
+	}})
+	if count := tasks.CancelAll(); count != 1 || replacement.Status() != TaskQueued || retried.Status() != TaskQueued {
+		t.Fatalf("canceled %d, replacement %v, retry %v", count, replacement.Status(), retried.Status())
+	}
+}
+
+func TestRetryFailedSkipsReusedID(t *testing.T) {
+	var tasks *TaskStore
+	tt := ui.NewTester(func() { tasks = NewTaskStore() }, 320, 240)
+	defer tt.Close()
+	fail := func(context.Context, TaskReporter) error { return errors.New("offline") }
+	tasks.Submit(TaskSpec{ID: "old", Run: fail})
+	var replacement *Task
+	tasks.Submit(TaskSpec{ID: "first", Run: fail, OnStatus: func(job *Task, status TaskStatus, _ error) {
+		if status == TaskQueued && job.Attempt() == 2 {
+			tasks.Remove("old")
+			replacement = tasks.Submit(TaskSpec{ID: "old"})
+			tasks.Cancel("old")
+		}
+	}})
+	waitUntil(t, tt, "both failures", func() bool { return tasks.FailedCount() == 2 })
+	tasks.Pause()
+	if count := tasks.RetryFailed(); count != 1 || replacement.Status() != TaskCanceled {
+		t.Fatalf("retried %d, replacement %v", count, replacement.Status())
+	}
+}
+
 func TestTaskStoreReentrantRetryAndWorkerCancellation(t *testing.T) {
 	var tasks *TaskStore
 	tt := ui.NewTester(func() { tasks = NewTaskStore() }, 320, 240)

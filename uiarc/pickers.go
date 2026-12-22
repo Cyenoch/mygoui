@@ -274,10 +274,9 @@ func MultiSelect[Values ui.ListValue[string]](selected *ui.Signal[[]string], val
 		override.Trailing = func() {
 			ui.Row().BaseStyle(choiceRow, s.Gap(4)).Children(func() {
 				ui.Show(func() bool { return len(selected.Get()) > 0 }, func() {
-					headless.Button("Clear selection").KeepFocus().
+					parts.Clear("Clear selection").KeepFocus().
 						BaseStyle(shellIconButtonFace, s.Size(22), s.Radius(Radii.Pill)).
 						Style(s.Dynamic(func() s.Attr { return shellIconColors(tokens()) })).
-						OnClick(func() { selected.Set([]string{}) }).
 						Children(func() { ui.Icon(lucide.X()).BaseStyle(s.Size(13)) })
 				})
 				rotatingChevron(parts.Open, tokens)

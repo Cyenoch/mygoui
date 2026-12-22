@@ -136,7 +136,8 @@ type treeTableModel[Item any, Key comparable] struct {
 	hasParent   map[Key]bool
 	children    map[Key][]Key
 	branches    map[Key]lazyPhase
-	lineByKey   map[Key]int
+	rowByKey    map[Key]int
+	rowLines    []int // Navigable rows exclude loading and error lines.
 }
 
 func (m *treeTableModel[Item, Key]) expandable(k Key) bool {
@@ -355,7 +356,7 @@ func TreeTable[Item any, Key comparable, Items ui.ListValue[Item]](
 			hasParent: map[Key]bool{},
 			children:  map[Key][]Key{},
 			branches:  map[Key]lazyPhase{},
-			lineByKey: map[Key]int{},
+			rowByKey:  map[Key]int{},
 		}
 		rootList := readRoots()
 		walk(rootList, func(it Item, k, parent Key, depth int) []Item {
@@ -377,7 +378,8 @@ func TreeTable[Item any, Key comparable, Items ui.ListValue[Item]](
 
 		walk(sortSiblings(rootList, order), func(it Item, k, parent Key, depth int) []Item {
 			phase, exp := m.branches[k]
-			m.lineByKey[k] = len(m.lines)
+			m.rowByKey[k] = len(m.rowLines)
+			m.rowLines = append(m.rowLines, len(m.lines))
 			m.lines = append(m.lines, treeTableLine[Item, Key]{
 				kind: treeTableRowLine, key: k,
 				parentKey: parent, hasParent: depth > 0, item: it, depth: depth,
@@ -610,8 +612,8 @@ func TreeTable[Item any, Key comparable, Items ui.ListValue[Item]](
 			return branchKey{}
 		}
 		k := active.key
-		if idx, found := m.lineByKey[k]; found {
-			line := m.lines[idx]
+		if idx, found := m.rowByKey[k]; found {
+			line := m.lines[m.rowLines[idx]]
 			if m.expandable(line.key) && expanded.Has(line.key) {
 				return branchKey{key: k, ok: true}
 			}
@@ -1009,27 +1011,16 @@ func TreeTable[Item any, Key comparable, Items ui.ListValue[Item]](
 					return false
 				}
 				m := model.Peek()
-				if len(m.lines) == 0 {
-					return false
-				}
-				curIdx := -1
-				if focus := focusKey.Peek(); focus.ok {
-					if idx, ok := m.lineByKey[focus.key]; ok {
-						curIdx = idx
-					}
-				}
-				rowIndices := make([]int, 0, len(m.lines))
-				posInRows := -1
-				for idx, ln := range m.lines {
-					if ln.kind == treeTableRowLine {
-						if idx == curIdx {
-							posInRows = len(rowIndices)
-						}
-						rowIndices = append(rowIndices, idx)
-					}
-				}
+				rowIndices := m.rowLines
 				if len(rowIndices) == 0 {
 					return false
+				}
+				curIdx, posInRows := -1, -1
+				if focus := focusKey.Peek(); focus.ok {
+					if pos, ok := m.rowByKey[focus.key]; ok {
+						posInRows = pos
+						curIdx = rowIndices[pos]
+					}
 				}
 				moveToRow := func(rowPos int) bool {
 					if rowPos < 0 {
@@ -1101,8 +1092,8 @@ func TreeTable[Item any, Key comparable, Items ui.ListValue[Item]](
 						}
 						if ln.hasParent {
 							focusKey.Set(branchKey{key: ln.parentKey, ok: true})
-							if pIdx, ok := m.lineByKey[ln.parentKey]; ok {
-								list.ScrollTo(pIdx, 0)
+							if pIdx, ok := m.rowByKey[ln.parentKey]; ok {
+								list.ScrollTo(m.rowLines[pIdx], 0)
 							}
 							return true
 						}
