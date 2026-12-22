@@ -3,9 +3,7 @@ package uiarc
 import (
 	"math"
 	"slices"
-	"strings"
 	"sync"
-	"time"
 
 	"github.com/Cyenoch/mygoicons/lucide"
 	"github.com/Cyenoch/mygoui/headless"
@@ -50,9 +48,6 @@ type SidebarItemOptions struct {
 }
 
 var (
-	splitFace = style.Of(
-		style.Grow(1), style.Align(style.Stretch), style.MinWidth(0), style.MinHeight(0),
-	)
 	sidebarFace = style.Of(
 		style.Width(224), style.NoShrink(true), style.MinHeight(0),
 	)
@@ -98,7 +93,6 @@ const (
 	splitGripThick  float32 = 4
 	splitGripLength float32 = 32
 	splitHitSlop    float64 = 7
-	splitMinPane    float32 = 40
 )
 
 type splitGripState struct {
@@ -107,9 +101,8 @@ type splitGripState struct {
 	anim    *ui.Animated
 }
 
-func newSplitGrip(window *ui.Context, tokens func() Tokens, target ui.Element) *splitGripState {
+func newSplitGrip(window *ui.Context, tokens func() Tokens, target ui.Element, active *ui.Signal[bool]) *splitGripState {
 	hovered := ui.NewSignal(false)
-	active := ui.NewSignal(false)
 	anim := ui.NewAnimated(0, ui.Animation{Duration: defaults.Duration.Fast, Ease: defaults.Ease.Standard})
 	ui.Watch(func() bool {
 		return hovered.Get() || active.Get()
@@ -197,32 +190,6 @@ func paintSplitDivider(p *ui.Painter, r ui.Rect, t Tokens, vertical bool, center
 	}
 }
 
-func clampSplitPaneWidth(v, total float32, lim ui.SplitLimits, second bool) float32 {
-	if second {
-		lim = ui.SplitLimits{
-			FirstMin:  lim.SecondMin,
-			FirstMax:  lim.SecondMax,
-			SecondMin: lim.FirstMin,
-			SecondMax: lim.FirstMax,
-		}
-	}
-	firstMin, secondMin := max(lim.FirstMin, splitMinPane), max(lim.SecondMin, splitMinPane)
-	if lim.FirstMax > 0 {
-		v = min(v, max(lim.FirstMax, firstMin))
-	}
-	if total > 0 {
-		if lim.SecondMax > 0 {
-			at := total - max(lim.SecondMax, secondMin)
-			if lim.FirstMax > 0 {
-				at = min(at, max(lim.FirstMax, firstMin))
-			}
-			v = max(v, at)
-		}
-		v = min(v, total-secondMin)
-	}
-	return max(v, firstMin)
-}
-
 func splitDividerCenter(split, firstProbe, secondProbe ui.Element, vertical bool, collapsed func() bool) (center float32, ok bool) {
 	if collapsed != nil && ui.Untrack(collapsed) {
 		return 0, false
@@ -261,15 +228,6 @@ func SplitPane(size *ui.Signal[float32], options SplitOptions, first, second fun
 	window := ui.Current()
 	tokens := CurrentTokens()
 
-	horizontal, vertical := ui.Split, ui.SplitVertical
-	if options.Percent {
-		horizontal, vertical = ui.SplitPercent, ui.SplitVerticalPercent
-	}
-	makeSplit, direction := horizontal, style.Horizontal
-	if options.Vertical {
-		makeSplit, direction = vertical, style.Vertical
-	}
-
 	var firstProbe, secondProbe ui.Element
 	wrapPane := func(fn func(), probe *ui.Element) func() {
 		return func() {
@@ -281,25 +239,12 @@ func SplitPane(size *ui.Signal[float32], options SplitOptions, first, second fun
 		}
 	}
 
-	split := makeSplit(size, wrapPane(first, &firstProbe), wrapPane(second, &secondProbe))
-	split.BaseStyle(splitFace, style.Direction(direction)).Style(options.Style...)
-	if options.Limits != (ui.SplitLimits{}) {
-		split.Limits(options.Limits)
-	}
-	if options.Gap > 0 {
-		split.Gap(options.Gap)
-	}
-	if options.HasReset || options.Reset > 0 {
-		split.Reset(options.Reset)
-	}
-	if options.Second {
-		split.Second()
-	}
-	if options.Collapsed != nil {
-		split.Collapsed(options.Collapsed)
-	}
+	split := headless.SplitPane(size, headless.SplitOptions{
+		Vertical: options.Vertical, Percent: options.Percent, Style: options.Style, Limits: options.Limits, Gap: options.Gap,
+		Reset: options.Reset, HasReset: options.HasReset, Second: options.Second, Collapsed: options.Collapsed,
+	}, wrapPane(first, &firstProbe), wrapPane(second, &secondProbe))
 
-	grip := newSplitGrip(window, tokens, split.Element)
+	grip := newSplitGrip(window, tokens, split.Element, ui.NewSignal(false))
 
 	isNearDivider := func(coord float32) bool {
 		center, ok := splitDividerCenter(split.Element, firstProbe, secondProbe, options.Vertical, options.Collapsed)
@@ -347,33 +292,13 @@ func SplitPane(size *ui.Signal[float32], options SplitOptions, first, second fun
 	return split
 }
 
-type sidebarItemEntry struct {
-	id       string
-	label    string
-	el       ui.Element
-	seq      uint64
-	disabled func() bool
-}
-
-type sidebarState struct {
-	root     ui.Element
-	selected *ui.Signal[string]
-	sel      *ui.Selector[string]
-	focused  *ui.Signal[bool]
-	mu       sync.Mutex
-	nextSeq  uint64
-	items    []*sidebarItemEntry
-	typed    string
-	typedAt  time.Time
-}
-
 var sidebarScopes struct {
 	mu       sync.RWMutex
-	stack    []*sidebarState
-	byWindow map[*ui.Context][]*sidebarState
+	stack    []*headless.SidebarParts
+	byWindow map[*ui.Context][]*headless.SidebarParts
 }
 
-func pushSidebarScope(state *sidebarState) func() {
+func pushSidebarScope(state *headless.SidebarParts) func() {
 	sidebarScopes.mu.Lock()
 	sidebarScopes.stack = append(sidebarScopes.stack, state)
 	sidebarScopes.mu.Unlock()
@@ -387,10 +312,10 @@ func pushSidebarScope(state *sidebarState) func() {
 	}
 }
 
-func registerWindowSidebar(w *ui.Context, state *sidebarState) func() {
+func registerWindowSidebar(w *ui.Context, state *headless.SidebarParts) func() {
 	sidebarScopes.mu.Lock()
 	if sidebarScopes.byWindow == nil {
-		sidebarScopes.byWindow = map[*ui.Context][]*sidebarState{}
+		sidebarScopes.byWindow = map[*ui.Context][]*headless.SidebarParts{}
 	}
 	sidebarScopes.byWindow[w] = append(sidebarScopes.byWindow[w], state)
 	sidebarScopes.mu.Unlock()
@@ -409,7 +334,7 @@ func registerWindowSidebar(w *ui.Context, state *sidebarState) func() {
 	}
 }
 
-func peekSidebarScope() *sidebarState {
+func peekSidebarScope() *headless.SidebarParts {
 	sidebarScopes.mu.RLock()
 	defer sidebarScopes.mu.RUnlock()
 	if len(sidebarScopes.stack) > 0 {
@@ -418,7 +343,7 @@ func peekSidebarScope() *sidebarState {
 	return nil
 }
 
-func resolveSidebarScope(w *ui.Context) *sidebarState {
+func resolveSidebarScope(w *ui.Context) *headless.SidebarParts {
 	sidebarScopes.mu.RLock()
 	defer sidebarScopes.mu.RUnlock()
 	if len(sidebarScopes.stack) > 0 {
@@ -430,128 +355,6 @@ func resolveSidebarScope(w *ui.Context) *sidebarState {
 		}
 	}
 	return nil
-}
-
-func (s *sidebarState) registerItem(entry *sidebarItemEntry) func() {
-	s.mu.Lock()
-	s.nextSeq++
-	entry.seq = s.nextSeq
-	s.items = append(s.items, entry)
-	s.mu.Unlock()
-	return func() {
-		s.mu.Lock()
-		if idx := slices.Index(s.items, entry); idx >= 0 {
-			s.items = slices.Delete(s.items, idx, idx+1)
-		}
-		s.mu.Unlock()
-	}
-}
-
-func (s *sidebarState) enabledItems() []*sidebarItemEntry {
-	s.mu.Lock()
-	snapshot := slices.Clone(s.items)
-	s.mu.Unlock()
-	out := make([]*sidebarItemEntry, 0, len(snapshot))
-	for _, item := range snapshot {
-		if item.disabled != nil && item.disabled() {
-			continue
-		}
-		if !item.el.Valid() {
-			continue
-		}
-		b := item.el.Bounds()
-		if b.W <= 0 || b.H <= 0 {
-			continue
-		}
-		out = append(out, item)
-	}
-	slices.SortStableFunc(out, func(a, b *sidebarItemEntry) int {
-		_, ay := a.el.LocalToWindow(0, 0)
-		_, by := b.el.LocalToWindow(0, 0)
-		if ay < by-0.5 {
-			return -1
-		}
-		if ay > by+0.5 {
-			return 1
-		}
-		if a.seq < b.seq {
-			return -1
-		}
-		if a.seq > b.seq {
-			return 1
-		}
-		return 0
-	})
-	return out
-}
-
-func keyRune(k ui.Key) rune {
-	switch {
-	case k >= ui.KeyA && k <= ui.KeyZ:
-		return 'a' + rune(k-ui.KeyA)
-	case k >= ui.Key0 && k <= ui.Key9:
-		return '0' + rune(k-ui.Key0)
-	default:
-		return 0
-	}
-}
-
-func (s *sidebarState) handleKey(k ui.KeyEvent) bool {
-	if k.Mods&^ui.Shift != 0 {
-		return false
-	}
-	items := s.enabledItems()
-	if len(items) == 0 {
-		return false
-	}
-	cur := s.selected.Peek()
-	at := -1
-	for i, item := range items {
-		if item.id == cur {
-			at = i
-			break
-		}
-	}
-	to := -1
-	switch k.Key {
-	case ui.KeyDown:
-		to = min(at+1, len(items)-1)
-	case ui.KeyUp:
-		to = max(at-1, 0)
-	case ui.KeyHome:
-		to = 0
-	case ui.KeyEnd:
-		to = len(items) - 1
-	default:
-		ch := keyRune(k.Key)
-		if ch == 0 {
-			return false
-		}
-		now := time.Now()
-		if now.Sub(s.typedAt) > time.Second {
-			s.typed = ""
-		}
-		s.typed += string(ch)
-		s.typedAt = now
-		typed, start := s.typed, at
-		if strings.Count(typed, typed[:1]) == len(typed) {
-			typed = typed[:1]
-		} else {
-			start = at - 1
-		}
-		for d := 1; d <= len(items); d++ {
-			j := (start + d + len(items)) % len(items)
-			if strings.HasPrefix(strings.ToLower(items[j].label), typed) {
-				to = j
-				break
-			}
-		}
-	}
-	if to >= 0 && to < len(items) {
-		s.selected.Set(items[to].id)
-		return true
-	}
-	return false
 }
 
 // Sidebar builds a clean neutral sidebar (Background surface + 1px Border divider) with zero
@@ -566,25 +369,10 @@ func SidebarWith(selected *ui.Signal[string], label string, options SidebarOptio
 	window := ui.Current()
 	tokens := CurrentTokens()
 	vibrant := window.Vibrancy()
-	rtlState := newRTLTracker(window)
 
-	if selected == nil {
-		selected = ui.NewSignal("")
-	}
-	state := &sidebarState{
-		selected: selected,
-		sel:      ui.NewSelector[string](selected),
-		focused:  ui.NewSignal(false),
-	}
+	state := headless.Sidebar(selected, label)
 	ui.OnCleanup(registerWindowSidebar(window, state))
-
-	root := ui.Column().BaseStyle(sidebarFace).Role(ui.RoleTree).Focusable()
-	if label != "" {
-		root.Label(label)
-	}
-	state.root = root
-	root.OnFocus(func(on bool) { state.focused.Set(on) })
-	root.OnKey(state.handleKey)
+	root := state.Root.BaseStyle(sidebarFace)
 
 	background := func() style.Color {
 		if vibrant.Get() {
@@ -597,7 +385,7 @@ func SidebarWith(selected *ui.Signal[string], label string, options SidebarOptio
 		var border style.Attr
 		if options.Borderless {
 			border = style.BorderWidth(0)
-		} else if rtlState.isRTL(window) {
+		} else if state.RightToLeft() {
 			border = style.Of(style.BorderWidth(0, 0, 0, 1), style.BorderColor(t.Border))
 		} else {
 			border = style.Of(style.BorderWidth(0, 1, 0, 0), style.BorderColor(t.Border))
@@ -652,7 +440,6 @@ func SidebarSectionWith(title string, options SidebarSectionOptions, content fun
 		Style(options.Style...)
 
 	return section.Children(func() {
-		var head ui.Element
 		buildHeadContent := func() {
 			if open != nil {
 				rotatingIcon(lucide.ChevronRight, 13, open.Get, 90, tokens)
@@ -683,8 +470,8 @@ func SidebarSectionWith(title string, options SidebarSectionOptions, content fun
 		if options.Action != nil {
 			action := options.Action
 			ui.Row().BaseStyle(choiceRow, style.Width(style.Fill), style.NoShrink(true)).Children(func() {
-				head = ui.Row().BaseStyle(sidebarSectionHeadFace, style.Grow(1)).Style(headColors).
-					Role(ui.RoleTreeItem).Label(title).Children(buildHeadContent)
+				headless.SidebarSection(title, open).BaseStyle(sidebarSectionHeadFace, style.Grow(1)).Style(headColors).
+					Children(buildHeadContent)
 				btn := headless.Button(action.Label).BaseStyle(sidebarSectionActionFace).
 					Style(style.Dynamic(func() style.Attr { return shellIconColors(tokens()) })).
 					Tooltip(action.Label).
@@ -700,8 +487,8 @@ func SidebarSectionWith(title string, options SidebarSectionOptions, content fun
 				}
 			})
 		} else {
-			head = ui.Row().BaseStyle(sidebarSectionHeadFace).Style(headColors).
-				Role(ui.RoleTreeItem).Label(title).Children(buildHeadContent)
+			headless.SidebarSection(title, open).BaseStyle(sidebarSectionHeadFace).Style(headColors).
+				Children(buildHeadContent)
 		}
 
 		if open == nil {
@@ -711,15 +498,6 @@ func SidebarSectionWith(title string, options SidebarSectionOptions, content fun
 			return
 		}
 
-		head.Focusable().Expanded(open)
-		head.OnClick(func() { open.Set(!open.Peek()) })
-		head.OnKey(func(k ui.KeyEvent) bool {
-			if k.Mods == 0 && (k.Key == ui.KeyEnter || k.Key == ui.KeySpace) {
-				open.Set(!open.Peek())
-				return true
-			}
-			return false
-		})
 		ui.Show(open, func() {
 			ui.Column().BaseStyle(sidebarSectionPanelFace).Children(func() {
 				if sb != nil {
@@ -740,34 +518,18 @@ func SidebarItem(id, label string, options SidebarItemOptions) ui.Element {
 	sb := resolveSidebarScope(ui.Current())
 
 	chosen := func() bool {
-		return sb != nil && sb.sel.Is(id)
+		return sb != nil && sb.Selected(id)
 	}
-	isDisabled := func() bool {
-		return options.Disabled != nil && options.Disabled()
-	}
-
-	el := ui.Row().BaseStyle(sidebarItemFace, style.Of(options.Style...)).
-		Role(ui.RoleTreeItem).Checked(chosen)
-
+	var el ui.Element
 	if sb != nil {
-		entry := &sidebarItemEntry{id: id, label: label, el: el, disabled: options.Disabled}
-		ui.OnCleanup(sb.registerItem(entry))
+		el = sb.Item(id, label, options.Disabled)
+	} else {
+		el = ui.Row().Role(ui.RoleTreeItem)
+		if options.Disabled != nil {
+			el.Disabled(options.Disabled)
+		}
 	}
-
-	if options.Disabled != nil {
-		el.Disabled(options.Disabled)
-	}
-	if sb != nil {
-		el.OnClick(func() {
-			if isDisabled() {
-				return
-			}
-			sb.selected.Set(id)
-			if sb.root.Valid() {
-				sb.root.Focus()
-			}
-		})
-	}
+	el.BaseStyle(sidebarItemFace, style.Of(options.Style...))
 
 	el.Style(style.Dynamic(func() style.Attr {
 		t := tokens()

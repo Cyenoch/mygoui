@@ -112,53 +112,48 @@ func Accordion(sections []Disclosure, attrs ...style.Attr) ui.Element {
 		})
 }
 
-// Breadcrumb renders a reactive navigation path with subtle chevron separators and Medium current page label.
+// NavigationStack styles a native router with a draggable title and history controls.
+func NavigationStack(router *ui.Router, label string, page func(*ui.Route), attrs ...style.Attr) ui.Element {
+	tokens := CurrentTokens()
+	stack := headless.NavigationStack(router, label, page)
+	if stack.Bar.Valid() {
+		stack.Bar.Style(style.Padding(4, 6), style.Gap(4), style.Radius(Radii.Control)).
+			Style(style.Background(func() style.Color { return tokens().SurfaceMuted }))
+		stack.Title.Style(style.Padding(6, 8), style.FontSize(TypeScale.SM), style.FontWeight(TypeScale.LabelWeight)).
+			Style(style.TextColor(func() style.Color { return tokens().Foreground }))
+	}
+	return stack.Root.Style(style.Gap(8)).Style(attrs...)
+}
+
+// Breadcrumb renders a reactive navigation path with chevron separators.
 func Breadcrumb[Path ui.ListValue[string]](path Path, label string, choose func(int), attrs ...style.Attr) ui.Element {
 	tokens := CurrentTokens()
 	window := ui.Current()
-	read := readListValue[string](path)
-	root := ui.Row().BaseStyle(choiceRow, style.Wrap(true), style.Gap(6)).Role(ui.RoleNavigation)
-	return namedControl(root, label, attrs).Children(func() {
-		ui.Dynamic(func() {
-			items := read()
-			for idx, item := range items {
-				if idx > 0 {
-					ui.Icon(func() *ui.SVG {
-						if window.Direction() == ui.RightToLeft {
-							return lucide.ChevronLeft()
-						}
-						return lucide.ChevronRight()
-					}).BaseStyle(style.Size(14), style.NoShrink(true)).
-						Style(style.TextColor(func() style.Color { return tokens().BorderStrong })).
-						AccessHidden(true)
-				}
-				if idx == len(items)-1 {
-					ui.Text(item).
-						BaseStyle(style.Padding(4, 2), style.FontSize(TypeScale.SM), style.FontWeight(TypeScale.LabelWeight)).
-						Style(style.TextColor(func() style.Color { return tokens().Foreground })).
-						Role(ui.RoleText).Label(item).Current(ui.CurrentPage)
-					continue
-				}
-				i := idx
-				headless.Button(item).Role(ui.RoleLink).
-					BaseStyle(style.Padding(4, 2), style.Radius(6), style.FontSize(TypeScale.SM), style.Cursor(style.CursorPointer), inputMotion).
-					Style(style.Dynamic(func() style.Attr {
-						t := tokens()
-						return style.Of(
-							style.TextColor(t.TextSecondary),
-							style.Hover(style.TextColor(t.Foreground), style.Underline(true)),
-							style.Pressed(style.TextColor(t.Foreground)),
-						)
-					})).
-					OnClick(func() {
-						if choose != nil {
-							choose(i)
-						}
-					}).
-					Children(func() { ui.Text(item).BaseStyle(style.NoWrap(true)) })
+	return headless.Breadcrumb(path, label, choose, func() {
+		ui.Icon(func() *ui.SVG {
+			if window.Direction() == ui.RightToLeft {
+				return lucide.ChevronLeft()
 			}
-		})
-	})
+			return lucide.ChevronRight()
+		}).BaseStyle(style.Size(14), style.NoShrink(true)).
+			Style(style.TextColor(func() style.Color { return tokens().BorderStrong }))
+	}, func(item ui.Element, current bool) {
+		item.Style(style.Padding(4, 2), style.FontSize(TypeScale.SM))
+		if current {
+			item.BaseStyle(style.FontWeight(TypeScale.LabelWeight)).
+				Style(style.TextColor(func() style.Color { return tokens().Foreground }))
+		} else {
+			item.BaseStyle(style.Radius(6), inputMotion).
+				Style(style.TextColor(func() style.Color { return tokens().TextSecondary }))
+			if choose != nil {
+				item.Style(style.Cursor(style.CursorPointer), style.Dynamic(func() style.Attr {
+					t := tokens()
+					return style.Of(style.Hover(style.TextColor(t.Foreground), style.Underline(true)),
+						style.Pressed(style.TextColor(t.Foreground)))
+				}))
+			}
+		}
+	}).BaseStyle(choiceRow, style.Wrap(true), style.Gap(6)).Style(attrs...)
 }
 
 // PaginationState holds reactive pagination state for a collection.

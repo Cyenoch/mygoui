@@ -1,8 +1,6 @@
 package uiarc
 
 import (
-	"slices"
-
 	"github.com/Cyenoch/mygoicons/lucide"
 	"github.com/Cyenoch/mygoui/headless"
 	s "github.com/egoist/mygo/style"
@@ -10,15 +8,7 @@ import (
 )
 
 // DocumentTab describes one open document tab inside DocumentTabs.
-type DocumentTab struct {
-	Key      string
-	Title    string
-	Icon     *ui.SVG
-	Dirty    bool
-	Pinned   bool
-	Disabled bool
-	Tooltip  string
-}
+type DocumentTab = headless.DocumentTab
 
 // DocumentTabsOptions configures DocumentTabs.
 type DocumentTabsOptions struct {
@@ -49,25 +39,10 @@ var (
 	)
 )
 
-func clampPinnedMove(list []DocumentTab, from, to int) int {
-	if from < 0 || from >= len(list) {
-		return to
-	}
-	pinnedEnd := 0
-	for pinnedEnd < len(list) && list[pinnedEnd].Pinned {
-		pinnedEnd++
-	}
-	if list[from].Pinned {
-		return max(0, min(to, pinnedEnd))
-	}
-	return max(pinnedEnd, min(to, len(list)))
-}
-
-// DocumentTabs renders an IDE/desktop document tab strip powered by beta.13
-// headless.Tabs with drag reordering, close buttons, dirty dot markers, pinned
-// tabs, horizontal overflow scroll fading, and an optional trailing + action.
+// DocumentTabs renders a reorderable strip with pinned tabs and dirty close
+// confirmation. Supplying OnClose gives the caller full control of closing.
 func DocumentTabs(tabs *ui.Signal[[]DocumentTab], selected *ui.Signal[int], options DocumentTabsOptions) ui.Element {
-	window := ui.Current()
+	var parts *headless.DocumentTabParts
 	tokens := CurrentTokens()
 
 	addLabel := options.AddLabel
@@ -104,56 +79,15 @@ func DocumentTabs(tabs *ui.Signal[[]DocumentTab], selected *ui.Signal[int], opti
 			FadeSize:       20,
 			Style:          []s.Attr{s.Grow(1), s.MinWidth(0)},
 		}, background, func() {
-			parts := headless.Tabs(selected, options.Label)
+			parts = headless.DocumentTabs(tabs, selected, headless.DocumentTabsOptions{
+				Label: options.Label, NoClose: options.NoClose, NoReorder: options.NoReorder,
+				OnClose: options.OnClose, OnReorder: options.OnReorder,
+				Alert: AlertDialog[string, func() string],
+			})
 			parts.List.BaseStyle(docTabListFace)
-
-			if !options.NoReorder {
-				parts.Reorder(func(from, to int) {
-					cur := tabs.Peek()
-					clamped := clampPinnedMove(cur, from, to)
-					if clamped != from && clamped != from+1 {
-						tabs.Set(ui.MoveItems(cur, []int{from}, clamped))
-						if options.OnReorder != nil {
-							options.OnReorder(from, clamped)
-						}
-					}
-					if clamped != to {
-						// TabsBase computes selected from the unclamped drop target `to`; restore actual index.
-						actual := from
-						if clamped != from && clamped != from+1 {
-							actual = clamped
-							if clamped > from {
-								actual--
-							}
-						}
-						window.Post(func() { selected.Set(actual) })
-					}
-				})
-			}
-
-			if !options.NoClose {
-				parts.OnClose(func(i int) {
-					cur := tabs.Peek()
-					if i < 0 || i >= len(cur) {
-						return
-					}
-					if cur[i].Pinned {
-						prevSel := selected.Peek()
-						window.Post(func() { selected.Set(prevSel) })
-						return
-					}
-					closed := cur[i]
-					if options.OnClose != nil {
-						options.OnClose(i, closed)
-						return
-					}
-					tabs.Set(slices.Delete(slices.Clone(cur), i, i+1))
-				})
-			}
-
 			parts.List.Children(func() {
 				ui.For(tabs, func(t DocumentTab) string { return t.Key }, func(row DocumentTab) {
-					tabEl := parts.Tab().Group().Label(row.Title).
+					tabEl := parts.Tab(row).Group().
 						BaseStyle(docTabItemFace).
 						Style(s.Dynamic(func() s.Attr {
 							t := tokens()
@@ -178,11 +112,7 @@ func DocumentTabs(tabs *ui.Signal[[]DocumentTab], selected *ui.Signal[int], opti
 								),
 								s.Disabled(s.Opacity(.45), s.Cursor(s.CursorDefault)),
 							)
-						})).
-						Disabled(row.Disabled)
-					if row.Tooltip != "" {
-						tabEl.Tooltip(row.Tooltip)
-					}
+						}))
 
 					tabEl.Children(func() {
 						if row.Icon != nil {
@@ -191,7 +121,7 @@ func DocumentTabs(tabs *ui.Signal[[]DocumentTab], selected *ui.Signal[int], opti
 								AccessHidden(true)
 						}
 
-						if !row.Pinned {
+						if !row.Pinned || row.Icon == nil {
 							ui.Text(row.Title).
 								BaseStyle(
 									s.FontSize(TypeScale.SM), s.FontWeight(TypeScale.LabelWeight),
@@ -206,7 +136,7 @@ func DocumentTabs(tabs *ui.Signal[[]DocumentTab], selected *ui.Signal[int], opti
 						}
 
 						if !options.NoClose && !row.Pinned {
-							closeBtn := parts.CloseButton().Label(closeLabel+" "+row.Title).
+							closeBtn := parts.CloseButton(row).Label(closeLabel+" "+row.Title).
 								BaseStyle(shellIconButtonFace, s.Size(18), s.HitSlop(4), s.Radius(Radii.Pill), s.MarginLeft(2)).
 								Style(s.Dynamic(func() s.Attr { return shellIconColors(tokens()) }))
 							closeBtn.Children(func() {
@@ -218,6 +148,16 @@ func DocumentTabs(tabs *ui.Signal[[]DocumentTab], selected *ui.Signal[int], opti
 			})
 		})
 
+		if !options.NoClose && options.OnClose == nil {
+			headless.Button("Reopen closed tab").Tooltip("Reopen closed tab").
+				Hidden(func() bool { return !parts.CanRestore() }).
+				BaseStyle(shellIconButtonFace, s.Size(28), s.Radius(Radii.Inner(Radii.Control, 4))).
+				Style(s.Dynamic(func() s.Attr { return shellIconColors(tokens()) })).
+				OnClick(parts.Restore).
+				Children(func() {
+					ui.Icon(lucide.RotateCcw()).BaseStyle(s.Size(15)).AccessHidden(true)
+				})
+		}
 		if options.OnAdd != nil {
 			headless.Button(addLabel).
 				BaseStyle(shellIconButtonFace, s.Size(28), s.Radius(Radii.Inner(Radii.Control, 4))).
